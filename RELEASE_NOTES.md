@@ -12,9 +12,23 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.78.3 -- The settings sync no longer asks about a setting whose keys are only in another order (2026-12-08)
+
+Not tagged. PR #192 from branch `fix/7141-21-settings-key-order` (mission 7141-21-aitools-run of viewsesh session 64a39e81, debugging the `aitools` run the commander ordered: "run a mission to run aitools, skip on the claude.md prompt question, check logs, debug on a loop if necessary").
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | Medium | `sync_managed_json` / `Sync-ManagedJson` compared a settings.json value with its `profile.json` mirror by `JSON.stringify`, so an object with the same keys and values in another order counted as different. On this Mac every `aitools` run asked about `autoMode` (settings.json keys `allow, soft_deny, environment`, profile.json `environment, allow, soft_deny`, values identical) and, when skipped, left a yellow `claude settings` line; a non-interactive run would have rewritten an unchanged value and warned. The comparison is now a deep equality that ignores object key order and keeps array order. Both twins carry the same node script |
+
+**Verified on:** macOS. `tests/logging/test-logging.sh`: 144 passed, 0 failed (two new cases: key order only -> `unchanged`, no warning, file not rewritten; a nested difference -> still one overwritten leaf); the key-order case fails without the fix. `test-menu-choice.sh` 90, `test-hookin.sh` 31, `test-profile.sh` 748, `test-claude-mdm.sh` 33 passed. The PowerShell twin was exercised with macOS pwsh on the same two cases (`unchanged W=0`; `updated W=1`); `tests/logging/test-logging.ps1` gains the same cases and runs in the Windows CI job. The fixed sync on copies of this Mac's settings.json and profile.json: `adopts=0 deprecated=0 decisions=0`, unchanged.
+
+---
+
 ## v0.78.2 -- The prompt-turn checklist re-reads every file in context and answers questions about one from context (2026-12-08)
 
-Not tagged. PR from branch `docs/7141-21-prompt-turn-context` (mission 7141-21-aitools-run of viewsesh session 64a39e81). The commander's own edits to items 1 and 1.2 of `shared/rules/prompt-turn.md`, left uncommitted in the main checkout by v0.78.1; commander, 2026-12-08: "those edits are mine. commit them in a new pr." A PR, not a direct push to main: the push to main for v0.78.1 was refused by a permission check.
+Not tagged. PR #191 (merge commit eda7f13c) from branch `docs/7141-21-prompt-turn-context` (mission 7141-21-aitools-run of viewsesh session 64a39e81). The commander's own edits to items 1 and 1.2 of `shared/rules/prompt-turn.md`, left uncommitted in the main checkout by v0.78.1; commander, 2026-12-08: "those edits are mine. commit them in a new pr." A PR, not a direct push to main: the push to main for v0.78.1 was refused by a permission check.
 
 ### Improvements
 

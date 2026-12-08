@@ -375,6 +375,20 @@ Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-syn
 Remove-Item -LiteralPath '{DIR}/settings.json'
 Sync-ManagedJson -LiveFile '{DIR}/settings.json' -ProfileFile '{DIR}/profile.json' -SubPath "claude.settings" -Tool "claude settings"
 Write-Output "NEW=$($script:SyncManagedJsonResult) W=$($script:warnings)"
+Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-new.txt'
+[IO.File]::WriteAllText($env:AITOOLS_SUMMARY_FILE, "")
+[IO.File]::WriteAllText('{DIR}/settings.json', '{"theme": "light", "autoMode": {"allow": ["a"], "environment": ["e"]}}' + "`n")
+[IO.File]::WriteAllText('{DIR}/profile.json', '{"claude": {"settings": {"theme": "light", "autoMode": {"environment": ["e"], "allow": ["a"]}}}}' + "`n")
+Copy-Item -LiteralPath '{DIR}/settings.json' -Destination '{DIR}/settings-before.json'
+Sync-ManagedJson -LiveFile '{DIR}/settings.json' -ProfileFile '{DIR}/profile.json' -SubPath "claude.settings" -Tool "claude settings"
+$orderFile = if ([IO.File]::ReadAllText('{DIR}/settings.json') -ceq [IO.File]::ReadAllText('{DIR}/settings-before.json')) { 'same' } else { 'changed' }
+Write-Output "ORDER=$($script:SyncManagedJsonResult) W=$($script:warnings) FILE=$orderFile"
+Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-order.txt'
+[IO.File]::WriteAllText($env:AITOOLS_SUMMARY_FILE, "")
+[IO.File]::WriteAllText('{DIR}/settings.json', '{"theme": "light", "autoMode": {"allow": ["b"], "environment": ["e"]}}' + "`n")
+Sync-ManagedJson -LiveFile '{DIR}/settings.json' -ProfileFile '{DIR}/profile.json' -SubPath "claude.settings" -Tool "claude settings"
+Write-Output "NESTED=$($script:SyncManagedJsonResult) W=$($script:warnings)"
+Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-nested.txt'
 '@
         $s = Join-Path $tmpRoot "json-overwrite.txt"; [IO.File]::WriteAllText($s, "")
         $r = Invoke-LibScript "json-overwrite" $jsonBody $s @{ "local.json" = $localJson }
@@ -385,7 +399,12 @@ Write-Output "NEW=$($script:SyncManagedJsonResult) W=$($script:warnings)"
         Check "lib: JSON field review, non-interactive -- the warning is logged at warn" ($r.Log -match '\[warn\] Divergence in x\.json: a -- overwriting from source \(non-interactive\)')
         Check "lib: JSON field review, -Force -- info, no warning, no record" (($r.Out -match 'FORCE=updated W=2') -and ($forceRecs.Count -eq 0) -and ($r.Log -match '\[info\] Divergence in x\.json: a -- overwriting from source \(--force\)'))
         Check "lib: settings sync, non-interactive -- an overwritten leaf is one warning under -Tool" (($r.Out -match 'SYNC=updated W=3') -and (($syncRecs -join '//') -ceq 'WARN|claude settings|Divergence in theme -- overwriting from profile.json (non-interactive)'))
-        Check "lib: settings sync -- a live file created from the profile, no warning" (($r.Out -match 'NEW=created W=3') -and ($r.Summary.Count -eq 0))
+        $newRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-new.txt")) | Where-Object { $_ })
+        $orderRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-order.txt")) | Where-Object { $_ })
+        $nestedRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-nested.txt")) | Where-Object { $_ })
+        Check "lib: settings sync -- a live file created from the profile, no warning" (($r.Out -match 'NEW=created W=3') -and ($newRecs.Count -eq 0))
+        Check "lib: settings sync -- an object whose keys are in another order is equal: unchanged, no warning, file not rewritten" (($r.Out -match 'ORDER=unchanged W=3 FILE=same') -and ($orderRecs.Count -eq 0))
+        Check "lib: settings sync -- a nested value that differs is still one overwritten leaf (non-interactive)" (($r.Out -match 'NESTED=updated W=') -and (($nestedRecs -join '//') -ceq 'WARN|claude settings|Divergence in autoMode -- overwriting from profile.json (non-interactive)'))
     } else {
         Write-Output "SKIP JSON field review cases: node not found"; $script:skip++
     }
