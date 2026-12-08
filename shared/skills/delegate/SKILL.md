@@ -696,13 +696,14 @@ Verify these before relying on them; versions move. Source of record:
 - **A level-1 delegate's own launches run in the foreground** (2.1.335,
   Claude Desktop; `/tool-ops` item #38). Its Agent tool has no
   `run_in_background` parameter (a value passed anyway is ignored); its
-  delegates' `meta.json` say `"requestShape":"foreground"`, and its Agent call
-  returns only with the child's report (observed: 25 minutes). At 2.1.325
-  (Windows; entrypoint not recorded) the same kind of launch returned at once as "Async agent
-  launched successfully": what changed (version, platform or entrypoint) is
-  unknown, so check the launch result. Plan for the wait: launch the child
-  last, or keep work that must not wait in the delegating agent; a stop
-  during the wait ends both.
+  delegates' `meta.json` say `"requestShape":"foreground"`, and its Agent
+  call returns only with the child's report (observed: 25 minutes). At
+  2.1.307 (macOS) and 2.1.325 (Windows) the same kind of launch returned at
+  once as "Async agent launched successfully". The platform is an unlikely
+  cause; whether the version or the entrypoint (Claude Desktop) is: unknown,
+  so check the launch result. Plan for the wait: launch the child last, or
+  keep work that must not wait in the delegating agent; a stop during the
+  wait ends both.
 - **The chrome-devtools browser is shared** between parallel delegates: the
   selected page can switch under them, so pass `pageId` on every call.
 
