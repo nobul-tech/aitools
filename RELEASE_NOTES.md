@@ -12,6 +12,20 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.78.1 -- The prompt-turn checklist runs at every turn, and as the last step before ending one (2026-12-08)
+
+Not tagged. Direct commit to main under the commander's order of 2026-11-15 for `shared/rules` ("do it yourself for any and all shared/rules and shared/skills, dont use worktrees, edit in place, when done, commit and push to main branch"), made from a worktree because the main checkout holds uncommitted edits to the same rule (items 1 and 1.2), which stay uncommitted. Commander, 2026-12-08 (viewsesh session 64a39e81): "i want to change the rule so that it is written to be applied more broadly, not just at user prompt turns, but at every turn where an agent is about to end its turn, its last agentic turn should always be to run through that checklist".
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/rules/prompt-turn.md` v1.1 and `reference/prompt-turn-checklist.md` v1.21: a turn is everything an agent does from the event that starts it (the commander's prompt, a background-task notification, a delegate's message, a scheduled wakeup, a delegation prompt) until it ends it, and the checklist runs at every turn. New items 12.8 (end gate: a pass through items 1 to 12 is the last step before ending any turn) and 12.9 (continue: never end with an unblocked next step of the standing plan announced instead of started), with a NO-GO line; the item 12 REPORT line now says why the turn ends |
+
+**Verified on:** documentation only; no script changed. The fenced block is still plain ASCII with no double quotes or backslashes. Takes effect in a session once `aitools` deploys the rule to `~/.claude/rules/` and `~/.cursor/rules/`.
+
+---
+
 ## v0.78.0 -- The end-of-run panel lists each warning and error once, every error with its reason; every script logs through aitools-lib (2026-11-16)
 
 Not tagged. PR #184, branch `fix/summary-warn-reporting`, plan `plans/summary-warn-reporting.md` v4.5 (session a9074793-c, mission 5899-6). Commander, 2026-11-15: "node.js, claude code, and some of the managed claude artifacts show as yellow warning in the summary but i dont see a reason why? also if they are yellow, the summary should state what went wrong"; "build-deploy.sh and all other scripts should be using the helpers to write their log entries"; "can we change the spec to capture the reason for errors?". Fixes #186, fixes #185, refs #187 (unified logging roadmap: filed, not implemented).

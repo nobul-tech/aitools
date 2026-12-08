@@ -1,7 +1,7 @@
 # Prompt-turn checklist
 
 **Intent**: **Purpose**: Define, item by item, the checklist an agent runs
-at every prompt turn. It formalizes the ad-hoc checklist the commander kept
+at every turn, and again as its last step before ending one. It formalizes the ad-hoc checklist the commander kept
 repeating in prompts; it is the full specification that the shared rule
 `@shared/rules/prompt-turn.md` condenses for every agent, and that a hook
 will deliver. **Scope**: The checklist items: what each one requires; for
@@ -13,13 +13,22 @@ built yet; rollout practice: `@.claude/rules/hook-rollout.md`). NOT the
 seven-step process in `CLAUDE.md` "The process (every prompt)": its steps
 are merged into this checklist, and that section is left as it is. NOT
 delegation prompts (`/delegate` skill). **Audience**: Every agent at every
-prompt turn; the agent that builds the prompt-turn hook; the commander,
+turn; the agent that builds the prompt-turn hook; the commander,
 reviewing what the hook will enforce.
 
-v1.20 (2026-11-14)
+v1.21 (2026-12-08): every turn, and an end gate before ending one. v1.20
+(2026-11-14).
 
-A **prompt turn** is one prompt from the commander and everything the agent
-does until its reply is printed.
+A **turn** is everything an agent does from the event that starts it until
+it ends it. The event may be a prompt from the commander (a **prompt
+turn**), a notification from a background task, a message from a delegate
+or another agent, a scheduled wakeup, or a delegation prompt. The checklist
+runs at every turn, and its last run is the agent's last step before it
+ends the turn (item 12, "End gate"). Commander, 2026-12-08: "i want to
+change the rule so that it is written to be applied more broadly, not just
+at user prompt turns, but at every turn where an agent is about to end its
+turn, its last agentic turn should always be to run through that
+checklist".
 
 The checklist was inferred from the commander's prompts in sessions 8236ca9c
 (2026-03-26; `.aitools/channel/8236ca9c-full-session.md`) and fbf7decb
@@ -380,6 +389,17 @@ and finish it rather than stopping short.
   produced, in full, and record what must outlive the session where the
   harness keeps it.
 - **Open session RFIs**: reprint every open one in full at the end.
+- **End gate**: the agent's last step before ending any turn, whatever
+  started it, is a pass through items 1 to 12 against everything it did in
+  the turn; what fails is fixed before the turn ends.
+- **Continue**: the turn ends only when the order is done and no unblocked
+  step remains, when the agent is blocked and has surfaced it (item 5),
+  when running work will report back, or when told to stop. Otherwise the
+  agent takes the next unblocked step of the commander's standing plan
+  instead of announcing it. A turn started by a notification carries no new
+  order, but the standing plan still holds: in viewsesh session 64a39e81
+  (2026-12-08), three such turns ended with an approved next step announced
+  and not started.
 
 ### How to respond
 
@@ -403,7 +423,7 @@ RFI in full. Each turn-record line is its item's REPORT line in
 9  Files:    <files read back, readers | n/a>
 10 Whole:    <cut / filled | nothing>
 11 Verify:   <orders, vocabulary, lossless: result>
-12 Deliver:  <outcomes; next steps>
+12 Deliver:  <outcomes; next steps; why the turn ends here>
 OL: <operational learning from this turn, in full | none>
 Open RFIs: <each open session RFI, in full>
 ```
