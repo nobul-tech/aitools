@@ -16,8 +16,11 @@ delegation prompts (`/delegate` skill). **Audience**: Every agent at every
 turn; the agent that builds the prompt-turn hook; the commander,
 reviewing what the hook will enforce.
 
-v1.21 (2026-12-08): every turn, and an end gate before ending one. v1.20
-(2026-11-14).
+v1.22 (2026-12-08): item 1 re-reads every file in context too, and a
+question about a file in context is answered from context, not with a tool
+call (the commander's own edits to items 1 and 1.2 of the rule, mirrored
+here). v1.21 (2026-12-08): every turn, and an end gate before ending one.
+v1.20 (2026-11-14).
 
 A **turn** is everything an agent does from the event that starts it until
 it ends it. The event may be a prompt from the commander (a **prompt
@@ -38,13 +41,16 @@ The checklist has twelve items.
 ## 1. Re-read the whole conversation, start to now, at full fidelity
 
 Before acting on the prompt, re-read the conversation from its first turn to
-the current prompt. Read every turn on both sides, in order, word for word.
+the current prompt, and every file in context. Read every turn on both sides,
+in order, word for word.
 
 - **Full scan**: every turn, not only the recent ones, and not a search for
   the parts that look relevant.
 - **Full fidelity**: work from the verbatim text in context, not from a
   summary or from what you remember of earlier turns. Thinking compresses
-  what it reads; the raw text is still in context, so go back to it.
+  what it reads; the raw text is still in context, so go back to it. When
+  asked a question about a file in context, answer from context, not with a
+  tool call.
 - **In context**: the conversation is already in context, so the re-read
   happens in thinking and needs no tool call. If part of it was compacted
   away, say so, then re-read that part from the session transcript, which is
