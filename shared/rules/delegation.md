@@ -31,6 +31,7 @@ prompt, in any repo, on any platform and in any environment.
 | D-DEL11 | A delegate's final report is its after action review (AAR, issue #180 schema). The free-text report lines fold into its nodes: a denied write or other blocker is a deviation, a `CONFLICT:` line an ambiguity, an `INCIDENT:` marker an observation, PR URLs and files an objective's deliverables | 2026-11-15 | commander |
 | D-DEL12 | Only structured content goes in the mission brief. Anything unstructured, such as facts or background, goes in the body of the delegation prompt, outside the brief | 2026-11-15 | commander |
 | D-DEL13 | Every delegate loads `/delegate` at start, before any other work, so the standing duties (conflict priority, `WRITE_BLOCKED`, reporting blockers at once, objectives verbatim down the chain) reach it from the skill and this rule; a mission brief does not restate them | 2026-11-15 | session agent dbd05b0c, review after (D-DEL5) |
+| D-DEL14 | When a mission stops short or its outcome is ambiguous or vague, the delegating agent brings clarity and does not assume: it reads the delegate's transcript directly or launches a mission to find out, then takes the appropriate action, and applies the prompt-turn checklist when it thinks it is done. Commander: "the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done." Practice: `/delegate` "When a mission stops short or its outcome is unclear" | 2026-12-08 | commander |
 
 ### Governing principle
 
@@ -52,7 +53,9 @@ Invoke the `/delegate` skill (the Skill tool, `skill: "delegate"`) BEFORE:
   `agent()` prompt in the script is a delegation prompt;
 - starting a parallel, background or cloud session, or writing a mission
   brief or pre-positioned prompt for one;
-- relying on what a delegate returned (the skill's verification steps).
+- relying on what a delegate returned (the skill's verification steps);
+- acting on a mission that stopped before its report, or whose outcome is
+  vague (D-DEL14).
 
 Load it up front: at session start, before the first delegation, and again
 after a context compaction. Also invoke it when the `delegation-duty-guard`
