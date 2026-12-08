@@ -4674,7 +4674,16 @@ function readJson(p) {
     try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
     catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
-function jeq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+// Deep equality: object key order is ignored (Claude Code and editors may
+// rewrite settings.json with its keys in another order), array order counts.
+function jeq(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => jeq(v, b[i]));
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && jeq(a[k], b[k]));
+}
 function getSub(obj, parts) { let o = obj; for (const k of parts) { if (o == null || typeof o !== 'object') return undefined; o = o[k]; } return o; }
 function ensureSub(obj, parts) { let o = obj; for (const k of parts) { if (o[k] == null || typeof o[k] !== 'object') o[k] = {}; o = o[k]; } return o; }
 function setPath(obj, parts, val) { let o = obj; for (let i = 0; i < parts.length - 1; i++) { if (o[parts[i]] == null || typeof o[parts[i]] !== 'object') o[parts[i]] = {}; o = o[parts[i]]; } o[parts[parts.length - 1]] = val; }
