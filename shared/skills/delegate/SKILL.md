@@ -18,7 +18,8 @@ description: "Load before EVERY delegation: any Agent tool call (any
 carries all eight delegation-duty elements, so that every delegate (and every
 delegate of a delegate) starts with the rules, skills, decisions and learning
 it needs; to plan around the environment's delegation limits; and to verify a
-delegate's output before relying on it. This skill is the single body of
+delegate's output before relying on it, and to bring clarity, not
+assumptions, when a mission stops short. This skill is the single body of
 delegation practice: the shared mission packet (`SC-mission-packet.md`) is
 merged into it. **Scope**: The eight elements, the prompt-writing checklist,
 the prompt skeleton, shipping terms, standing orders and operational learning
@@ -680,11 +681,14 @@ Verify these before relying on them; versions move. Source of record:
   prompt for a background delegate's call: not verified (the 2026-12-08 case
   first read that way was a session stop, below).
 - **A session stop ends every running delegate** (2.1.335, Claude Desktop;
-  `/tool-ops` item #37). The main session's `[Request interrupted by user]`,
-  every running delegate's task notification `<status>killed</status>`
-  ("stopped by the user or by the app connected to this session"), and its
-  `meta.json` `"stoppedByUser":true,"sweptByStop":true` land in the same
-  second. A tool call the stop interrupts gets the text of a declined
+  `/tool-ops` item #37). In the same second: the main session's `[Request
+  interrupted by user]`; for each background delegate, a task notification
+  `<status>killed</status>` ("stopped by the user or by the app connected to
+  this session") and `"stoppedByUser":true,"sweptByStop":true` in its
+  `meta.json`. A foreground child (a delegate's own delegate, next bullet)
+  gets neither: its end shows only as `[Request interrupted by user]` at the
+  tail of its transcript and as the "rejected" result of its parent's Agent
+  call. A tool call the stop interrupts gets the text of a declined
   permission prompt ("The user doesn't want to proceed with this tool use.
   The tool use was rejected ..."), then `[Request interrupted by user for
   tool use]`: that text alone never shows that the commander declined
@@ -693,9 +697,12 @@ Verify these before relying on them; versions move. Source of record:
   Claude Desktop; `/tool-ops` item #38). Its Agent tool has no
   `run_in_background` parameter (a value passed anyway is ignored); its
   delegates' `meta.json` say `"requestShape":"foreground"`, and its Agent call
-  returns only with the child's report (observed: 25 minutes). Plan for the
-  wait: launch the child last, or keep work that must not wait in the
-  delegating agent; a stop during the wait ends both.
+  returns only with the child's report (observed: 25 minutes). At 2.1.325
+  (Windows; entrypoint not recorded) the same kind of launch returned at once as "Async agent
+  launched successfully": what changed (version, platform or entrypoint) is
+  unknown, so check the launch result. Plan for the wait: launch the child
+  last, or keep work that must not wait in the delegating agent; a stop
+  during the wait ends both.
 - **The chrome-devtools browser is shared** between parallel delegates: the
   selected page can switch under them, so pass `pageId` on every call.
 
@@ -811,7 +818,9 @@ holds his answer.
    - The task notification's `<status>`: `completed`, `failed` (with the
      API error) or `killed`.
    - The delegate's `meta.json` (section "Claude Code specifics"):
-     `finished`, `stoppedByUser`, `sweptByStop`.
+     `finished`, `stoppedByUser`, `sweptByStop`. A foreground child a stop
+     ended has none of them (section "Environment limits"): a missing flag
+     is not evidence that it was not stopped.
    - The delegate's transcript, from the end: its last tool calls and
      results, with timestamps.
    - Your own transcript at the same timestamps: a `[Request interrupted by
@@ -845,13 +854,14 @@ holds his answer.
 **Case** (2026-12-08, viewsesh session 64a39e81, Claude Desktop 2.1.335).
 Mission 7141-21 launched an independent reviewer for aitools PR #192. Its
 Agent call returned "The user doesn't want to proceed with this tool use"
-89 seconds later, and the mission ended. The session commander read the last
-two lines and told the commander he had rejected the reviewer. He had never
-been asked. The evidence it did not read: the reviewer's own `meta.json` and
-transcript (89 seconds of review work, ending with `[Request interrupted by
-user]`), the mission's `meta.json` (`"stoppedByUser":true,"sweptByStop":true`),
-its task notification (`killed`, "stopped by the user or by the app connected
-to this session"), and the main session's own `[Request interrupted by user]`
+89 seconds later, and the mission ended. The session commander read the
+mission's last records, took the "rejected" result as the cause, and told
+the commander he had rejected the reviewer. He had never been asked. What it
+did not read or did not weigh: the reviewer's transcript (89 seconds of
+review work, ending with `[Request interrupted by user]`), the mission's
+`meta.json` (`"stoppedByUser":true,"sweptByStop":true`), the mission's task
+notification in its own context (`killed`, "stopped by the user or by the
+app connected to this session"), and its own `[Request interrupted by user]`
 in the same second as the "rejected" result. No permission prompt was raised
 for the launch (the reviewer's prompt arrived 0.2 seconds after the call): a
 stop of the whole session ended the mission and its reviewer, and the

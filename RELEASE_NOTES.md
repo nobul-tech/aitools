@@ -28,9 +28,10 @@ Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-de
 
 | # | Change |
 |---|--------|
-| 4 | `reference/tool-ops-claude-code.md`: items #37 (a session stop ends every running delegate; an interrupted call reads "The user doesn't want to proceed with this tool use", the text of a declined prompt) and #38 (a level-1 delegate's own launches run in the foreground, `requestShape` `"foreground"`), with the timeline of the 2026-12-08 case in "Stops and interrupted calls", two `meta.json` field rows and two orchestrator guidance items |
+| 4 | `reference/tool-ops-claude-code.md`: items #37 (a session stop ends every running delegate; a background delegate gets the `killed` notification and `meta.json` flags, a foreground child neither; an interrupted call reads "The user doesn't want to proceed with this tool use", the text of a declined prompt) and #38 (a level-1 delegate's own launches run in the foreground, `requestShape` `"foreground"`, unlike the 2.1.325 record, which is now marked as such), with the timeline of the 2026-12-08 case in "Stops and interrupted calls", two `meta.json` field rows and two orchestrator guidance items |
+| 5 | v0.78.3 below names PR #192's merge commit, bdfc3713 |
 
-**Verified on:** documentation only; no script changed. Observed on macOS, Claude Desktop 2.1.335, from session 64a39e81's transcripts and `meta.json` files (read-only; no stop issued to test it).
+**Verified on:** documentation only; no script changed. Observed on macOS, Claude Desktop 2.1.335, from session 64a39e81's transcripts and `meta.json` files (read-only; no stop issued to test it). Independent review: f4fc-2-review193 (PR comment); its two blocking findings fixed before merge.
 
 ---
 
