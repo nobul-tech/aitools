@@ -824,6 +824,21 @@ cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-sync.txt"
 rm "$X_DIR/settings.json"
 sync_managed_json "$X_DIR/settings.json" "$X_DIR/profile.json" "claude.settings" "hooks" "" "claude settings"
 printf 'NEW=%s W=%s\n' "$SYNC_MANAGED_JSON_RESULT" "$WARNINGS"
+cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-new.txt"
+: > "$AITOOLS_SUMMARY_FILE"
+printf '{"theme": "light", "autoMode": {"allow": ["a"], "environment": ["e"]}}\n' > "$X_DIR/settings.json"
+printf '{"claude": {"settings": {"theme": "light", "autoMode": {"environment": ["e"], "allow": ["a"]}}}}\n' > "$X_DIR/profile.json"
+cp "$X_DIR/settings.json" "$X_DIR/settings-before.json"
+sync_managed_json "$X_DIR/settings.json" "$X_DIR/profile.json" "claude.settings" "hooks" "" "claude settings"
+order_file=changed
+if cmp -s "$X_DIR/settings.json" "$X_DIR/settings-before.json"; then order_file=same; fi
+printf 'ORDER=%s W=%s FILE=%s\n' "$SYNC_MANAGED_JSON_RESULT" "$WARNINGS" "$order_file"
+cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-order.txt"
+: > "$AITOOLS_SUMMARY_FILE"
+printf '{"theme": "light", "autoMode": {"allow": ["b"], "environment": ["e"]}}\n' > "$X_DIR/settings.json"
+sync_managed_json "$X_DIR/settings.json" "$X_DIR/profile.json" "claude.settings" "hooks" "" "claude settings"
+printf 'NESTED=%s W=%s\n' "$SYNC_MANAGED_JSON_RESULT" "$WARNINGS"
+cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-nested.txt"
 EOF
 if command -v node >/dev/null 2>&1; then
     xrun
@@ -837,7 +852,11 @@ WARN|json tool|Divergence in x.json: c -- overwriting from source (non-interacti
     check "settings sync, non-interactive: an overwritten leaf is one warning under TOOL" \
         "grep -q 'SYNC=updated W=3' '$C/out' && [ \"\$(cat '$C/summary-sync.txt')\" = 'WARN|claude settings|Divergence in theme -- overwriting from profile.json (non-interactive)' ]"
     check "settings sync: a live file created from the profile -> no warning" \
-        "grep -q 'NEW=created W=3' '$C/out' && [ ! -s '$C/summary.txt' ]"
+        "grep -q 'NEW=created W=3' '$C/out' && [ ! -s '$C/summary-new.txt' ]"
+    check "settings sync: an object whose keys are in another order is equal -> unchanged, no warning, file not rewritten" \
+        "grep -q 'ORDER=unchanged W=3 FILE=same' '$C/out' && [ ! -s '$C/summary-order.txt' ]"
+    check "settings sync: a nested value that differs is still one overwritten leaf (non-interactive)" \
+        "grep -q 'NESTED=updated W=' '$C/out' && [ \"\$(cat '$C/summary-nested.txt')\" = 'WARN|claude settings|Divergence in autoMode -- overwriting from profile.json (non-interactive)' ]"
 else
     printf 'SKIP JSON field review cases: node not found\n'
 fi
