@@ -12,9 +12,32 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.78.4 -- Delegating agents bring clarity when a mission stops short; a session stop's "rejected" text explained (2026-12-08)
+
+Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-delegate-gaps of viewsesh session 64a39e81). Commander, 2026-12-08: "On the stopped mission that says the user declined review: i was never prompted for review.  the request never made it to me.  why? we need to update the delegation skill to better explain and instruct delegating agents what to do when missions stop short and work is ambiguous/vague.  the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done."
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/skills/delegate/SKILL.md` v2.7: new section "When a mission stops short or its outcome is unclear": the last line is not the cause (an interrupted call and a declined one get the same text); read the evidence from the end (task notification status, `meta.json` `stoppedByUser` / `sweptByStop`, the delegate's transcript, your own transcript at the same second, the time from call to result, whether a "rejected" child ran, the work product); launch a mission when the evidence needs it; state the cause with evidence or raise an RFI; act on every remaining step; run the prompt-turn end gate (items 12.8, 12.9). "Environment limits" gains the session stop and the level-1 delegate's foreground launches; the background-delegate approval question is marked not verified |
+| 2 | `shared/rules/delegation.md`: decision D-DEL14 records the commander's order, and the trigger directive covers acting on a mission that stopped short |
+| 3 | `shared/skills/tool-ops/SKILL.md`: the delegate row of the Claude Code lookup table names items #37 and #38 |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 4 | `reference/tool-ops-claude-code.md`: items #37 (a session stop ends every running delegate; a background delegate gets the `killed` notification and `meta.json` flags, a foreground child neither; an interrupted call reads "The user doesn't want to proceed with this tool use", the text of a declined prompt) and #38 (a level-1 delegate's own launches run in the foreground, `requestShape` `"foreground"`, unlike the 2.1.325 record, which is now marked as such), with the timeline of the 2026-12-08 case in "Stops and interrupted calls", two `meta.json` field rows and two orchestrator guidance items |
+| 5 | v0.78.3 below names PR #192's merge commit, bdfc3713 |
+
+**Verified on:** documentation only; no script changed. Observed on macOS, Claude Desktop 2.1.335, from session 64a39e81's transcripts and `meta.json` files (read-only; no stop issued to test it). Independent review: f4fc-2-review193 (PR comment); its two blocking findings fixed before merge.
+
+---
+
 ## v0.78.3 -- The settings sync no longer asks about a setting whose keys are only in another order (2026-12-08)
 
-Not tagged. PR #192 from branch `fix/7141-21-settings-key-order` (mission 7141-21-aitools-run of viewsesh session 64a39e81, debugging the `aitools` run the commander ordered: "run a mission to run aitools, skip on the claude.md prompt question, check logs, debug on a loop if necessary").
+Not tagged. PR #192 (merge commit bdfc3713) from branch `fix/7141-21-settings-key-order` (mission 7141-21-aitools-run of viewsesh session 64a39e81, debugging the `aitools` run the commander ordered: "run a mission to run aitools, skip on the claude.md prompt question, check logs, debug on a loop if necessary").
 
 ### Bug fixes
 

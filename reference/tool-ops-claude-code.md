@@ -14,7 +14,7 @@ behavior, check scripts validating version deps.
 
 Registry of version-dependent workarounds, behaviors, and assumptions in this repo.
 
-- **Current version**: 2.1.325 (observed `claude --version`, Windows 11, 2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27 (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same day). Every other item keeps its own "Last verified" (items #1-#24 at or before 2.1.81: open item 2 of `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS (2026-11-15): #36 (`/compact`).
+- **Current version**: 2.1.325 (observed `claude --version`, Windows 11, 2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27 (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same day). Every other item keeps its own "Last verified" (items #1-#24 at or before 2.1.81: open item 2 of `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1 delegate's launches run in the foreground).
 - **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds were written
 
 ### How to use
@@ -32,7 +32,7 @@ Post-push checklist #20 triggers this review automatically.
 ### Item numbers
 
 Each item keeps its number for life; a new item takes the next free number
-(after #36) whatever its severity, so a table is not in numeric order. Before
+(after #38) whatever its severity, so a table is not in numeric order. Before
 adding one, check every severity table for the number.
 
 **Renumbered 2026-11-14** (mission 38dc-25): #28 and #29 had each been given
@@ -84,6 +84,8 @@ moved them to #29 and #30 the same day).
 | 32 | Delegate control: an orchestrator cannot TaskStop its own delegate (the error names the caller's id), but the main session stopped a level-1 delegate it launched (v1.1); TaskStop with an unknown id lists the session's running background agents; SendMessage queues to a running delegate and resumes a finished one; a second SubagentHandback is delivered in a run woken by a Monitor event or started by a SendMessage to a finished delegate, and refused ("one report per result") in a run woken while a background shell from before the first report still runs, or by that shell's completion (v1.1 probes); a delegate's background tasks outlive its hand-back and their completion can bring it back | 2.1.325 | 2.1.325 (2026-11-14, Windows; v1.1 probes af14-01 to af14-07 the same day) | "Delegate Identity, Transcripts and Control" section below, `shared/skills/delegate/SKILL.md`, delegation prompts | -- |
 | 35 | SessionEnd hook time budget: hooks docs (read 2026-11-14 by af14-08, spot-checked by 38dc-25): "SessionEnd hooks have a default timeout of 1.5 seconds. It applies when you exit, run `/clear`, or switch sessions with interactive `/resume`."; a per-hook `timeout` raises the shared budget up to 60 s, `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` overrides it; a hook that overruns is cancelled ("Hook cancelled"). The harness archive hook overran it on every exit and runs detached since 2026-06-21 (`reference/artifact-harvesting.md` "Detached archive"); item #23 is the same message from `claude update` | 2.1.74 (changelog: SessionEnd hooks were killed after 1.5 s "regardless of `hook.timeout`" before) | docs 2026-11-14 (2.1.325); not re-measured | `shared/hooks/session-archive.sh`, `scripts/ait-harvest.py`, `reference/artifact-harvesting.md` | -- |
 | 36 | `/compact` keeps the last reply word for word: after `/compact` the context holds a summary of the conversation, then "the most recent messages from before compaction, kept verbatim". Observed once: the part kept word for word was the last assistant reply (a handoff printed in the terminal); the prompt that asked for it came back only in the summary. The summary names the session transcript and says it "was written without seeing" the kept messages. How many messages are kept, and whether that varies: unknown. The `/handoff` skill (v2.0) depends on it: the handoff is the last reply before `/compact`. **Claude Code only**: other harnesses aitools supports (Cursor CLI, IDE, cloud agents) are not tested and may behave differently | unknown (first version not checked) | 2.1.325 (2026-11-15, macOS, CLI, session a9074793-c) | "Compaction and the Terminal Handoff" section below, `shared/skills/handoff/SKILL.md` | -- (not checked against the docs) |
+| 37 | A session stop ends every running delegate, and a call it interrupts reads as declined: the main session records `[Request interrupted by user]`; each background delegate gets task notification `<status>killed</status>` ("stopped by the user or by the app connected to this session") and `"stoppedByUser":true,"sweptByStop":true` in its `meta.json`; a foreground child (#38) gets neither, only `[Request interrupted by user]` at its transcript's tail; a tool call in flight (including an Agent call waiting on a running child) gets "The user doesn't want to proceed with this tool use. The tool use was rejected ..." with `toolUseResult` "User rejected tool use", then `[Request interrupted by user for tool use]`: the same text as a call declined at a permission prompt. Who issued the stop is not recorded | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81) | "Stops and interrupted calls" in "Delegate Identity, Transcripts and Control" below, `shared/skills/delegate/SKILL.md` ("When a mission stops short") | -- (not checked against the docs) |
+| 38 | A level-1 delegate's own launches run in the foreground: its Agent tool has no `run_in_background` parameter (a value passed anyway is ignored), the child's `meta.json` says `"requestShape":"foreground"`, and the Agent call returns only with the child's report. The launches of the main session are `"background"`. Differs from two earlier records: #31 at 2.1.325 (Windows; level-1 and level-2 launches returned "Async agent launched successfully", `requestShape` `"background"` on all 42 files) and #27's "Sub-agent Nesting Depth" probe at 2.1.307 (macOS; every delegate launch asynchronous). macOS was asynchronous before, so the platform is an unlikely cause; whether the version or the entrypoint (Claude Desktop) explains it is unknown | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81: three level-2 launches) | "Stops and interrupted calls" below, `shared/skills/delegate/SKILL.md` ("Environment limits") | -- (not checked against the docs) |
 
 ### MEDIUM -- Affects developer experience or specific features
 
@@ -493,7 +495,10 @@ delegates has no `run_in_background` parameter (every delegate launch was
 asynchronous: "Async agent launched successfully"), so skills that tell a
 delegate to launch foreground sub-agents (e.g. deep-research's
 `run_in_background=false`) cannot be followed as written; the delegate waits
-for each completion notification instead.
+for each completion notification instead. This held at 2.1.307 (macOS) and
+2.1.325 (Windows). At 2.1.335 on macOS, Claude Desktop, it did not: a
+level-1 delegate's launches ran in the foreground and returned the child's
+report (item #38).
 
 - At the default cap (3), the third delegate has no Agent tool at all, so a
   chain runs main → L1 → L2 → L3.
@@ -515,7 +520,7 @@ Workflow were neither in its tool list nor deferred. Its `meta.json` records
 `"spawnDepth":3`. The level-2 delegate that launched it (38dc-08) had the
 Agent tool, with no `run_in_background` parameter.
 
-### Delegate Identity, Transcripts and Control (#31, #32)
+### Delegate Identity, Transcripts and Control (#31, #32, #37, #38)
 
 Version 1.0, 2026-11-14. **Tested** with Claude Code 2.1.325 (`claude
 --version`), Windows 11, local environment, in session
@@ -566,9 +571,11 @@ Example (probe 2b10-01, verbatim, as written at launch):
 | `toolUseId` | The id of the Agent `tool_use` in the launching agent's transcript |
 | `parentAgentId` | The launching delegate's agentId. Absent when the main session launched it (7 of 42 files, all `spawnDepth` 1) |
 | `spawnDepth` | 1 (launched by the main session), 2 or 3 |
-| `requestShape`, `requestNonInteractive` | `"background"` and `true` on all 42 files, including the 38dc-08 launch, whose Agent call had no `run_in_background` argument |
+| `requestShape`, `requestNonInteractive` | `"background"` and `true` on all 42 files, including the 38dc-08 launch, whose Agent call had no `run_in_background` argument (2.1.325, Windows). Not so at 2.1.335 on macOS, Claude Desktop: see the `"foreground"` row below |
 | `agentType`, `isBuiltIn`, `launchedWithDefaults`, `pickedEffortModel` | Agent type and model choice (`general-purpose`, `true`, `true`, `claude-opus-5-5` on every file here) |
 | `finished` | Added as `true` when the delegate's run ends; removed when it is revived (the file is rewritten and its key order changes). Not a liveness test: M6-Polish's file said `"finished": true` while TaskStop listed it among the running background agents (18:39Z) |
+| `stoppedByUser`, `sweptByStop` | Both `true` on a background delegate a session stop ended (2.1.335, item #37). Absent on a foreground child the same stop ended (its file was last written at launch), so their absence does not show that a delegate was not stopped. Neither says who issued the stop |
+| `requestShape` `"foreground"` | Seen at 2.1.335 (macOS, Claude Desktop) on all three level-2 delegates level-1 delegates launched (item #38); the main session's launches stayed `"background"` |
 | `revivedAt` | Epoch milliseconds, seen on one file only: M6-Polish. It is rewritten each time the user messages that delegate directly: three values seen (18:36:06.871Z, 18:40:39.762Z, 18:49:44.394Z), each matching a "The user sent a new message while you were working" entry in its transcript (reviewer 2b10-03). Not written for delegates resumed with SendMessage (M6-A, M6-R4, 2b10-01) |
 
 Every `user`, `assistant` and `attachment` line of a delegate transcript
@@ -617,8 +624,10 @@ Agent schema was not checked. So:
 
 #### What the Agent tool returns
 
-Every launch observed (M6-Polish's nine, 38dc-08's three) returned at once,
-in this shape (verbatim, probe 2b10-01):
+Every launch observed at 2.1.325 (M6-Polish's nine, 38dc-08's three) returned
+at once, in this shape (verbatim, probe 2b10-01). At 2.1.335 on macOS, Claude
+Desktop, a level-1 delegate's launches did not: they ran in the foreground
+and returned the child's report (item #38, "Stops and interrupted calls").
 
 ```
 Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)
@@ -911,6 +920,65 @@ af14-09).
   will be notified when it completes.` (M6-Polish, 17:41:54Z). A 150 s
   foreground wait was not moved (2b10-02).
 
+#### Stops and interrupted calls (#37, #38)
+
+Version 1.0, 2026-12-08. **Observed** with Claude Code 2.1.335 (the
+`version` field of the transcripts), macOS, Claude Desktop (`"entrypoint":
+"claude-desktop"`), local environment, session
+64a39e81-cc5b-4a6b-a030-ea2c80787141 (project directory
+`-Users-new-jose-repos-viewsesh`), by mission 7141-23-delegate-gaps from the
+transcripts and `meta.json` files below. Read-only: no stop was issued to
+test it. Not observed on Windows, Linux, the CLI, Claude Code web or Cursor.
+
+**Timeline** (UTC, 2026-12-08; `subagents/` paths under the session folder):
+
+| Time | Where | Record |
+|------|-------|--------|
+| 21:02:07 | main session (line 8804) | AskUserQuestion call: a form for the commander |
+| 21:05:00.313 | mission 7141-21 (`agent-a4aeefd066c4da2cc.jsonl` line 605), level 1, background | Agent call `a2cc-1-review192: independent review of aitools PR 192`, input `"run_in_background": "true"` |
+| 21:05:00.557 | reviewer (`agent-a4032f51fe7c1913b.jsonl` line 1), level 2 | its prompt arrives; `meta.json`: `"spawnDepth":2,"requestShape":"foreground"`, `"parentAgentId":"a4aeefd066c4da2cc"` |
+| 21:05:33 to 21:06:29.007 | reviewer, lines 102-131 | review work: fetch, worktree, `gh pr diff`, reads, a scratch script written |
+| 21:06:25.880 | main session (line 8899) | the commander's answer to the form arrives; the main session starts a model request at 21:06:26.104 (line 8912) |
+| 21:06:29.306 | main session (line 8922) | task notification for mission 7141-21: `<status>killed</status>`, "was stopped by the user or by the app connected to this session. It is no longer running and no result will follow. The stop came before this turn began." |
+| 21:06:29.310 | main session (line 8923) | `[Request interrupted by user]` |
+| 21:06:29.320 | reviewer, line 136 | `[Request interrupted by user]` |
+| 21:06:29.324 | mission 7141-21, line 606 | the Agent call's result, `is_error: true`: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", `toolUseResult` "User rejected tool use" |
+| 21:06:29.325 | mission 7141-21, line 607 | `[Request interrupted by user for tool use]`; its `meta.json` gains `"stoppedByUser":true,"sweptByStop":true`. The reviewer's `meta.json` gains nothing, and no task notification names the reviewer in any transcript |
+
+**What it shows.**
+
+- One stop ended the main session's turn, the background mission and the
+  mission's running child within 20 ms. The mission's Agent call had run
+  for 89 seconds, with the child working, before its result arrived. No
+  permission prompt was raised for it: the child had started.
+- The stop markers differ by launch shape: the background mission got the
+  `killed` notification and the `meta.json` flags; its foreground child got
+  neither, only the interrupt at its transcript's tail and its parent's
+  "rejected" Agent result (finding B1 of reviewer f4fc-2-review193).
+- The interrupted call's text is the text of a declined call, and
+  `toolUseResult` says "User rejected tool use". The session commander read
+  it as the commander declining the review; the commander had never been
+  asked. Only the surrounding records tell the two apart (the
+  `/delegate` skill, "When a mission stops short or its outcome is unclear").
+- Who issued the stop is not recorded: the notification says "by the user or
+  by the app connected to this session". The commander had answered the
+  form 3.4 seconds earlier.
+- A level-1 delegate's launch ran in the foreground (#38). The second case:
+  mission 7141-23-delegate-gaps (level 1, whose Agent tool lists no
+  `run_in_background` parameter) passed `run_in_background` anyway; its
+  reviewer's `meta.json` says `"requestShape":"foreground"` and the Agent
+  call returned the reviewer's full report after 1,495,797 ms; its second
+  reviewer (f4fc-2-review193) ran the same way. Both level-1 missions' own
+  `meta.json` say `"requestShape":"background"`. This differs from the
+  2.1.325 record (Windows; "What the Agent tool returns", `meta.json`
+  fields) and the 2.1.307 record (macOS; "Sub-agent Nesting Depth"): the
+  version or the entrypoint may explain it; which is unknown.
+
+Not established: whether a background delegate's call that needs approval
+shows a prompt in Claude Desktop, or is refused; whether a stop pressed
+in the Desktop app always sweeps background delegates (the CLI's Esc was not
+compared).
+
 #### Guidance for orchestrators
 
 1. Start every Agent `description` with the mission name; keep it unique.
@@ -929,6 +997,11 @@ af14-09).
    refused, as a message.
 7. Give a delegate the main session id (`CLAUDE_CODE_SESSION_ID`) and the
    project directory, so it can find its own and its siblings' transcripts.
+8. A "rejected" or "doesn't want to proceed" result is not evidence that the
+   commander declined anything: check the stop records above (#37) before
+   you report a cause.
+9. A level-1 delegate waits for each delegate it launches (#38): it should
+   launch a child last, or hand the waiting to the main session.
 
 ### Auto Mode and Allow Rules for PR Merges (#33)
 
