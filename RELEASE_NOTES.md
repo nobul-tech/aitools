@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.78.3 -- The settings sync no longer asks about a setting whose keys are only in another order (2026-12-08)
 
-Not tagged. PR from branch `fix/7141-21-settings-key-order` (mission 7141-21-aitools-run of viewsesh session 64a39e81, debugging the `aitools` run the commander ordered: "run a mission to run aitools, skip on the claude.md prompt question, check logs, debug on a loop if necessary").
+Not tagged. PR #192 from branch `fix/7141-21-settings-key-order` (mission 7141-21-aitools-run of viewsesh session 64a39e81, debugging the `aitools` run the commander ordered: "run a mission to run aitools, skip on the claude.md prompt question, check logs, debug on a loop if necessary").
 
 ### Bug fixes
 
@@ -26,9 +26,29 @@ Not tagged. PR from branch `fix/7141-21-settings-key-order` (mission 7141-21-ait
 
 ---
 
+## v0.78.2 -- The prompt-turn checklist re-reads every file in context and answers questions about one from context (2026-12-08)
+
+Not tagged. PR #191 (merge commit eda7f13c) from branch `docs/7141-21-prompt-turn-context` (mission 7141-21-aitools-run of viewsesh session 64a39e81). The commander's own edits to items 1 and 1.2 of `shared/rules/prompt-turn.md`, left uncommitted in the main checkout by v0.78.1; commander, 2026-12-08: "those edits are mine. commit them in a new pr." A PR, not a direct push to main: the push to main for v0.78.1 was refused by a permission check.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/rules/prompt-turn.md` v1.2: item 1 re-reads "every file in context" as well as the whole conversation; item 1.2 adds "If asked a question about a file in context, answer from context, not a tool call." `reference/prompt-turn-checklist.md` v1.22 mirrors both in item 1 (its scope: "A change to an item goes to this file and to the rule") |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 2 | v0.78.1 below said "Direct commit to main"; it shipped as PR #190 (merge commit 90843e27) because the push to main was refused by a permission check. Corrected |
+
+**Verified on:** documentation only; no script changed. The fenced block is still plain ASCII with no double quotes or backslashes (checked by script). Takes effect in a session once `aitools` deploys the rule to `~/.claude/rules/` and `~/.cursor/rules/`.
+
+---
+
 ## v0.78.1 -- The prompt-turn checklist runs at every turn, and as the last step before ending one (2026-12-08)
 
-Not tagged. Direct commit to main under the commander's order of 2026-11-15 for `shared/rules` ("do it yourself for any and all shared/rules and shared/skills, dont use worktrees, edit in place, when done, commit and push to main branch"), made from a worktree because the main checkout holds uncommitted edits to the same rule (items 1 and 1.2), which stay uncommitted. Commander, 2026-12-08 (viewsesh session 64a39e81): "i want to change the rule so that it is written to be applied more broadly, not just at user prompt turns, but at every turn where an agent is about to end its turn, its last agentic turn should always be to run through that checklist".
+Not tagged. PR #190 (merge commit 90843e27), meant as a direct commit to main under the commander's order of 2026-11-15 for `shared/rules` ("do it yourself for any and all shared/rules and shared/skills, dont use worktrees, edit in place, when done, commit and push to main branch"); the push to main was refused by a permission check. Made from a worktree because the main checkout holds uncommitted edits to the same rule (items 1 and 1.2), which were not part of it (they ship in v0.78.2). Commander, 2026-12-08 (viewsesh session 64a39e81): "i want to change the rule so that it is written to be applied more broadly, not just at user prompt turns, but at every turn where an agent is about to end its turn, its last agentic turn should always be to run through that checklist".
 
 ### Improvements
 

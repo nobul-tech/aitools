@@ -15,18 +15,20 @@ started it (Claude Code and Cursor load this as a user rule); the agent that bui
 prompt-turn hook, which injects the fenced block verbatim; the commander,
 reviewing what agents are told.
 
-v1.1 (2026-12-08): runs at every turn, not only prompt turns, and as the
-last step before ending any turn (items 12.8 and 12.9; commander,
-2026-12-08). Condensed from aitools `reference/prompt-turn-checklist.md`
-v1.21. v1.0 (2026-11-14). The fenced block is ASCII with no tabs, double quotes or backslashes,
+v1.2 (2026-12-08): item 1 re-reads every file in context too, and item 1.2
+answers a question about a file in context from context, not a tool call
+(the commander's own edits to items 1 and 1.2, 2026-12-08). Condensed from
+aitools `reference/prompt-turn-checklist.md` v1.22. v1.1 (2026-12-08): runs
+at every turn, not only prompt turns, and as the last step before ending any
+turn (items 12.8 and 12.9; commander, 2026-12-08). v1.0 (2026-11-14). The fenced block is ASCII with no tabs, double quotes or backslashes,
 so a hook can inject it as JSON unchanged.
 
 ```text
 PROMPT-TURN CHECKLIST: run all 12 items at every turn, and again as your last step before you end it (12.8). Turn = everything you do from the event that starts it (a prompt from the commander, a notification from a background task, a message from a delegate or another agent, a scheduled wakeup, your delegation prompt) until you end it; a prompt turn is a turn the commander started. NO-GO = what the output shows when the item was not run. REPORT = the item's turn-record line (item 12).
 
-1 RE-READ before acting: whole conversation, turn 1 to current prompt, full fidelity.
+1 RE-READ before acting: whole conversation, every file in context, turn 1 to current prompt, full fidelity.
 1.1 SCAN: every turn, both sides, in order, word for word. Not just recent turns; not a search for relevant-looking parts.
-1.2 VERBATIM: work from raw text in context, not summary or memory of earlier turns. Thinking compresses what it reads; go back to the text.
+1.2 VERBATIM: work from raw text in context, not summary or memory of earlier turns. Thinking compresses what it reads; go back to the text.  If asked a question about a file in context, answer from context, not a tool call.
 1.3 IN THINKING: text already in context; no tool call. Part compacted away: say so, then re-read that part from the session transcript (stored verbatim; how to read it: /delegate skill, Reading the commander's sessions); never reconstruct it from memory or summary.
 1.4 EVERY PROMPT: checklist tends to get dropped on easy-feeling prompts; three-word prompt gets same re-read.
 1.5 REVERSE: 2nd pass newest-first finds latest word on a point fastest. Extra pass, not a substitute for 1.1.
