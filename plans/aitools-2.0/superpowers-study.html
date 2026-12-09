@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>superpowers vs aitools</title>
+<meta name="claude:search" content="A research report comparing the open-source agent skills project superpowers with the aitools harness toolkit, written to seed the aitools 2.0 guiding principles. Readers scan an executive summary, a profile of superpowers, a scorecard, answers to fourteen questions, findings and a phased roadmap. Laid out like a newspaper analysis page with a red accent, serif headlines and ruled tables; also a competitive analysis or benchmarking study.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap">
+<style>
+/* VOICE work: a decision document for one reader, the maintainer, built like a newspaper analysis page
+   IDEA the weekly leader page: finding as headline, figures beside it, ruled panels, one red accent
+   PICTURE where each repository's bytes go, and what each puts in front of an agent before the first word
+   COLOUR white ground, ink #121212, red #e3120b for the finding, slate #2e6f8e for aitools, pale panels #e3ecf0; night #10191e
+   TYPE Source Serif 4 600 for headlines, Inter for text and tables
+   LAYOUT laptop: headline and figures left, picture right, section links below; phone: headline, picture, figures, then sections */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e9eef1);--mut:light-dark(#4a5560,#a9b6bf);--red:light-dark(#e3120b,#ff5a4f);--sl:light-dark(#2e6f8e,#7ec3e3);--pan:light-dark(#e3ecf0,#1a2830);--rule:light-dark(#cfd8dd,#2c3d47);--sp:light-dark(#b5450a,#ffa36b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;letter-spacing:-.01em;margin:0}
+h1{font-size:clamp(32px,4.6vw,50px);text-wrap:balance}
+h2{font-size:clamp(25px,3vw,34px);margin-bottom:14px;text-wrap:balance}
+h3{font-size:20px;margin:26px 0 8px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:var(--sl)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(5vw,16px)}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:4px 10px;margin-bottom:16px}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;padding:32px 0 26px;border-bottom:3px solid var(--ink)}
+.lede{font-size:18px;color:var(--ink);margin-top:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;margin-top:20px;border-top:1px solid var(--rule)}
+.fig1{padding:10px 12px 10px 0;border-bottom:1px solid var(--rule)}
+.fig1 b{display:block;font-family:"Source Serif 4",Georgia,serif;font-size:clamp(24px,3vw,31px);line-height:1.1;white-space:nowrap}
+.fig1 span{font-size:13px;color:var(--mut)}
+.pic{background:var(--pan);padding:20px 20px 14px}
+.pic h3{margin:0 0 4px;font-size:18px}
+.pic p{font-size:13px;color:var(--mut);margin:0 0 12px}
+.bar{display:flex;height:30px;margin:6px 0 2px;background:var(--bg)}
+.bar i{display:block;height:100%}
+.lab{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.lab b{white-space:nowrap}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:10px 0 18px;color:var(--mut)}
+.key i{display:inline-block;width:11px;height:11px;margin-right:5px;vertical-align:-1px}
+.c-prod{background:var(--sl)}.c-proc{background:color-mix(in srgb,var(--sl) 45%,var(--bg))}.c-state{background:var(--red)}
+.ctx{display:grid;grid-template-columns:7.5em minmax(0,1fr) max-content;gap:6px 10px;align-items:center;font-size:13px}
+.ctx div.t{height:16px;background:var(--sl)}
+.ctx div.t.sp{background:var(--sp)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+nav .wrap{display:flex;gap:4px 18px;overflow-x:auto;white-space:nowrap;padding-block:10px;font-size:14px}
+nav a{color:var(--ink);text-decoration:none;flex:none}
+nav a:hover,nav a:focus-visible{color:var(--red);text-decoration:underline}
+section{padding:36px 0 20px;border-bottom:1px solid var(--rule)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.panel{background:var(--pan);padding:16px 18px;margin:12px 0}
+.panel h3{margin-top:0}
+ul,ol{padding-left:20px;margin:0 0 12px;max-width:76ch}
+li{margin:4px 0}
+.def{border-left:4px solid var(--red);padding:4px 0 4px 18px;margin:8px 0 16px}
+.def ol{margin-top:8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0 14px}
+th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.r{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;white-space:nowrap}
+.r4{background:var(--sl);color:light-dark(#fff,#10191e)}.r3{background:color-mix(in srgb,var(--sl) 35%,var(--bg))}.r2{background:color-mix(in srgb,var(--red) 22%,var(--bg))}.r1{background:var(--red);color:light-dark(#fff,#10191e)}
+.q{border-top:1px solid var(--rule);padding:14px 0 6px}
+.q h3{margin-top:0;font-size:19px}
+.q .who{font-size:13px;color:var(--mut);margin-bottom:6px}
+details{border-top:1px solid var(--rule);padding:10px 0}
+summary{cursor:pointer;font-weight:600}
+.small{font-size:13px;color:var(--mut)}
+.phase{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.phase .panel{margin:0}
+.phase h3{font-size:18px}
+code{font-size:.9em;overflow-wrap:anywhere}
+footer{padding:28px 0 40px;font-size:13px;color:var(--mut)}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}.phase{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 6px 6px 0}.phase{grid-template-columns:minmax(0,1fr)}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-size:12px}.stack td:empty{display:none}.ctx{grid-template-columns:6em minmax(0,1fr) max-content}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:flex-basis .6s ease}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="wrap">
+  <div class="hero">
+    <div>
+      <span class="tab">aitools 2.0 study</span>
+      <h1>superpowers ships a small, tested product; aitools 2.0 can too</h1>
+      <p class="lede">superpowers keeps a product-only repository, loads about 1.6k tokens per session, and tests whether its skills change agent behaviour. aitools leads on cross-platform engineering, accountability and tool lifecycle. The 2.0 rewrite keeps those strengths and adopts superpowers' product discipline. The principles that follow are in <code>plans/aitools-2.0/guiding-principles.md</code>.</p>
+      <div class="figs">
+        <div class="fig1"><b>94.5%</b><span>of aitools' tracked bytes are session state</span></div>
+        <div class="fig1"><b>24×</b><span>aitools' instructions at session start, in its own repo</span></div>
+        <div class="fig1"><b>15</b><span>harness products superpowers reaches from one skills tree</span></div>
+        <div class="fig1"><b>645</b><span>claims checked: 543 confirmed, 102 corrected</span></div>
+      </div>
+    </div>
+    <div class="pic" aria-label="Chart: share of tracked bytes by kind, and instruction bytes at session start">
+      <h3>Where each repository's bytes go</h3>
+      <p>Share of tracked bytes, measured with git ls-files on 2026-12-08.</p>
+      <div class="lab"><b>superpowers</b><span>1.6 MB in 236 files</span></div>
+      <div class="bar" role="img" aria-label="superpowers: product 79.4 percent, process 20.6 percent, state 0 percent"><i class="c-prod" style="flex-basis:79.4%"></i><i class="c-proc" style="flex-basis:20.6%"></i></div>
+      <div class="lab" style="margin-top:12px"><b>aitools</b><span>193 MB in 3,439 files</span></div>
+      <div class="bar" role="img" aria-label="aitools: product 4.2 percent, process 1.2 percent, state 94.5 percent"><i class="c-prod" style="flex-basis:4.2%"></i><i class="c-proc" style="flex-basis:1.3%"></i><i class="c-state" style="flex-basis:94.5%"></i></div>
+      <div class="key"><span><i class="c-prod"></i>product</span><span><i class="c-proc"></i>plans, specs, RFCs</span><span><i class="c-state"></i>session state and generated output</span></div>
+      <h3>Instructions an agent reads before the first prompt</h3>
+      <p>Bytes on Claude Code, transcript-verified (mission 592a-40).</p>
+      <div class="ctx" role="img" aria-label="superpowers 6,308 bytes; aitools outside its repo 54,236 bytes; aitools in its own repo 152,471 bytes">
+        <span>superpowers</span><div class="t sp" style="width:4.1%"></div><b>6.3 KB</b>
+        <span>aitools, any repo</span><div class="t" style="width:35.6%"></div><b>54 KB</b>
+        <span>aitools, own repo</span><div class="t" style="width:100%"></div><b>152 KB</b>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav aria-label="Sections"><div class="wrap">
+  <a href="#summary">Summary</a><a href="#definition">aitools 2.0</a><a href="#superpowers">This is superpowers</a><a href="#compare">Comparison</a><a href="#answers">Your questions</a><a href="#findings">Other findings</a><a href="#recs">Recommendations</a><a href="#process">Formal process</a><a href="#more">More questions</a><a href="#method">Method</a><a href="#decisions">Decisions and RFIs</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="summary">
+  <h2>Executive summary</h2>
+  <div class="two">
+    <div>
+      <p><b>superpowers</b> (obra/superpowers, MIT, 335k stars, v7.0.2) is a software-development method for coding agents, delivered as 15 composable skills and one session-start bootstrap, built by Jesse Vincent and Prime Radiant. It reaches 15 harness products from one skills tree through thin adapters, and changes its skills on measured evidence from a separate eval lab.</p>
+      <p><b>aitools</b> is a broader system: context management across six boundaries, tool lifecycle management, and provisioning across macOS, Windows and Linux. It runs three-OS CI, keeps decision provenance, and has delegation accountability (verbatim objectives, after action reviews) that superpowers lacks.</p>
+      <p>The profiles are mirror images. superpowers is strong where the agent meets the product: size, delivery, behaviour testing, release discipline. aitools is strong where the machine and the record meet: OS support, automation, provenance, tool lifecycle.</p>
+    </div>
+    <div class="panel">
+      <h3>What to carry into 2.0</h3>
+      <ol>
+        <li>Keep the product repository product-only; move session state to a private tracked store.</li>
+        <li>Shrink the always-loaded layer to a kernel; size every skill to the compaction limit.</li>
+        <li>Test behaviour-shaping text with evals, run in a sandbox, evidence attached to each change.</li>
+        <li>Release from tagged refs through a pipeline; install from releases by default.</li>
+        <li>Write each artifact once in harness-neutral language, with thin per-harness adapters.</li>
+        <li>Build the delegation mechanics as tested scripts; keep aitools' objectives, AARs and verification.</li>
+        <li>Write for other users: role words, a neutral template, a newcomer path that works on day one.</li>
+        <li>Threat-model the path from repository text to agent action; hooks run installed code.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="definition">
+  <h2>aitools 2.0 is three things</h2>
+  <div class="def">
+    <p>aitools 2.0 is three things for a user and every agent harness they work with (Claude Code, Cursor, and new harnesses as they arrive):</p>
+    <ol>
+      <li><b>A context management system.</b> A collection of artifacts (rules, skills, hooks, references, registries) that gives each agent the right context at the right time, across every boundary context crosses: within a session; across compaction; from agent to agent, as work is delegated down to sub-agents; across sessions; across repos; and holistically for the user, on every machine and environment they work in.</li>
+      <li><b>A tool lifecycle management system.</b> It evaluates, installs, configures, updates and retires the AI tools agents depend on, with the same governance on every supported OS.</li>
+      <li><b>A provisioning and sync automation system.</b> It delivers the artifacts and the tools to every machine, OS and environment the user works in, and keeps them aligned automatically.</li>
+    </ol>
+    <p>aitools 2.0 serves individual users, is built for other users to adopt, and is self-contained. Team-wide context management is the aitools 3.0 horizon.</p>
+  </div>
+  <p class="small">The commander's definition of 2026-12-09, in the session commander's wording v1.2. The 86 guiding principles are grouped under these pillars and the six boundaries.</p>
+</section>
+
+<section id="superpowers">
+  <h2>This is superpowers</h2>
+  <div class="two">
+    <div>
+      <h3>What it is and who builds it</h3>
+      <ul>
+        <li>"An agentic skills framework &amp; software development methodology that works": skills plus a bootstrap that makes the agent use them.</li>
+        <li>Built by Jesse Vincent and Prime Radiant, which offers commercial support. Two maintainers write about 92% of commits and do every merge.</li>
+        <li>MIT licence, zero runtime dependencies by policy, created 2025-10-09, 39 tags (v3.1.0 to v7.0.2), 687 commits on main and 1,213 on dev.</li>
+        <li>335k stars, 30k forks, 1,143 issues, 1,411 PRs; 94% of outside PRs are closed unmerged. Listed in Anthropic's official marketplace, pinned to the v7.0.2 commit.</li>
+        <li>Its README states four principles: test-driven development, systematic over ad hoc, complexity reduction, evidence over claims.</li>
+      </ul>
+      <h3>How a session runs</h3>
+      <ol>
+        <li><b>Bootstrap:</b> a SessionStart hook injects the 3.2 KB <code>using-superpowers</code> skill; the agent invokes a skill whenever one applies.</li>
+        <li><b>Brainstorming:</b> asks why, plays the request back, offers approaches with a recommendation, and gates building on an approved design.</li>
+        <li><b>Worktree:</b> an isolated branch for the work.</li>
+        <li><b>Writing plans:</b> a plan that records the decisions an implementer needs; the human reviews it.</li>
+        <li><b>Execution:</b> subagent-driven development (a fresh implementer per task, a review after each) or inline execution with one final review.</li>
+        <li><b>Test-driven development and systematic debugging</b> throughout.</li>
+        <li><b>Code review:</b> a fresh reviewer with a prepared diff package; graded findings.</li>
+        <li><b>Finishing the branch:</b> tests verified, then merge, PR, keep or discard.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Architecture</h3>
+      <ul>
+        <li>One flat <code>skills/</code> tree, one self-contained folder per skill (SKILL.md plus references, prompts, scripts); tests live outside skills.</li>
+        <li>Two behaviour artifacts only: skills and one hook. 11 adapter locations (13 manifests, 4 code entry points) point every harness at the same tree.</li>
+        <li>Skill prose uses harness-neutral action language; seven per-harness reference files map actions to tools.</li>
+        <li>A script keeps one version across 12 manifest fields. Releases go dev → squash PR to main → tag → release → marketplace in under three minutes.</li>
+        <li>Skills are sized to Claude Code's compaction limit; situational steps are read from disk at the step that needs them.</li>
+      </ul>
+      <h3>Delegation (subagent-driven development)</h3>
+      <ul>
+        <li>A script extracts each task into a brief file; the implementer returns under 15 lines and writes its full report to a file.</li>
+        <li>A fresh reviewer gets a diff package, treats the report as claims, and returns spec and quality verdicts.</li>
+        <li>The fix loop is capped at five rounds, escalating to a stronger model; open findings become recorded rulings.</li>
+        <li>A per-plan ledger lets a controller resume after compaction. Every dispatch names its model. Workers are leaves.</li>
+      </ul>
+      <h3>Quality model</h3>
+      <ul>
+        <li>"Skills are not prose — they are code that shapes agent behavior." Skill changes carry before-and-after eval evidence.</li>
+        <li>The eval lab (prime-radiant-inc/superpowers-evals) drives real agent CLIs and grades them; results appear in release notes ("8 of 8 runs").</li>
+        <li>Practice follows policy for the consequential changes; at most 5 of the 12 latest skill PRs carried an eval session, and one 352-run gate was discredited.</li>
+      </ul>
+    </div>
+  </div>
+  <details>
+    <summary>Release history: seven majors in fourteen months</summary>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Date</th><th>Version</th><th>What changed</th></tr></thead>
+      <tbody>
+        <tr><td>2025-10-09</td><td>v1.0.0</td><td>First release as a Claude Code plugin.</td></tr>
+        <tr><td>2025-10-11</td><td>v2.0.0</td><td>Skills moved to a separate community repo, cloned at session start.</td></tr>
+        <tr><td>2025-10-16</td><td>v3.0.1</td><td>Skills moved back into the plugin when Claude Code shipped first-party skills.</td></tr>
+        <tr><td>2025-12-17</td><td>v4.0.0</td><td>Two-stage review in subagent-driven development; skill test infrastructure.</td></tr>
+        <tr><td>2026-03-09</td><td>v5.0.0</td><td>Dated specs and plans; Agent Skills layout; zero-dependency server (v5.0.2).</td></tr>
+        <tr><td>2026-06-16</td><td>v6.0.0</td><td>Task review rewritten: briefs and diffs as files, a required model per dispatch.</td></tr>
+        <tr><td>2026-07-23</td><td>v6.2.0</td><td>Plan-scoped ledger; five-round fix loop with a circuit breaker.</td></tr>
+        <tr><td>2026-09-18</td><td>v6.4.1</td><td>diagnosing-superpowers; inline execution rebuilt; OpenCode 2, Muse, Qwen.</td></tr>
+        <tr><td>2026-10-09</td><td>v7.0.0</td><td>Brainstorming rebuilt; Antigravity plugin.</td></tr>
+        <tr><td>2026-11-03</td><td>v7.0.2</td><td>Brainstorming tuned with blind-graded results; bootstrap fixes on six harnesses.</td></tr>
+      </tbody>
+    </table></div>
+  </details>
+  <details>
+    <summary>Harness support tiers</summary>
+    <p>15 harness products through 16 install routes, in three tiers (mission 592a-40):</p>
+    <ul>
+      <li><b>Bootstrap injected at session start (9):</b> Claude Code, Cursor, Copilot CLI, Gemini CLI, OpenCode, Pi, Kimi, Muse, Hermes (Hermes on the first turn only).</li>
+      <li><b>Bootstrap through skill discovery (3):</b> Codex, Devin, Antigravity.</li>
+      <li><b>README routes that reuse the Claude Code plugin (3):</b> Factory Droid, Grok Build, Qwen Code.</li>
+    </ul>
+    <p>Its own evals show the same skills pass at different rates by harness and model: Claude/Opus 84%, Codex/GPT-5.5 78%, Pi/GLM 76%, Kimi 74%, OpenCode/GPT-5.5 71%.</p>
+  </details>
+  <details>
+    <summary>Code review: weaknesses found</summary>
+    <ul>
+      <li>No CI on the main repository, ever; deterministic tests and the skill-size test run by hand.</li>
+      <li>Live behaviour tests run Claude with <code>--dangerously-skip-permissions</code> or <code>bypassPermissions</code> in 13 invocations; the eval lab's per-run home "is not a sandbox".</li>
+      <li>The obra marketplace entries track the moving default branch; the official marketplace pins a commit.</li>
+      <li>The visual companion loads a logo from primeradiant.com with the installed version, on by default, documented and opt-out.</li>
+      <li>Decisions drift across specs, release notes and PR bodies; at least four reversals appear only in release notes.</li>
+      <li>4,258 lines of executable code; the code review rated every finding below critical.</li>
+    </ul>
+  </details>
+</section>
+
+<section id="compare">
+  <h2>How it compares to aitools</h2>
+  <p>48 judgments across the 16 study dimensions, unweighted (mission 592a-40). superpowers: 19 strong, 14 adequate, 9 weak, 6 absent. aitools: 13 strong, 4 adequate, 25 weak, 6 absent. The counts depend on how rows are split; read them row by row.</p>
+  <p class="small">Scale: <span class="r r4">strong</span> evidenced and verified · <span class="r r3">adequate</span> works, with gaps · <span class="r r2">weak</span> partial or undermined · <span class="r r1">absent</span> no practice found</p>
+  <div class="scroll"><table class="stack" id="score">
+    <thead><tr><th>Dimension</th><th>superpowers</th><th>aitools</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
+<section id="answers">
+  <h2>Answers to your questions</h2>
+  <div class="q"><h3>Pull down the code, analyze it, review it, see what we can learn from it</h3>
+    <p>Done. obra/superpowers v7.0.2 (full history) and eight sibling repos are in <code>~/repos/superpowers</code> and <code>~/repos/superpowers-ecosystem/</code>. Sixteen dimension studies each had an independent verifier; 645 claims came back 543 confirmed and 102 corrected. The code review found 4,258 lines of executable code; its most serious findings rate below critical. Twelve gap missions and a consolidation phase followed. The lessons are the 86 principles.</p></div>
+  <div class="q"><h3>How do they keep harness artifacts organized?</h3>
+    <p>A product-only repository: one flat <code>skills/</code> tree, each skill a self-contained folder of run-time material, one hook, thin per-harness manifests at the root, tests in <code>tests/</code>, dated design specs in <code>docs/superpowers/specs/</code>, executed plans deleted, the eval lab and experiments in separate repositories. aitools organizes by scope (shared, project, personal) and artifact kind, which is sound and enforced; its debt is that 94.5% of tracked bytes are session state, with 299 byte-identical copies and four versions of RFC 0004.</p></div>
+  <div class="q"><h3>What is their CI/CD pipeline?</h3>
+    <p>The main repository runs its tests by hand: zero workflow files in its whole history; deterministic tests and live behaviour evals run by hand, and the eval lab's CI checks only its own code. Delivery is disciplined: work lands on <code>dev</code>, a squash release PR goes to <code>main</code>, then tag, GitHub release and marketplace bump within three minutes. aitools is the mirror image: a 198-step, three-OS workflow (median 26 minutes) that tests code thoroughly and leaves behaviour untested, with tags cut by hand (last tag v0.74.0, 37 versions untagged since).</p></div>
+  <div class="q"><h3>How do they handle version control?</h3>
+    <p>git is their release mechanism: <code>dev</code> integrates, <code>main</code> takes only release squashes, one script keeps the version in 12 manifest fields, and users install released <code>main</code> through marketplaces. aitools uses git as a work log on one trunk: 45% of changes since October went straight to main (58 of those 119 through the sanctioned Channel exception), and every machine deploys main's tip from a working tree.</p></div>
+  <div class="q"><h3>Do they support all environments and harnesses with the same artifacts?</h3>
+    <p>Mostly, for harnesses: one skills tree in harness-neutral action language reaches 15 harness products, in three support tiers. Behaviour still differs by harness and model (84% to 71% pass rates). Neither project has a tested cloud-environment install. aitools ships the same files to Claude Code and Cursor, written for Claude Code; Cursor's docs now live at docs.grok.com (Grok Build), and its editor loads <code>~/.claude/skills</code> and runs Claude Code hooks by default.</p></div>
+  <div class="q"><h3>How are their artifacts deployed for the various environments, harnesses and models?</h3>
+    <p>superpowers packages: each harness's own installer or marketplace caches, updates and removes it, and it leaves user configuration to the harness. aitools installs itself: every run pulls main, rebuilds the MDM scripts and copies content into <code>~/.aitools</code>, then into <code>~/.claude</code> and <code>~/.cursor</code>. For models, superpowers names capability tiers per dispatch; aitools has speed tiers and two hard-coded model tables. A Claude Code plugin carries skills, agents, commands, hooks and MCP servers; rules and CLAUDE.md stay outside plugins (a Cursor plugin carries rules).</p></div>
+  <div class="q"><h3>Do they have use-case-specific artifacts, or are they written generically?</h3>
+    <p>superpowers is specific to software development and generic within it. A written admission test ("useful to someone working on a completely different kind of project?") keeps project, team and personal content in opt-in plugins, and skills name the human by role ("your human partner"). aitools has sound tiers, while one person's identity, repo-specific rules and Claude Code vocabulary reach the tier every user receives.</p></div>
+  <div class="q"><h3>How do they catalog and maintain their harness ops knowledge?</h3>
+    <p>superpowers keeps little and delivers it: harness notes inside the core skill, a porting guide, dated specs, release notes as the log, harness facts as tests that cite their issue, and deletion as retirement. aitools records with stronger provenance (registries, dated tool-ops facts, incidents) and curates less: 167 incidents are active, the intelligence stores are empty, and the staleness detector fired 0 times in 93 runs.</p></div>
+  <div class="q"><h3>How does it compare to ours?</h3>
+    <p>See the comparison above. superpowers is stronger at the product the agent meets: measured behaviour, release discipline, portability across harnesses, artifact size, a product-only repository, positioning. aitools is stronger at engineering rigour and accountability: three-OS CI, fail-loud scripts, decision provenance, AARs, harness-limit records, machine and tool lifecycle, migrations.</p></div>
+  <div class="q"><h3>What else am I missing?</h3>
+    <ol>
+      <li>aitools tests none of its rules and skills for their effect on agent behaviour, while 46% of recent PRs change them.</li>
+      <li>Claude Code's compaction cuts /delegate after about 20,000 characters; it was cut in all three recorded compactions, losing its shipping limits.</li>
+      <li>Hooks run project-local code at session start and end (issue #196).</li>
+      <li>"Product for others first" needs a working day one: a fresh Mac install fails today (issue #200), and newcomers receive one person's setup.</li>
+      <li>The public repository carries personal data, including third parties' (issue #202).</li>
+      <li>Delegates are 81% of measured cost and 448 of 449 ran on the session model; the user reads a median of 671 to 1,081 words per reply.</li>
+      <li>14 of 41 aitools components now have a native platform equivalent.</li>
+      <li>aitools' own 2026-03 design principles were lost in a rewrite; the ledger in the principles brings them back.</li>
+    </ol></div>
+  <div class="q"><h3>The deliverables</h3>
+    <p>This page (executive summary, the superpowers profile, the comparison, findings, recommendations and answers), the principles file, and the evidence digests. The page is laid out for phones, checked at 375 px and in dark mode, and reviewed for completeness, legibility and formatting before publishing.</p></div>
+  <div class="q"><h3>Is there a formal documented process we can follow?</h3>
+    <p>Yes, in parts; no single standard covers both halves. See <a href="#process">Formal process</a>: a 12-step "Comparative Harness Review" composed from benchmarking (Camp), software evaluation (ISO/IEC 25040 and 25010, DESMET), reviews (ISO/IEC 20246, IEEE 1028), ATAM, OpenSSF Scorecard and CHAOSS, and Technology Radar dispositions.</p></div>
+</section>
+
+<section id="findings">
+  <h2>Other findings</h2>
+  <div class="two">
+    <div>
+      <h3>Platform facts, read from the vendors' docs</h3>
+      <ul>
+        <li>Claude Code re-attaches each invoked skill after compaction, keeping the first 5,000 tokens, within 25,000 tokens in total; transcripts show an exact 20,000-character cut.</li>
+        <li>Claude Code reads AGENTS.md from 2.1.277, when AGENTS.md is the tree's only instruction file; an <code>@AGENTS.md</code> import covers both.</li>
+        <li>Cloud sessions receive the repository, server-managed settings and claude.ai-enabled skills; the cloud environment's setup script adds the rest.</li>
+        <li>Managed settings and a managed CLAUDE.md sit in one system directory per OS and reach machines through MDM.</li>
+      </ul>
+      <h3>Day one for a new user</h3>
+      <ul>
+        <li>superpowers: one command. aitools: a 26-step installer, about 18 tools, 19 hooks, three MCP servers and three service logins by default, eight or more prompts on a fresh Mac.</li>
+        <li>A fresh Mac ends with node off PATH and a cascade of errors (issue #200); stock Ubuntu projects 9 to 11 errors (issue #14).</li>
+      </ul>
+      <h3>Security: the instruction supply chain</h3>
+      <ul>
+        <li>Three threats rate high likelihood and impact for aitools: instruction files reach main before review; every run pulls unpinned main; transcripts leave the machine unredacted.</li>
+        <li>Hooks run the open project's <code>scripts/ait-harvest.py</code> (issue #196); the dashboard answers any web page (issue #197).</li>
+        <li>superpowers' default channel is the official marketplace, pinned by commit and reviewed by Anthropic before users get a bump.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Personal data and licensing</h3>
+      <ul>
+        <li>1,534 of 3,441 tracked files carry a personal identifier, most of them session-derived; the repo saw 138 clones by 50 cloners in 14 days (issue #202).</li>
+        <li>Two vendored Apache-2.0 skills need their licence and change notices; whole third-party document captures sit in tracked files and history (issue #201).</li>
+      </ul>
+      <h3>Running both</h3>
+      <ul>
+        <li>No skill or hook names collide. The settings sync removes a plugin a user installed (issue #198); aitools' rules reach every superpowers subagent; the guard blocks 21 superpowers recipe lines a Claude Code user meets.</li>
+      </ul>
+      <h3>Cost and the user's time</h3>
+      <ul>
+        <li>Sampled sessions: $2,232 at API list prices, 81% of it in delegates. Workflow W1 of this study processed 1.04 billion tokens (about $337).</li>
+        <li>Process text (turn record, learning, reprinted RFIs) is 29% of what the user reads.</li>
+      </ul>
+      <h3>What the platforms now provide</h3>
+      <ul>
+        <li>Of 41 aitools components: 14 have a native replacement, 19 keep their purpose on a native hook point (SubagentStart, UserPromptSubmit, prompt-based Stop hooks), 8 stay as built.</li>
+      </ul>
+      <h3>Machine state</h3>
+      <ul>
+        <li>The deployed configuration is 3 MB; the state around it is about 33 GB (worktrees, scratch, transcripts) with retention still undefined, and ten separate retirement mechanisms.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="recs">
+  <h2>Recommendations</h2>
+  <p>82 roadmap items in four phases (mission 592a-58); 49 need a decision from the commander. The leading items per phase:</p>
+  <div class="phase">
+    <div class="panel"><h3>Now, before 2.0</h3><p class="small">Filed as issues; fixed in 2.0 by the commander's order of 2026-12-09.</p><ul><li>Hooks run installed code (#196)</li><li>Dashboard opt-in and keyed (#197)</li><li>Per-plugin settings sync (#198)</li><li><code>invoke_ai</code> isolation (#199)</li><li>Newcomer install (#200)</li><li>Licence notices (#201)</li><li>Personal data (#202)</li></ul></div>
+    <div class="panel"><h3>2.0 foundation</h3><ul><li>Ratify guiding-principles.md and write the 2.0 spec</li><li>Version, branch and release-channel model</li><li>Private store for session state</li><li>Tier model and role words</li><li>Behaviour-eval lane with a sandbox</li><li>Harness support policy and tiers</li></ul></div>
+    <div class="panel"><h3>2.0 build</h3><ul><li>Phased migration with move maps and machine migration</li><li>Day-one path with a clean-runner install job</li><li>Harness-neutral language and generated adapters</li><li>Kernel split of always-loaded rules; /delegate under the compaction limit</li><li>Delegation scripts, ledger and reviewer gate</li><li>Uninstall path and one artifact catalog</li></ul></div>
+    <div class="panel"><h3>Later</h3><ul><li>MDM path after packages ship</li><li>Comparative review as a framework, rerun on a cadence</li><li>Self-diagnosis with a redacted feedback path</li><li>Session archive index</li></ul></div>
+  </div>
+</section>
+
+<section id="process">
+  <h2>Formal process: Comparative Harness Review</h2>
+  <p>No single standard covers code review and open-source comparison together. Mission 592a-15 composes established methods into twelve steps; this study ran steps 5 through 10, and the last column notes what remains.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th class="n">Step</th><th>What happens</th><th>Source discipline</th><th>This study</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td>Charter: subject, evaluation requirements, method, entry and exit criteria</td><td>Camp benchmarking; ISO/IEC 25040; DESMET</td><td>Your prompt and four answers</td></tr>
+      <tr><td class="n">2</td><td>Baseline aitools first</td><td>Camp "define the process"</td><td>Measured alongside superpowers</td></tr>
+      <tr><td class="n">3</td><td>Partners and sources, each graded</td><td>Camp stages 3–5; multivocal review</td><td>Primary sources; grading to add</td></tr>
+      <tr><td class="n">4</td><td>Evaluation model: ISO/IEC 25010 characteristics plus harness ones, weights, scale</td><td>ISO/IEC 25010; DESMET; ATAM utility tree</td><td>Unweighted scorecard (your order)</td></tr>
+      <tr><td class="n">5</td><td>Collect: static code review plus automated health signals</td><td>ISO/IEC 20246; IEEE 1028; Scorecard; CHAOSS</td><td>Code review done; signals to add</td></tr>
+      <tr><td class="n">6</td><td>Gap analysis with path:line evidence; risks and trade-offs</td><td>Camp; ATAM</td><td>Done</td></tr>
+      <tr><td class="n">7</td><td>Adversarial verification by separate verifiers</td><td>aitools adversarial review</td><td>Done: 29 verifiers</td></tr>
+      <tr><td class="n">8</td><td>Completeness critic and per-reader passes</td><td>Perspective-based reading</td><td>Done</td></tr>
+      <tr><td class="n">9</td><td>Synthesis with a disposition, owner and trade-off per item</td><td>Technology Radar</td><td>Principles and roadmap</td></tr>
+      <tr><td class="n">10</td><td>Communicate and decide: RFIs and decisions</td><td>Camp</td><td>Decisions recorded below</td></tr>
+      <tr><td class="n">11</td><td>Implement through plans</td><td>Camp</td><td>Issues #196–#202; 2.0 plans</td></tr>
+      <tr><td class="n">12</td><td>Recalibrate on a cadence</td><td>Camp; Radar, twice a year</td><td>Rerun date to set</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">The ISO and IEEE standards were read from their abstracts; the full texts are paywalled. Registering this as an aitools framework follows the framework adoption cycle: an incident first, one to three named frameworks, adoption after a second run.</p>
+</section>
+
+<section id="more">
+  <h2>More questions worth answering</h2>
+  <ul>
+    <li>What is the smallest 2.0 that delivers the definition, and which 1.x components does it delete outright?</li>
+    <li>Who are the first other users, and what works for them on day one, on which harness and OS?</li>
+    <li>Which 3–5 measures show that 2.0 is better: your minutes per mission, newcomer time to first value, eval pass rates, CI time?</li>
+    <li>Does the mission-command vocabulary ship in the core, or as an optional layer with plain terms in the core?</li>
+    <li>Which native platform features replace aitools components today, and what does 2.0 delete because of them?</li>
+    <li>Who may push instruction-bearing paths, and are releases signed or pinned?</li>
+    <li>What monthly budget funds behaviour evals and the three-OS matrix?</li>
+    <li>How do your own machines keep working during the rewrite, and what is the rollback if a phase breaks one?</li>
+    <li>What carries forward from 1.x knowledge (OL items, incidents, glossary, frameworks, tool-ops facts), and in what form?</li>
+  </ul>
+</section>
+
+<section id="method">
+  <h2>Method and evidence</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Workflow</th><th>Agents</th><th>What it produced</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr><td>592a-W1 study</td><td class="n">33</td><td>16 dimension studies, completeness critic (17 gaps, 27 contradictions)</td><td>645 claims: 543 confirmed, 102 corrected, 0 refuted</td></tr>
+      <tr><td>592a-W2 gap fill</td><td class="n">23</td><td>Platform facts, day one, threat model, personal data, licensing, coexistence, metrics, earlier principles, machine state, cost, platform overlap, sibling plugins</td><td>11 verifiers; corrections, 0 refuted</td></tr>
+      <tr><td>592a-W3a consolidation</td><td class="n">6</td><td>85 principle clusters, 82-item roadmap, fact sheet, answer map</td><td>2 verifiers; 92 items checked, 80 confirmed</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>Evidence is static: the clones are untrusted downloads and were read only. A hands-on trial in a throwaway cloud session awaits your approval.</li>
+    <li>Every claim carries a path and line, a command and its output, or a URL with a read date. The digests are in the session scratch directory; the principles cite missions by number.</li>
+    <li>Measurements date from 2026-12-08 and 2026-12-09 (aitools at commit 08a2aa03, superpowers at v7.0.2).</li>
+  </ul>
+</section>
+
+<section id="decisions">
+  <h2>Decisions recorded and open questions</h2>
+  <div class="two">
+    <div>
+      <h3>Your decisions</h3>
+      <ul>
+        <li>2026-12-08: deliverables in <code>plans/aitools-2.0/</code>, with a private artifact link.</li>
+        <li>2026-12-08: 2.0 is a product for other users first.</li>
+        <li>2026-12-08: learn from superpowers; aitools 2.0 stays self-contained.</li>
+        <li>2026-12-09: the 2.0 definition (three things, six boundaries, teams in 3.0).</li>
+        <li>2026-12-09: principles unranked; positive statements throughout.</li>
+        <li>2026-12-09: findings filed as issues #196–#202 and fixed in 2.0.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Open for your ruling</h3>
+      <p>Twenty principles carry an open decision (section 12 of the principles), among them: where session state lives, the release-channel model, model per role, capped loops, the lean delegate brief, the per-reply turn record, and plugin delivery beside the 2026-10-26 delivery paths. Each has its evidence and a suggested answer in the digests.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  Session bdf7d5c4 (Session Commander 592a), 2026-12-08 to 2026-12-09. Companion file: <code>plans/aitools-2.0/guiding-principles.md</code> v1.0. Sources: obra/superpowers v7.0.2 and nobul-tech/aitools 08a2aa03.
+</footer>
+
+<script>
+{
+  const rows = [
+    ['1 Organization: product-only repo, single source','strong','weak'],
+    ['1 Organization: skill anatomy and size','strong','weak'],
+    ['1 Organization: scope separation','adequate','strong'],
+    ['2 CI/CD: automated CI on the main repo','absent','strong'],
+    ['2 CI/CD: prose and harness-artifact checks automated','weak','weak'],
+    ['2 CI/CD: release pipeline','adequate','weak'],
+    ['3 Version control: released ref separate from integration','strong','weak'],
+    ['3 Version control: one version source','strong','weak'],
+    ['3 Version control: provenance in history','adequate','strong'],
+    ['4 Portability: same artifacts across harnesses','strong','weak'],
+    ['4 Portability: operating systems','weak','strong'],
+    ['4 Portability: environments (local, cloud)','absent','adequate'],
+    ['5 Deployment: harness content delivery','strong','weak'],
+    ['5 Deployment: machine configuration and fleet','absent','adequate'],
+    ['5 Deployment: update review and failure reporting','weak','strong'],
+    ['6 Genericity: generic core with admission test','strong','weak'],
+    ['6 Genericity: declared audience and scope per artifact','weak','strong'],
+    ['7 Knowledge: curation and delivery to the next agent','adequate','weak'],
+    ['7 Knowledge: provenance and version pinning per fact','weak','strong'],
+    ['7 Knowledge: freshness and re-verification','weak','weak'],
+    ['8 Delegation: execution mechanics and economy','strong','weak'],
+    ['8 Delegation: accountability and traceability','adequate','strong'],
+    ['8 Delegation: outcome measurement','adequate','weak'],
+    ['9 Community: identity, audience, contribution policy','strong','weak'],
+    ['9 Community: public-repo hygiene and privacy','adequate','weak'],
+    ['10 Code: quality and error discipline','adequate','adequate'],
+    ['10 Code: security of shipped components','adequate','weak'],
+    ['11 Context: session-start payload and growth','strong','weak'],
+    ['11 Context: deferral by path and by hook','weak','strong'],
+    ['11 Context: compaction resilience','strong','weak'],
+    ['12 Behaviour evals: method and lab','strong','absent'],
+    ['12 Behaviour evals: applied as a gate','adequate','absent'],
+    ['12 Behaviour evals: deterministic tests of harness code','weak','strong'],
+    ['13 Evolution: rewrite discipline','strong','weak'],
+    ['13 Evolution: decision provenance and machine migration','weak','strong'],
+    ['13 Evolution: identity stability','strong','weak'],
+    ['14 Method: stage chain from intake to finish','strong','weak'],
+    ['14 Method: per-turn discipline and instruction priority','adequate','adequate'],
+    ['14 Method: loop caps, ledger, model per role','strong','absent'],
+    ['14 Method: measuring the method','adequate','absent'],
+    ['15 Review: code-change review process','strong','weak'],
+    ['15 Review: grounding in formal disciplines','absent','strong'],
+    ['15 Review: second-person merge gate','adequate','weak'],
+    ['15 Review: documented OSS comparison process','absent','absent'],
+    ['16 Landscape: standards conformance','strong','weak'],
+    ['16 Landscape: reuse before build for delivery','strong','weak'],
+    ['16 Landscape: tool lifecycle and fleet scope','absent','strong'],
+    ['16 Landscape: written guiding principles','adequate','absent']
+  ];
+  const cls = {strong:'r4',adequate:'r3',weak:'r2',absent:'r1'};
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const tb = document.querySelector('#score tbody');
+  tb.innerHTML = rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td><span class="r ' + cls[r[1]] + '">' + esc(r[1]) + '</span></td><td><span class="r ' + cls[r[2]] + '">' + esc(r[2]) + '</span></td></tr>').join('');
+}
+</script>
+</body>
+</html>
