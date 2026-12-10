@@ -49,6 +49,8 @@ history.
 v1.6 (2026-12-10, mission baf2-8-grok-build-docs): the Cursor ops
 reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
 is the agent CLI, GB-1); the two citations in sections 5 and 7 follow.
+Section 5's "does not read `.claude/rules/`" is scoped to the Cursor CLI
+before the switch; Grok Build reads them (F-2, F-4).
 
 v1.1 changes: R-2 superseded by R-6 (Cursor gets every rule minus retired);
 R-7 (skills deploy like rules); sections 5, 6.1 and 7 describe the fan-out
@@ -232,8 +234,10 @@ How the tools load rules:
   ancestor directory, so `~/.cursor/rules` reaches every workspace under
   `$HOME`; `.md` files are ignored and a `.mdc` needs frontmatter (header
   comment of step 4 in `scripts/setup-user-cursor.sh`). The Cursor agent
-  CLI does not read `.claude/rules/` (`@reference/cursor-practices.md` "Rule
-  Sources"). Whether Claude Code loads an upper-case `.MD` rule is unknown
+  CLI before its switch to Grok Build (Node bundle 2026.05.21) did not read
+  `.claude/rules/` (`@reference/cursor-practices.md` "Rule Sources"); Grok
+  Build, the agent CLI since 2026-12-10, reads `.claude/rules/*.md` whole,
+  ignoring `paths:` (`plans/grok-build-context-management.md` F-2, F-4). Whether Claude Code loads an upper-case `.MD` rule is unknown
   (`@plans/rules-fanout-claude.md` R10).
 - **Path scoping differs between the tools** (FX-58). Claude Code resolves a
   user rule's `paths:` against the session's primary working directory;

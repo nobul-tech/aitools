@@ -63,6 +63,13 @@ After running, restart Cursor and go to **Cursor Settings > Tools & MCP** to ver
 
 ## Cursor CLI (`agent` command)
 
+*Product: the Cursor CLI before 2026-12-10. On this Mac `agent` now runs
+Grok Build, which reads `~/.grok/config.toml` and never
+`~/.cursor/cli-config.json` (`plans/grok-build-context-management.md`
+F-12); the macOS installation command below now reinstalls the Node Cursor
+CLI and relinks `agent` and `cursor-agent` (baf2-4 report, observation 1;
+the Windows command: not tested).*
+
 Cursor has a standalone CLI, separate from the IDE. The command is `agent` (not `cursor`).
 
 ### Prerequisites
@@ -122,7 +129,14 @@ The `scripts/` version reads the profile at run time; the generated
 
 ### Rule Sources (Agent CLI)
 
-The agent CLI reads rules and context from these locations:
+*Product: the Cursor CLI before the switch to Grok Build (Node bundle
+2026.05.21). Grok Build, the agent CLI since 2026-12-10, loads a different
+set: `~/.claude/CLAUDE.md`, `~/.claude/rules` and project `.claude/rules`
+(whole), `~/.cursor/rules`, `~/.cursor/AGENTS.md`, its native `~/.grok`
+sources, and skills (`plans/grok-build-context-management.md` F-2, F-4,
+F-10; `@reference/tool-ops-grok-build.md`).*
+
+The Cursor CLI before the switch read rules and context from these locations:
 
 | Source | Location | Notes |
 |--------|----------|-------|
@@ -133,13 +147,17 @@ The agent CLI reads rules and context from these locations:
 | User skills | `~/.cursor/skills/*/SKILL.md` | The `setup-user-cursor` skills fan-out writes here (every skill in `~/.aitools/skills` minus retired) |
 | Built-in skills | `~/.cursor/skills-cursor/*/SKILL.md` | 5 Cursor-provided skills |
 
-**Not read by agent CLI:** `~/.claude/CLAUDE.md`, `.claude/rules/`. For
+**Not read by the Cursor CLI before the switch (Node bundle 2026.05.21):**
+`~/.claude/CLAUDE.md`, `.claude/rules/`. Grok Build, the agent CLI since
+2026-12-10, reads both (F-2, F-4). For
 skills, Cursor's docs (cursor.com/docs/skills, read with chrome-devtools
 2026-10-27) say "For compatibility, Cursor also loads skills from Claude and
 Codex directories: .claude/skills/, .codex/skills/, ~/.claude/skills/, and
 ~/.codex/skills/"; the page does not separate the IDE and the agent CLI.
-Whether the agent CLI now reads `~/.claude/skills/` (this file said it did
-not; date of that check unknown): unknown.
+Whether the Cursor CLI before the switch read `~/.claude/skills/` (this file
+said it did not; date of that check unknown): unknown. Grok Build lists
+`~/.claude/skills` in the main session's skills block; a subagent gets no
+skills list (F-3; b2eb-1 report (f)).
 
 ### User Rules (deprecated workflow)
 
@@ -211,7 +229,7 @@ from the upstream repo in `shared/skills/`.
 | Tool | Skills location |
 |------|----------------|
 | Claude Code | `~/.claude/skills/` |
-| Cursor Agent CLI | `~/.cursor/skills/` |
+| Cursor Agent CLI (before the switch); Cursor IDE | `~/.cursor/skills/` (Grok Build reads it and `~/.claude/skills`, F-3, F-10) |
 
 Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by us).
 

@@ -53,8 +53,9 @@ is one warning (`write_warn`, or `log_warn`, which names the script);
   ("User Rules")                       stored, not a file)                                 user-rules.md
 ```
 
-Cursor never sees `~/.claude/CLAUDE.md`: the Cursor agent CLI does not read
-it, and Cursor's rules loader reads `CLAUDE.md` only as `<dir>/CLAUDE.md` in
+Cursor never sees `~/.claude/CLAUDE.md`: the Cursor agent CLI before its
+switch to Grok Build did not read it (Grok Build does, F-2), and Cursor's
+rules loader reads `CLAUDE.md` only as `<dir>/CLAUDE.md` in
 the workspace and its ancestors, and only with third-party extensibility on
 (`@reference/tool-ops-grok-build.md` "Loading behaviour",
 `@reference/cursor-practices.md`). Cursor's user-scope instructions come
