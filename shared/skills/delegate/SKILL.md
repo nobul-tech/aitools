@@ -75,9 +75,10 @@ v2.8 (2026-12-10, mission 1d6c-8-antigravity-ops): "Claude Code specifics
 depth, self-enforced hooks, and no commit attribution line; full reference:
 aitools `reference/tool-ops-antigravity.md`); "Conflict priority" fixes the
 duplicate `3.` numbering (`4.` for Harness artifacts) and syncs the Prompt
-skeleton's D-DEL6 block to all four tiers; "Shipping" step 2
-notes the Antigravity commit attribution exemption; "Environment limits" and
-"Cross-references" point to `reference/tool-ops-antigravity.md` and `/tool-ops`.
+skeleton's D-DEL6 block to all four tiers; "Shipping" step 2 notes the
+Antigravity commit attribution exemption; "Environment limits" points to
+aitools `reference/tool-ops-antigravity.md` and "Cross-references" broadens
+`/tool-ops` to cover Claude Code, Cursor, and Antigravity.
 
 ## When to use
 
@@ -288,7 +289,7 @@ verified detail and gaps: aitools `reference/tool-ops-antigravity.md` and the
 | Stopping delegates / tasks | `manage_subagents` (`kill` / `kill_all`) for direct subagents; `manage_task` (`kill`) for background commands or schedules. |
 | Loading rules & skills (Elements 2 & 3) | Antigravity does not auto-load `~/.claude/*` or project `.claude/*`, and has no `Skill` tool for `~/.claude/skills/`. Delegates read files via `read_file` (capped at **800 lines / 46,080 bytes** per call: if `read_file` returns `Partial read`, call it again with `ByteOffset` — and `StartLine`/`EndLine` past 800 lines — until the entire file is read). For routine delegates, use **Option (b) read depth** (commander, 2026-12-10, RFI `1d6c-6`): read in full `/delegate`, `/scratch`, task skills, all user/project `CLAUDE.md` and rules (including `paths:` rules — no lazy trigger), and aitools `reference/tool-ops-antigravity.md`, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills (read individual files when triggered), and pass the full Option (b) list and instructions down recursively. |
 | File ops & hooks | `read_file` / `edit_file` / `write_file`; no `Grep`/`Glob` tool (use `grep`/`find` via `run_command` simple commands or scratch scripts and record the harness-forced deviation). Claude Code hooks do not fire automatically: self-enforce active guards (`standing-order-guard`, `delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`). |
-| Scratch & commits | Create `<worktree>/.scratch/session-<name10>/` manually (never write `.scratch/.current-session`). Commits made from Antigravity carry **no attribution line** (commander, 2026-12-10, RFI `1d6c-4`). |
+| Scratch & commits | Create `<repo-or-worktree>/.scratch/session-<name10>/` manually (never write `.scratch/.current-session`). Commits made from Antigravity carry **no attribution line** (commander, 2026-12-10, RFI `1d6c-4`). |
 
 ## Writing the prompt
 

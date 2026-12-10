@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
 
-Not tagged. Branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), and `"4) leave off"` (no attribution line on Antigravity commits).
+Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), and `"4) leave off"` (no attribution line on Antigravity commits).
 
 ### New features
 
@@ -35,7 +35,7 @@ Not tagged. Branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity
 |------|---------|
 | `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
 
-**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probe `1d6c-1-probe-subagent`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, and GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied).
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probe `1d6c-1-probe-subagent`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
 
 ---
 

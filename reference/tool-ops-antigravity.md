@@ -98,7 +98,7 @@ Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c
 | **Hand-back channel (CRITICAL)** | Final plain-text output is **NOT relayed** to the caller. Every delegate MUST call `send_message` with `Recipient` set to the parent's `Conversation ID` for its AAR and for immediate blocker reports (D-DEL9). Every Antigravity prompt and mission brief `return` node must state this explicitly. | T (probe `1d6c-1` ambiguity 1) |
 | What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (Antigravity plugin rules only — e.g. Firebase `remote-env-auth.md`), and Antigravity's built-in/plugin skills list. Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (explicit read list) and Option (b) read depth are mandatory at every level. | T (probe `1d6c-1` items c-e) |
 | Subagent tools and nesting | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, and MCP tools. Maximum nesting depth limit is untested. | T (tools), U (depth limit) |
-| Workspace isolation | `invoke_subagent` `Workspace` defaults to `inherit` (parent's workspace; CWD observed as `/Users/new-jose/repos/aitools`). For aitools code or doc PRs (D-DEL4), create a git worktree off `origin/main` under `<repo>/.scratch/worktrees/<short-name>` rather than editing the main checkout. | T (probe `1d6c-1` item g) |
+| Workspace isolation | `invoke_subagent` `Workspace` defaults to `inherit` (parent's workspace; CWD observed as `~/repos/aitools`). For aitools code or doc PRs (D-DEL4), create a git worktree off `origin/main` under `<repo>/.scratch/worktrees/<short-name>` rather than editing the main checkout. | T (probe `1d6c-1` item g) |
 
 ## Scratch Files and Artifacts
 
@@ -193,8 +193,11 @@ format.
   chains is untested (U).
 - **Global `~/.gemini/config/` auto-load**: automatic discovery of global
   rules, skills, and `hooks.json` under `~/.gemini/config/` has not been
-  verified live; Antigravity's 24,000-byte per-file cap and 20,000-token
-  aggregate rules budget are also smaller than the full aitools rule set (D/U).
+  verified live; individual aitools rule files currently fit under the
+  24,000-byte per-file cap (largest is `script-standards.md` at 19,009 bytes),
+  while the combined user and project `CLAUDE.md` and rule set (~194 KB)
+  exceeds the 20,000-token aggregate rules budget (and a single combined file
+  exceeds 24,000 bytes) (D/U).
 - **Windows and Linux platforms**: all empirical tests above ran on macOS
   (`Darwin arm64`); Antigravity paths, `run_command` shell behavior, and
   `hooks.json` (`cmd /c`) on Windows and Linux are untested (U).
@@ -218,15 +221,15 @@ checkout). Expected results: raw Antigravity payload exits `0` (ignored);
 macOS / Linux (bash):
 
 ```bash
-printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | bash shared/hooks/standing-order-guard.sh
-printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | bash shared/hooks/standing-order-guard.sh
+printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | bash "$HOME/repos/aitools/shared/hooks/standing-order-guard.sh"
+printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | bash "$HOME/repos/aitools/shared/hooks/standing-order-guard.sh"
 ```
 
-Windows (PowerShell — Antigravity on Windows is untested; hook itself runs in Git Bash):
+Windows (PowerShell — Antigravity on Windows is untested; hook itself runs in Git Bash, not bare `bash`/WSL):
 
 ```powershell
-'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | bash shared/hooks/standing-order-guard.sh
-'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | bash shared/hooks/standing-order-guard.sh
+'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | & "$env:ProgramFiles\Git\bin\bash.exe" "$env:USERPROFILE\repos\aitools\shared\hooks\standing-order-guard.sh"
+'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | & "$env:ProgramFiles\Git\bin\bash.exe" "$env:USERPROFILE\repos\aitools\shared\hooks\standing-order-guard.sh"
 ```
 
 ### Transcript query check
