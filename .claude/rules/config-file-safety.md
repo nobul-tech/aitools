@@ -16,7 +16,7 @@ paths:
 
 ## Config File Write Safety (this repo)
 
-Scripts that write JSON config files (`config.json`, `settings.json`, `cli-config.json`,
+Scripts that write JSON config files (`config.json`, `settings.json`,
 `mcp.json`) must follow read-then-merge by default. Blind overwrites silently drop
 user data and non-managed fields.
 
@@ -169,7 +169,7 @@ These scripts demonstrate the patterns above. Do not assume they are
 violation-free -- always verify copied code against these rules.
 
 - Single config writer: `@scripts/setup-user-config.sh` / `.ps1` (config.json; bootstrap + derived keys)
-- Node.js merge: `@scripts/setup-user-cursor.sh` (cli-config.json)
+- setup-user-cursor step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml` and does not write `~/.cursor/cli-config.json`. The user's cli-config.json is left unchanged.
 - Settings sync (field-level review): `@scripts/setup-user-settings.sh` via `sync_managed_json` (settings.json <-> profile.json)
 - Hook merge: `@scripts/setup-user-hooks.sh` (settings.json hooks array)
 - Bash `validate_json_config`: `@scripts/aitools-install.sh`
