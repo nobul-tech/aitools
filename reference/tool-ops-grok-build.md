@@ -19,6 +19,11 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.5 (2026-12-10, mission 69eb-12-t4, review 69eb-14-r4): a
+delegate reads its parent's transcript from the root-session path;
+project paths are not cited as repo files; the hosted-model inference,
+the 101-255 clamp, plain `.md` cursor rules, the untested Glob matcher
+and which skill directory was measured in the block are stated.
 v2.4 (2026-12-10, mission 69eb-12-t4): sections "Context sources and
 switches", "Subagents", "Compaction and pruning", "Sessions and
 transcripts", "Memory (memory-v2)", "Hooks in Grok Build" and
@@ -497,6 +502,10 @@ globs and path; the body does not load, and globs are not matched against
 files the agent edits); a file with no frontmatter loads nothing (2730-3
 A10, falsifying "globs honoured" as a body load; docs `12-project-rules.md`
 of the 2.0.15 set). `.mdc` files outside `.cursor/rules` are not read.
+Plain `*.md` files in `~/.cursor/rules` and in `<project>/.cursor/rules`
+load whole in Grok Build (2730-3 source table, rows HCUR-MD and PCUR-MD).
+That is not the Cursor IDE row in "User-level rules" on this page, which
+says a plain `.md` file is ignored.
 
 **Five user rules load twice.** The five full-text fan-out copies in
 `~/.cursor/rules` (`delegation.mdc`, `prompt-turn.mdc`, `scratch.mdc`,
@@ -521,12 +530,12 @@ Env forms of agents, skills, hooks and MCP were documented and not tested
 |--------|--------------------------|----------------|
 | `~/.claude/rules/*.md` and project `.claude/rules/*.md` | `compat.claude.rules = false`; `GROK_CLAUDE_RULES_ENABLED=0` | each other |
 | `~/.cursor/rules`, project `.cursor/rules`, `.cursorrules` | `compat.cursor.rules = false`; `GROK_CURSOR_RULES_ENABLED=0` or `=false` | each other |
-| `~/.claude/CLAUDE.md` and project `.claude/CLAUDE.md` | `compat.claude.agents = false` | each other. Not the rules switch |
+| `~/.claude/CLAUDE.md` and `<project>/.claude/CLAUDE.md` | `compat.claude.agents = false` | each other. Not the rules switch |
 | `~/.cursor/AGENTS.md` (the relay mirror; 84,498 bytes in the live file) | `compat.cursor.agents = false` | other named files in `~/.cursor/`. Not the rules switch |
 | `~/.claude/skills` and project `.claude/skills` | `compat.claude.skills = false` | each other |
-| `~/.cursor/skills` and project `.cursor/skills` | `compat.cursor.skills = false` | each other |
-| hooks in `~/.claude/settings.json` and project `.claude/settings.json` | `compat.claude.hooks = false` | each other (inspect only; firing is "Hooks in Grok Build") |
-| `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | project `.cursor/hooks.json`. The live file does not exist (2730-3 O5) |
+| `~/.cursor/skills` and `<project>/.cursor/skills` | `compat.cursor.skills = false` | each other |
+| hooks in `~/.claude/settings.json` and `<project>/.claude/settings.json` | `compat.claude.hooks = false` | each other (inspect only; firing is "Hooks in Grok Build") |
+| `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | `<project>/.cursor/hooks.json`. The live home file does not exist (2730-3 O5) |
 
 **No switch** (they survive every Claude and Cursor compat cell off):
 `$GROK_HOME/rules/*.md`, `$GROK_HOME/AGENTS.md` (loads; not named in the
@@ -548,14 +557,16 @@ with or without `env -i` (2730-3 O1). F-10 states the shorter form "inside
 contains the isolated home. An untrusted folder loads no project
 instruction, rule, skill or hook; home sources still load (2730-3 O2).
 
-**Skills.** The main session's `<available_skills>` block lists
-`~/.claude/skills` (and the project `.claude/skills`, both Cursor skill
-dirs, `~/.agents/skills`, `.grok/skills` and `$GROK_HOME/skills`). This is
-measured, not inferred: the 2730-3 source table row for `~/.claude/skills`
-is "yes, in `<available_skills>`", and b2eb-1 section (f) run T6 listed
-`handoff`, `delegate` and `scratch` after those three directories were
-copied into the isolated `~/.claude/skills` (19 bundled skills, and no
-`handoff`, when that directory had none). A subagent gets no skills list
+**Skills.** Measured in the `<available_skills>` block: `~/.claude/skills`
+only (2730-3 source table, that row's "yes, in `<available_skills>`";
+`<project>/.claude/skills` is named on the same row). b2eb-1 section (f)
+run T6 listed `handoff`, `delegate` and `scratch` after those three skills
+were copied into the isolated `~/.claude/skills` (19 bundled skills, and
+no `handoff`, when that directory had none). The other skill directories
+are loaded and are not shown measured in that block: `~/.cursor/skills`,
+`<project>/.cursor/skills`, `~/.agents/skills`, `<project>/.grok/skills`
+and `$GROK_HOME/skills` (2730-3 source table, the next three rows). A
+subagent gets no skills list
 (b2eb-1 (f), child "SKILLS LIST PRESENT: no"; F-3). `@` references in
 CLAUDE.md are not resolved (F-3).
 
@@ -627,8 +638,9 @@ compacted at 94% at the next turn's start (5929-1 case H8). A mid-turn
 request at 94.2% was sent with no compaction, and a request of 314,477
 tokens was accepted (5929-1 H8 b2, H9). Setting
 `auto_compact_threshold_percent = 100` does not stop or delay this for
-`claude-opus-5-5` either: that model is hosted, and the same code path
-ignores the setting (5929-1 "Answer", scope paragraph; F-13). For a
+`claude-opus-5-5` either: inferred from the same hosted-model code path;
+measured on claude-haiku-5-5 only (5929-1 "Answer", scope paragraph;
+F-13). For a
 1M-context hosted model such as `claude-opus-5-5[context=1m]` that is
 about 850k tokens, INFERRED, not measured; confirm the first time a real
 session reaches it (Jose, 2026-12-10, GB-23: "record the inferred
@@ -639,7 +651,9 @@ the threshold. At 100 it compacts when the estimate reaches the full
 `context_window`; it is not disabled. A provider rejection for length
 always forces a compaction and a retry (5929-1 M4, M5, M6). Precedence on
 that path: env, then `[model.<id>]`, then `[session]`, then the built-in
-85 (5929-1). `[session]` values 256, negative or a string refuse to start
+85 (5929-1). `[session]` values 101-255 are clamped to 100 (5929-1
+cases sv101c and sv255, and the accepted-values table). `[session]` values
+256, negative or a string refuse to start
 (exit 1); an invalid `[model.<id>]` or env value is ignored with no
 warning and the built-in 85 is used. `compaction_at_tokens`,
 `compactions_remaining` and `compaction_at_percent` do not disable
@@ -674,9 +688,8 @@ Agents do not edit the live `~/.grok/config.toml`.
 
 *Product: Grok Build. Layout verified 2026-12-10 on the daemon route
 (F-13; baf2-5 section 2; 5929-3 Answer item 6; b2eb-1; baf2-6 report
-"Tool names and event shapes"). The `$AGENT_TRANSCRIPTS` form and the
-second index are from this session's brief. Not verified on Windows or
-Linux.*
+"Tool names and event shapes"; baf2-8 find, 2026-12-10 12:14). Not
+verified on Windows or Linux.*
 
 **Session database.** Each session is `session.sqlite` under
 `~/.grok/agent-host/` when `$GROK_HOME` is the default:
@@ -689,16 +702,20 @@ directory holds the compaction id (5929-3 Answer item 6).
 
 **Transcripts.** `$AGENT_TRANSCRIPTS` is
 `$GROK_HOME/agent-host/projects/<encoded workspace>/agent-transcripts/`
-(b2eb-1 method). The root session's file is
-`$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`. A
-subagent's transcript is
-`$AGENT_TRANSCRIPTS/<root session id>/subagents/<agent id>.jsonl` and
-`$AGENT_TRANSCRIPTS/<root session id>/subagents/<agent id>/<agent id>.jsonl`
-(mission brief baf2-8, operational_learning). baf2-6 measured the nested
-file for every descendant, and a flat `subagents/<child id>.jsonl` for
-some direct children. Observed by baf2-8, 2026-12-10: the `Task` launch
-result prints `agent-transcripts/<launching agent id>/subagents/<child id>.jsonl`, and the children a subagent launches are also indexed under
-`agent-transcripts/<that subagent's id>/subagents/<child id>.jsonl`.
+(b2eb-1 method). The session's own file is
+`$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`. Every
+descendant's transcript is
+`$AGENT_TRANSCRIPTS/<root session id>/subagents/<id>/<id>.jsonl`
+(baf2-6 report, "Tool names and event shapes"). The launching agent's id
+also gets a flat file,
+`agent-transcripts/<launcher id>/subagents/<child id>.jsonl`, which is
+the path the `Task` launch result prints. baf2-8 find, 2026-12-10 12:14,
+`find` of `cb0ba0f5*` under the aitools `agent-transcripts` tree, for a
+level-2 child launched by level-1 agent f50342af under root session
+91343f5b, printed exactly those three: the directory
+`agent-transcripts/91343f5b-.../subagents/cb0ba0f5-...`, the file
+`agent-transcripts/91343f5b-.../subagents/cb0ba0f5-.../cb0ba0f5-....jsonl`,
+and the flat file `agent-transcripts/f50342af-.../subagents/cb0ba0f5-....jsonl`.
 Headless sessions may write no transcript file; the conversation is still
 in `session.sqlite` (baf2-6 report, same section, citing baf2-5). Every
 `transcriptPath` on a SessionEnd in the b2eb-1 probe existed on disk
@@ -706,10 +723,13 @@ in `session.sqlite` (baf2-6 report, same section, citing baf2-5). Every
 
 **How a delegate reads its parent's transcript.** Read the JSONL with
 `python3 ~/.aitools/bin/read-session.py` (search; do not load the file
-whole). The parent's file is `$AGENT_TRANSCRIPTS/<root session
-id>/<root session id>.jsonl` when the parent is the session, and the
-parent's own `subagents/<parent id>/<parent id>.jsonl` (or the flat file
-beside it) when the parent is itself a subagent. SubagentStart's
+whole). Use the root-session form. When the parent is the session, that
+file is `$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`.
+When the parent is itself a subagent, that file is
+`$AGENT_TRANSCRIPTS/<root session id>/subagents/<parent id>/<parent id>.jsonl`.
+The flat `agent-transcripts/<launcher id>/subagents/<child id>.jsonl` is
+the child's index under whoever launched it, not the file to read for the
+parent. SubagentStart's
 `transcriptPath` is the parent's transcript, and that event fires in the
 parent, so the child does not receive the path unless its prompt gives it
 (b2eb-1 (b)). To reach the parent without the file, `SendToAgent` with
@@ -761,12 +781,13 @@ camelCase keys (baf2-6 report, "Tool names and event shapes").
 | StrReplace | `search_replace` | `file_path`, `old_string`, `new_string` | `Write\|Edit` |
 | Read | `read_file` | `target_file` | `Read\|Grep` |
 | Grep | `grep` | `pattern`, `path` | `Read\|Grep` |
-| Glob | `list_dir` | `pattern`, `target_directory` | none of the aitools matchers |
+| Glob | `list_dir` | `pattern`, `target_directory` | `*` only; a `Glob` matcher was not tested (b2eb-1 (a)) |
 | Task (CallDynamicTool) | `spawn_subagent` | `description`, `prompt`, `background` | `Agent` (also `Task`) |
 | Execute (`host.agent`) | `Execute` | `code` | `Execute` only |
 
 `CallDynamicTool` never appears as a tool name. `Workflow` matches
-nothing. `Bash` matches the Shell tool. `Write|Edit` matches the Write
+nothing. The Glob tool (`list_dir`) fired only `*`, and a `Glob` matcher
+was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit` matches the Write
 tool and StrReplace. As deployed on 2026-12-10, delegation-duty-guard does nothing on `Task`: its `Agent` matcher fires on `spawn_subagent`,
 then the script requires `tool_name` `Agent` or `Task` and exits 0
 (b2eb-1 (a); F-7). glossary-skill-guard's matcher fires, and the script
