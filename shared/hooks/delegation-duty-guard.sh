@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# delegation-duty-guard.sh — Claude Code PreToolUse hook (matcher: Agent)
-# Reminds the caller to load the /delegate skill on EVERY Agent call, and
+# delegation-duty-guard.sh — Claude Code and Grok Build PreToolUse hook (matcher: Agent)
+# Reminds the caller to load the /delegate skill on EVERY Agent call (Grok
+# Build: every Task launch, sent as tool_name spawn_subagent), and
 # checks the delegation prompt for the eight duty elements of /delegate
 # v2.0. Workflow calls are checked per agent() prompt by
 # workflow-delegation-guard.sh (since 2026-10-28), which carries the same
@@ -13,9 +14,11 @@
 # layer for the user rule delegation.md, D-DEL7, and the /delegate
 # skill). NOT the duty itself (rule + skill). NOT a prompt rewriter.
 # Consumed by: Claude Code PreToolUse(Agent), registered via
-# hooks-manifest.json; rollout governed by .claude/rules/hook-rollout.md.
+# hooks-manifest.json, and Grok Build, which loads the same registration
+# from ~/.claude/settings.json; rollout governed by
+# .claude/rules/hook-rollout.md.
 #
-# OBSERVE mode: always allows (exit 0). On every Agent/Task call it emits one reminder line, plus per-element guidance when
+# OBSERVE mode: always allows (exit 0). On every Agent/Task/spawn_subagent call it emits one reminder line, plus per-element guidance when
 # elements are missing, two ways:
 #   - stdout: {"hookSpecificOutput":{"hookEventName":"PreToolUse",
 #     "additionalContext":"..."}} -- the channel Claude reads on exit 0
@@ -30,6 +33,14 @@
 # What is checked (only the delegation text, never the whole payload:
 # the payload's cwd / transcript_path fields always hold absolute paths):
 #   - Agent (and Task, its former name): tool_input.prompt.
+#   - spawn_subagent (Grok Build's internal name for its Task tool, called
+#     through CallDynamicTool; hooks see the internal name): tool_input.prompt
+#     (tool_input also holds description and background). Measured by
+#     b2eb-1-gbprobe, 2026-12-10, grok 2.0.15, daemon route: the Agent
+#     matcher fires on it, and the payload carries camelCase keys plus the
+#     Claude Code snake_case aliases (tool_name, tool_input).
+#   - Grok Build launches through Execute (host.agent in a JS cell) are not
+#     checked here: tool_name Execute is silent, like any other tool.
 #   - Workflow: not here (workflow-delegation-guard.sh, one score per
 #     agent() prompt); a Workflow payload is silent, like any other tool.
 #   - Only the first 256 KB of the text is checked (keeps the regexes
@@ -65,8 +76,12 @@
 #                    "date prefix") does not count.
 #
 # Hook contract:
-#   - PreToolUse hook, matcher: Agent
-#   - Receives JSON on stdin (tool_name, tool_input, cwd, ...)
+#   - PreToolUse hook, matcher: Agent (Grok Build matches it to
+#     spawn_subagent through its tool-name aliases)
+#   - Receives JSON on stdin (tool_name, tool_input, cwd, ...); a Grok
+#     Build payload has the same snake_case keys beside its camelCase ones
+#   - Grok Build delivers stdout hookSpecificOutput.additionalContext of a
+#     PreToolUse hook to the model, as Claude Code does (b2eb-1-gbprobe)
 #   - Exit 0 = allow (OBSERVE mode); exit 2 = block (ENFORCE mode only)
 #   - stdout -> hookSpecificOutput JSON (exit 0 only); stderr -> text
 #   - Must be fast (<50ms)
@@ -75,10 +90,11 @@
 #   - Without perl the reminder still prints; elements are not checked
 #
 # KPI definitions (logged to harness DB via session events.jsonl; one
-# "delegation" event per Agent/Task call, src "ddg"):
+# "delegation" event per Agent/Task/spawn_subagent call, src "ddg"):
 #   - delegation.score: duty elements present (of "total", now 8)
 #   - delegation.missing: comma-separated list of missing elements
-#   - tool: Agent or Task; checked: 1 when elements were
+#   - tool: the tool_name received (Agent, Task or spawn_subagent, so
+#     Grok Build launches are counted apart); checked: 1 when elements were
 #     checked, 0 when there was nothing to check (or no perl)
 #
 # Framework: reference/framework-hook-rollout.md (observe-then-enforce)
@@ -135,8 +151,9 @@ input=$(cat)
 # The manifest matcher is Agent; this guard keeps a mis-registered or
 # manually piped payload of another tool (Workflow included: see
 # workflow-delegation-guard.sh) silent.
-# "Task" is the Agent tool's former name. Pure bash (no perl needed).
-_tool_re='"tool_name"[[:space:]]*:[[:space:]]*"(Agent|Task)"'
+# "Task" is the Agent tool's former name; "spawn_subagent" is Grok Build's
+# Task tool. Pure bash (no perl needed).
+_tool_re='"tool_name"[[:space:]]*:[[:space:]]*"(Agent|Task|spawn_subagent)"'
 if [[ "$input" =~ $_tool_re ]]; then
     tool="${BASH_REMATCH[1]}"
 else

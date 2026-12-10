@@ -6,7 +6,10 @@
 # hookSpecificOutput.additionalContext (event PostToolUse) equal to the
 # stderr text; the hook runs from a cwd outside the file's repo (git -C);
 # a second run has nothing to fix (no output); a failed git update-index
-# (index.lock held) is reported as "fix failed", never as fixed; non-.sh,
+# (index.lock held) is reported as "fix failed", never as fixed; Grok Build
+# write (tool_input.file_path) and search_replace (tool_input.path) payloads
+# are fixed and reported; a payload whose only path-like key is the top-level
+# transcript_path is silent, and file_path wins over path; non-.sh,
 # missing file, empty and malformed input are silent with exit 0.
 # The executable-bit checks are skipped on Windows Git Bash (no POSIX modes).
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
@@ -174,6 +177,50 @@ payload "$H" > "$WORK/p.json"
 run_hook "$HOOK" "$WORK/p.json" "$NOGIT"
 check "exit 0" [ "$RC" -eq 0 ]
 check "stdout is valid JSON with the name" ctx_has PostToolUse "my file's.sh"
+
+echo "== Grok Build: write (file_path) and search_replace (path) =="
+# Grok-shaped PostToolUse payloads (b2eb-1-gbprobe, 2026-12-10, grok 2.0.15):
+# camelCase keys plus the Claude Code snake_case aliases. The daemon route
+# sends file_path; the docs name the file in path on other routes.
+GROK_COMMON="\"sessionId\":\"g1\",\"session_id\":\"g1\",\"cwd\":\"$(native_path "$NOGIT")\",\"workspaceRoot\":\"$(native_path "$NOGIT")\",\"hookEventName\":\"post_tool_use\",\"hook_event_name\":\"PostToolUse\",\"toolUseId\":\"toolu_01G\",\"tool_use_id\":\"toolu_01G\",\"toolInputTruncated\":false,\"durationMs\":3,\"duration_ms\":3,\"isBackgrounded\":false"
+grok_payload() {  # grok_payload <tool> <tool_input JSON object> [transcript path] > file
+    printf '{%s,"transcriptPath":"%s","transcript_path":"%s","toolName":"%s","tool_name":"%s","toolInput":%s,"tool_input":%s,"toolResult":{"success":true},"tool_response":{"success":true}}' \
+        "$GROK_COMMON" "${3:-/x/g1.jsonl}" "${3:-/x/g1.jsonl}" "$1" "$1" "$2" "$2"
+}
+GW="$REPOD/grok-w.sh"
+printf '#!/usr/bin/env bash\r\necho gw\r\n' > "$GW"
+chmod 644 "$GW"
+git -C "$REPOD" add grok-w.sh
+git -C "$REPOD" update-index --chmod=-x grok-w.sh
+grok_payload write "{\"file_path\":\"$(native_path "$GW")\",\"content\":\"x\"}" > "$WORK/p.json"
+run_hook "$HOOK" "$WORK/p.json" "$NOGIT"
+check "Grok write: exit 0" [ "$RC" -eq 0 ]
+check "Grok write: CRLF removed" has_cr "$GW"
+if $POSIX_MODES; then
+    check "Grok write: executable on disk" [ -x "$GW" ]
+fi
+check "Grok write: index is 100755" [ "$(git -C "$REPOD" ls-files -s grok-w.sh | cut -c1-6)" = "100755" ]
+check "Grok write: stderr reports the fix" contains "$ERR" "sh-file-fixup: grok-w.sh — fixed:"
+check "Grok write: stdout additionalContext equals stderr" ctx_is PostToolUse "$ERR"
+GS="$REPOD/grok-s.sh"
+printf '#!/usr/bin/env bash\r\necho gs\r\n' > "$GS"
+chmod 644 "$GS"
+grok_payload search_replace "{\"path\":\"$(native_path "$GS")\",\"old_string\":\"a\",\"new_string\":\"b\"}" > "$WORK/p.json"
+run_hook "$HOOK" "$WORK/p.json" "$NOGIT"
+check "Grok search_replace path: exit 0" [ "$RC" -eq 0 ]
+check "Grok search_replace path: CRLF removed" has_cr "$GS"
+check "Grok search_replace path: stdout additionalContext equals stderr" ctx_is PostToolUse "$ERR"
+GT="$REPOD/grok-t.sh"
+printf '#!/usr/bin/env bash\r\necho gt\r\n' > "$GT"
+grok_payload search_replace '{"old_string":"a","new_string":"b"}' "$(native_path "$GT")" > "$WORK/p.json"
+run_hook "$HOOK" "$WORK/p.json" "$NOGIT"
+check "only transcript_path names a .sh: exit 0, no output" quiet0
+check "only transcript_path names a .sh: file left alone" eval '! has_cr "$GT"'
+printf 'x\r\n' > "$REPOD/grok-f.txt"
+grok_payload search_replace "{\"file_path\":\"$(native_path "$REPOD/grok-f.txt")\",\"path\":\"$(native_path "$GT")\"}" > "$WORK/p.json"
+run_hook "$HOOK" "$WORK/p.json" "$NOGIT"
+check "file_path wins over path: exit 0, no output" quiet0
+check "file_path wins over path: the path file left alone" eval '! has_cr "$GT"'
 
 echo "== exemptions: silent, exit 0 =="
 printf 'x\r\n' > "$REPOD/c.txt"
