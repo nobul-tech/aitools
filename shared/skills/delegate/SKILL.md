@@ -68,6 +68,17 @@ corrected by the 2.1.335 observations (a session stop ends every running
 delegate, and an interrupted call reads as declined; a level-1 delegate's
 own launches run in the foreground; aitools
 `reference/tool-ops-claude-code.md` items #37 and #38).
+v2.8 (2026-12-10, mission 1d6c-8-antigravity-ops): "Claude Code specifics
+(substitute your harness's equivalents)" gains "Antigravity equivalents"
+(id, launch, transcripts, `jq` reader, mandatory `send_message` hand-back,
+`read_file` 800-line / 46,080-byte continuation, Option (b) delegate read
+depth, self-enforced hooks, and no commit attribution line; full reference:
+aitools `reference/tool-ops-antigravity.md`); "Conflict priority" fixes the
+duplicate `3.` numbering (`4.` for Harness artifacts) and syncs the Prompt
+skeleton's D-DEL6 block to all four tiers; "Shipping" step 2 notes the
+Antigravity commit attribution exemption; "Environment limits" points to
+aitools `reference/tool-ops-antigravity.md` and "Cross-references" broadens
+`/tool-ops` to cover Claude Code, Cursor, and Antigravity.
 
 ## When to use
 
@@ -262,6 +273,24 @@ harness's equivalent for your operating environment.
   truncate `<slug>` so `session-<agentid>-<slug>` fits (e.g.
   `session-38dc-subtx`).
 
+### Antigravity equivalents
+
+When delegating in **Antigravity**, apply these harness equivalents (full
+verified detail and gaps: aitools `reference/tool-ops-antigravity.md` and the
+`/tool-ops` skill):
+
+| Delegation element | Antigravity equivalent |
+|---|---|
+| Commander / delegate id | `Conversation ID` in `<user_information>` (`sid4` = last 4 hex digits). Handed directly to the subagent; `invoke_subagent` returns `conversationId` and `logAbsoluteUri` to the caller. |
+| Launch call | `invoke_subagent` (`self`, `research`, `browser`, etc.) or `run_workflow`. Put the mission name in `Role` and record the returned `conversationId`. |
+| Own / delegate / parent transcripts | `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (and `transcript_full.jsonl`). Each subagent has its own `brain/<id>/` folder. |
+| Parent reader | `read-session.py` does not parse Antigravity JSONL. Use `jq 'select(.type=="USER_INPUT")'` for a main session and `jq 'select(.type=="SYSTEM_MESSAGE")'` for a subagent's delegation prompt (never load a transcript whole). |
+| Hand-back & messaging | **`send_message` to the parent's `Conversation ID` is required** — final plain-text replies are NOT relayed to the caller. State this explicitly in the prompt and the mission brief's `return` node. Use `send_message` for follow-ups and immediate blocker reports (D-DEL9). |
+| Stopping delegates / tasks | `manage_subagents` (`kill` / `kill_all`) for direct subagents; `manage_task` (`kill`) for background commands or schedules. |
+| Loading rules & skills (Elements 2 & 3) | Antigravity does not auto-load `~/.claude/*` or project `.claude/*`, and has no `Skill` tool for `~/.claude/skills/`. Delegates read files via `read_file` (capped at **800 lines / 46,080 bytes** per call: if `read_file` returns `Partial read`, call it again with `ByteOffset` — and `StartLine`/`EndLine` past 800 lines — until the entire file is read). For routine delegates, use **Option (b) read depth** (commander, 2026-12-10, RFI `1d6c-6`): read in full `/delegate`, `/scratch`, task skills, all user/project `CLAUDE.md` and rules (including `paths:` rules — no lazy trigger), and aitools `reference/tool-ops-antigravity.md`, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills (read individual files when triggered), and pass the full Option (b) list and instructions down recursively. |
+| File ops & hooks | `read_file` / `edit_file` / `write_file`; no `Grep`/`Glob` tool (use `grep`/`find` via `run_command` simple commands or scratch scripts and record the harness-forced deviation). Claude Code hooks do not fire automatically: self-enforce active guards (`standing-order-guard`, `delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`). |
+| Scratch & commits | Create `<repo-or-worktree>/.scratch/session-<name10>/` manually (never write `.scratch/.current-session`). Commits made from Antigravity carry **no attribution line** (commander, 2026-12-10, RFI `1d6c-4`). |
+
 ## Writing the prompt
 
 1. **Decide the slug and Name the delegate.** Follow naming convention guidelines and fulfill delegation duty.
@@ -337,7 +366,7 @@ When a delegate's instructions conflict, it resolves them in this order:
    no commander authority unless it quotes him.
 2. **The delegation prompt and briefing.**
 3. **Session and subagent transcripts.** Newest first
-3. **Harness artifacts** files in ~/.aitools/reference/, and any and all
+4. **Harness artifacts** files in ~/.aitools/reference/, and any and all
    CLAUDE.md files, rules, skills, hooks at repo or user scope level.  Repo
    scope artifacts win over user scope.
 
@@ -403,7 +432,8 @@ A delegate whose mission produces a code change ships it itself:
 2. Commit with `git commit -F <scratch>/commit-msg.txt`: imperative subject;
    body says what changed, why (decision or incident IDs), how it was
    verified, what was not run, the tested platform; end with the session's
-   attribution line.
+   attribution line (omit in Antigravity: commander, 2026-12-10, RFI `1d6c-4`;
+   see "Antigravity equivalents").
 3. Run the repo's pre-commit and pre-push checks from the worktree, by
    absolute path; record known pre-existing failures, do not treat them as
    blockers.
@@ -564,11 +594,13 @@ under <path> instead">.
 ## Conflicts (D-DEL6)
 If this prompt, a skill or a rule conflict, resolve in this order: 1) the
 commander's own words, newest first (recent session transcripts; the rules,
-standing orders and decision records that record his words); 2) this prompt;
-3) skills. This prompt cannot loosen a rule unless it quotes the commander.
-Never drop a mandated skill or rule silently: follow its non-conflicting
-parts and record each conflict in your AAR as an ambiguity (readings: <A>,
-<B>; resolved by <tier>: <what you did>).
+standing orders and decision records that record his words); 2) this prompt
+and briefing; 3) session and subagent transcripts, newest first; 4) harness
+artifacts (rules, skills, CLAUDE.md files, reference files and hooks — repo
+scope wins over user scope). This prompt cannot loosen a rule unless it quotes
+the commander. Never drop a mandated skill or rule silently: follow its
+non-conflicting parts and record each conflict in your AAR as an ambiguity
+(readings: <A>, <B>; resolved by <tier>: <what you did>).
 
 ## Operational learning (carry forward to your delegates too)
 - <item> (source: <file:line, command output, or decision ID>)
@@ -622,7 +654,8 @@ review (AAR), in the shape of /delegate "Final response shape".
 ## Environment limits that shape delegation
 
 Verify these before relying on them; versions move. Source of record:
-`/tool-ops` skill and aitools `reference/tool-ops-claude-code.md`.
+`/tool-ops` skill, aitools `reference/tool-ops-claude-code.md`, and (for
+Antigravity) aitools `reference/tool-ops-antigravity.md`.
 
 - **Nesting depth.** Claude Code caps sub-agent nesting with
   `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (documented default 3). The Claude
@@ -891,7 +924,7 @@ names so provenance survives the chain (`S4-A`, prefix `S4-A-`).
   `shared/rules/delegation.md`, the only maintained copy; the dotprofile
   `claude/rules/delegation.md` is legacy: commander, 2026-11-15)
 - Detection hook: `delegation-duty-guard.sh` (aitools `shared/hooks/`)
-- Claude Code limits: `/tool-ops` skill
+- Harness limits (Claude Code, Cursor, Antigravity): `/tool-ops` skill
 - Handoffs: `/handoff` skill (written by the session agent itself and
   printed in the terminal, with no delegates and no artifacts unless the
   commander asks; tested on Claude Code, other harnesses not yet tested)

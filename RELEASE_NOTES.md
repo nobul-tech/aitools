@@ -12,9 +12,9 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
-## v0.79.0 -- Subagent-first execution and recursive delegation read-list rules (2026-12-10)
+## v0.82.0 -- Subagent-first execution and recursive delegation read-list rules (2026-12-10)
 
-Not tagged. Branch `feature/1d6c-9-subagent-first` (mission `1d6c-9-subagent-first` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`). Commander decisions (2026-12-10): RFI `1d6c-5` (superpowers available, aitools wins on conflict, extensive `writing-skills`/`writing-plans` use), RFI `1d6c-6` (Option b default read depth for routine delegates; full read for harness-audit missions), RFI `1d6c-7` (broad recursive subagent-first directive with agent flexibility on script vs delegate, no micromanagement), RFI `1d6c-8` (ship in `shared/rules/` now).
+Not tagged. PR #209 from branch `feature/1d6c-9-subagent-first` (mission `1d6c-9-subagent-first` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`). Commander decisions (2026-12-10): RFI `1d6c-5` (superpowers available, aitools wins on conflict, extensive `writing-skills`/`writing-plans` use), RFI `1d6c-6` (Option b default read depth for routine delegates; full read for harness-audit missions), RFI `1d6c-7` (broad recursive subagent-first directive with agent flexibility on script vs delegate, no micromanagement), RFI `1d6c-8` (ship in `shared/rules/` now).
 
 ### New features
 
@@ -31,6 +31,33 @@ Not tagged. Branch `feature/1d6c-9-subagent-first` (mission `1d6c-9-subagent-fir
 | `shared/rules/delegation-read-list.md` | User-scope structural contract for mandatory delegation read lists, superpowers precedence, and recursive pass-down |
 
 **Verified on:** documentation/rules only; no scripts changed. Verified via `superpowers:writing-skills` TDD (RED -> GREEN -> REFACTOR) across 11 sub-delegate runs (S1-v2 baseline 3/3 A surfacing `prompt-turn.md` 7.1 + 1M-context friction; S1-v3 baseline 2/3 A, 1/3 B failing on 7.1/1M-context/sunk-cost/preload/flexibility; S1-v3 GREEN 3/3 A; v1.1 REFACTOR Stay-GREEN on S1-v3 and S1-v4 sequential `scripts/` probe, both A with `REMAINING_BLOCKERS: none`), plus `scripts/check-pre-commit.sh` and `scripts/check-pre-push.sh` on macOS.
+
+---
+
+## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
+
+Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), `"4) leave off"` (no attribution line on Antigravity commits), and RFI `1d6c-15 (b)` (fold verified global rule auto-load and UI Queue/Send-now findings into PR #206).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, verified 7/9 global rule auto-load matrix with live reload and `trigger: always_on` requirement, local plugin auto-enable, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, UI "Queue" vs "Send now" behavior while subagents run, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
+| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, verified global rule auto-load, rules/skills loading, hooks contract, delegation/ops behavior (including UI "Queue"/"Send now"), doc access, and verification method |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | `shared/skills/delegate/SKILL.md` v2.8: new "Antigravity equivalents" subsection and quick-reference table under "Claude Code specifics (substitute your harness's equivalents)" referencing `reference/tool-ops-antigravity.md`, Option (b) read depth, mandatory `send_message` hand-back, `read_file` 800-line / 46,080-byte continuation, and no commit attribution line; fixes duplicate `3.` numbering (`4.` for Harness artifacts) in "Conflict priority" and syncs the Prompt skeleton's D-DEL6 block to all four tiers; updates "Shipping" step 2, "Environment limits", and "Cross-references" |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
+
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probes `1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
 
 ---
 
