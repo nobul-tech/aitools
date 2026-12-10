@@ -72,7 +72,8 @@ ctx_len_le() {
         return "$SKIP_RC"
     fi
     [ "$rc" -eq 0 ] || return 1
-    n=$(wc -c < "$WORK/ctx.txt" | tr -d ' ')
+    # \r dropped: on Windows the Python decoder in json_ctx writes text-mode CRLF
+    n=$(tr -d '\r' < "$WORK/ctx.txt" | wc -c | tr -d ' ')
     printf '       context: %s characters\n' "$n"
     [ "$n" -le "$2" ]
 }
