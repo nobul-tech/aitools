@@ -142,7 +142,7 @@
         "versionDeps": "audit",
         "verifications": "audit"
       },
-      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. F-7 is verified in part: the rows below come from the b2eb-1 probe of the unchanged aitools hooks (2026-12-10); the baf2-6-hooks mission report and its hook changes are pending",
+      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. The rows below are the b2eb-1 probe (2026-12-10) of the hooks as deployed, plus the SessionStart and Stop scripts the manifest registers and that probe did not exercise. Event channels with no registered script are contextInjection.hookChannels, not hooks. baf2-6-hooks report (not on this branch) records PR https://github.com/nobul-tech/aitools/pull/205 (open, not merged): its hook changes are not in this tree and are not live until merge and an aitools run",
       "hooks": [
         {
           "event": "PreToolUse",
@@ -190,19 +190,49 @@
           "event": "Stop",
           "matcher": "",
           "script": "command-channel-stop.sh",
-          "purpose": "Stop hooks fire at the end of each turn and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g))"
+          "purpose": "Stop hooks fire at the end of each turn (reason end_turn) and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g)). PR #205 (open, not merged) makes this script skip a Stop whose reason is not end_turn"
         },
         {
-          "event": "SubagentStart",
-          "matcher": "*",
-          "script": "none registered (b2eb-1 capture probe)",
-          "purpose": "Fires in the parent, with subagentId (the child's session id) and subagentType; its systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result: the channel for the skills list (GB-5; b2eb-1 report (b), (c))"
+          "event": "Stop",
+          "matcher": "",
+          "script": "failure-mode-identity-stop.sh",
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. The Stop event fires at end_turn and at shutdown (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn (baf2-6 report, What each hook does now)"
         },
         {
-          "event": "PreCompact, PostCompact",
-          "matcher": "*",
-          "script": "none registered (b2eb-1 capture probe)",
-          "purpose": "Their output reaches no model. The trigger is in source (manual), not trigger; PreCompact gets transcriptPath. A marker written by PostCompact and turned into additionalContext by the next PostToolUse does reach the model: the channel for /handoff around compaction (GB-3; b2eb-1 report (d))"
+          "event": "Stop",
+          "matcher": "",
+          "script": "failure-mode-verify-stop.sh",
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "intelligence-stop.sh",
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "scratch-init.sh",
+          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. The event fires for a main session (source new or load), never for a child, not after compaction, and its output reaches no model (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "session-catchup.sh",
+          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "dashboard-serve.sh",
+          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "harness-db-sessionstart.sh",
+          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
         }
       ],
       "contextInjection": {
@@ -211,7 +241,13 @@
         "localDocs": "~/.grok/docs/user-guide/ (the 2.0.15 set: 29 files, among them 10-hooks.md, 12-project-rules.md, 17-sessions.md, 26-config-reference.md); version-dependent, see docAccess (F-11)",
         "settingsFile": "$GROK_HOME/config.toml (default ~/.grok/config.toml); ~/.cursor/cli-config.json is never read (F-12)",
         "subagentContext": "A subagent (Task at levels 1 and 2, workflow host.agent) starts with the project Claude.md, every .claude/rules/*.md in full (paths: frontmatter ignored, F-4), .mdc rules in full or as a description stub when they have globs, the user CLAUDE.md, the user rules, ~/.cursor/AGENTS.md (the 84 KB relay mirror), memory, git status and the tool catalog: about 85k tokens (F-2). Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route; F-1)",
-        "skills": "The main session gets an <available_skills> block from ~/.claude/skills, project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, .grok/skills and $GROK_HOME/skills. A subagent gets no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3): every skill a delegate needs goes in its prompt (GB-6) or reaches it through a PreToolUse or PostToolUse hook (see hooks)",
+        "skills": "The main session gets an <available_skills> block that lists ~/.claude/skills (measured: 2730-3 source table; b2eb-1 report (f) run T6), plus project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, .grok/skills and $GROK_HOME/skills. A subagent starts with no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3; b2eb-1 (f)): every skill a delegate needs goes in its prompt (GB-6). PR #205 (open, not merged) delivers the list on the child's first tool result in an isolated run (baf2-6 report, Bottom line); the hooks deployed today do not",
+        "hookChannels": {
+          "note": "Event channels, not registered hooks. b2eb-1 capture probe, 2026-12-10, daemon route. Output from these events reaches no model. Moved here from hooks (69eb-12-t4): a hooks row names a script",
+          "SubagentStart": "Fires in the parent, with subagentId (the child's session id) and subagentType. systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result (b2eb-1 report (b), (c)). No aitools script was registered on this event when probed. PR #205 (open, not merged) registers subagent-skills-list here and delivers on the child's first PostToolUse",
+          "PreCompact": "source is manual (auto not reached), not trigger; transcriptPath is set; output reaches no model (b2eb-1 report (d)). No aitools script was registered when probed. PR #205 registers compaction-handoff on this event; the note still rides the next PostToolUse",
+          "PostCompact": "source is manual; output reaches no model. A marker this event writes, turned into additionalContext by the next PostToolUse, does reach the model: the channel for /handoff around compaction (b2eb-1 report (d); GB-3)"
+        },
         "sourceSwitches": {
           "compat.cursor.rules": "drops ~/.cursor/rules, project .cursor/rules (every .mdc mode) and .cursorrules; ends the double load of the five user rules (F-5); decision GB-7: turn it off",
           "compat.claude.rules": "drops ~/.claude/rules and project .claude/rules",
@@ -232,7 +268,7 @@
           { "id": "one-binary", "fact": "agent, grok, cursor-agent, agent-host and the cursor agent shim run one X.AI-signed binary, ~/.grok/downloads/agent-host-2.0.15-macos-aarch64, installed by the Cursor CLI's agent-host switch at 2026-12-10T01:26:17Z (~/.cursor/grok-switch.json); switch back: cursor-agent update --channel cursor", "source": "baf2-4 report, Objective 1" },
           { "id": "settings-file", "fact": "reads $GROK_HOME/config.toml; never reads ~/.cursor/cli-config.json (a model and a deny rule there were ignored, a malformed copy drew no warning)", "source": "F-12; baf2-4 report, Objective 2" },
           { "id": "docs-set", "fact": "agent-host 2.0.15 writes its 29-file set to ~/.grok/docs/user-guide/ on app commands (inspect, about; not --version or --help); the legacy 0.2.51 and 0.2.3 binaries write a 22-file set even on --version (moved out of ~/.grok, GB-8)", "source": "F-11" },
-          { "id": "compaction", "fact": "daemon route: hosted models (claude-opus-5-5 included) ignore every threshold setting and compact at a fixed 85% at the start of the next turn; custom-endpoint models honour it; no setting disables auto-compaction; the features.compaction_* and [compaction.pruning] keys have no effect; manual /compact kept 7/7 facts and the last user message verbatim, auto-compaction 5-6/7 and lost the last assistant reply", "source": "F-13; baf2-5 report" },
+          { "id": "compaction", "fact": "daemon route: hosted models compact at a fixed 85% of the context window, measured on claude-haiku-5-5 (baf2-5, 5929-1); for a 1M-context hosted model such as claude-opus-5-5[context=1m] that is about 850k tokens, INFERRED, not measured; confirm the first time a real session reaches it (GB-23). Hosted models ignore every threshold setting and compact at the start of the next turn; custom-endpoint models honour it; no setting disables auto-compaction; the features.compaction_* and [compaction.pruning] keys have no effect; manual /compact kept 7/7 facts and the last user message verbatim, auto-compaction kept 5-6/7, nothing verbatim, and lost the last assistant reply", "source": "F-13; baf2-5 report" },
           { "id": "hook-payloads", "fact": "hooks see internal tool names (run_terminal_command, write, search_replace, read_file, grep, list_dir, spawn_subagent, Execute), matched through Claude-name aliases; tool_input keys: file_path and content (Write), target_file (Read), path (Grep)", "source": "b2eb-1 report (a)" },
           { "id": "subagent-depth", "fact": "Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route, 1 on the shell route); level 5 has no Task tool and host.agent fails there", "source": "F-1" }
         ]

@@ -5,7 +5,8 @@
 how it got there and how it updates, which settings file it reads, which
 docs to trust, how to test it without touching the live install, when a
 changed setting takes effect, which rules and context sources it reads,
-how its hooks, subagents and docs behave, and how to verify it; and keep
+how subagents, compaction, sessions, memory and hooks behave, and how to
+verify it; and keep
 the Cursor IDE facts this file recorded before the rename, each section
 labelled with the product it describes. **Scope**: Grok Build operations,
 and the Cursor IDE sections already here. NOT new Cursor IDE work: those
@@ -18,6 +19,10 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.4 (2026-12-10, mission 69eb-12-t4): sections "Context sources and
+switches", "Subagents", "Compaction and pruning", "Sessions and
+transcripts", "Memory (memory-v2)", "Hooks in Grok Build" and
+"Account-level rule".
 v2.3 (2026-12-10, mission 69eb-8-t3): the relaunch section's daemon
 socket path and `ps` check use `$HOME`, not this Mac's home directory.
 v2.2 (2026-12-10, mission 69eb-8-t3, review 69eb-9-r3): the isolation
@@ -465,13 +470,379 @@ window", so it is Jose's call only. Start the first window from the shell
 environment every later window will use (2730-4 "Safe relaunch
 procedure").
 
+Which sources a session loads, and the switch for each, is in "Context
+sources and switches". Subagents, compaction, sessions, memory, hooks and
+the account-level rule are the sections after that one.
+
+## Context sources and switches
+
+*Product: Grok Build. Verified 2026-12-10, Grok Build `agent-host` 2.0.15,
+daemon route, macOS (nobul-mac), in isolated homes (2730-3; F-2, F-3, F-4,
+F-5, F-10). Not verified on Windows or Linux. The native shell route was
+not tested.*
+
+A **Task** subagent's starting context is in "Subagents". This section is
+the source list and the switch for each source, measured on a main-session
+turn (2730-3 "3. Source table"). `inspect --json` is not the proof: it
+omits the account-level rule and memory, and it still lists a source it
+has switched off (`compatibilityStatus: "disabled"`). The proof is a
+canary in the stored first-turn context (2730-3 "6. Assumptions", A8).
+
+**`paths:` does not scope a rule in Grok Build.** Grok Build loads every
+`*.md` rule whole, whatever its frontmatter says, including a `paths:`
+rule (2730-3 A10, canary PPATH; F-4). No setting changes that. Only a
+`.cursor/rules` `*.mdc` is scoped, and only as a stub: `alwaysApply: true`
+loads the full text; `globs` or a description loads a stub (description,
+globs and path; the body does not load, and globs are not matched against
+files the agent edits); a file with no frontmatter loads nothing (2730-3
+A10, falsifying "globs honoured" as a body load; docs `12-project-rules.md`
+of the 2.0.15 set). `.mdc` files outside `.cursor/rules` are not read.
+
+**Five user rules load twice.** The five full-text fan-out copies in
+`~/.cursor/rules` (`delegation.mdc`, `prompt-turn.mdc`, `scratch.mdc`,
+`tool-ops.mdc`, `web-sources.mdc`; about 33 KB) load beside the
+`~/.claude/rules/*.md` originals. "Prompt-Turn Checklist" appears twice
+(2730-3 "4. RFI baf2-2"; F-5). Two more fan-out files load as stubs
+(`tool-evaluation`, `tool-lifecycle`). The setting that ends the double
+load is `compat.cursor.rules = false`, or the env equivalent
+`GROK_CURSOR_RULES_ENABLED=0` or `=false` (identical results). That switch
+also drops every project `.cursor/rules` file and `.cursorrules`. It does
+not drop `~/.cursor/AGENTS.md`, skills, hooks or MCP servers. Decision
+GB-7 is this switch ("turn off cursor rules for now"). The other way,
+`compat.claude.rules = false`, also ends the double load and drops every
+project `.claude/rules` file. Live `~/.grok/config.toml` set no `compat`
+key on 2026-12-10, so both copies load (2730-3 section 4).
+
+Switches (config key and, where tested, `GROK_*_ENABLED=0` or `=false`).
+Env forms of agents, skills, hooks and MCP were documented and not tested
+(2730-3 A9).
+
+| Source | Switch that turns it off | Also turns off |
+|--------|--------------------------|----------------|
+| `~/.claude/rules/*.md` and project `.claude/rules/*.md` | `compat.claude.rules = false`; `GROK_CLAUDE_RULES_ENABLED=0` | each other |
+| `~/.cursor/rules`, project `.cursor/rules`, `.cursorrules` | `compat.cursor.rules = false`; `GROK_CURSOR_RULES_ENABLED=0` or `=false` | each other |
+| `~/.claude/CLAUDE.md` and project `.claude/CLAUDE.md` | `compat.claude.agents = false` | each other. Not the rules switch |
+| `~/.cursor/AGENTS.md` (the relay mirror; 84,498 bytes in the live file) | `compat.cursor.agents = false` | other named files in `~/.cursor/`. Not the rules switch |
+| `~/.claude/skills` and project `.claude/skills` | `compat.claude.skills = false` | each other |
+| `~/.cursor/skills` and project `.cursor/skills` | `compat.cursor.skills = false` | each other |
+| hooks in `~/.claude/settings.json` and project `.claude/settings.json` | `compat.claude.hooks = false` | each other (inspect only; firing is "Hooks in Grok Build") |
+| `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | project `.cursor/hooks.json`. The live file does not exist (2730-3 O5) |
+
+**No switch** (they survive every Claude and Cursor compat cell off):
+`$GROK_HOME/rules/*.md`, `$GROK_HOME/AGENTS.md` (loads; not named in the
+2.0.15 rules doc), project `.grok/rules/*.md` (needs folder trust),
+`[paths] extra_rule_dirs` (`*.md` only), and `AGENTS.md` / `Agents.md` /
+`AGENT.md` / `Claude.md` / `CLAUDE.md` / `CLAUDE.local.md` from the repo
+root to the working directory (folder trust). All of those load whole.
+Grok Build has no native glob-scoped rule (2730-3 "5. Native rule
+locations"). `~/AGENTS.md`, `~/CLAUDE.md` and an `AGENTS.md` above the
+repo root do not load. On the daemon route the project block comes before
+the user block; the 2.0.15 docs say home rules load first (2730-3 section
+5).
+
+**Home sources load only when the workspace is inside or beside `$HOME`.**
+Everything under `~/.claude`, `~/.cursor` and `$GROK_HOME/rules` (and
+`$GROK_HOME/AGENTS.md`) does not load when the workspace contains `$HOME`,
+with or without `env -i` (2730-3 O1). F-10 states the shorter form "inside
+`$HOME`". A test of a home source keeps the project out of the tree that
+contains the isolated home. An untrusted folder loads no project
+instruction, rule, skill or hook; home sources still load (2730-3 O2).
+
+**Skills.** The main session's `<available_skills>` block lists
+`~/.claude/skills` (and the project `.claude/skills`, both Cursor skill
+dirs, `~/.agents/skills`, `.grok/skills` and `$GROK_HOME/skills`). This is
+measured, not inferred: the 2730-3 source table row for `~/.claude/skills`
+is "yes, in `<available_skills>`", and b2eb-1 section (f) run T6 listed
+`handoff`, `delegate` and `scratch` after those three directories were
+copied into the isolated `~/.claude/skills` (19 bundled skills, and no
+`handoff`, when that directory had none). A subagent gets no skills list
+(b2eb-1 (f), child "SKILLS LIST PRESENT: no"; F-3). `@` references in
+CLAUDE.md are not resolved (F-3).
+
+## Subagents
+
+*Product: Grok Build. Depth and starting context verified 2026-12-10
+(F-1, F-2, F-3, F-6; probes baf2-1, baf2-2, baf2-3). Launch arguments
+marked below are from this session's brief, not from those probes. Not
+verified on Windows or Linux.*
+
+**What a Task subagent starts with.** A subagent launched with `Task` (at
+levels 1 and 2) or with a workflow `host.agent` starts with the project
+`Claude.md`, every `.claude/rules/*.md` in full, `.mdc` rules in full or
+as a stub when they have `globs`, the user CLAUDE.md, the user rules,
+`~/.cursor/AGENTS.md`, memory, git status and the tool catalog: about 85k
+tokens (F-2). It gets no skills list and no parent conversation, and `@`
+references are not resolved (F-3; b2eb-1 (f)). Memory is in that
+inventory because the probed sessions had it; the switch is in "Memory
+(memory-v2)". PR #205 (open, not merged) delivers that list on the
+child's first tool result in an isolated run (baf2-6 report, "Bottom
+line"); the hooks deployed today do not. At the start there
+is still no skills list, so a delegation prompt names every skill and its
+`SKILL.md` path.
+
+**Depth.** `Task` subagents nest 5 levels below the session. Level 5 has
+no `Task` tool, and `host.agent` fails there with "child agents cannot start at Grok Build's subagent max depth" (F-1). The config key is
+`subagents.max_depth` (default 5 on the daemon route, 1 on the shell
+route; the shell route was not tested on this unified build). When it
+takes effect: "Relaunch and when settings apply".
+
+**Launch arguments** (mission brief baf2-8, operational_learning). The
+`Task` tool takes `model` (the slugs listed in the system prompt),
+`run_in_background` and `resume`. A background subagent's completion
+arrives as a notification after the launcher ends its turn (observed by
+baf2-8, 2026-12-10). The hook payload of a `Task` launch is a different
+list: `description`, `prompt`, `background`, and no subagent type (b2eb-1
+(a)). Whether `model` or an explicit subagent type then appears in that
+payload was not tested (b2eb-1 (h)).
+
+**`host.agent`.** A workflow agent can itself spawn: `Task` through
+`CallDynamicTool`, and `host.agent` through `Execute`. The call form is
+`host.agent("<string>")`, then `await h.wait()`. Option keys are unknown;
+the `Task` tool is what sets `model` (F-6). `host.agent` reaches hooks
+only as `Execute`, with the prompt inside `tool_input.code` (b2eb-1 (a)).
+
+**Reaching the parent.** `SendToAgent` with agent_id "parent" reaches the
+delegating agent (mission brief baf2-8, operational_learning). The
+agent's own id is `$GROK_SESSION_ID`. Transcript paths and how to read
+the parent's transcript are in "Sessions and transcripts".
+
+## Compaction and pruning
+
+*Product: Grok Build. Verified 2026-12-10, `grok 2.0.15 (f5c6f2a85b5a)
+[unified]`, daemon route, macOS, isolated homes (baf2-5 report; 5929-1,
+5929-2, 5929-3, 5929-4; F-13). Hosted measurements used
+`claude-haiku-5-5`. Not verified on Windows or Linux. Not the Cursor IDE,
+and not Claude Code's `/compact`.*
+
+**Threshold.** Tested result: no setting disables auto-compaction.
+Hosted models (served through Cursor's backend) ignore every threshold
+setting: `[session]
+auto_compact_threshold_percent`, `[model.<id>]
+auto_compact_threshold_percent` and
+`GROK_AUTO_COMPACT_THRESHOLD_PERCENT`. They compact at a fixed 85% of the
+context window, at the start of the next turn (5929-1 Answer; baf2-5
+section 1). Measured on `claude-haiku-5-5` (window 300,000): with all
+three settings at 100 the daemon logged `"thresholdPercent":85` and
+compacted at 94% at the next turn's start (5929-1 case H8). A mid-turn
+request at 94.2% was sent with no compaction, and a request of 314,477
+tokens was accepted (5929-1 H8 b2, H9). Setting
+`auto_compact_threshold_percent = 100` does not stop or delay this for
+`claude-opus-5-5` either: that model is hosted, and the same code path
+ignores the setting (5929-1 "Answer", scope paragraph; F-13). For a
+1M-context hosted model such as `claude-opus-5-5[context=1m]` that is
+about 850k tokens, INFERRED, not measured; confirm the first time a real
+session reaches it (Jose, 2026-12-10, GB-23: "record the inferred
+result").
+
+Only a custom-endpoint model (`[model.<id>]` with a `base_url`) honours
+the threshold. At 100 it compacts when the estimate reaches the full
+`context_window`; it is not disabled. A provider rejection for length
+always forces a compaction and a retry (5929-1 M4, M5, M6). Precedence on
+that path: env, then `[model.<id>]`, then `[session]`, then the built-in
+85 (5929-1). `[session]` values 256, negative or a string refuse to start
+(exit 1); an invalid `[model.<id>]` or env value is ignored with no
+warning and the built-in 85 is used. `compaction_at_tokens`,
+`compactions_remaining` and `compaction_at_percent` do not disable
+client auto-compaction (5929-1 alt1-alt4).
+
+**What survives.** Manual `/compact` (summarizer gemini-3.7-flash-low, not
+the session model) kept 7/7 facts and the last user message verbatim.
+Auto-compaction (summarizer: the session model, billed in the turn) kept
+5-6/7, nothing verbatim, and lost the last assistant reply (5929-3 Answer
+items 3-4: manual 7/7 in all 11 cases; auto 6/7 and 5/7, canary (g) lost
+both times; baf2-5 section 1). The last reply is not a handoff on Grok
+Build. Headless form: `grok -p "/compact" -r <id>` under the isolation in
+"Test isolation" (5929-3 A2).
+
+**Pruning and mode keys do nothing on this route.** No
+`[compaction.pruning]` key changed what was kept, including an aggressive
+block meant to force loss: nothing is pruned. A 9,989-character tool
+result was kept in full through turn 13 (5929-2 Answer; baf2-5 section 1).
+The four `[features]` compaction keys (`features.compaction_mode`,
+`features.compaction_detail`, `features.compaction_verbatim_input`,
+`features.two_pass_compaction`), in config or as `GROK_*` variables, do
+not change the summarizer input (5929-3 Answer item 1). The daemon bundle
+has no pruning identifiers and hardcodes `compaction_mode:"summary"`
+(baf2-5 section 2). These keys may act on the native route; whether this
+build can select that route is unknown.
+
+When a threshold change takes effect on a custom-endpoint model, and why
+it never reaches a hosted model: "Relaunch and when settings apply".
+Agents do not edit the live `~/.grok/config.toml`.
+
+## Sessions and transcripts
+
+*Product: Grok Build. Layout verified 2026-12-10 on the daemon route
+(F-13; baf2-5 section 2; 5929-3 Answer item 6; b2eb-1; baf2-6 report
+"Tool names and event shapes"). The `$AGENT_TRANSCRIPTS` form and the
+second index are from this session's brief. Not verified on Windows or
+Linux.*
+
+**Session database.** Each session is `session.sqlite` under
+`~/.grok/agent-host/` when `$GROK_HOME` is the default:
+`$GROK_HOME/agent-host/sessions/<id>/session.sqlite` (F-13; baf2-5
+section 2). The summary and the kept messages are in that file; the
+pre-compaction messages stay in it (5929-3 A4). The documented
+`updates.jsonl` and `compaction_checkpoints/` are not written. After a
+manual compaction (not after an auto one) `grok-compactions` in the same
+directory holds the compaction id (5929-3 Answer item 6).
+
+**Transcripts.** `$AGENT_TRANSCRIPTS` is
+`$GROK_HOME/agent-host/projects/<encoded workspace>/agent-transcripts/`
+(b2eb-1 method). The root session's file is
+`$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`. A
+subagent's transcript is
+`$AGENT_TRANSCRIPTS/<root session id>/subagents/<agent id>.jsonl` and
+`$AGENT_TRANSCRIPTS/<root session id>/subagents/<agent id>/<agent id>.jsonl`
+(mission brief baf2-8, operational_learning). baf2-6 measured the nested
+file for every descendant, and a flat `subagents/<child id>.jsonl` for
+some direct children. Observed by baf2-8, 2026-12-10: the `Task` launch
+result prints `agent-transcripts/<launching agent id>/subagents/<child id>.jsonl`, and the children a subagent launches are also indexed under
+`agent-transcripts/<that subagent's id>/subagents/<child id>.jsonl`.
+Headless sessions may write no transcript file; the conversation is still
+in `session.sqlite` (baf2-6 report, same section, citing baf2-5). Every
+`transcriptPath` on a SessionEnd in the b2eb-1 probe existed on disk
+(b2eb-1 (e)).
+
+**How a delegate reads its parent's transcript.** Read the JSONL with
+`python3 ~/.aitools/bin/read-session.py` (search; do not load the file
+whole). The parent's file is `$AGENT_TRANSCRIPTS/<root session
+id>/<root session id>.jsonl` when the parent is the session, and the
+parent's own `subagents/<parent id>/<parent id>.jsonl` (or the flat file
+beside it) when the parent is itself a subagent. SubagentStart's
+`transcriptPath` is the parent's transcript, and that event fires in the
+parent, so the child does not receive the path unless its prompt gives it
+(b2eb-1 (b)). To reach the parent without the file, `SendToAgent` with
+agent_id "parent" (mission brief baf2-8, operational_learning). The
+delegate's own id is `$GROK_SESSION_ID` (inside a child, that variable and
+the event's `sessionId` are the child id; b2eb-1 (c)). No harness reader
+for `session.sqlite` is named in the evidence: unknown.
+
+## Memory (memory-v2)
+
+*Product: Grok Build. The switch was verified 2026-12-10 in isolated
+turns (2730-3 source table, memory row). The automatic topic notes are
+from this session's brief. Not verified on Windows or Linux.*
+
+Memory is off unless enabled (the 2.0.15 docs' default is false). It is
+turned off by `--no-memory`, `GROK_MEMORY=0`, or `[memory_v2] enabled =
+false`. With it on, the turn's context has the memory text and the
+generated `MEMORY.md` index of the global scope and of the workspace
+scope; a topic file's own text is not injected (2730-3, cases g3-mem-on
+and g3-mem-on-flag). `inspect --json` does not show memory (2730-3 A8).
+
+Grok Build memory (memory-v2) writes topic notes automatically from
+sessions under `~/.grok/memory-v2/`, and docs-derived facts there can go
+stale: two notes from session 91343f5b were corrected after the tests
+(mission brief baf2-8, operational_learning; observed by baf2-8,
+2026-12-10). Those notes are not evidence. Read 2730-3 or this file.
+
+## Hooks in Grok Build
+
+*Product: Grok Build, daemon route, `agent-host` 2.0.15, macOS,
+2026-12-10 (F-7; b2eb-1; 2730-3 for which files are listed). The aitools
+hook changes are PR #205, open and not merged; they are not in this tree
+and not in the live `~/.claude/settings.json` until that PR merges and
+Jose runs `aitools` (baf2-6 report, "Unknown or not tested"). Not
+verified on Windows or Linux. Not Claude Code's hook behaviour.*
+
+Hooks in `~/.claude/settings.json` run once the folder is trusted
+(`compat.claude.hooks`; aitools is trusted). `~/.cursor/hooks.json` is
+also a source and does not exist on this machine (2730-3 O5; F-7).
+`$GROK_HOME/hooks/*.json` and a trusted project's `.grok/hooks/*.json`
+are listed too (2730-3 source table). Grok sends its own tool name and
+accepts the Claude name as an alias, plus snake_case aliases of the
+camelCase keys (baf2-6 report, "Tool names and event shapes").
+
+| Model calls | Payload `tool_name` | `tool_input` keys | Claude matchers that fire |
+|-------------|---------------------|-------------------|---------------------------|
+| Shell | `run_terminal_command` | `command`, `description` | `Bash` (also `Shell`) |
+| Write | `write` | `file_path`, `content` | `Write\|Edit` |
+| StrReplace | `search_replace` | `file_path`, `old_string`, `new_string` | `Write\|Edit` |
+| Read | `read_file` | `target_file` | `Read\|Grep` |
+| Grep | `grep` | `pattern`, `path` | `Read\|Grep` |
+| Glob | `list_dir` | `pattern`, `target_directory` | none of the aitools matchers |
+| Task (CallDynamicTool) | `spawn_subagent` | `description`, `prompt`, `background` | `Agent` (also `Task`) |
+| Execute (`host.agent`) | `Execute` | `code` | `Execute` only |
+
+`CallDynamicTool` never appears as a tool name. `Workflow` matches
+nothing. `Bash` matches the Shell tool. `Write|Edit` matches the Write
+tool and StrReplace. As deployed on 2026-12-10, delegation-duty-guard does nothing on `Task`: its `Agent` matcher fires on `spawn_subagent`,
+then the script requires `tool_name` `Agent` or `Task` and exits 0
+(b2eb-1 (a); F-7). glossary-skill-guard's matcher fires, and the script
+reads `file_path` while Read sends `target_file`, so it sees no path
+(b2eb-1 (a)). Both are among the changes in PR #205
+(https://github.com/nobul-tech/aitools/pull/205).
+
+**Events that are channels, not registered hooks** (b2eb-1 capture; no
+aitools script was registered on them when probed). Their output reaches
+no model. The `/tool-ops` entry keeps them on `contextInjection.hookChannels`,
+not on `hooks`.
+
+| Event | What was verified |
+|-------|-------------------|
+| SubagentStart | Fires in the parent, with `subagentId` (the child's id) and `subagentType`. `systemMessage`, top-level `additionalContext` and `hookSpecificOutput.additionalContext` reach no model (b2eb-1 (b)) |
+| PreCompact, PostCompact | Trigger is `source` (`manual`; `auto` not reached), not `trigger`. PreCompact gets `transcriptPath`. Output reaches no model. A marker PostCompact writes, turned into `additionalContext` by the next PostToolUse, does reach the model (b2eb-1 (d)). That is the channel for `/handoff` around compaction |
+| SessionStart | Fires for a main session (`source` `new` or `load`). Never fires for a child. Does not fire after compaction. Its output reaches no model (b2eb-1 (b), (d), (e)) |
+
+Only a PreToolUse or PostToolUse `hookSpecificOutput.additionalContext`
+reaches the model, including inside a subagent, attached to that tool's
+result. It arrives with the child's first tool result, so a child that
+makes no tool call never receives it (b2eb-1 (c)).
+
+**SessionEnd** fires at every subagent's end as well as the session's,
+with `subagentType` and the child's own `transcriptPath` (F-7; b2eb-1
+(e)). The four scripts on that event in `shared/hooks/hooks-manifest.json`
+are `session-archive.sh`, `harvest-session.sh`,
+`tool-ops-session-audit.sh` and `harness-db-sessionend.sh`. PR #205 makes
+them skip a subagent's own SessionEnd. Headless `claude -p` test runs
+fire the live `session-archive.sh` and archive into the dotprofile
+`sessions/` (the dotprofile ignores `sessions/ccprobe/*.jsonl`, commit
+779de58) (mission brief baf2-8, operational_learning). That is Claude
+Code, not a Grok Build probe: b2eb-1 did not run the live script.
+
+**Stop** also fires at session end. One Stop has `reason` `end_turn` at
+the end of a turn; a second has `reason` `shutdown` at session end, and
+its decision is ignored (b2eb-1 (g)). `command-channel-stop.sh` can lose
+a directive on that second Stop (F-7). The manifest also registers
+`failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` and
+`intelligence-stop.sh` on Stop. What those three do in Grok Build: not
+probed. PR #205 makes all four skip a Stop whose `reason` is not
+`end_turn` (baf2-6 report, "What each hook does now").
+
+**SessionStart scripts**, same manifest: `scratch-init.sh`,
+`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`.
+What each script does in Grok Build: not probed. The event facts are the
+SessionStart row above.
+
+`/handoff` is in a main session's skills list when
+`~/.claude/skills/handoff/` is present, and absent from a subagent's
+context (b2eb-1 (f)). A subagent runs it only from its prompt or from a
+hook. PR #205 adds `subagent-skills-list` (delivered on the child's first
+tool call) and `compaction-handoff` (the note rides the next PostToolUse,
+because PreCompact and PostCompact output is dropped). The hook code is
+in that PR, not here.
+
+## Account-level rule
+
+*Product: Grok Build. Verified 2026-12-10 (2730-3 source table;
+F-10). Not verified on Windows or Linux.*
+
+The account-level rule "General questions: answer first, then build"
+survives every switch, including every Claude and Cursor compat cell off.
+It was in every turn's stored context and in no fixture file. Its source
+is undocumented (F-10; 2730-3 section 8). 2730-3's guess, Cursor-account
+User Rules delivered with the login, is unverified. Do not treat a copy
+of the sentence in a rule file as the thing that loads it.
+
 ## User-level rules
 
 *Product: the Cursor IDE, and the Cursor CLI (Node bundle 2026.05.21) as it
 was before it became Grok Build. Not maintained by the Grok Build work
 (GB-1), except "Harness deployment" below. Grok Build also reads
 `~/.cursor/rules`, behind the `compat.cursor.rules` setting, but loads it
-differently (`plans/grok-build-context-management.md` F-10; baf2-4 report,
+differently ("Context sources and switches";
+`plans/grok-build-context-management.md` F-10; baf2-4 report,
 "Objective 3").*
 
 | Item | Value | Source |
