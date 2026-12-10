@@ -9,11 +9,15 @@ read-then-merge, backup and validation, identically from the `.sh` and the
 `.ps1` twin. **Scope**: the library merge functions, `setup-user-cursor`
 step 6, the `tests/grok-config` suites, the docs rows and the release note.
 NOT hooks (baf2-6). NOT tool-ops, registry, glossary or skills text
-(baf2-8). NOT `~/.cursor/cli-config.json` (step 3 stays as on main until
-RFI baf2-7-2 is answered). NOT `build-deploy.sh` (unchanged: step 6 resolves
-the dotprofile at runtime). **Audience**: the implementer and reviewer
+(baf2-8). NOT writes to `~/.cursor/cli-config.json` (step 3 retired, R5). NOT
+`build-deploy.sh` until baf2-6 merges (step 6 resolves the dotprofile at
+runtime). **Audience**: the implementer and reviewer
 subagents of mission baf2-7-profile-deploy, and the commander reviewing.
 
+v1.1, 2026-12-10: Jose's answers to RFIs baf2-7-1 to -3 and baf2-10 (R1,
+R5, R6, R7); Task 1 contract additions (statuses `error-render`,
+`error-write`; number classification from the JSON text; symlink
+write-through; an existing BOM kept); Task 3 also retires step 3.
 v1.0, 2026-12-10, mission baf2-7-profile-deploy (session 91343f5b, sid4
 baf2).
 
@@ -38,9 +42,9 @@ F-13, F-14, GB-2, GB-3, GB-7), `.claude/rules/config-file-safety.md`,
 
 ## Rulings (mission commander, logged; RFIs to the commander open)
 
-- R1 profile.json section: `grok.config`, a mirror of `config.toml`
-  (RFI baf2-7-1 open, suggested this). Renaming later changes one constant
-  per twin (`GROK_CONFIG_PROFILE_KEY` path `grok`/`config`).
+- R1 profile.json section: `grok.config`, a mirror of `config.toml`, with
+  `models.default` = `"claude-opus-5-5[fast=false,context=1m]"` (Jose,
+  2026-12-10 11:31: "12) yes" to RFI baf2-7-1).
 - R2 target: `$GROK_HOME/config.toml` when `GROK_HOME` is set and non-empty,
   else `$HOME/.grok/config.toml` (Windows `$HOME` = `%USERPROFILE%`; docs
   docs.grok.com/build/settings: "Settings are persisted under
@@ -50,7 +54,14 @@ F-13, F-14, GB-2, GB-3, GB-7), `.claude/rules/config-file-safety.md`,
   included (a TOML rewrite would drop the user's data).
 - R4 leaf order and new-table order: byte-ordinal sort of the dotted path
   (JSON::PP and PowerShell hashtables do not keep key order the same way).
-- R5 `cli-config.json` step 3 unchanged until RFI baf2-7-2 is answered.
+- R5 `cli-config.json`: step 3 is retired (Jose, 11:31: "13) yes" to RFI
+  baf2-7-2, option a): no write, the user's file untouched, one info line.
+  The `build-deploy.sh` `cursor.cli` defaults substitution changes only
+  after baf2-6's PR merges (same PR if in time, else a follow-up).
+- R6 step 2 (Cursor CLI install) and step 2b (`agent` symlink): follow-up,
+  not this PR (Jose, 11:31: "14) yes" to RFI baf2-7-3).
+- R7 `session.auto_compact_threshold_percent` = 100 (Jose, 11:31: "10) i
+  dont use custom endpoints, can set to whatever").
 
 ## Global Constraints
 
@@ -231,7 +242,7 @@ F-13, F-14, GB-2, GB-3, GB-7), `.claude/rules/config-file-safety.md`,
 
 **Files:**
 - Modify: `scripts/setup-user-cursor.sh` and `scripts/setup-user-cursor.ps1`
-  (header "Does six things", item 6, and a `~/.grok/config.toml:` block
+  (header "Does six things" (step 3 kept as a retired notice), item 6, and a `~/.grok/config.toml:` block
   with Managed / Preserved lines; step 6 after step 5, inside the cursor
   body markers)
 - Modify: `tests/grok-config/test-grok-config.sh` and `.ps1` (script cases)
@@ -259,9 +270,28 @@ F-13, F-14, GB-2, GB-3, GB-7), `.claude/rules/config-file-safety.md`,
   `verified`; n/a -> OK `n/a (no grok.config in profile)`; dry run -> OK
   `dry-run: would create` / `dry-run: would update` / `verified`; one
   DETAIL per CHANGED/ADDED line (its text after the prefix); each WARN ->
-  `write_warn "grok config"`; error-* -> `write_error "grok config"
+  `write_warn "grok config"`; error-* (including `error-render`,
+  `error-write`, `error-validate`) -> `write_error "grok config"
   "config.toml not merged" "<REASON>"`. Log line `Step 6: Grok Build
   config.toml`.
+- [ ] **Step 3b: Retire step 3 (R5)** in both twins: remove the
+  `cli-config.json` merge code; step 3 logs one info line `Step 3:
+  ~/.cursor/cli-config.json is no longer managed (Grok Build reads
+  ~/.grok/config.toml) -- left unchanged` and writes no row, no backup,
+  nothing. Keep the `// --- BEGIN/END profile preferences` block and its
+  two default lines byte-identical in both twins (build-deploy.sh's
+  substitution must still find them exactly once until baf2-6 merges);
+  the block's values become unused. Header: drop the cli-config.json
+  managed-fields lines, say the file is no longer written. Script case:
+  an existing `cli-config.json` is byte-identical and mtime-unchanged
+  after a run, and no `cli-config.json.bak.*` appears. Today the only
+  `cursor cli` OK row comes from step 3, so step 2 now writes it (every
+  code path reports, script-standards.md "End-of-run summary"): installed
+  or already installed -> `write_summary OK "cursor cli" "<agent --version
+  first line, cut to 30 chars>"`; dry run -> `dry-run: would install` or
+  the version; the failure paths keep their `write_error` / `write_action`.
+  Update every existing suite expectation of the old `cursor cli`
+  `verified`/`created`/`updated` rows (find them with rg over tests/).
 - [ ] **Step 4: Run** the suites, the existing `rules-fanout-cursor`,
   `skills-fanout`, `b8-consumers` and `claude-mdm` `.sh` suites (they run
   setup-user-cursor) -> PASS; `bash -n`, pwsh parser.
