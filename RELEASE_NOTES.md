@@ -12,6 +12,33 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
+
+Not tagged. Branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), and `"4) leave off"` (no attribution line on Antigravity commits).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
+| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, rules/skills loading, hooks contract, delegation/ops behavior, doc access, and verification method |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | `shared/skills/delegate/SKILL.md` v2.8: new "Antigravity equivalents" subsection and quick-reference table under "Claude Code specifics (substitute your harness's equivalents)" referencing `reference/tool-ops-antigravity.md`, Option (b) read depth, mandatory `send_message` hand-back, `read_file` 800-line / 46,080-byte continuation, and no commit attribution line; fixes duplicate `3.` numbering (`4.` for Harness artifacts) in "Conflict priority" and syncs the Prompt skeleton's D-DEL6 block to all four tiers; updates "Shipping" step 2, "Environment limits", and "Cross-references" |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
+
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probe `1d6c-1-probe-subagent`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, and GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied).
+
+---
+
 ## v0.78.4 -- Delegating agents bring clarity when a mission stops short; a session stop's "rejected" text explained (2026-12-08)
 
 Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-delegate-gaps of viewsesh session 64a39e81). Commander, 2026-12-08: "On the stopped mission that says the user declined review: i was never prompted for review.  the request never made it to me.  why? we need to update the delegation skill to better explain and instruct delegating agents what to do when missions stop short and work is ambiguous/vague.  the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done."
