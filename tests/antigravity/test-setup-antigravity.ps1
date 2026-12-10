@@ -100,63 +100,71 @@ exit /b 0
 
 function New-WingetStub([string]$Dir, [string]$Mode) {
     # Mode: "installed", "installable", "dryfail", "failinstall"
+    # Uses flat goto labels (no setlocal / nested parentheses around exit /b) so cmd.exe
+    # propagates every non-zero exit code reliably back to PowerShell $LASTEXITCODE.
     $cmdPath = Join-Path $Dir "winget.cmd"
     $content = @"
 @echo off
-setlocal enabledelayedexpansion
 if not "%STUB_WINGET_LOG%"=="" >>"%STUB_WINGET_LOG%" echo %*
-if "%1"=="list" (
-    if "$Mode"=="installed" (
-        echo %* | findstr /C:"Google.AntigravityIDE" >nul
-        if !errorlevel!==0 (
-            echo Name            Id                     Version Source
-            echo Antigravity IDE Google.AntigravityIDE  2.10.0  winget
-            exit /b 0
-        )
-        echo Name            Id                     Version Source
-        echo Antigravity     Google.Antigravity     2.39.0  winget
-        exit /b 0
-    )
-    if "$Mode"=="installable" (
-        echo %* | findstr /C:"Google.AntigravityIDE" >nul
-        if !errorlevel!==0 (
-            if exist "%STUB_WINGET_STATE%\ide.ok" (
-                echo Antigravity IDE Google.AntigravityIDE  2.10.0  winget
-                exit /b 0
-            )
-            echo No installed package found matching input criteria.
-            exit /b 1
-        )
-        if exist "%STUB_WINGET_STATE%\app.ok" (
-            echo Antigravity     Google.Antigravity     2.39.0  winget
-            exit /b 0
-        )
-        echo No installed package found matching input criteria.
-        exit /b 1
-    )
-    echo No installed package found matching input criteria.
-    exit /b 1
-)
-if "%1"=="install" (
-    if "$Mode"=="dryfail" (
-        echo winget install should not run 1>&2
-        exit /b 99
-    )
-    if "$Mode"=="failinstall" (
-        echo winget source unavailable 1>&2
-        exit /b 5
-    )
-    echo %* | findstr /C:"Google.AntigravityIDE" >nul
-    if !errorlevel!==0 (
-        echo ok>"%STUB_WINGET_STATE%\ide.ok"
-        echo Successfully installed Google.AntigravityIDE
-        exit /b 0
-    )
-    echo ok>"%STUB_WINGET_STATE%\app.ok"
-    echo Successfully installed Google.Antigravity
-    exit /b 0
-)
+if "%1"=="list" goto do_list
+if "%1"=="install" goto do_install
 exit /b 0
+
+:do_list
+if "$Mode"=="installed" goto list_installed
+if "$Mode"=="installable" goto list_installable
+echo No installed package found matching input criteria.
+exit /b 1
+
+:list_installed
+echo %* | findstr /C:"Google.AntigravityIDE" >nul
+if not errorlevel 1 goto out_ide
+echo Name            Id                     Version Source
+echo Antigravity     Google.Antigravity     2.39.0  winget
+exit /b 0
+
+:out_ide
+echo Name            Id                     Version Source
+echo Antigravity IDE Google.AntigravityIDE  2.10.0  winget
+exit /b 0
+
+:list_installable
+echo %* | findstr /C:"Google.AntigravityIDE" >nul
+if not errorlevel 1 goto check_ide_state
+if exist "%STUB_WINGET_STATE%\app.ok" goto out_app_installed
+echo No installed package found matching input criteria.
+exit /b 1
+
+:out_app_installed
+echo Antigravity     Google.Antigravity     2.39.0  winget
+exit /b 0
+
+:check_ide_state
+if exist "%STUB_WINGET_STATE%\ide.ok" goto out_ide
+echo No installed package found matching input criteria.
+exit /b 1
+
+:do_install
+if "$Mode"=="dryfail" goto inst_dryfail
+if "$Mode"=="failinstall" goto inst_fail
+echo %* | findstr /C:"Google.AntigravityIDE" >nul
+if not errorlevel 1 goto inst_ide
+echo ok>"%STUB_WINGET_STATE%\app.ok"
+echo Successfully installed Google.Antigravity
+exit /b 0
+
+:inst_ide
+echo ok>"%STUB_WINGET_STATE%\ide.ok"
+echo Successfully installed Google.AntigravityIDE
+exit /b 0
+
+:inst_dryfail
+echo winget install should not run 1>&2
+exit /b 99
+
+:inst_fail
+echo winget source unavailable 1>&2
+exit /b 5
 "@
     [IO.File]::WriteAllText($cmdPath, $content, [Text.UTF8Encoding]::new($false))
 }
