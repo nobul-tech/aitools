@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.81.0 -- Grok Build documentation: ops reference, skills, glossary and registry (2026-12-10)
 
-Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.78.4, v0.79.0 is PR #205, and v0.80.0 is claimed by the profile-deploy mission (baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
+Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.78.5 (PR #206), v0.79.0 is PR #205, and v0.80.0 is claimed by the profile-deploy mission (baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
 
 ### Improvements
 
@@ -23,7 +23,7 @@ Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is
 | 1 | Task 1. `.gitignore` replaces `.aitools/channel/` with `.aitools/channel/*` and `!.aitools/channel/handoffs/`, so a new handoff file is tracked (GB-10) while other channel paths stay ignored. Adds `.superpowers/` (GB-14); that workspace had been ignored only in this machine's `.git/info/exclude` |
 | 2 | Task 5. Registry slug `cursor-agent-cli` is `grok-build` (display name Grok Build; synonyms agent CLI and Cursor CLI). macOS last verified 2.0.15 on 2026-12-10; Windows and Linux are null. `~/.cursor/cli-config.json` is recorded as superseded by `~/.grok/config.toml`. The cursor.com/install command stays, preferred false, health red on macOS, because it reinstalls the Node Cursor CLI. `versions.maintenanceFile` stays absent so check-post-push step 21 still compares the installed binary with 2.0.15; the version notes (build hash f5c6f2a85b5a) sit on the top-level notes. `scripts/check-post-push.sh` and `scripts/check-post-push.ps1` use the `TOOL_CMDS` key `grok-build`; the command stays `agent --version`. `shared/claude-shared.md` Managed CLI Tools row is Grok Build (agent CLI), commands `agent` and `grok`. The dotprofile `claude/CLAUDE.md` row is not in these commits |
 | 3 | Task 7. `shared/skills/tool-ops/SKILL.md` lookup resolves displayName, formerKeys and synonyms, so the key `cursor` and the synonyms agent CLI and Cursor CLI reach `tools.grok-build` and `reference/tool-ops-grok-build.md`. The expected-behaviors former-name case was added in Task 2 and left unchanged |
-| 4 | Task 8. `shared/skills/delegate/SKILL.md` v2.8 adds "Grok Build specifics" beside "Claude Code specifics": the `Task` launch (`CallDynamicTool`, namespace `cursor`, `model` set explicitly), depth 5, no skills list so each prompt names a skill and its `SKILL.md` path, `$GROK_SESSION_ID`, the root-session transcript path, `SendToAgent` with agent_id `parent`, and `env -i` for `grok` and `agent`. "Environment limits" gains the Grok Build entries. The section links `reference/tool-ops-grok-build.md` by heading |
+| 4 | Task 8. `shared/skills/delegate/SKILL.md` v2.9 adds "Grok Build specifics" beside "Claude Code specifics" (preserving v2.8 "Antigravity equivalents"): the `Task` launch (`CallDynamicTool`, namespace `cursor`, `model` set explicitly), depth 5, no skills list so each prompt names a skill and its `SKILL.md` path, `$GROK_SESSION_ID`, the root-session transcript form, `SendToAgent` with agent_id `parent`, and `env -i` for `grok` and `agent`. "Environment limits" gains the Grok Build entries. The section links `reference/tool-ops-grok-build.md` by heading |
 | 5 | Task 9. `shared/skills/handoff/SKILL.md` v2.2 adds a Grok Build harness row. A hosted model compacts at a fixed 85% at the start of the next turn, and no setting disables that. The 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). Manual `/compact` is the last reply. The handoff procedure is not tested end to end in Grok Build. PreCompact and PostCompact hooks are PR #205, open and not merged |
 | 6 | Task 10. `paths:` sentences that named no harness now name one. Claude Code honours `paths:`. Grok Build loads every `.claude/rules` `*.md` whole, and `paths:` does not scope that load. Only `.cursor/rules` `.mdc` globs scope loading. Files: `reference/framework-three-layer-governance.md`, `shared/skills/planning/SKILL.md`, the last paragraph of `.claude/rules/hook-rollout.md` (enforcement tables unchanged), and `.cursor/rules/hook-rollout.mdc`. The same qualification for `reference/rules.md`, `reference/skills.md`, `reference/cursor-practices.md` and `reference/managed-context.md` is in Task 2 |
 
@@ -31,13 +31,40 @@ Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is
 
 | # | Change |
 |---|--------|
-| 7 | Task 2. `reference/tool-ops-cursor.md` moved to `reference/tool-ops-grok-build.md` (title "Tool ops: Grok Build (the agent CLI)"; redirect from the old file name and the key `cursor`). `registries/tool-ops.json` key `cursor` is `grok-build`, with the old Cursor IDE fields under `cursorIde`. Live references updated in `reference/README.md`, `reference/cursor-practices.md`, `reference/managed-configuration.md`, `reference/managed-context.md`, `reference/rules.md`, `reference/skills.md`, `shared/skills/tool-ops/tests/expected-behaviors.md`, and the `.cursorignore` comment. A review commit scopes agent-CLI loading claims in `reference/cursor-practices.md`, `reference/rules.md`, `reference/skills.md` and `reference/managed-context.md` to the Cursor CLI before the switch and states what Grok Build loads |
+| 7 | Task 2. `reference/tool-ops-cursor.md` moved to `reference/tool-ops-grok-build.md` (title "Tool ops: Grok Build (the agent CLI)"; redirect from the old file name and the key `cursor`). `registries/tool-ops.json` key `cursor` is `grok-build`, with the old Cursor IDE fields under `cursorIde`. Live references updated in `reference/README.md`, `reference/cursor-practices.md`, `reference/managed-configuration.md`, `reference/managed-context.md`, `reference/rules.md`, `reference/skills.md`, `reference/tool-ops-antigravity.md`, `shared/skills/tool-ops/tests/expected-behaviors.md`, and the `.cursorignore` comment. A review commit scopes agent-CLI loading claims in `reference/cursor-practices.md`, `reference/rules.md`, `reference/skills.md` and `reference/managed-context.md` to the Cursor CLI before the switch and states what Grok Build loads |
 | 8 | Task 3. `reference/tool-ops-grok-build.md` gains Identity and binaries, Settings file, Install and update, Docs sets, Test isolation, and Relaunch and when settings apply. Later commits on the same file correct the isolation recipe paths and the relaunch section's daemon path and `ps` check, which use `$HOME` |
 | 9 | Task 4. The same reference, now v2.6, gains Context sources and switches, Subagents, Compaction and pruning, Sessions and transcripts, Memory (memory-v2), Hooks in Grok Build, and Account-level rule. On the hosted daemon route, compaction at 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). A review commit states the transcript path as the root-session file |
 | 10 | Task 6. Governed term Grok Build, synonyms agent CLI and Cursor CLI, Cursor IDE excluded. Added together in `registries/glossary.json` and the word list in `.claude/rules/glossary.md`. No `.cursor/rules/glossary.mdc` is in the tree, so none was written |
 | 11 | Task 11. Incident #183, severity medium: the installed Grok Build 2.0.15 user-guide tells readers to tune `auto_compact_threshold_percent` and lists pruning and `features.compaction_*` keys that have no effect on the hosted daemon route. This branch records that in the reference and does not change the installed guide. A follow-up commit corrects the impact text: the 85% was measured on claude-haiku-5-5, and the same figure for claude-opus-5-5 is inferred (F-13) |
 
 **Verified on:** macOS. This entry records the commits on `docs/baf2-8-grok-build-docs`. Row 2 changes the `TOOL_CMDS` key in `scripts/check-post-push.sh` and `.ps1`; the command stays `agent --version`, and those scripts were not run in this mission. The task commits record their own checks. Not tagged.
+
+---
+
+## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
+
+Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), `"4) leave off"` (no attribution line on Antigravity commits), and RFI `1d6c-15 (b)` (fold verified global rule auto-load and UI Queue/Send-now findings into PR #206).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, verified 7/9 global rule auto-load matrix with live reload and `trigger: always_on` requirement, local plugin auto-enable, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, UI "Queue" vs "Send now" behavior while subagents run, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
+| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, verified global rule auto-load, rules/skills loading, hooks contract, delegation/ops behavior (including UI "Queue"/"Send now"), doc access, and verification method |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | `shared/skills/delegate/SKILL.md` v2.8: new "Antigravity equivalents" subsection and quick-reference table under "Claude Code specifics (substitute your harness's equivalents)" referencing `reference/tool-ops-antigravity.md`, Option (b) read depth, mandatory `send_message` hand-back, `read_file` 800-line / 46,080-byte continuation, and no commit attribution line; fixes duplicate `3.` numbering (`4.` for Harness artifacts) in "Conflict priority" and syncs the Prompt skeleton's D-DEL6 block to all four tiers; updates "Shipping" step 2, "Environment limits", and "Cross-references" |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
+
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probes `1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
 
 ---
 

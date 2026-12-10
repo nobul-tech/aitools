@@ -351,6 +351,59 @@
         "docAccess": "chrome-devtools skill: navigate to cursor.com, then fetch the .md variant of each page in-page (index: https://cursor.com/llms.txt); help center pages under cursor.com/help/*.md",
         "verificationMethod": "manual canary: put a .mdc with alwaysApply: true and a unique token in ~/.cursor/rules, run agent -p --trust --mode ask from a workspace under ~ asking for the token without tools, remove the file (requires agent login)"
       }
+    },
+    "antigravity": {
+      "governanceModes": {
+        "hooks": "audit",
+        "contextInjection": "audit",
+        "versionDeps": "audit"
+      },
+      "contextInjection": {
+        "docLocation": "~/.gemini/antigravity/builtin/skills/agy-customizations/",
+        "keyPages": [
+          "SKILL.md",
+          "docs/rules.md",
+          "docs/skills.md",
+          "docs/hooks.md"
+        ],
+        "rulesAndSkills": {
+          "claudeFilesAutoLoaded": false,
+          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero restart and self-subagent inheritance (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; research/browser inheritance and Windows %USERPROFILE%\\.gemini\\config untested",
+          "rulesLimits": "24,000-byte per-file cap (truncated on line boundaries); 20,000-token aggregate rules budget (builtin plugin rules exempt)",
+          "skillLoading": "no Skill tool for ~/.claude/skills/; read SKILL.md via read_file (capped at 800 lines / 46,080 bytes per call — continue with ByteOffset and StartLine/EndLine past 800 lines on Partial read)",
+          "delegateReadDepth": "Option (b) (commander, 2026-12-10, RFI 1d6c-6): full read of /delegate, /scratch, task skills, all user/project CLAUDE.md and rules, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills",
+          "verifiedOn": "Antigravity 2.0, macOS Darwin arm64, 2026-12-10 (session 83f8be3d, probes 1d6c-1-probe-subagent and 1d6c-11-bootstrap-probe); Windows and Linux untested"
+        },
+        "hooksContract": {
+          "claudeHooksActive": false,
+          "events": [
+            "SessionStart",
+            "PreToolUse",
+            "PostToolUse",
+            "PreInvocation",
+            "PostInvocation",
+            "Stop"
+          ],
+          "missingEvents": [
+            "SessionEnd"
+          ],
+          "ioContract": "camelCase protojson on stdin (toolCall.name, toolCall.args.CommandLine); strict protojson on stdout; PreToolUse blocks via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"}",
+          "failureMode": "user and workspace hooks fail open on non-zero exit, invalid JSON, timeout, or unrecognized decision (PreToolUse ignores unknown keys when a valid decision is present; PreInvocation and other events fail open on unknown keys)",
+          "claudeHookReuse": "raw Antigravity PreToolUse JSON exits 0 (silently allowed) on standing-order-guard.sh; translating via jq adapter to {tool_name:\"Bash\",tool_input:{command:...}} exits 2 (verified 2026-12-10)",
+          "verifiedOn": "agy-customizations/docs/hooks.md + probe-hooks.sh on macOS, 2026-12-10"
+        },
+        "delegationAndOps": {
+          "subagentLaunch": "invoke_subagent (self, research, browser, image-generator, firestore-rules-author) and run_workflow",
+          "handbackChannel": "send_message to parent Conversation ID is REQUIRED (final plain-text reply is not relayed to caller)",
+          "transcriptPath": "~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl (and transcript_full.jsonl); read with jq (USER_INPUT for main session, SYSTEM_MESSAGE for subagent prompt) — read-session.py does not parse this format",
+          "missingTools": "no Grep/Glob tool (use grep/find via run_command simple commands or scratch scripts)",
+          "commitAttribution": "none — leave attribution line off on Antigravity commits (commander, 2026-12-10, RFI 1d6c-4)",
+          "uiQueueSendNow": "while direct subagents run after a parent ends its turn, the parent remains in waiting_for_dependents and the Agents UI offers Queue; choosing Send now safely wakes the parent without killing or interrupting running subagents or level-2 dependents (verified session 1d6c, 2026-12-10T19:51Z: 1d6c-9 received a level-2 reply 12s after Send now)"
+        },
+        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; read rules/skills via read_file (with ByteOffset over 46,080 bytes), self-enforce active guards, hand back via send_message, leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
+      },
+      "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
+      "verificationMethod": "launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; pipe raw vs jq-adapted Antigravity PreToolUse JSON to shared/hooks/standing-order-guard.sh (expect exit 0 raw, exit 2 adapted)"
     }
   }
 }

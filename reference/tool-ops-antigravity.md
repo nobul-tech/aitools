@@ -1,0 +1,312 @@
+# Antigravity Operations
+
+**Intent**: **Purpose**: Document verified operational knowledge for running the
+aitools harness in Antigravity — rule and skill loading, tool
+equivalents, delegation and subagent behavior, transcript reading, scratch
+handling, hook contracts, commit attribution, and known gaps. **Scope**:
+Antigravity operational behavior, verification evidence, and Claude
+Code-to-Antigravity mappings only. NOT install or upgrade methods (the
+`/tool-registry` skill). NOT per-tool governance modes or structured metadata
+(the `/tool-ops` skill). NOT the delegation practice itself (the `/delegate`
+skill and `shared/rules/delegation.md`). NOT harness-agnostic hook design or
+deployment (tracked separately). **Audience**: Every agent running in
+Antigravity across any repo, delegating agents writing Antigravity prompts and
+briefs, and maintainers updating harness docs or adapters.
+
+v1.0 (2026-12-10). Verified on macOS (`Darwin arm64`, Antigravity 2.0, session
+`83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`, sid4 `1d6c`, probes
+`1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`). Windows and Linux
+Antigravity behavior: untested.
+
+**Status key:**
+
+- **T** — Tested empirically (session `1d6c`, 2026-12-10).
+- **D** — Documented in Antigravity's built-in `agy-customizations` skill
+  (`SKILL.md`, `docs/rules.md`, `docs/skills.md`, `docs/hooks.md`).
+- **U** — Untested / unknown.
+
+## Loading the Harness
+
+Antigravity does **not** auto-load Claude Code files (`~/.claude/CLAUDE.md`,
+`~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or
+`~/.claude/skills/*`). Agents load them explicitly with `read_file`.
+
+| Claude Code | Antigravity equivalent | Status |
+|---|---|---|
+| `CLAUDE.md` and rules auto-loaded | Not auto-loaded. Read every required file in full with `read_file` at session start and again after `/compact`. Native Antigravity global and plugin rules in `<user_rules>` (builtin plugins, local plugins under `~/.gemini/config/plugins/`, and global rules under `~/.gemini/` and `~/.gemini/config/`) load automatically. | T (probes `1d6c-1` items c-d, `1d6c-11`) |
+| Rules with `paths:` frontmatter (lazy load) | No lazy trigger for Claude Code `paths:` rules — read them up front at start. | T |
+| Native Antigravity rules (`GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`, `~/.gemini/`, `~/.gemini/config/`) | Workspace ancestor walk plus live global auto-load across 7 of 9 candidate paths (zero app restart, inherited by `self` subagents; see "Global Rule Auto-Load" below). Per-file cap: 24,000 bytes (truncated on line boundaries after `@[label](path)` expansion); aggregate budget: 20,000 tokens (`defaultRulesBudget`; over-budget rules demote to path pointers; builtin plugin rules exempt). | T (global rules: probe `1d6c-11`), D (`agy-customizations/docs/rules.md`) |
+| `Skill` tool (`/x`) | No `Skill` tool for `~/.claude/skills/`. Call `read_file` on `~/.claude/skills/<name>/SKILL.md` (or `<aitools>/shared/skills/<name>/SKILL.md`). | T (probe `1d6c-1` item e) |
+| Full file reads | `read_file` caps each call at **800 lines or 46,080 bytes**. Large skills such as `shared/skills/delegate/SKILL.md` (>51 KB) return `Partial read`. Always check for `Partial read` and call `read_file` again with `ByteOffset` (and `StartLine`/`EndLine` past 800 lines) until the entire file is read. | T (probe `1d6c-1`) |
+| Session / agent id | `Conversation ID` line in `<user_information>`. `sid4` is its last 4 hex digits. | T (probe `1d6c-1` item a) |
+| Session transcript | `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (compact) and `transcript_full.jsonl` (full; read only specific lines when `truncated_fields` is present). | T (probe `1d6c-1` item b) |
+| `scripts/read-session.py` / `scripts/read-session-full.py` | Does **not** parse Antigravity JSONL (prints `"No conversation exchanges found"`). Query with `jq` instead (never load a transcript whole): `select(.type=="USER_INPUT")` for main-session commander prompts; `select(.type=="SYSTEM_MESSAGE")` for a subagent's delegation prompt (step 0). | T (session `1d6c` `probe-hooks.sh`, probe `1d6c-1` item b) |
+
+### Global Rule Auto-Load (Verified)
+
+Empirically verified on macOS by probe `1d6c-11-bootstrap-probe` (`66bca5ca`,
+canary `self` subagent `e7b9-1-canary-probe`, 2026-12-10). **7 of 9** candidate
+global paths auto-load dynamically into `<user_rules>` with **zero app
+restart** on every turn in an already-running session AND inherit automatically
+into fresh `self` subagents at launch:
+
+| Candidate path | Frontmatter | Auto-loads? | `<RULE[...]>` tag |
+|---|---|---|---|
+| `~/.gemini/GEMINI.md` | none | **Yes** | `<RULE[user_global]>` |
+| `~/.gemini/config/AGENTS.md` | none | **Yes** | `<RULE[user_global]>` |
+| `~/.gemini/config/GEMINI.md` | none | **Yes** | `<RULE[user_global]>` |
+| `~/.gemini/config/plugins/<name>/rules/AGENTS.md` | none | **Yes** | `<RULE[<abs-path>]>` |
+| `~/.gemini/config/plugins/<name>/rules/<name>.md` | `trigger: always_on` | **Yes** | `<RULE[<abs-path>]>` |
+| `~/.gemini/config/plugins/<name>/rules/<name>.md` | none | **No (silently ignored)** | — |
+| `~/.gemini/config/rules/AGENTS.md` | none | **Yes** | `<RULE[<abs-path>]>` |
+| `~/.gemini/config/rules/<name>.md` | `trigger: always_on` | **Yes** | `<RULE[<abs-path>]>` |
+| `~/.gemini/config/rules/<name>.md` | none | **No (silently ignored)** | — |
+
+Observed mechanics (T, probe `1d6c-11`):
+
+- **Frontmatter requirement**: `GEMINI.md` and `AGENTS.md` auto-load without
+  frontmatter. Plain named `*.md` files inside `rules/` (global or plugin)
+  **without** YAML frontmatter `trigger: always_on` are **silently ignored**.
+  Antigravity strips the YAML frontmatter before injecting `<RULE[...]>`.
+- **Local plugin auto-enable**: local plugins under
+  `~/.gemini/config/plugins/<name>/` with `plugin.json` auto-enable without
+  editing `~/.gemini/config/config.json`.
+- **Injection order**: `user_global` (`~/.gemini/GEMINI.md`,
+  `~/.gemini/config/AGENTS.md`, `~/.gemini/config/GEMINI.md`) -> plugin
+  `rules/` (sorted by plugin dir then filename) -> `~/.gemini/config/rules/`.
+- **Untested (`U`)**: `<user_rules>` inheritance in `research` and `browser`
+  subagents; Windows `%USERPROFILE%\.gemini\config` paths; global `hooks.json`
+  and `skills/` auto-load under `~/.gemini/config/`.
+
+### Delegate Read Depth (Option b)
+
+Commander decision (2026-12-10, RFI `1d6c-6`): routine delegates in Antigravity
+use **Option (b) read depth** before any other work, passed down recursively to
+every sub-delegate by absolute path:
+
+1. **Skills read in full**: `/delegate` (`SKILL.md` first, D-DEL13, continuing
+   with `ByteOffset` on `Partial read`), `/scratch` (`SKILL.md`), and every
+   task-specific skill (`SKILL.md`).
+2. **Rules and CLAUDE.md read in full**: `~/.claude/CLAUDE.md`, every
+   `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, every `<repo>/.claude/rules/*.md`
+   (including `paths:` rules), and mission-specific references.
+3. **Summary lists instead of full bodies**: compact lists of the remaining
+   aitools skills, the 19 Claude Code hooks (to self-enforce active guards), and
+   available Superpowers skills; read an individual skill or hook script in full
+   only when its trigger arises.
+4. **Operational reference**: this file (`reference/tool-ops-antigravity.md`, or
+   the deployed `~/.aitools/reference/tool-ops-antigravity.md`).
+
+### Superpowers Skills Precedence
+
+Commander decision (2026-12-10, RFI `1d6c-5`): Superpowers skills are treated as
+available when their triggers apply (`writing-skills` and `writing-plans` used
+extensively on skills, rules, briefs, and plans). On any conflict between
+Superpowers and aitools rules, skills, or `CLAUDE.md` files, **aitools wins**
+(especially delegation rules and the prompt-turn checklist).
+
+## Tool Equivalents
+
+| Claude Code | Antigravity | Status | Operational notes |
+|---|---|---|---|
+| `Read` / `Edit` / `Write` | `read_file` / `edit_file` / `write_file` | T | `read_file` caps at 800 lines / 46,080 bytes per call; continue with `ByteOffset` on `Partial read`. |
+| `Grep` / `Glob` | None | T (probe `1d6c-1` item f) | Use `grep` / `find` via `run_command` (simple commands, pipelines, or scratch scripts). Record as a harness-forced deviation from USO "Dedicated tools for file ops". |
+| `Bash` | `run_command` | T | macOS runs `zsh`, fresh session per call (CWD and env do not persist). USO "Simple Bash commands only" still applies: no `&&`, `||`, `;`, `$(...)`, backticks, 4+ line commands, or globs in `rm`; use scratch scripts and `git -C`. |
+| `Skill` (`/x`) | `read_file` on `SKILL.md` | T | No `Skill` tool for `~/.claude/skills/`. |
+| `chrome-devtools` / `WebFetch` | `call_mcp_tool` on `chrome-devtools-mcp` (preferred) or `browser` subagent; `search_web` fallback only | T (`list_pages` works) | Follow user rule `web-sources.md`: do not record `search_web` summaries verbatim in source-of-truth files. |
+| `AskUserQuestion` | `ask_question` | D | Multiple-choice questions to the user. |
+| `Monitor` / wait | Background command notifications (`NotificationTimeoutSeconds`) or `schedule` | D | Never use shell `sleep` as a timer. |
+| `Agent` | `invoke_subagent` (`self`, `research`, `browser`, `image-generator`, `firestore-rules-author`; `define_subagent` for custom types) | T | Set `Role` to carry the mission name; record returned `conversationId` and `logAbsoluteUri`. |
+| `Workflow` | `run_workflow` | D | Python workflow script orchestrating agents/tool calls. |
+| `SendMessage` | `send_message` | T | `Recipient` is the target agent's `conversationId`. |
+| `TaskStop` | `manage_subagents` (`kill` / `kill_all`) and `manage_task` (`kill`) | D | Killing a subagent deletes its `share`/`branch` workspace; land edits first. |
+| Plan mode | `/plan` | D | User-only slash command. |
+
+## Delegation and Subagent Behavior
+
+Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c`,
+2026-12-10, macOS):
+
+| Topic | Verified Antigravity behavior | Status |
+|---|---|---|
+| Own agent id | Handed directly in `<user_information>` as `Conversation ID: <uuid>`. No `TaskStop` error trick or `meta.json` grep needed. Parent receives `conversationId` and `logAbsoluteUri` from `invoke_subagent`. | T (probe `1d6c-1` item a) |
+| Delegate transcript | `~/.gemini/antigravity/brain/<delegateId>/.system_generated/logs/transcript.jsonl` (+ `transcript_full.jsonl`). Each subagent has its own `brain/<id>/` directory rather than nesting under the parent. Step 0 is `SYSTEM_MESSAGE` containing the delegation prompt; the system prompt is not written to the transcript. | T (probe `1d6c-1` item b) |
+| Parent transcript | Readable from disk by absolute path (`brain/<parentId>/.system_generated/logs/transcript.jsonl`). Subagent receives none of the parent's conversation history in context. | T (probe `1d6c-1` item h) |
+| **Hand-back channel (CRITICAL)** | Final plain-text output is **NOT relayed** to the caller. Every delegate MUST call `send_message` with `Recipient` set to the parent's `Conversation ID` for its AAR and for immediate blocker reports (D-DEL9). Every Antigravity prompt and mission brief `return` node must state this explicitly. | T (probe `1d6c-1` ambiguity 1) |
+| What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (all auto-loaded global and plugin rules — verified for `self` subagents by probe `1d6c-11`; `research` and `browser` inheritance untested), and Antigravity's built-in/plugin skills list. Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (explicit read list) and Option (b) read depth are mandatory at every level. | T (probes `1d6c-1` items c-e, `1d6c-11`), U (`research`/`browser`) |
+| Subagent tools and nesting | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, and MCP tools. Maximum nesting depth limit is untested. | T (tools), U (depth limit) |
+| Workspace isolation | `invoke_subagent` `Workspace` defaults to `inherit` (parent's workspace; CWD observed as `~/repos/aitools`). For aitools code or doc PRs (D-DEL4), create a git worktree off `origin/main` under `<repo>/.scratch/worktrees/<short-name>` rather than editing the main checkout. | T (probe `1d6c-1` item g) |
+| UI "Queue" vs "Send now" while subagents run | While direct subagents are running after a parent ends its turn, the parent remains in `waiting_for_dependents` state, so the Antigravity Agents UI treats the conversation as active and offers "Queue" on new user input. Selecting **"Send now"** safely wakes the parent turn **without** killing or interrupting running subagents or their level-2 dependents (verified: `1d6c-9` received a level-2 reply 12 seconds after "Send now"). | T (session `1d6c`, 2026-12-10T19:51Z) |
+
+## Scratch Files and Artifacts
+
+- **Repo scratch directory**: create `<repo-or-worktree>/.scratch/session-<id>/`
+  manually with `mkdir -p`; no `scratch-init.sh` hook fires (T). Keep the
+  suffix after `session-` to 10 characters or fewer (for example the first 10
+  characters of `Conversation ID`, or a short mission slug) so
+  `shared/hooks/session-catchup.sh` can harvest it cleanly (`/scratch` skill).
+- **`.scratch/.current-session`**: NEVER create or overwrite this file from
+  Antigravity — it is shared with live Claude Code sessions in the same
+  checkout (T).
+- **Harvesting**: `shared/hooks/session-catchup.sh` (Claude Code `SessionStart`)
+  is expected to harvest unmarked `session-*` directories in the main repo root
+  at the next Claude Code session start (U). Worktree `.scratch/` directories
+  are not harvested and are deleted when the worktree is removed; commit every
+  deliverable to a tracked path.
+- **Antigravity brain scratch** (`~/.gemini/antigravity/brain/<id>/scratch/`):
+  use only for files outside a repo or session-internal notes; never store repo
+  deliverables there.
+
+## Hooks Contract and Claude Hook Reuse
+
+- **Current state**: None of the 19 Claude Code hooks in `~/.claude/settings.json`
+  execute automatically in Antigravity (T). Agents MUST self-enforce active
+  checks — especially `shared/hooks/standing-order-guard.sh` (simple shell
+  commands only), `shared/hooks/delegation-duty-guard.sh`,
+  `shared/hooks/glossary-skill-guard.sh`, and `shared/hooks/sh-file-fixup.sh`
+  (LF line endings and `+x` bit on `.sh` files).
+- **Native `hooks.json` contract** (D: `agy-customizations/docs/hooks.md`):
+  - **Location**: `.agents/hooks.json` (workspace) or `~/.gemini/config/hooks.json`
+    (global; auto-load unverified).
+  - **Events**: `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`,
+    `PostInvocation`, `Stop`. **No `SessionEnd` event.**
+  - **Handlers**: `type: "command"` only (run synchronously via `sh -c` on Unix,
+    `cmd /c` on Windows; default timeout 30 s). No HTTP or prompt hooks.
+  - **Input schema**: camelCase protojson on stdin (`conversationId`,
+    `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `cwd`,
+    `hookEventName`, `toolCall.id`, `toolCall.name`, `toolCall.args` — e.g.
+    `toolCall.args.CommandLine` for `run_command`).
+  - **Output and failure semantics**: strict protojson on stdout. To block a
+    tool call in `PreToolUse`, exit `0` and print
+    `{"decision":"deny","reason":"..."}` on stdout (`"allow"`, `"deny"`,
+    `"ask"`, `"force_ask"`, optional shallow `overwrite`). User and workspace
+    hooks **fail open** on non-zero exit, invalid JSON, timeout, or
+    unrecognized `decision` (user/workspace `PreToolUse` still honors an
+    explicit valid `decision` while ignoring unknown keys, whereas
+    `PreInvocation` and other events fail open on unknown top-level keys);
+    organization-required and sandbox/MCP policy hooks remain fail-closed.
+- **Reusing Claude Code hooks behind an adapter** (T: `probe-hooks.sh`,
+  2026-12-10, macOS):
+  - Piping raw Antigravity `PreToolUse` JSON
+    (`{"toolCall":{"name":"run_command","args":{"CommandLine":"git status && git log"}}}`)
+    directly into `shared/hooks/standing-order-guard.sh` exits `0` (silently
+    allowed because `tool_name` and `tool_input.command` are absent).
+  - Piping the same payload through a `jq` adapter
+    (`{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}`)
+    exits `2` (violation detected).
+  - Existing Claude Code hooks can therefore be reused in Antigravity only
+    behind an input/output adapter translating camelCase `toolCall` to
+    snake_case `tool_input` and translating exit `2` to exit `0` with
+    `{"decision":"deny","reason":"..."}` on stdout.
+
+## Git Commits and Attribution
+
+Commander decision (2026-12-10, RFI `1d6c-4`: `"4) leave off"`): commits made
+from Antigravity carry **no attribution line** (`Co-Authored-By:` omitted).
+Antigravity's own instructions define no attribution trailer. Write the commit
+message to `<scratch>/commit-msg.txt` and commit with
+`git commit -F <scratch>/commit-msg.txt`.
+
+## Prompt-Turn Checklist
+
+Agents apply `shared/rules/prompt-turn.md` on every turn (including item 12.8
+end gate and item 12.9 continue). Main-session replies end with
+`--- Turn record ---`, `OL:`, and `Open RFIs:` unless overridden by a direct
+commander order on reply form (item 12.7) or by a delegate's AAR hand-back
+format.
+
+## Doc Access
+
+- **Antigravity built-in docs**: read directly with `read_file` from
+  `~/.gemini/antigravity/builtin/skills/agy-customizations/SKILL.md` and its
+  `docs/` files (`rules.md`, `skills.md`, `hooks.md`, `plugins.md`,
+  `mcp_servers.md`, `json_configs.md`).
+- **External web docs**: use `call_mcp_tool` on `chrome-devtools-mcp`
+  (preferred) or the `browser` subagent; do not record `search_web` output
+  verbatim in source-of-truth files (user rule `web-sources.md`).
+
+## Known Gaps and Untested Areas
+
+- **Subagent nesting depth**: maximum nesting depth for `invoke_subagent`
+  chains is untested (U).
+- **Global `~/.gemini/config/` skills, `hooks.json`, and non-`self` subagent
+  inheritance**: global rule auto-load (7 of 9 candidate paths, live reload
+  with zero restart, `self` subagent inheritance, local plugin auto-enable) is
+  verified on macOS (T, probe `1d6c-11`), while global `hooks.json` and
+  `skills/` auto-load, `research` and `browser` subagent `<user_rules>`
+  inheritance, and Windows `%USERPROFILE%\.gemini\config` paths remain untested
+  (U). Individual aitools rule files fit under the 24,000-byte per-file cap
+  (largest is `script-standards.md` at 19,009 bytes), while the combined user
+  and project `CLAUDE.md` and rule set (~194 KB) exceeds the 20,000-token
+  aggregate rules budget (and a single combined file exceeds 24,000 bytes)
+  (D/T).
+- **Windows and Linux platforms**: all empirical tests above ran on macOS
+  (`Darwin arm64`); Antigravity paths, `run_command` shell behavior, and
+  `hooks.json` (`cmd /c`) on Windows and Linux are untested (U).
+- **Compaction (`/compact`)**: whether Antigravity `/compact` preserves the
+  last reply verbatim (as Claude Code #36 does for `/handoff`) is untested (U).
+- **Scratch catch-up harvesting**: whether `shared/hooks/session-catchup.sh`
+  harvests Antigravity-created `<repo>/.scratch/session-<id>/` directories
+  cleanly on the next Claude Code session start is untested (U).
+- **No `SessionEnd` hook**: Antigravity has no `SessionEnd` lifecycle event, so
+  transcript archiving, scratch harvesting, and session-end audits cannot run
+  automatically on exit (D).
+
+## Verification
+
+### Hook input compatibility probe
+
+Run outside any git repo (so the hook writes no session events into a live
+checkout). Expected results: raw Antigravity payload exits `0` (ignored);
+`jq`-adapted payload exits `2` (blocked).
+
+macOS / Linux (bash):
+
+```bash
+printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | bash "$HOME/repos/aitools/shared/hooks/standing-order-guard.sh"
+printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | bash "$HOME/repos/aitools/shared/hooks/standing-order-guard.sh"
+```
+
+Windows (PowerShell — Antigravity on Windows is untested; hook itself runs in Git Bash, not bare `bash`/WSL):
+
+```powershell
+'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | & "$env:ProgramFiles\Git\bin\bash.exe" "$env:USERPROFILE\repos\aitools\shared\hooks\standing-order-guard.sh"
+'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse"}' | jq -c '{tool_name:"Bash",tool_input:{command:.toolCall.args.CommandLine}}' | & "$env:ProgramFiles\Git\bin\bash.exe" "$env:USERPROFILE\repos\aitools\shared\hooks\standing-order-guard.sh"
+```
+
+### Transcript query check
+
+macOS / Linux (bash):
+
+```bash
+jq -r 'select(.type=="USER_INPUT") | "\(.step_index) \(.created_at) \(.content)"' ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl
+jq -r 'select(.type=="SYSTEM_MESSAGE") | "\(.step_index) \(.created_at)"' ~/.gemini/antigravity/brain/<delegateId>/.system_generated/logs/transcript.jsonl
+```
+
+Windows (PowerShell — Antigravity paths on Windows are untested):
+
+```powershell
+jq -r 'select(.type=="USER_INPUT") | "\(.step_index) \(.created_at) \(.content)"' "$env:USERPROFILE\.gemini\antigravity\brain\<conversationId>\.system_generated\logs\transcript.jsonl"
+jq -r 'select(.type=="SYSTEM_MESSAGE") | "\(.step_index) \(.created_at)"' "$env:USERPROFILE\.gemini\antigravity\brain\<delegateId>\.system_generated\logs\transcript.jsonl"
+```
+
+### Subagent isolation check
+
+Launch a read-only `self` probe subagent instructed to record (before calling
+`read_file`) its `<user_information>` `Conversation ID`, `<user_rules>` block,
+available skills list, tool list, and whether any `~/.claude/*` rules exist in
+context, and to return its report via `send_message` to the parent's
+`Conversation ID`.
+
+## Cross-References
+
+- Tool-ops registry metadata: `/tool-ops` skill
+- Delegation practice and Antigravity harness equivalents: `/delegate` skill
+  (`shared/skills/delegate/SKILL.md`), `shared/rules/delegation.md`
+- Scratch file conventions: `/scratch` skill (`shared/skills/scratch/SKILL.md`),
+  `shared/rules/scratch.md`
+- Prompt-turn checklist: `shared/rules/prompt-turn.md`
+- Claude Code operational reference: `reference/tool-ops-claude-code.md`
+- Grok Build (agent CLI / former Cursor CLI) operational reference:
+  `reference/tool-ops-grok-build.md`
+- Hook manifest: `shared/hooks/hooks-manifest.json`
