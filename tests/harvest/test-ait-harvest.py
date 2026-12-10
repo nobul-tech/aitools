@@ -15,7 +15,9 @@ Purpose: Verify the fixes for the gaps in reference/artifact-harvesting.md:
       their own files; a subagent already archived under a legacy positional
       name is not copied again.
   G6  .scratch/.current-session is cleared only when it names the harvested dir.
-Also: catch-up skips the current session (full or legacy name) and live dirs.
+Also: catch-up skips the current session (full or legacy name) and live dirs;
+Grok Build's nested subagent layout (<dir>/subagents/<id>/<id>.jsonl) is
+archived with the parent session, the nested file winning over a flat copy.
 
 Isolation: HOME and USERPROFILE point at a temp dir for the whole run (the
 harvester's log and lock land there); every project and dotprofile is a temp
@@ -260,6 +262,17 @@ class Archive(unittest.TestCase):
                                   user_repo=self.dot, deadline=time.monotonic() + 30)
         self.assertFalse((legacy.parent / f"{date}_{p8}_agent-ccc.jsonl").exists())
 
+    def test_claude_code_layouts_unchanged(self) -> None:
+        date = ah.transcript_date(self.transcript)
+        p8 = SID[:8]
+        write(self.subdir / "agent-eee.jsonl", '{"e":1}\n')
+        write(self.tdir / "subagents" / "agent-fff.jsonl", '{"f":1}\n')
+        dest = self.dot / "sessions" / "gone-project"
+        dest.mkdir(parents=True)
+        self.assertEqual(ah._archive_subagents(self.transcript, SID, dest, date, p8),
+                         [f"{date}_{p8}_agent-eee.jsonl", f"{date}_{p8}_agent-fff.jsonl"])
+        self.assertEqual(ah._archive_subagents(self.transcript, SID, dest, date, p8), [])
+
     def test_pending_archives_committed_without_other_staged_work(self) -> None:
         write(self.dot / "sessions" / "p" / "2026-10-29_aaaaaaaa.jsonl", "{}\n")
         write(self.dot / "notes.md", "user work in progress\n")
@@ -286,6 +299,75 @@ class Archive(unittest.TestCase):
         self.assertEqual(buf.getvalue(), "")
         self.assertTrue(lock.exists(), "the tool never deletes index.lock")
         lock.unlink()
+
+
+class GrokArchive(unittest.TestCase):
+    """Grok Build subagents: <top>/subagents/<id>/<id>.jsonl, archived with the parent."""
+
+    TOP = "91343f5b-12d7-4e87-aad4-000000000001"
+    C1 = "48303ccc-e158-481f-a608-000000000002"
+    C2 = "39dbea25-4542-493b-b687-000000000003"
+    C3 = "ca32456e-bc75-4d23-be23-000000000004"
+    C4 = "0d1b375b-d9a7-4e31-b1ef-000000000005"
+
+    def setUp(self) -> None:
+        self.dot = make_repo("dotprofile-grok")
+        write(self.dot / "README.md", "dotprofile\n")
+        git(self.dot, "add", "README.md")
+        git(self.dot, "commit", "-q", "-m", "init")
+        root = TMP_HOME / ".grok" / "agent-host" / "projects" / "-tmp-proj" / "agent-transcripts"
+        if root.exists():
+            shutil.rmtree(root)
+        self.top_dir = root / self.TOP
+        self.transcript = write(self.top_dir / f"{self.TOP}.jsonl",
+                                json.dumps({"cwd": str(TMP / "grok-gone")}) + "\n")
+        self.subs = self.top_dir / "subagents"
+        self.nested_c1 = write(self.subs / self.C1 / f"{self.C1}.jsonl", '{"nested":"c1"}\n')
+        write(self.subs / self.C2 / f"{self.C2}.jsonl", '{"nested":"c2"}\n')
+        # A flat copy of c1, larger than the nested one: the nested file must still win.
+        write(self.subs / f"{self.C1}.jsonl", '{"flat":"c1","pad":"' + "x" * 64 + '"}\n')
+        self.date = ah.transcript_date(self.transcript)
+        self.p8 = self.TOP[:8]
+        self.dest = self.dot / "sessions" / "grok-gone"
+
+    def name(self, child: str) -> str:
+        return f"{self.date}_{self.p8}_{child}.jsonl"
+
+    def committed(self) -> list[str]:
+        return sorted(git(self.dot, "ls-files", "sessions").split())
+
+    def test_children_archived_once_nested_wins(self) -> None:
+        write(self.subs / f"{self.C4}.jsonl", '{"flat":"c4"}\n')  # flat only: still archived
+        self.assertTrue(ah.archive_claude_session(self.transcript, None, None,
+                                                  user_repo=self.dot, deadline=time.monotonic() + 30))
+        self.assertEqual(self.committed(), sorted([
+            f"sessions/grok-gone/{self.date}_{self.p8}.jsonl",
+            f"sessions/grok-gone/{self.name(self.C1)}",
+            f"sessions/grok-gone/{self.name(self.C2)}",
+            f"sessions/grok-gone/{self.name(self.C4)}",
+        ]))
+        self.assertEqual((self.dest / self.name(self.C1)).read_text(encoding="utf-8"),
+                         '{"nested":"c1"}\n')
+
+    def test_grown_nested_recopied(self) -> None:
+        self.dest.mkdir(parents=True)
+        first = ah._archive_subagents(self.transcript, self.TOP, self.dest, self.date, self.p8)
+        self.assertEqual(sorted(first), sorted([self.name(self.C1), self.name(self.C2)]))
+        self.assertEqual(ah._archive_subagents(self.transcript, self.TOP, self.dest,
+                                               self.date, self.p8), [])
+        with open(self.nested_c1, "a", encoding="utf-8") as f:
+            f.write('{"nested":"c1 more"}\n')
+        self.assertEqual(ah._archive_subagents(self.transcript, self.TOP, self.dest,
+                                               self.date, self.p8), [self.name(self.C1)])
+        self.assertIn("c1 more", (self.dest / self.name(self.C1)).read_text(encoding="utf-8"))
+
+    def test_nested_file_not_named_after_dir_ignored(self) -> None:
+        write(self.subs / self.C3 / "other.jsonl", '{"stray":1}\n')
+        self.dest.mkdir(parents=True)
+        got = ah._archive_subagents(self.transcript, self.TOP, self.dest, self.date, self.p8)
+        self.assertEqual(sorted(got), sorted([self.name(self.C1), self.name(self.C2)]))
+        self.assertFalse((self.dest / self.name(self.C3)).exists())
+        self.assertFalse((self.dest / self.name("other")).exists())
 
 
 class HarnessDbLookup(unittest.TestCase):
