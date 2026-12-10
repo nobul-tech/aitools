@@ -10,7 +10,7 @@
 # within the context budget, and the fallback text when the list cannot be
 # built. NOT which skills a delegate must load (the delegation prompt, /delegate
 # skill). NOT plugin skills. NOT the rule text that tells agents what to do
-# when nothing was injected (user rule delegation.md, D-DEL14, "Skills list for
+# when nothing was injected (user rule delegation.md, D-DEL15, "Skills list for
 # delegates"). **Audience**: Every subagent in Claude Code and Grok Build (reads
 # the injected text); agents maintaining the harness hooks; the tests in
 # tests/hooks/test-subagent-skills-list.sh.
@@ -87,7 +87,7 @@ fallback() {
 $_SSL_ROOTS
 EOF
     [ -n "$dirs" ] || dirs="none"
-    text="[skills-list] The aitools hook subagent-skills-list.sh could not build the skills list when this subagent started ($reason; user rule delegation.md, D-DEL14). Gather it yourself: list the SKILL.md files under the skill directories below (each skill is <directory>/<name>/SKILL.md, some one or two levels deeper), read the name and description in each file's frontmatter, and Read the SKILL.md of every skill your task needs. Skill directories that exist: $dirs."
+    text="[skills-list] The aitools hook subagent-skills-list.sh could not build the skills list when this subagent started ($reason; user rule delegation.md, D-DEL15). Gather it yourself: list the SKILL.md files under the skill directories below (each skill is <directory>/<name>/SKILL.md, some one or two levels deeper), read the name and description in each file's frontmatter, and Read the SKILL.md of every skill your task needs. Skill directories that exist: $dirs."
     printf '{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"%s"}}\n' "$(json_escape "$text")"
     printf 'subagent-skills-list: %s\n' "$reason" >&2
     if [ -n "$_SSL_SESSION_DIR" ]; then
@@ -351,11 +351,11 @@ sub main {
     my $text;
     my ($cap_used, $more) = (160, 0);
     if (!@listed) {
-        $text = "[skills-list] The aitools hook subagent-skills-list.sh found no skills when this subagent started (user rule delegation.md, D-DEL14). Skill directories scanned: $scanned.";
+        $text = "[skills-list] The aitools hook subagent-skills-list.sh found no skills when this subagent started (user rule delegation.md, D-DEL15). Skill directories scanned: $scanned.";
     } else {
         my $build = sub {
             my ($cap, $show) = @_;
-            my @out = ("[skills-list] Skills available to you, gathered when this subagent started by the aitools hook subagent-skills-list.sh (user rule delegation.md, D-DEL14). To use one, Read its SKILL.md and follow it.");
+            my @out = ("[skills-list] Skills available to you, gathered when this subagent started by the aitools hook subagent-skills-list.sh (user rule delegation.md, D-DEL15). To use one, Read its SKILL.md and follow it.");
             my ($cur_root, $cur_cont) = (-1, "");
             for my $i (0 .. $show - 1) {
                 my $e = $listed[$i];
