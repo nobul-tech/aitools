@@ -11,6 +11,7 @@ open questions for this work. NOT the Cursor IDE (out of scope, commander
 skill, written by mission baf2-8). **Audience**: The session commander, the
 mission commanders and their delegates, and the commander reviewing the work.
 
+v1.5 (2026-12-10): GB-24 (Jose, 11:43): new subagents on `grok-4.7-high`.
 v1.4 (2026-12-10): GB-23 (Jose, 11:41); RFI baf2-11 closed.
 v1.3 (2026-12-10): decisions GB-18 to GB-22 (Jose, 11:31); RFI baf2-10 closed.
 v1.2 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`):
@@ -45,6 +46,7 @@ GB-7, GB-8, F-10, F-11. v1.0: same day.
 | GB-21 | Auto-compact threshold for custom-endpoint models (RFI baf2-10) | "i dont use custom endpoints, can set to whatever" (kept at 100) |
 | GB-22 | baf2-8's one-comment `.cursorignore` edit with a Perl one-liner (RFI baf2-15) | "15) yes" |
 | GB-23 | Spend 2-3M tokens to prove where a 1M-context hosted model compacts (RFI baf2-11) | "record the inferred result" (about 850k tokens, inferred from the fixed 85% measured on claude-haiku-5-5; confirm when a real session reaches it) |
+| GB-24 | Subagent model after the Opus quota ran low (replaces GB-17 for new launches) | "we are almost out of opus tokens here on cursor.  from now on when you launch subagents use either grok 4.7 high thinking or composer 2.5 in highest thinking possible.  you decide which model to use, idk which one works better/is smarter." Session commander chose `grok-4.7-high` (no measured comparison; reasoning: general model for long rule-heavy briefs and orchestration) |
 
 Earlier in the same session (verbatim): "we are going to expand our harness
 artifacts with new knowledge we gather from docs and tests.  i want to focus
