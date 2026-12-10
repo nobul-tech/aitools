@@ -53,7 +53,9 @@ desktop.ini
 
 # Runtime session data (selective — tracked paths unblocked per D-GITIGNORE-FIX)
 .aitools/scratch/
-.aitools/channel/
+# Channel contents ignored, handoffs/ tracked (GB-10); `/*` because a negation cannot re-include a child of an excluded directory
+.aitools/channel/*
+!.aitools/channel/handoffs/
 .aitools/.current-session
 .aitools/.dashboard-pid
 
@@ -69,3 +71,6 @@ harvesting/harvest-manifest.json
 
 # Claude Code plan artifacts
 reference/plans/
+
+# superpowers subagent-driven-development workspace (machine-local; GB-14)
+.superpowers/
