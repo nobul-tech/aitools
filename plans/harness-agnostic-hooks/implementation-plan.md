@@ -1,16 +1,16 @@
-# Harness-Agnostic Hooks Implementation Plan
+# Harness-Agnostic Hooks Implementation Plan (v1.1)
 
-**Intent**: **Purpose**: Give implementation delegates an executable, test-driven task sequence (Waves 0–4, Tasks 1–16) with pinned file boundaries, exact function signatures and types, concrete failing-first tests, and verification commands to implement the harness-agnostic hook architecture specified in `plans/harness-agnostic-hooks/design.md`. **Scope**: Task-by-task execution steps, interfaces, review focus tests, CI/OS-guard updates, multi-harness adapters, hook migrations, registration/MDM deduplication, and empirical canaries. NOT the architectural trade-off rationale or cross-harness contract matrix (`plans/harness-agnostic-hooks/design.md`). NOT code changes to `shared/hooks/` or `scripts/` themselves. **Audience**: Future implementation delegates executing tasks via `/delegate` + `superpowers:subagent-driven-development` (or `executing-plans`), independent task reviewers, and the commander (Jose) reviewing the plan.
+**Intent**: **Purpose**: Give implementation delegates an executable, test-driven task sequence (Waves 0–4, Tasks 1–16) with pinned file boundaries, exact function signatures and types, concrete failing-first tests, and verification commands to implement the harness-agnostic hook architecture specified in `plans/harness-agnostic-hooks/design.md` (v1.1). **Scope**: Task-by-task execution steps, interfaces, review focus tests, CI/OS-guard updates, multi-harness adapters, hook migrations, registration/MDM deduplication, parallel-PR coordination rules, and empirical canaries. NOT the architectural trade-off rationale or cross-harness contract matrix (`plans/harness-agnostic-hooks/design.md`). NOT code changes to `shared/hooks/` or `scripts/` themselves. **Audience**: Future implementation delegates executing tasks via `/delegate` + `superpowers:subagent-driven-development` (or `executing-plans`), independent task reviewers, and the commander (Jose) reviewing the plan.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `/delegate` (aitools — wins on any conflict per D-DEL6) together with `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Every shell command obeys USO simple-Bash rules (no `&&`, `||`, `;`, `$(...)`, backticks); commit with `git commit -F <scratch>/commit-msg.txt`, never `git commit -m`.
 
-**Goal:** Replace the 19 Claude-Code-only bash hooks with one Python 3.10+ stdlib canonical hook engine behind a multiplexed event dispatcher, thin per-harness adapters (Tier 1: Claude Code, Antigravity, Cursor Agents Window; Tier 2: Grok TUI, Codex CLI, Gemini CLI), manifest v2, and two-stage deployment from `~/.aitools/hooks/` with zero `build-deploy.sh` hook-embedding duplication.
+**Goal:** Replace the Claude-Code-only bash hooks with one Python 3.10+ stdlib canonical hook engine behind a multiplexed event dispatcher, thin per-harness adapters (Tier 1: Claude Code, Antigravity, Cursor Agents Window; Tier 2: Grok TUI, Codex CLI, Gemini CLI), manifest v2, and two-stage deterministic deployment from `~/.aitools/hooks/` via unified `setup-user-hooks.*` (`aitools-lib`-backed) + `scripts/register-hooks.py` with zero `build-deploy.sh` hook-embedding duplication.
 
-**Architecture:** `deploy-harness.sh/.ps1` deploys `shared/hooks/` as a recursive `tree` into `~/.aitools/hooks/` (with `.aitools-hooks-manifest` and retirement) and puts `ait-harvest.py` and `register-hooks.py` into `~/.aitools/bin/`. Each harness's native config (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, etc.) invokes `~/.aitools/hooks/dispatch.py --harness <id> --event <native_event> [--group <group>]`, which runs one Python process through a dedup gate (`dedup.py`), ingress adapter -> `CanonicalEvent`, manifest-filtered hook evaluators -> merged `HookVerdict`, and egress adapter -> exact native wire format and exit code.
+**Architecture:** `deploy-harness.sh/.ps1` deploys `shared/hooks/` as a recursive `tree` into `~/.aitools/hooks/` (with `.aitools-hooks-manifest` and retirement) and puts `ait-harvest.py` and `register-hooks.py` into `~/.aitools/bin/`. Unified `setup-user-hooks.sh/.ps1` enforces deterministic ordering (exiting `1` with `write_error` / `Write-AitError` if `~/.aitools/hooks/` is missing) and delegates JSON/manifest registration to `~/.aitools/bin/register-hooks.py`. Each harness's native config (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, etc.) invokes `~/.aitools/hooks/dispatch.py --harness <id> --event <native_event> [--group <group>]`, which runs one Python process through a dedup gate (`dedup.py`), ingress adapter -> `CanonicalEvent`, manifest-filtered hook evaluators -> merged `HookVerdict`, and egress adapter -> exact native wire format and exit code.
 
-**Tech Stack:** Python 3.10+ standard library only (`json`, `re`, `pathlib`, `sqlite3`, `subprocess`, `logging`, `argparse`, `dataclasses`, `unittest`); Bash 3.2+ and PowerShell 7 (`pwsh`) for thin OS-guarded setup wrappers; Perl 5 for existing repo checks (`classify-guards.pl`, `check-ci-suites.pl`).
+**Tech Stack:** Python 3.10+ standard library only (`json`, `re`, `pathlib`, `sqlite3`, `subprocess`, `logging`, `argparse`, `dataclasses`, `unittest`); Bash 3.2+ and PowerShell 7 (`pwsh`) with `aitools-lib.sh/.ps1` for unified OS-guarded setup wrappers; Perl 5 for existing repo checks (`classify-guards.pl`, `check-ci-suites.pl`).
 
-**Spec:** `plans/harness-agnostic-hooks/design.md` (v1.0, 2026-12-10; decisions `HAK-1`..`HAK-12`, open commander decisions `Q-HAK-1`..`Q-HAK-4`).
+**Spec:** `plans/harness-agnostic-hooks/design.md` (v1.1, 2026-12-10; decisions `HAK-1`..`HAK-12`; ratified commander decisions `Q-HAK-1`..`Q-HAK-4`, closed 2026-12-10T22:33:29Z).
 
 ---
 
@@ -24,6 +24,11 @@ Every task's requirements implicitly include every constraint below (verbatim va
 - **Cross-platform parity**: Supported platforms are macOS (Apple Silicon; Intel best-effort), Windows 11, Linux (Ubuntu 24.04 & 22.04); environments `local`, `claude-code-web`, `cursor-cloud` (`reference/cross-platform-detail.md`). Every `scripts/setup-*.sh` has a `.ps1` twin with identical menus, outcomes, and OS guards; Python scripts carry no OS guard (`cross-platform.md:173`).
 - **Config write safety (`.claude/rules/config-file-safety.md`)**: Read-then-merge on all harness config files, backup before write (`<file>.bak.<UTC>`, keep 20), post-write JSON and schema validation, preserve unmanaged user hooks.
 - **No `build-deploy.sh` duplication (`.claude/rules/deploy-paths.md`)**: Do not add duplicated setup templates to `build-deploy.sh`; Task 13 removes Sections 15–16 heredoc embedding.
+- **Unified `aitools-lib`-backed setup wrappers (`Q-HAK-2`, closed 2026-12-10)**: Keep hook registration in unified `scripts/setup-user-hooks.sh/.ps1` refactored around `aitools-lib.sh/.ps1` (and shared `*lib*` files where appropriate) so core `.sh`/`.ps1` logging, menus, error tracking, and end-of-run summarization stay centralized, consistent, and compliant; delegate pure cross-platform JSON/manifest registration to `scripts/register-hooks.py`.
+- **Deterministic deployment order — fail fast on missing `~/.aitools/hooks/` (`Q-HAK-4`, closed 2026-12-10)**: Across dev, package, and MDM, `deploy-harness` MUST run before `setup-user-hooks`. If `~/.aitools/hooks/` or `hooks-manifest.json` is absent, `setup-user-hooks.*` records `write_error` / `Write-AitError` and exits `1` (never warns or falls back to an incomplete state).
+- **Parallel PR rebase & merge dependencies (`design.md` §6)**:
+  - **PR #205 (`feature/baf2-6-grok-hooks`)**: Wave 0+ implementation MUST rebase onto `origin/main` after PR #205 merges and add its 2 new hooks (`shared/hooks/compaction-handoff.sh`, `shared/hooks/subagent-skills-list.sh`) and updated manifest/tests into the Wave 2 migration inventory (Tasks 9 and 11).
+  - **PR #210 (`docs/baf2-8-grok-build-docs`)**: Replaces `reference/tool-ops-cursor.md` with `reference/tool-ops-grok-build.md`; once PR #210 merges, Tasks 14 and 16 cite `/tool-ops` skill and `reference/tool-ops-grok-build.md`.
 - **Isolated `HOME` in all tests**: Never run `aitools`, `setup-user-*`, `deploy-harness`, or `build-deploy.sh` against the real `HOME` (`hook-lifecycle.md`).
 - **CI suite wiring (`scripts/check-ci-suites.pl`)**: Every new `tests/<dir>/test-*.sh` or `.ps1` must be wired as a single-line `run:` in `.github/workflows/check.yml` for all required OS jobs; every Python test suite under `tests/` must run in `macos`, `linux`, and `windows` CI jobs.
 - **Governed data access (`.claude/rules/governed-data-access.md`)**: Non-code docs reference governing skills (`/tool-ops`, `/glossary`, `/incident`, `/tool-registry`, `/frameworks`), never raw `registries/*.json` paths.
@@ -84,16 +89,16 @@ Five input classes / failure modes implied by the spec that most threaten produc
 - `shared/hooks/hooks-manifest.json` — Upgraded from `schemaVersion: "1.0"` to `"2.0"`.
 - `scripts/ait-harvest.py` — Add `AntigravityTranscriptArchiver` and implement `archive_cursor_session()`.
 - `scripts/deploy-harness.sh` & `scripts/deploy-harness.ps1` — `hooks` layout `flat` -> `tree`, `.aitools-hooks-manifest` + retirement, add `ait-harvest.py` and `register-hooks.py` to `~/.aitools/bin/`.
-- `scripts/setup-user-hooks.sh` & `scripts/setup-user-hooks.ps1` — Thin OS-guarded wrappers invoking `~/.aitools/bin/register-hooks.py` with FD-9 fallback and reverse discovery.
+- `scripts/setup-user-hooks.sh` & `scripts/setup-user-hooks.ps1` — Unified OS-guarded wrappers refactored onto `aitools-lib.sh/.ps1` (and shared `*lib*` helpers) enforcing deterministic `~/.aitools/hooks/` presence (fail exit `1` if missing), invoking `~/.aitools/bin/register-hooks.py`, and preserving reverse discovery.
 - `scripts/build-deploy.sh` — Remove Sections 15–16 heredoc hook embedding; make `deploy/setup-user-hooks.*` pure extract; update preflight for manifest v2.
 - `tests/os-guards/classify-guards.pl` & `.claude/rules/cross-platform.md` — Add `**` glob support (`shared/hooks/**/*.sh`).
 - `scripts/check-hook-parity.py`, `scripts/check-pre-commit.sh/.ps1`, `scripts/check-post-push.sh/.ps1`, `scripts/check-script-compliance.sh`, `scripts/check-path-refs.py`, `.github/workflows/check.yml` — Recursive `.sh`/`.py` checks, manifest v2 parity, CI wiring for all new suites.
 - `tests/deploy-harness/test-deploy-harness.sh/.ps1`, `tests/hooks/hook-test-lib.sh`, `tests/hooks/run-hook-tests.sh` — Updated for `tree` layout, `.aitools-hooks-manifest`, and Python dispatch.
-- `.claude/rules/hook-lifecycle.md`, `.claude/rules/hook-rollout.md`, `.claude/rules/deploy-paths.md`, `.claude/rules/managed-file-deployment.md`, `shared/skills/scratch/SKILL.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-cursor.md`, `reference/tool-ops-claude-code.md` — Updated to match shipped v2.0 hook architecture (Task 16).
+- `.claude/rules/hook-lifecycle.md`, `.claude/rules/hook-rollout.md`, `.claude/rules/deploy-paths.md`, `.claude/rules/managed-file-deployment.md`, `shared/skills/scratch/SKILL.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md` *(replaces `reference/tool-ops-cursor.md` once PR #210 merges)*, `reference/tool-ops-claude-code.md` — Updated to match shipped v2.0 hook architecture (Task 16).
 
 ### Retired (Deleted in Wave 0 & Wave 3/4)
 - Wave 0: `shared/hooks/harness-db-sessionstart.sh.bak.2026-06-21T203304Z`, `shared/hooks/standing-order-guard.sh.bak.2026-06-21T203334Z` (accidental tracked backups).
-- Wave 3/4 (after 100% parity verified): the 18 migrated legacy `shared/hooks/*.sh` scripts + `shared/hooks/intelligence-stop.py` (with `failure-mode-identity-stop.sh` and `failure-mode-verify-stop.sh` retired per `Q-HAK-1`).
+- Wave 3/4 (after 100% parity verified): the migrated legacy `shared/hooks/*.sh` scripts (the 18 existing hooks + PR #205's `compaction-handoff.sh` and `subagent-skills-list.sh` once migrated) + `shared/hooks/intelligence-stop.py` (with `failure-mode-identity-stop.sh` and `failure-mode-verify-stop.sh` retired per closed decision `Q-HAK-1`).
 
 ---
 
@@ -394,7 +399,7 @@ Write `<scratch>/commit-msg.txt`, stage Task 5 files, run `git commit -F <scratc
 **Interfaces:**
 - Consumes: `adapters/base.py`, `ir.py`, `runtime.py` (`enqueue_pending_context`, `drain_pending_context`).
 - Produces: `AntigravityAdapter` handling:
-  - Ingress: camelCase protojson (`conversationId` -> `session_id`, `cwd` / `workspacePaths[0]`, `transcriptPath`, `artifactDirectoryPath`, `invocationNum`, `continuationActive`, `fullyIdle`, `toolCall.{id,name,args}`, `error`); maps `run_command` -> `shell` (`args.CommandLine`), `read_file` -> `file_read` (`args.Path`), `write_file|edit_file` -> `file_write` (`args.Path`), `invoke_subagent` -> `subagent` (defensively handles BOTH flat `args.Prompt`/`args.TypeName` AND `args.Subagents[0].Prompt`/`TypeName` per `design.md` §6 unknown #2!), `call_mcp_tool` / `mcp_*` -> `mcp`.
+  - Ingress: camelCase protojson (`conversationId` -> `session_id`, `cwd` / `workspacePaths[0]`, `transcriptPath`, `artifactDirectoryPath`, `invocationNum`, `continuationActive`, `fullyIdle`, `toolCall.{id,name,args}`, `error`); maps `run_command` -> `shell` (`args.CommandLine`), `read_file` -> `file_read` (`args.Path`), `write_file|edit_file` -> `file_write` (`args.Path`), `invoke_subagent` -> `subagent` (defensively handles BOTH flat `args.Prompt`/`args.TypeName` AND `args.Subagents[0].Prompt`/`TypeName` per `design.md` §7 unknown #2!), `call_mcp_tool` / `mcp_*` -> `mcp`.
   - Egress (**ALWAYS `exit 0`**, strict camelCase protojson with ZERO unknown keys):
     - `PreToolUse`: `deny` -> `{"decision":"deny","reason":...}`; `ask` -> `{"decision":"ask","reason":...}`; `allow` -> `{"decision":"allow"}` (and if `verdict.context` is non-empty, calls `enqueue_pending_context(verdict.context, ctx, fallback_dir=artifact_scratch)` instead of emitting any unknown stdout key!).
     - `PostToolUse`: returns `{}` (never emits `overwriteResult` until Task 14 canary confirms live support; queues non-empty `verdict.context` to `.pending-context.jsonl`).
@@ -539,7 +544,7 @@ Write `<scratch>/commit-msg.txt`, stage Task 8 files, run `git commit -F <scratc
 **Interfaces:**
 - Consumes: `CanonicalEvent`, `HookVerdict`, `RuntimeContext`, `runtime.resolve_installed_bin` (ONLY `~/.aitools/bin/`).
 - Produces:
-  - `session_start_init.evaluate(event, ctx, config) -> HookVerdict`: creates `.scratch/session-<safe_id>` (reusing legacy 10-char dir if present, `mktemp` fallback on unsafe/empty ID), counts stale dirs (>24 h), discovers latest dated handoff in `.aitools/channel/handoffs/*.md`, runs `harness-db.py init` + `session start` **ONCE** (eliminating duplicate registration between `scratch-init.sh` and `harness-db-sessionstart.sh`!), appends `Session scratch directory: <dir>` + `This is Session Commander <id[:10]>.`, and when `event.session_source == "compact"` appends the governed post-compaction verification prompt (`#195`).
+  - `session_start_init.evaluate(event, ctx, config) -> HookVerdict`: creates `.scratch/session-<safe_id>` (reusing legacy 10-char dir if present, `mktemp` fallback on unsafe/empty ID), counts stale dirs (>24 h), discovers latest dated handoff in `.aitools/channel/handoffs/*.md`, runs `harness-db.py init` + `session start` **ONCE** (eliminating duplicate registration between `scratch-init.sh` and `harness-db-sessionstart.sh`!), appends `Session scratch directory: <dir>` + `This is Session Commander <id[:10]>.`, and when `event.session_source == "compact"` appends the governed post-compaction verification prompt (`#195`) plus any compaction-handoff behavior merged from PR #205 (`shared/hooks/compaction-handoff.sh`).
   - `dashboard_serve.evaluate(event, ctx, config) -> HookVerdict`: invokes installed `aitools dashboard --background --project-root <root>` (never `$PROJECT_ROOT/scripts/generate-dashboard.py`).
   - `session_catchup.evaluate(event, ctx, config) -> HookVerdict`: skips when `AITOOLS_DEPLOY_IN_PROGRESS` is set; calls installed `~/.aitools/bin/ait-harvest.py catchup --deadline 10` ONLY (closing `#196`!).
 
@@ -636,7 +641,7 @@ Write `<scratch>/commit-msg.txt`, stage Task 10 files, run `git commit -F <scrat
 - Consumes: `CanonicalEvent`, `HookVerdict`, `RuntimeContext`; deployed `~/.aitools/registries/` (for `tool_ops_session_audit.py`).
 - Produces:
   - `lib/delegation_scorer.py`: `score_delegation_prompt(prompt: str, max_chars: int = 262144) -> DelegationScore(score: int, total: int, missing: list[str], guidance: str)` — exact 8-element parity with `delegation-duty-guard.sh:193-231` (identity, rules, skills, OL, conflict, WRITE_BLOCKED, access, md-prefix).
-  - `delegation_duty_guard.py`: scores `event.prompt` on `capability == "subagent"` across Claude `Agent|Task`, Antigravity `invoke_subagent`, Cursor `Task`/`subagentStart`, and Codex `spawn_agent`; emits `delegation` event (`src: "ddg"`).
+  - `delegation_duty_guard.py`: scores `event.prompt` on `capability == "subagent"` across Claude `Agent|Task`, Antigravity `invoke_subagent`, Cursor `Task`/`subagentStart`, and Codex `spawn_agent`; emits `delegation` event (`src: "ddg"`). *(After PR #205 merges, also migrate `shared/hooks/subagent-skills-list.sh` into a sibling `PreToolUse(subagent)` Python module in this task.)*
   - `blocked_subagent_guard.py`: reads `config["blocked_types"]` (map of `subagent_type -> {reason, src, claude_style: "permission_decision"}`), replacing both `block-claude-code-guide.sh` and `block-explore-agent.sh` with byte-equivalent Claude behavior and declarative extensibility.
   - `command_channel_stop.py`: opens `<project>/.aitools/sessions/<id[:10]>.db` rw, marks pending `commander_directives`/`commander_feedback` as `acknowledged`, returns `HookVerdict(action="continue", reason=...)` (rendered as `exit 2 + stderr` on Claude, `{"decision":"continue"}` on Antigravity, `{"followup_message":...}` on Cursor!).
   - `intelligence_stop.py` + `lib/transcript_parsers.py`: tail-parses Claude JSONL OR Antigravity `transcript.jsonl`, queries session DB ro for new `observations`/`decisions`/`deviations`, returns `HookVerdict(action="continue", reason="[INTEL] ...")`.
@@ -724,11 +729,11 @@ Write `<scratch>/commit-msg.txt`, stage Task 12 files, run `git commit -F <scrat
 
 ---
 
-### Task 13: Rewire `setup-user-hooks.sh/.ps1`, Delete `build-deploy.sh` Duplication & Upgrade `check-hook-parity.py`
+### Task 13: Rewire Unified `setup-user-hooks.sh/.ps1` (`aitools-lib`-backed, fail-fast ordering), Delete `build-deploy.sh` Duplication & Upgrade `check-hook-parity.py`
 
 **Files:**
-- Modify: `scripts/setup-user-hooks.sh` (thin OS-guarded wrapper invoking `~/.aitools/bin/register-hooks.py` + reverse discovery)
-- Modify: `scripts/setup-user-hooks.ps1` (thin Windows wrapper resolving real `python.exe` skipping WindowsApps stub, invoking `register-hooks.py` + reverse discovery)
+- Modify: `scripts/setup-user-hooks.sh` (unified OS-guarded wrapper refactored onto `aitools-lib.sh` and shared `*lib*` helpers for logging/menus/summaries, supporting `--harness`, failing exit `1` via `write_error` if `~/.aitools/hooks/` is missing, invoking `~/.aitools/bin/register-hooks.py`, keeping reverse discovery)
+- Modify: `scripts/setup-user-hooks.ps1` (unified Windows wrapper refactored onto `aitools-lib.ps1` and shared `*lib*` helpers, resolving real `python.exe` skipping WindowsApps stub, failing exit `1` via `Write-AitError` if `~/.aitools/hooks/` is missing, invoking `register-hooks.py`, keeping reverse discovery)
 - Modify: `scripts/build-deploy.sh:101-136,1703-1946` (replace Sections 15–16 heredoc embedding with pure extract; update preflight to validate manifest v2 modules/scripts)
 - Modify: `scripts/check-hook-parity.py` (upgrade for manifest v2, verify all modules/scripts exist, verify `register-hooks.py` & `setup-user-hooks.*` are manifest-driven with zero hardcoded hook IDs, verify `build-deploy.sh` has zero literal hook filenames)
 - Modify: `scripts/check-post-push.sh:371-403` & `.ps1` (Step 17b validates all deployed harness hook configs in `.deployed-harnesses.json`)
@@ -737,22 +742,22 @@ Write `<scratch>/commit-msg.txt`, stage Task 12 files, run `git commit -F <scrat
 - Modify: `.github/workflows/check.yml:415-446,1167-1190` (update `deploy/setup-user-hooks.*` drift exclusion notes)
 
 **Interfaces:**
-- Consumes: `~/.aitools/hooks/hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`, `aitools-lib.sh/.ps1` (`write_summary`, `write_warn`, `write_error`, `read_menu_choice`).
-- Produces: Zero duplicated hook logic in `build-deploy.sh`; FD-9-style warning when `~/.aitools/hooks/` is missing on an out-of-order MDM run; upgraded `check-hook-parity.py` passing on manifest v2.
+- Consumes: `~/.aitools/hooks/hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`, `aitools-lib.sh/.ps1` (`logging_init`, `log`, `log_ok`, `write_summary`, `write_warn`, `write_action`, `write_error`, `read_menu_choice`, `backup_file` and their PowerShell twins).
+- Produces: Unified, `aitools-lib`-compliant `setup-user-hooks.sh/.ps1` (`Q-HAK-2`); deterministic-order enforcement exiting `1` with `write_error` / `Write-AitError` if `~/.aitools/hooks/` is absent (`Q-HAK-4`); zero duplicated hook logic in `build-deploy.sh`; upgraded `check-hook-parity.py` passing on manifest v2.
 
-- [ ] **Step 1: Write failing parity and MDM tests**
+- [ ] **Step 1: Write failing parity and deterministic-order tests**
 
 1. Add a test case in `tests/hooks/test-register-hooks.py` running `python3 scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh` and asserting exit `0`.
-2. Add an isolated-`HOME` test verifying `setup-user-hooks.sh` prints an FD-9 warning and exits cleanly without clobbering `~/.claude/settings.json` when `~/.aitools/hooks/` is absent.
+2. Add an isolated-`HOME` test verifying `setup-user-hooks.sh` (and `.ps1` twin) records an `ERROR` (`write_error` / `Write-AitError`: `"deploy-harness must run before setup-user-hooks"`), leaves `~/.claude/settings.json` untouched, and **exits `1`** when `~/.aitools/hooks/` is absent (`Q-HAK-4`).
 
 - [ ] **Step 2: Run checks to confirm current `check-hook-parity.py` fails on v2 manifest**
 
 Run: `python3 scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh`
 Expected: FAIL (`parity audit error: 'file'` on manifest v2).
 
-- [ ] **Step 3: Refactor `setup-user-hooks.sh/.ps1`, remove Sections 15–16 duplication in `build-deploy.sh`, and upgrade `check-hook-parity.py` + `check-post-push.*` + `check-pre-push.*`**
+- [ ] **Step 3: Refactor unified `setup-user-hooks.sh/.ps1` onto `aitools-lib`, enforce fail-fast ordering, remove Sections 15–16 duplication in `build-deploy.sh`, and upgrade `check-hook-parity.py` + `check-post-push.*` + `check-pre-push.*`**
 
-Ensure `setup-user-hooks.ps1` resolves real Python (`Get-Command python` excluding `*\WindowsApps\python*.exe`) and passes `--python` to `register-hooks.py`.
+Keep all central `.sh`/`.ps1` logging, warning/error tracking, interactive menus, and end-of-run summarization inside `aitools-lib.sh/.ps1` (and shared `*lib*` helpers, refactoring duplicated helper logic into `aitools-lib` where appropriate per `Q-HAK-2`). Ensure `setup-user-hooks.ps1` resolves real Python (`Get-Command python` excluding `*\WindowsApps\python*.exe`) and passes `--python` to `register-hooks.py`. When `~/.aitools/hooks/` or `hooks-manifest.json` is absent, emit `write_error` / `Write-AitError` and exit `1` (`Q-HAK-4`).
 
 - [ ] **Step 4: Run full local verification**
 
@@ -781,16 +786,16 @@ Write `<scratch>/commit-msg.txt`, stage Task 13 files, run `git commit -F <scrat
 ### Task 14: Live Empirical Canaries (Antigravity & Cursor) and Tool-Ops Reference Updates
 
 **Files:**
-- Modify: `shared/hooks/ait_hooks/adapters/antigravity.py` (adjust only if canary falsifies an assumption in `design.md` §6)
+- Modify: `shared/hooks/ait_hooks/adapters/antigravity.py` (adjust only if canary falsifies an assumption in `design.md` §7)
 - Modify: `shared/hooks/ait_hooks/adapters/cursor.py` (adjust only if canary reveals env-var differences)
 - Modify: `reference/tool-ops-antigravity.md` (record verified empirical findings + date)
-- Modify: `reference/tool-ops-cursor.md` (record verified hook & dedup canary + Grok Build doc URL redirect)
+- Modify: `reference/tool-ops-grok-build.md` *(replaces `reference/tool-ops-cursor.md` after PR #210 merges; record verified hook & dedup canary)*
 - Modify: `reference/tool-ops-claude-code.md` (note v2.0 `dispatch.py` entry points)
 - Update tool-ops metadata via `/tool-ops` skill (per `.claude/rules/tool-ops.md`)
 
 **Interfaces:**
 - Consumes: Deployed `~/.aitools/hooks/dispatch.py` and `scripts/register-hooks.py`.
-- Produces: Empirical verification evidence settling unknowns #1–#5 in `design.md` §6.
+- Produces: Empirical verification evidence settling unknowns #1–#5 in `design.md` §7.
 
 - [ ] **Step 1: Run Antigravity global hooks canary (`~/.gemini/config/hooks.json`)**
 
@@ -806,7 +811,7 @@ Add captured payload fixtures to `tests/hooks/test-ait-hooks-adapters.py`; updat
 
 - [ ] **Step 4: Record empirical findings in per-tool ops references and via `/tool-ops` skill**
 
-Update `reference/tool-ops-antigravity.md`, `reference/tool-ops-cursor.md`, and `/tool-ops` metadata with exact verification date, product version, and observed payloads.
+Update `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md` (after PR #210 merges; else `reference/tool-ops-cursor.md`), and `/tool-ops` metadata with exact verification date, product version, and observed payloads.
 
 - [ ] **Step 5: Run verification suites and commit**
 
@@ -873,14 +878,14 @@ Write `<scratch>/commit-msg.txt`, stage Task 15 files, run `git commit -F <scrat
 - Modify: `RELEASE_NOTES.md`, `ROADMAP.md`
 
 **Interfaces:**
-- Consumes: All Wave 0–4 deliverables green on macOS, Linux, and Windows CI; commander confirmation of `Q-HAK-1`..`Q-HAK-4`.
+- Consumes: All Wave 0–4 deliverables green on macOS, Linux, and Windows CI; ratified commander decisions `Q-HAK-1`..`Q-HAK-4`; PR #205 & PR #210 merged prior to rebase.
 - Produces: Clean single-source hook tree, updated rules/skills/references (listed old -> new under "Review after" per D-DEL5), and 1+ week observe log review checklist before flipping `antigravity` and `cursor` `standing-order-guard` from `"observe"` to `"enforce"`.
 
 - [ ] **Step 1: Verify 100% parity before deleting any legacy `.sh` hook**
 
-Run all existing `tests/hooks/test-*.sh` and all new `tests/hooks/test-*.py` suites and verify every legacy behavioral case has a passing equivalent in the Python suites.
+Run all existing `tests/hooks/test-*.sh` and all new `tests/hooks/test-*.py` suites and verify every legacy behavioral case (including PR #205's `compaction-handoff.sh` and `subagent-skills-list.sh`) has a passing equivalent in the Python suites.
 
-- [ ] **Step 2: Delete the 18 migrated legacy `shared/hooks/*.sh` files + `shared/hooks/intelligence-stop.py` and update `tests/hooks/` smoke harness**
+- [ ] **Step 2: Delete the migrated legacy `shared/hooks/*.sh` files + `shared/hooks/intelligence-stop.py` and update `tests/hooks/` smoke harness**
 
 Update `tests/hooks/test-hooks-smoke.sh` and `tests/hooks/run-hook-tests.sh` to drive `shared/hooks/dispatch.py` directly (keeping `test-hooks-smoke.sh` cross-platform bash verifying real CLI invocation on macOS, Linux, and Windows Git Bash).
 
@@ -904,6 +909,6 @@ Write `<scratch>/commit-msg.txt`, stage Task 16 files, run `git commit -F <scrat
 
 ## Execution Handoff
 
-Plan complete and saved to `plans/harness-agnostic-hooks/implementation-plan.md` (with architecture & wire-contract spec at `plans/harness-agnostic-hooks/design.md`). Please review `Q-HAK-1`..`Q-HAK-4` in `design.md` and confirm the plan captures what you want.
+Plan complete (v1.1) and saved to `plans/harness-agnostic-hooks/implementation-plan.md` (with ratified architecture & wire-contract spec at `plans/harness-agnostic-hooks/design.md`). All four design decisions (`Q-HAK-1`..`Q-HAK-4`) are closed by the commander (2026-12-10T22:33:29Z). Before starting Wave 0, rebase onto `origin/main` after PR #205 (`feature/baf2-6-grok-hooks`) and PR #210 (`docs/baf2-8-grok-build-docs`) merge.
 
 **Recommended execution approach:** **Subagent-driven** (`superpowers:subagent-driven-development` + aitools `/delegate`) — one fresh delegate per task (2–4 files each) with an independent reviewer gate between waves, because the 16 tasks span CI/OS-guard invariants, 6 distinct wire protocols, and security-sensitive deployment scripts (`#196`) where a fresh reviewer per task prevents cross-harness contract drift and catches subtle Windows/protojson regressions immediately.

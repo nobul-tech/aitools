@@ -1,8 +1,8 @@
-# Harness-Agnostic Hooks: Architecture & Design (v1.0)
+# Harness-Agnostic Hooks: Architecture & Design (v1.1)
 
-**Intent**: **Purpose**: Define the target harness-agnostic hook architecture, cross-harness contract matrix, architectural decisions (`HAK-1`..`HAK-12`), migration disposition of all 19 current hooks and 2 helpers, and open commander decisions (`Q-HAK-1`..`Q-HAK-4`) so `aitools` can author each hook once and deploy it safely across Claude Code, Antigravity, Cursor / Grok Build, Codex CLI, and Gemini CLI. **Scope**: Current-state hook and pipeline audit, verified cross-harness wire contracts, runtime and adapter architecture, manifest v2 schema, deployment fan-out design, and empirical canary plan. NOT the task-by-task TDD execution sequence (`plans/harness-agnostic-hooks/implementation-plan.md`). NOT code edits to `shared/hooks/`, `scripts/`, rules, or registries. NOT per-tool installation methods (`/tool-registry` skill). **Audience**: The commander (Jose), reviewing architectural decisions and open RFIs; implementation delegates executing `plans/harness-agnostic-hooks/implementation-plan.md`, who read this document for rationale and exact wire contracts.
+**Intent**: **Purpose**: Define the target harness-agnostic hook architecture, cross-harness contract matrix, architectural decisions (`HAK-1`..`HAK-12`), migration disposition of all current hooks and helpers, and ratified commander decisions (`Q-HAK-1`..`Q-HAK-4`) so `aitools` can author each hook once and deploy it safely across Claude Code, Antigravity, Cursor / Grok Build, Codex CLI, and Gemini CLI. **Scope**: Current-state hook and pipeline audit, verified cross-harness wire contracts, runtime and adapter architecture, manifest v2 schema, deployment fan-out design, parallel-PR coordination dependencies, and empirical canary plan. NOT the task-by-task TDD execution sequence (`plans/harness-agnostic-hooks/implementation-plan.md`). NOT code edits to `shared/hooks/`, `scripts/`, rules, or registries. NOT per-tool installation methods (`/tool-registry` skill). **Audience**: The commander (Jose), reviewing ratified architecture and canary results; implementation delegates executing `plans/harness-agnostic-hooks/implementation-plan.md`, who read this document for rationale and exact wire contracts.
 
-Version: v1.0 | Date: 2026-12-10 | Mission: `1d6c-10-agnostic-hooks`
+Version: v1.1 | Date: 2026-12-10 | Mission: `1d6c-10-agnostic-hooks` (v1.1: closed commander decisions `Q-HAK-1`..`Q-HAK-4`, added PR #205 / PR #210 coordination notes)
 
 ---
 
@@ -189,11 +189,12 @@ Native Harness (Claude Code / Antigravity / Cursor / Grok TUI / Codex / Gemini C
   - `capabilities`: mapping from canonical capability -> per-harness native matcher regex.
   - `hooks[]`: each entry declares `id`, `module` (or `runner: "subprocess"` + `script` during strangler-fig migration), `event`, `group`, `capabilities`, `harnesses`, `mode` (per-harness `"observe"` | `"enforce"` map enforcing `hook-rollout.md`), `timeout_sec`, `fail_mode` (`"open"` | `"closed"`), and optional `config` (e.g., `blocked_types` for `blocked_subagent_guard`).
   - `retired[]`: authoritative list of retired legacy hook filenames (replacing hardcoded `STALE_HOOKS` arrays in `setup-user-hooks.*`).
-- **`HAK-9` — Two-stage deployment & elimination of `build-deploy.sh` duplication**:
+- **`HAK-9` — Two-stage deployment, centralized `aitools-lib` wrappers, fail-fast MDM ordering & elimination of `build-deploy.sh` duplication** *(ratified via `Q-HAK-2` and `Q-HAK-4`, 2026-12-10)*:
   1. `scripts/deploy-harness.sh/.ps1` switches `hooks` from `flat` to `tree` (from `shared/hooks/` only, matching rules & skills 2026-11-06 decision), writes `~/.aitools/hooks/.aitools-hooks-manifest` with retirement tracking, adds `.aitools-hooks-manifest` to the preserved-scan ignore regex, and adds `ait-harvest.py` + `register-hooks.py` to `~/.aitools/bin/`.
-  2. `scripts/register-hooks.py` (one Python implementation for macOS, Linux, and Windows, deployed to `~/.aitools/bin/register-hooks.py`) reads `~/.aitools/hooks/hooks-manifest.json`, performs backup-before-write + read-then-merge + post-write validation on every enabled harness's native config file, migrates legacy `~/.claude/hooks/` (backing up and removing only retired/migrated harness files while preserving user-created hooks, P-76/P-77), and writes `~/.aitools/hooks/.deployed-harnesses.json`.
-  3. `scripts/setup-user-hooks.sh/.ps1` becomes a thin OS-guarded wrapper that resolves the platform Python binary (`python3` on POSIX; real `python.exe` skipping WindowsApps stub on Windows), checks `~/.aitools/hooks/hooks-manifest.json` (emitting an FD-9-style warning on out-of-order MDM runs), invokes `register-hooks.py`, and keeps reverse discovery for user-created `~/.claude/hooks/*.sh`.
-  4. `scripts/build-deploy.sh` Sections 15–16 heredoc embedding is **deleted**: `deploy/setup-user-hooks.sh/.ps1` becomes a pure extract (matching `setup-user-claude.*` and `setup-user-cursor.*`), eliminating the last duplicated setup script in `aitools` and keeping it far under Intune's 200 KB `.ps1` ceiling.
+  2. `scripts/register-hooks.py` (one Python implementation for macOS, Linux, and Windows, deployed to `~/.aitools/bin/register-hooks.py`) reads `~/.aitools/hooks/hooks-manifest.json`, performs backup-before-write + read-then-merge + post-write validation on every enabled harness's native config file, migrates legacy `~/.claude/hooks/` (backing up and removing only retired/migrated harness files while preserving user-created hooks, P-76/P-77), writes `~/.aitools/hooks/.deployed-harnesses.json`, and returns structured outcomes.
+  3. **Unified `scripts/setup-user-hooks.sh/.ps1` (`Q-HAK-2`)**: Remains the single multi-harness hook registration entry point (supporting optional `--harness <id>` filtering), refactored cleanly onto `aitools-lib.sh/.ps1` (and shared `*lib*` files where appropriate) so core `.sh`/`.ps1` behavior, logging (`log`, `log_ok`, `write_warn`, `write_action`, `write_error`), interactive menus (`read_menu_choice` / `Read-MenuChoice`), and end-of-run summarization (`write_summary` / `Write-Summary`) stay centralized, consistent, and compliant across both platforms. Resolves the platform Python binary (`python3` on POSIX; real `python.exe` skipping WindowsApps stub on Windows), invokes `~/.aitools/bin/register-hooks.py`, and keeps reverse discovery for user-created `~/.claude/hooks/*.sh`.
+  4. **Deterministic ordering — fail on missing `~/.aitools/hooks/` (`Q-HAK-4`)**: Deployment order (dev, package, and MDM alike) MUST be deterministic (`deploy-harness` always runs before `setup-user-hooks`). If `~/.aitools/hooks/` or `~/.aitools/hooks/hooks-manifest.json` is absent when `setup-user-hooks.sh/.ps1` runs, it MUST record `write_error` / `Write-AitError` (`"deploy-harness must run before setup-user-hooks"`) and **exit `1`** — never silently warn or fall back to an incomplete state.
+  5. `scripts/build-deploy.sh` Sections 15–16 heredoc embedding is **deleted**: `deploy/setup-user-hooks.sh/.ps1` becomes a pure extract (matching `setup-user-claude.*` and `setup-user-cursor.*`), eliminating the last duplicated setup script in `aitools` and keeping it far under Intune's 200 KB `.ps1` ceiling.
 - **`HAK-10` — Disposition of all 19 hooks + 2 helpers**:
   - **Migrated as universal/adaptable Python modules (14 modules replacing 16 hooks + 2 helpers)**:
     - `standing_order_guard.py` (replaces `standing-order-guard.sh`; fixes raw `$INPUT` bug `:205-208`; adds explicit mode keys for all 13 checks)
@@ -210,8 +211,8 @@ Native Harness (Claude Code / Antigravity / Cursor / Grok TUI / Codex / Gemini C
     - `tool_ops_session_audit.py` (replaces `tool-ops-session-audit.sh`; reads deployed `~/.aitools/registries/` via tool-ops schema, logs to `~/.aitools/logs/tool-ops-audit.jsonl`, parameterized by `event.harness`)
   - **Kept via strangler-fig `runner: "subprocess"` initially (1 hook)**:
     - `legacy/workflow-delegation-guard.sh` (Claude Code JS `Workflow` lexer — 772 lines, 496-line test suite, 10 fixtures; scoped to `claude-code` only; future Antigravity Python `run_workflow` AST scorer deferred until live canary confirms `PreToolUse(run_workflow)` fires).
-  - **Retired via `.aitools-hooks-manifest` (2 stubs)**:
-    - `failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` (both 5-line no-op `exit 0` stubs; subject to `Q-HAK-1`).
+  - **Retired via `.aitools-hooks-manifest` (2 stubs, ratified `Q-HAK-1`)**:
+    - `failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` (both 5-line no-op `exit 0` stubs — commander approved retirement on 2026-12-10).
 - **`HAK-11` — Harness tiering & observe-then-enforce rollout (`hook-rollout.md`)**:
   - Tier 1 (`claude-code`, `antigravity`, `cursor`) deployed by default when detected (`claude-code` always; `antigravity` when `~/.gemini/` exists; `cursor` when `~/.cursor/` exists, plus explicit `--harnesses` override).
   - Tier 2 (`grok-tui`, `codex`, `gemini-cli`) fully unit-tested in `ait_hooks/adapters/` and deployable opt-in via `--harnesses` or `profile.json` once verified (noting Codex CLI's mandatory `/hooks` trust step emitted as an `ACTION` row).
@@ -224,20 +225,31 @@ Native Harness (Claude Code / Antigravity / Cursor / Grok TUI / Codex / Gemini C
 
 ---
 
-## 5. Open Decisions for Commander Review (`Q-HAK-1`..`Q-HAK-4`)
+## 5. Closed Commander Decisions (`Q-HAK-1`..`Q-HAK-4`)
 
-Under D-DEL5, this design is written as v1.0 for review-after; the four decisions below should be confirmed before Wave 3 executes:
+All four design RFIs were closed by the commander on `2026-12-10T22:33:29Z`:
 
-| ID | Question | Suggested Answer & Rationale |
-|---|---|---|
-| **`Q-HAK-1`** | Retire the two 5-line no-op stubs (`failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh`) or redesign them as active hooks? | **Retire** via `.aitools-hooks-manifest`. Running 2 no-op scripts on every `Stop` turn adds process overhead with zero behavior; if failure-mode Stop checks are wanted later, build them fresh on the canonical `Stop` engine. |
-| **`Q-HAK-2`** | Should multi-harness hook registration run from a unified `setup-user-hooks.*` invoking shared `register-hooks.py` (with `--harness` flag), or split into `setup-user-claude.*`, `setup-user-cursor.*`, and a new `setup-user-antigravity.*` (matching 2026-10-28 Q3 for rules/skills)? | **Unified `setup-user-hooks.*` calling `register-hooks.py`**. Preserves `aitools user init`, `tests/hookin/` 7-script ordering, and avoids multiplying OS-guarded `.sh`/`.ps1` boilerplate for every new harness while still letting any harness script pass `--harness <id>`. |
-| **`Q-HAK-3`** | For Cursor Agents Window, should `aitools` deploy native `~/.cursor/hooks.json` with `dedup.py` self-deduplication, or rely on Cursor's built-in `~/.claude/settings.json` compatibility loader? | **Native `~/.cursor/hooks.json` + `dedup.py` self-deduplication**. Native hooks unlock `subagentStart`, explicit `failClosed`, PowerShell Windows handling, and zero dependency on Cursor's undocumented third-party mapping gaps (`Glob`, `SubagentStart`), while `dedup.py` guarantees hooks never double-fire. |
-| **`Q-HAK-4`** | Once `deploy/setup-user-hooks.*` stops embedding hook bodies via heredocs and reads `~/.aitools/hooks/` instead, is an FD-9-style warning ("run deploy-harness first") sufficient for out-of-order MDM runs? | **Yes — FD-9 warning**, matching `setup-user-claude` and `setup-user-cursor` rules/skills fan-out, and preventing `deploy/setup-user-hooks.ps1` from breaching Intune's 200 KB script warning threshold (`build-deploy.sh:2786-2845`). |
+| ID | Topic | Decision (2026-12-10, commander) | Binding Implementation Requirement |
+|---|---|---|---|
+| **`Q-HAK-1`** | No-op Stop stubs (`failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh`) | **Retire** both stubs | Remove both scripts via `.aitools-hooks-manifest` retirement and `hooks-manifest.json` `retired[]` (Task 12 & Task 16). |
+| **`Q-HAK-2`** | Multi-harness hook registration script ownership | **Unified** `setup-user-hooks.*` + `scripts/register-hooks.py` — *"unified. use best-practices and refactor if needed. use aitools-lib and other \*lib\* files where appropriate to keep central .sh/.ps1 core logic/behaviour/logging/summarization consistent and compliant"* | Keep `setup-user-hooks.sh/.ps1` as the single multi-harness entry point (with `--harness` flag), refactored around `aitools-lib.sh/.ps1` and shared `*lib*` helpers for uniform logging, menus, error tracking, and end-of-run summaries; delegate cross-platform JSON/manifest registration to `scripts/register-hooks.py` (Tasks 12–13). |
+| **`Q-HAK-3`** | Cursor Agents Window deployment mode | **Native** `~/.cursor/hooks.json` + `dedup.py` self-deduplication | Deploy native Cursor Agents Window config (`adapters/cursor.py`) and enforce `dedup.py` self-deduplication when Cursor also loads `~/.claude/settings.json` (Tasks 4, 7, 12, 14). |
+| **`Q-HAK-4`** | Out-of-order MDM execution when `~/.aitools/hooks/` is missing | **FAIL (exit `1`), NOT warn** — *"why would MDM runs be out of order? their order should be deterministic, and we should fail if it is not."* | Deterministic run order is required across dev, package, and MDM (`deploy-harness` before `setup-user-hooks`). If `~/.aitools/hooks/` or `hooks-manifest.json` is absent, `setup-user-hooks.*` calls `write_error` / `Write-AitError`, touches no config files, and exits `1` (Task 13). |
 
 ---
 
-## 6. Known Unknowns & Empirical Canary Plan
+## 6. Coordination With Parallel Open PRs (Session `baf2`)
+
+Two parallel Grok Build PRs from session `baf2` are currently open against `nobul-tech/aitools` `main` and touch hooks and tool-ops docs:
+
+1. **PR #205 (`feature/baf2-6-grok-hooks`)**: Adds two new hooks (`shared/hooks/compaction-handoff.sh`, `shared/hooks/subagent-skills-list.sh`) and updates existing hooks, `shared/hooks/hooks-manifest.json`, and hook tests.
+   - **Binding rule**: Wave 0+ implementation branches MUST rebase onto `origin/main` **after** PR #205 merges, and Wave 2 MUST incorporate both `compaction-handoff.sh` (alongside `#195` compaction handling in Task 9) and `subagent-skills-list.sh` (into `PreToolUse(subagent)` in Task 11) into the migration inventory and parity test suite before retiring legacy `.sh` hooks.
+2. **PR #210 (`docs/baf2-8-grok-build-docs`)**: Replaces `reference/tool-ops-cursor.md` with `reference/tool-ops-grok-build.md`.
+   - **Binding rule**: After PR #210 merges, Task 14 and Task 16 update `reference/tool-ops-grok-build.md` (and cite `/tool-ops` skill) instead of `reference/tool-ops-cursor.md`.
+
+---
+
+## 7. Known Unknowns & Empirical Canary Plan
 
 The following behaviors could not be empirically executed during this design mission and are explicitly marked `unknown` until Task 14 (Wave 4 empirical canaries) settles each one and records the result in the per-tool ops references (`/tool-ops` skill):
 
