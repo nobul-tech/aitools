@@ -13,6 +13,8 @@
 # Test overrides:
 #   AITOOLS_AGY_INSTALL_SCRIPT  Optional local .ps1 installer path for offline tests
 #                               (default: downloads https://antigravity.google/cli/install.ps1)
+#   AITOOLS_SKIP_REFRESH_PATH   Set to 1 in isolated tests to prevent Refresh-Path from
+#                               merging host Machine/User PATH entries
 #
 # Note: Windows install paths (%LOCALAPPDATA%\agy\bin\agy.exe and WinGet per-user app paths)
 # are marked # UNVERIFIED until verified on a live Windows 11 workstation.
@@ -84,6 +86,7 @@ if ($agyCmd) {
         Write-Summary "OK" "antigravity cli" (Get-ShortDetail "dry-run: $dryVer")
     } else {
         Log "Running agy update..."
+        $global:LASTEXITCODE = 0
         $updateOut = (& $agyCmd update 2>&1 | Out-String)
         $updateRc = $LASTEXITCODE
         if ($updateRc -ne 0) {
@@ -108,25 +111,44 @@ if ($agyCmd) {
         Log "Installing Antigravity CLI via official native installer..."
         $installOut = ""
         $installFailed = $false
+        $tmpInstall = $null
         try {
+            $installerToRun = $null
             if ($env:AITOOLS_AGY_INSTALL_SCRIPT) {
-                $installOut = (& $env:AITOOLS_AGY_INSTALL_SCRIPT *>&1 | Out-String)
-                if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-                    throw "installer script exited $LASTEXITCODE"
-                }
+                $installerToRun = $env:AITOOLS_AGY_INSTALL_SCRIPT
             } else {
-                $installOut = Invoke-Expression (Invoke-RestMethod $AgyInstallUrl) *>&1 | Out-String
+                $tmpInstall = Join-Path ([IO.Path]::GetTempPath()) ("antigravity-install-" + [guid]::NewGuid().ToString("N") + ".ps1")
+                Invoke-RestMethod -Uri $AgyInstallUrl -OutFile $tmpInstall -ErrorAction Stop
+                $installerToRun = $tmpInstall
             }
+            # Run in a child pwsh process so an `exit 0`/`exit 1` inside install.ps1
+            # cannot terminate setup-antigravity.ps1 before Sub-steps 2 and 3 run.
+            $pwshExe = (Get-Process -Id $PID).Path
+            $global:LASTEXITCODE = 0
+            $installOut = (& $pwshExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installerToRun 2>&1 | Out-String)
+            $installRc = $LASTEXITCODE
             foreach ($iLine in ($installOut -split "`r?`n")) {
                 if ($iLine.Trim()) { Log $iLine.TrimEnd() }
+            }
+            if ($installRc -ne 0) {
+                $installFailed = $true
+                Write-AitError "antigravity cli" "Antigravity CLI install script failed (exit $installRc)" (Get-AitErrorReason -Output $installOut -ExitCode $installRc)
             }
         } catch {
             $installFailed = $true
             Write-AitError "antigravity cli" "Antigravity CLI install failed" (Get-AitErrorReason -Output $installOut -ExitCode 1 -ErrorRecord $_)
+        } finally {
+            if ($tmpInstall -and (Test-Path -LiteralPath $tmpInstall)) {
+                # SilentlyContinue: temp file cleanup is best-effort; verified right below
+                Remove-Item -LiteralPath $tmpInstall -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $tmpInstall) {
+                    LogDetail "setup-antigravity: could not remove temp installer $tmpInstall"
+                }
+            }
         }
 
         if (-not $installFailed) {
-            Refresh-Path
+            if ($env:AITOOLS_SKIP_REFRESH_PATH -ne "1") { Refresh-Path }
             # Get-Command exempt: command-existence check with if/else fallback
             $postCmd = Get-Command agy -ErrorAction SilentlyContinue
             if ($postCmd) {
@@ -156,13 +178,16 @@ if ($agyCmd) {
 
 # Read-only auth status check (when agy is on PATH and not dry-run)
 if ($agyOnPath -and $agyCmd -and -not $DryRun) {
+    $global:LASTEXITCODE = 0
     $authOut = (& $agyCmd login --status 2>&1 | Out-String)
     $authRc = $LASTEXITCODE
     if ($authRc -eq 0) {
         $authLine = (($authOut -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
         LogOk "Antigravity auth: $(if ($authLine) { $authLine.Trim() } else { 'authenticated' })"
+    } elseif ($env:AGY_ADC_AUTH -eq "true") {
+        LogOk "Antigravity auth: AGY_ADC_AUTH=true set (ADC mode)"
     } else {
-        Write-AitAction "antigravity cli" "not authenticated (agy login --status exit $authRc)" "Run: agy login"
+        Write-AitAction "antigravity cli" "not authenticated -- run: agy login (agy login --status exit $authRc)" "Run: agy login"
     }
 }
 
@@ -171,8 +196,9 @@ if ($agyOnPath -and $agyCmd -and -not $DryRun) {
 # ============================================================
 function Get-WingetInstalledVersion {
     param([string]$ListOutput, [string]$PackageId)
+    $idPattern = '(?:^|\s)' + [regex]::Escape($PackageId) + '\s+([0-9][0-9A-Za-z._-]*)'
     foreach ($line in ($ListOutput -split "`r?`n")) {
-        if ($line -match ([regex]::Escape($PackageId) + '\s+([0-9][0-9A-Za-z._-]*)')) {
+        if ($line -match $idPattern) {
             return $Matches[1]
         }
     }
@@ -193,10 +219,13 @@ function Install-AntigravityWingetApp {
         return
     }
 
+    $exactIdRegex = '(?m)(?:^|\s)' + [regex]::Escape($PackageId) + '(?:\s|$)'
+
     # Check existing installation (Scope: user per-user installer; # UNVERIFIED on live Windows)
+    $global:LASTEXITCODE = 0
     $listOut = (winget list --exact --id $PackageId --accept-source-agreements 2>&1 | Out-String)
     $listRc = $LASTEXITCODE
-    if ($listRc -eq 0 -and ($listOut -match [regex]::Escape($PackageId))) {
+    if ($listRc -eq 0 -and ($listOut -match $exactIdRegex)) {
         $ver = Get-WingetInstalledVersion -ListOutput $listOut -PackageId $PackageId
         LogOk "$DisplayName already installed ($ver; auto-updates natively)"
         if ($DryRun) {
@@ -214,6 +243,7 @@ function Install-AntigravityWingetApp {
     }
 
     Log "Installing $DisplayName via winget ($PackageId)..."
+    $global:LASTEXITCODE = 0
     $wingetOut = (winget install --exact --id $PackageId --source winget --accept-package-agreements --accept-source-agreements 2>&1 | Out-String)
     $installRc = $LASTEXITCODE
     if ($installRc -ne 0) {
@@ -221,12 +251,13 @@ function Install-AntigravityWingetApp {
         return
     }
     Log-WingetOutput $wingetOut
-    Refresh-Path
+    if ($env:AITOOLS_SKIP_REFRESH_PATH -ne "1") { Refresh-Path }
 
     # Verify installed version via winget list
+    $global:LASTEXITCODE = 0
     $verifyOut = (winget list --exact --id $PackageId --accept-source-agreements 2>&1 | Out-String)
     $verifyRc = $LASTEXITCODE
-    $ver = if ($verifyRc -eq 0 -and ($verifyOut -match [regex]::Escape($PackageId))) {
+    $ver = if ($verifyRc -eq 0 -and ($verifyOut -match $exactIdRegex)) {
         Get-WingetInstalledVersion -ListOutput $verifyOut -PackageId $PackageId
     } else {
         "installed"

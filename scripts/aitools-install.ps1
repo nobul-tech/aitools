@@ -1,4 +1,4 @@
-﻿# aitools-install.ps1 -- Install aitools command + configure environment
+# aitools-install.ps1 -- Install aitools command + configure environment
 # Run once for first-time setup, or re-run via `aitools` to stay current.
 #
 # Installs/updates gh CLI, configures repos directory, auto-detects Google

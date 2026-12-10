@@ -14,26 +14,28 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.79.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
 
-Not tagged. Adopted Google Antigravity across all three surfaces (`antigravity-cli`, `antigravity`, `antigravity-ide`) per commander directive (2026-12-10: Phase 2 trial waived, full adoption and evaluation docs in parallel, ordered adjacent to Claude Code in the install process).
+Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
 
-### New Tools
+### New Features
 
 | # | Change |
 |---|--------|
-| 1 | `scripts/setup-antigravity.sh` + `scripts/setup-antigravity.ps1`: unified cross-platform setup pair managing `antigravity cli` (`agy` via official native `install.sh` / `install.ps1`, `agy update`, `agy login --status`, legacy 1.x dangling-symlink and Homebrew cask wrapper warnings), `antigravity` (Agents UI / App 2.0 via Homebrew cask on macOS with pre-existing direct-DMG `/Applications/Antigravity.app` detection, WinGet `Google.Antigravity` `Scope: user` on Windows 11, `n/a` in cloud/headless Linux, `ACTION` on local Linux Desktop), and `antigravity ide` (standalone IDE via Homebrew cask / WinGet `Google.AntigravityIDE`, reading macOS `Info.plist` `CFBundleShortVersionString` instead of `antigravity-ide --version`) |
+| 1 | `scripts/setup-antigravity.sh` + `scripts/setup-antigravity.ps1`: unified cross-platform setup pair managing `antigravity cli` (`agy` via official native `install.sh` / `install.ps1` downloaded to temp file and run in a child process, `agy update`, `agy login --status` / `AGY_ADC_AUTH=true`, legacy 1.x dangling-symlink and Homebrew cask wrapper warnings), `antigravity` (Agents UI / App 2.0 via Homebrew cask on macOS with pre-existing direct-DMG `/Applications/Antigravity.app` detection, WinGet `Google.Antigravity` `Scope: user` on Windows 11, `n/a` in cloud/headless Linux, `ACTION` on local Linux Desktop), and `antigravity ide` (standalone IDE via Homebrew cask / WinGet `Google.AntigravityIDE`, reading macOS `Info.plist` `CFBundleShortVersionString` instead of `antigravity-ide --version`) |
 | 2 | `scripts/aitools-install.sh` + `scripts/aitools-install.ps1`: wired `Step 9b: Antigravity` immediately after `Step 9: Claude Code CLI` (and added `setup-antigravity` -> `antigravity cli` in `install_tool` / `Get-InstallTool`) |
 | 3 | `scripts/build-deploy.sh`: added copy-as-is pair block generating `deploy/setup-antigravity.sh` and `deploy/setup-antigravity.ps1` |
-| 4 | Tool registry (`/tool-registry` skill): added `antigravity-cli`, `antigravity`, and `antigravity-ide` entries with full provenance, health flags, versions, authentication, and non-preferred method metadata |
+| 4 | Tool registry (`/tool-registry` skill): added `antigravity-cli`, `antigravity`, and `antigravity-ide` entries with full provenance, health flags, versions, canonical authentication metadata, and non-preferred method detection |
 | 5 | `shared/claude-shared.md`: added `Antigravity CLI` (`agy`) row adjacent to `Claude Code` in Managed CLI Tools |
 | 6 | `scripts/check-post-push.sh` + `.ps1`: added `antigravity-cli` (`agy --version`) and macOS `PlistBuddy` checks for `antigravity` / `antigravity-ide` to Step 21 version freshness |
 
-### Tests & Documentation
+### Documentation
 
 | # | Change |
 |---|--------|
-| 1 | `reference/evaluations/antigravity-multiplatform-2026-12-10.md`: full `/tool-eval` provenance, method comparison, Homebrew/WinGet audit, local macOS verification snapshot, and disclosed yellow flags |
-| 2 | `reference/script-standards-detail.md`: added `antigravity cli`, `antigravity`, and `antigravity ide` to the canonical Tool Name Table |
-| 3 | `tests/antigravity/test-setup-antigravity.sh` + `.ps1` and `.github/workflows/check.yml`: isolated-`HOME` stubbed tests across macOS (bash 5 + `/bin/bash` 3.2), Linux (`local` headless, desktop, `claude-code-web`), and Windows (`pwsh`) |
+| 7 | `reference/evaluations/antigravity-multiplatform-2026-12-10.md`: full `/tool-eval` provenance, method comparison, Homebrew/WinGet audit, local macOS verification snapshot, and disclosed yellow flags |
+| 8 | `reference/script-standards-detail.md`: added `antigravity cli`, `antigravity`, and `antigravity ide` to the canonical Tool Name Table |
+| 9 | `tests/antigravity/test-setup-antigravity.sh` + `.ps1` and `.github/workflows/check.yml`: isolated-`HOME` stubbed tests across macOS (bash 5 + `/bin/bash` 3.2), Linux (`local` headless, desktop, `claude-code-web`), and Windows (`pwsh`) |
+
+**Verified on:** macOS (`nobul-mac`, bash 5.3.15 and `/bin/bash` 3.2.57: `test-setup-antigravity.sh`, `check-script-compliance.sh`, `test-os-guards.sh`, `check-ci-suites.pl`, `check-pre-commit.sh`, `check-pre-push.sh`, isolated `build-deploy.sh`, and `pwsh` parser); Linux and Windows verified via GitHub Actions CI (`check.yml`). Independent review: `d22c-2-pr212-review` (PR #212 comment); all 5 blocking and 7 non-blocking findings addressed before merge. Live Windows 11 and Ubuntu Desktop trials remain follow-ups (`# UNVERIFIED`).
 
 ---
 

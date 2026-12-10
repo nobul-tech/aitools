@@ -10,8 +10,10 @@
 #              (direct-DMG coexistence: brew must NOT be called), agy update ran
 #   warnings   existing agy: agy update fails + unauthenticated + legacy 1.x
 #              dangling symlink -> exit 0 with WARN + ACTION + OK row
-#   fresh      missing agy (mocked curl -> installs ~/.local/bin/agy on PATH) +
+#   fresh      missing agy (mocked curl -o -> installs ~/.local/bin/agy on PATH) +
 #              missing .app bundles on macOS -> brew install --cask creates both
+#   curlfail   curl download fails (exit 22 + stderr) -> exit 1, ERROR includes
+#              curl stderr reason, installer script never executed
 #   nopath     fresh install writes ~/.local/bin/agy when ~/.local/bin not on PATH
 #              -> exit 1, ERROR + ACTION
 #   nobrew     (macOS only) missing brew + missing .app bundles -> exit 0, WARN + ACTION
@@ -40,7 +42,7 @@ case "${BASH_VERSINFO[5]:-}" in
 esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    perl -ne 'print if $. >= 2 && $. <= 27' "$0"
+    perl -ne 'print if $. >= 2 && $. <= 29' "$0"
     exit 0
 fi
 
@@ -219,16 +221,26 @@ check "warnings: exit 0 (installed tool works)" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "warnings: CLI still emits OK 1.5.28" "has_row 'OK|antigravity cli|1.5.28'"
 check "warnings: dangling legacy 1.x symlink warned" "has_row_prefix 'WARN|antigravity cli|dangling legacy 1.x symlink'"
 check "warnings: agy update failure warned" "has_row_prefix 'WARN|antigravity cli|agy update failed'"
-check "warnings: unauthenticated warned" "has_row_prefix 'WARN|antigravity cli|not authenticated'"
+check "warnings: unauthenticated warned with remediation" "has_row_prefix 'WARN|antigravity cli|not authenticated -- run: agy login'"
 check "warnings: login ACTION emitted" "has_row_prefix 'ACTION||Run: agy login'"
 
-# --- 4. Fresh install via stub curl (+ stub brew on macOS) -------------------
+# --- 4. Fresh install via stub curl -o (+ stub brew on macOS) ----------------
 C="$TMP_ROOT/fresh"
 mkdir -p "$C/bin" "$C/home/.local/bin" "$C/apps"
 cat > "$C/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${STUB_CURL_LOG:-/dev/null}"
-cat <<'INST'
+out_file=""
+while [ $# -gt 0 ]; do
+    if [ "$1" = "-o" ] && [ $# -ge 2 ]; then
+        out_file="$2"
+        shift 2
+    else
+        shift
+    fi
+done
+write_script() {
+    cat <<'INST'
 #!/usr/bin/env bash
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/agy" <<'AGY'
@@ -242,6 +254,12 @@ AGY
 chmod +x "$HOME/.local/bin/agy"
 printf 'Installed agy 1.5.28\n'
 INST
+}
+if [ -n "$out_file" ]; then
+    write_script > "$out_file"
+else
+    write_script
+fi
 EOF
 chmod +x "$C/bin/curl"
 if [ "$PLATFORM" = macos ]; then
@@ -279,6 +297,29 @@ if [ "$PLATFORM" = macos ]; then
     check "fresh (macOS): IDE OK 2.10.0" "has_row 'OK|antigravity ide|2.10.0'"
 fi
 
+# --- 4b. curl download failure captures stderr and never executes partial ----
+C="$TMP_ROOT/curlfail"
+mkdir -p "$C/bin" "$C/apps"
+cat > "$C/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+out_file=""
+while [ $# -gt 0 ]; do
+    if [ "$1" = "-o" ] && [ $# -ge 2 ]; then out_file="$2"; shift 2; else shift; fi
+done
+if [ -n "$out_file" ]; then printf 'touch "$HOME/SHOULD_NOT_RUN"\n' > "$out_file"; fi
+printf 'curl: (22) The requested URL returned error: 404\n' >&2
+exit 22
+EOF
+chmod +x "$C/bin/curl"
+if [ "$PLATFORM" = macos ]; then
+    make_plist "$C/apps" "Antigravity.app" "2.39.0"
+    make_plist "$C/apps" "Antigravity IDE.app" "2.10.0"
+fi
+run_case curlfail "" "" "local"
+check "curlfail: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "curlfail: ERROR includes curl stderr reason" "has_row_prefix 'ERROR|antigravity cli|Antigravity CLI download failed (exit 22)|' && grep -F '404' '$C/summary' >/dev/null 2>&1"
+check "curlfail: partial script not executed" "[ ! -e '$C/home/SHOULD_NOT_RUN' ]"
+
 # --- 5. Fresh install into ~/.local/bin when ~/.local/bin is NOT on PATH -----
 C="$TMP_ROOT/nopath"
 mkdir -p "$C/bin" "$C/apps"
@@ -311,7 +352,7 @@ if [ "$PLATFORM" = linux ]; then
     run_case linux-ccweb "" "" "claude-code-web"
     check "linux claude-code-web: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
     check "linux claude-code-web: CLI OK 1.5.28" "has_row 'OK|antigravity cli|1.5.28'"
-    check "linux claude-code-web: headless auth ACTION mentions --no-browser" "has_row_prefix 'ACTION||Run: agy login --no-browser'"
+    check "linux claude-code-web: headless auth WARN+ACTION mention --no-browser" "has_row_prefix 'WARN|antigravity cli|not authenticated -- run: agy login --no-browser' && has_row_prefix 'ACTION||Run: agy login --no-browser'"
     check "linux claude-code-web: App n/a (claude-code-web)" "has_row 'OK|antigravity|n/a (claude-code-web)'"
     check "linux claude-code-web: IDE n/a (claude-code-web)" "has_row 'OK|antigravity ide|n/a (claude-code-web)'"
 

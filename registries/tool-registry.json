@@ -1188,9 +1188,16 @@
         ]
       },
       "authentication": {
-        "interactive": "agy login (opens browser OAuth; unified keyring across CLI, App, and IDE extensions)",
-        "headless": "agy login --no-browser, GEMINI_API_KEY + modelProvider: 'gemini' in ~/.gemini/antigravity-cli/settings.json, or AGY_ADC_AUTH=true (gcloud ADC)",
-        "statusCheck": "agy login --status (exit 0 when signed in, exit 1 when signed out; verified 2026-12-10 on macOS 1.5.28)"
+        "method": "Unified Google OAuth across Antigravity CLI, App, and IDE extensions (or Gemini API key / gcloud ADC for headless)",
+        "setupCommand": "agy login (interactive) or agy login --no-browser (SSH/headless)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "Verified 2026-12-10 on macOS (1.5.28): exit 0 prints 'Signed in as <email> (Google OAuth).'; exit 1 when signed out. Headless Linux without D-Bus keyring # UNVERIFIED.",
+        "refreshCommand": "agy login",
+        "logoutCommand": "agy logout",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus); shared across CLI, App, and IDE extensions",
+        "envOverride": "GEMINI_API_KEY (with modelProvider: 'gemini' in ~/.gemini/antigravity-cli/settings.json), GOOGLE_GEMINI_BASE_URL, AGY_ADC_AUTH=true (gcloud ADC), GOOGLE_CLOUD_QUOTA_PROJECT, GOOGLE_CLOUD_LOCATION",
+        "auth0MigrationPhase": null
       },
       "buildPrereqs": null,
       "knownPaths": {
@@ -1289,9 +1296,16 @@
         ]
       },
       "authentication": {
-        "interactive": "In-app Google OAuth (shared OS keyring with agy CLI; supports Gemini Enterprise)",
-        "headless": "N/A (desktop GUI app); ADC override via AGY_ADC_AUTH=true or ~/.gemini/config/config.json enableAdc",
-        "statusCheck": "Shared with `agy login --status`"
+        "method": "In-app Google OAuth (supports personal Google Account and Gemini Enterprise); unified OS keyring shared with agy CLI",
+        "setupCommand": "In-app sign-in (or agy login for shared keyring)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "No separate GUI auth CLI; shares the unified OS keyring checked by `agy login --status`.",
+        "refreshCommand": "In-app sign-in",
+        "logoutCommand": "In-app sign-out",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus)",
+        "envOverride": "AGY_ADC_AUTH=true (or enableAdc: true in ~/.gemini/config/config.json)",
+        "auth0MigrationPhase": null
       },
       "buildPrereqs": null,
       "knownPaths": {
@@ -1386,9 +1400,16 @@
         ]
       },
       "authentication": {
-        "interactive": "In-app personal Google Account OAuth (Gemini Enterprise not supported in standalone IDE)",
-        "headless": "N/A (desktop GUI IDE)",
-        "statusCheck": "Shared OS keyring with `agy login --status` for personal accounts"
+        "method": "In-app personal Google Account OAuth (Gemini Enterprise sign-in is NOT supported in standalone Antigravity IDE)",
+        "setupCommand": "In-app sign-in (personal Google Account)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "No separate GUI auth CLI; personal account shares OS keyring with `agy login --status`. Enterprise sign-in unsupported.",
+        "refreshCommand": "In-app sign-in",
+        "logoutCommand": "In-app sign-out",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus)",
+        "envOverride": null,
+        "auth0MigrationPhase": null
       },
       "buildPrereqs": null,
       "knownPaths": {

@@ -96,7 +96,7 @@ done
 
 agy_bin=""
 agy_on_path=false
-# command -v returns 1 when agy is not on PATH; handled by the if/elif below
+# 2>/dev/null: command -v returns 1 when agy is not on PATH; handled by the if/elif below
 if agy_bin=$(command -v agy 2>/dev/null); then
     agy_on_path=true
 elif [ -x "$HOME/.local/bin/agy" ]; then
@@ -113,7 +113,18 @@ if [ -n "$agy_bin" ]; then
     if $IS_MACOS; then
         case "$agy_bin" in
             /opt/homebrew/*|/usr/local/Caskroom/*|/usr/local/bin/agy)
-                if [ -L "$agy_bin" ] || grep -F "AGY_CLI_DISABLE_AUTO_UPDATE" "$agy_bin" >/dev/null 2>&1; then
+                brew_cask_detected=false
+                # 2>/dev/null: grep may fail on unreadable or binary files; handled by if/else
+                if grep -F "AGY_CLI_DISABLE_AUTO_UPDATE" "$agy_bin" >/dev/null 2>&1; then
+                    brew_cask_detected=true
+                elif [ -L "$agy_bin" ]; then
+                    # 2>/dev/null: readlink errors if symlink disappeared; handled by case below
+                    link_target=$(readlink "$agy_bin" 2>/dev/null) || link_target=""
+                    case "$link_target" in
+                        *Caskroom/antigravity-cli*) brew_cask_detected=true ;;
+                    esac
+                fi
+                if $brew_cask_detected; then
                     write_warn "antigravity cli" "installed via Homebrew cask (disables native auto-update) -- prefer native installer"
                 fi ;;
         esac
@@ -150,37 +161,61 @@ else
     else
         log "Installing Antigravity CLI via official native installer..."
         agy_rc=0
-        if ! agy_tmp=$(mktemp 2>&1); then
-            log_detail "setup-antigravity: no temp file for install output ($agy_tmp) -- failure reason will be exit code"
-            agy_tmp="/dev/null"
-        fi
-        if curl -fsSL "$AGY_INSTALL_URL" | bash 2>&1 | tee "$agy_tmp" | while IFS= read -r line; do log "$line"; done; then
-            agy_rc=0
+        agy_dl=""
+        agy_tmp=""
+        if ! agy_dl=$(mktemp 2>&1); then
+            write_error "antigravity cli" "Antigravity CLI install failed" "mktemp failed for installer download: $agy_dl"
+            agy_rc=1
+            agy_dl=""
         else
-            agy_ps=("${PIPESTATUS[@]}")
-            agy_rc=${agy_ps[0]}
-            if [ "$agy_rc" -eq 0 ]; then agy_rc=${agy_ps[1]}; fi
-        fi
-        agy_out=""
-        if [ "$agy_tmp" != "/dev/null" ]; then
-            # Fallback to empty string if temp file cannot be read; failure already tracked by agy_rc
-            agy_out=$(cat "$agy_tmp" 2>/dev/null) || agy_out=""
-            if ! rm -f "$agy_tmp"; then log_detail "setup-antigravity: could not remove $agy_tmp"; fi
-        fi
-        if [ "$agy_rc" -ne 0 ]; then
-            write_error "antigravity cli" "Antigravity CLI install script failed (exit $agy_rc)" "$(error_reason "$agy_out" "$agy_rc")"
+            if ! agy_tmp=$(mktemp 2>&1); then
+                log_detail "setup-antigravity: no temp file for install output ($agy_tmp) -- failure reason will be exit code"
+                agy_tmp="/dev/null"
+            fi
+            # Download installer completely before executing so curl stderr is captured and
+            # partial downloads are never executed.
+            curl_rc=0
+            curl -fsSL "$AGY_INSTALL_URL" -o "$agy_dl" 2>"$agy_tmp" || curl_rc=$?
+            if [ "$curl_rc" -ne 0 ]; then
+                curl_out=""
+                if [ "$agy_tmp" != "/dev/null" ]; then
+                    # 2>/dev/null: fallback to empty string if temp file unreadable; curl_rc tracks failure
+                    curl_out=$(cat "$agy_tmp" 2>/dev/null) || curl_out=""
+                fi
+                agy_rc="$curl_rc"
+                write_error "antigravity cli" "Antigravity CLI download failed (exit $curl_rc)" "$(error_reason "$curl_out" "$curl_rc")"
+            else
+                if bash "$agy_dl" 2>&1 | tee "$agy_tmp" | while IFS= read -r line; do log "$line"; done; then
+                    agy_rc=0
+                else
+                    agy_ps=("${PIPESTATUS[@]}")
+                    agy_rc=${agy_ps[0]}
+                fi
+                agy_out=""
+                if [ "$agy_tmp" != "/dev/null" ]; then
+                    # 2>/dev/null: fallback to empty string if temp file unreadable; agy_rc tracks failure
+                    agy_out=$(cat "$agy_tmp" 2>/dev/null) || agy_out=""
+                fi
+                if [ "$agy_rc" -ne 0 ]; then
+                    write_error "antigravity cli" "Antigravity CLI install script failed (exit $agy_rc)" "$(error_reason "$agy_out" "$agy_rc")"
+                fi
+            fi
+            if [ -n "$agy_dl" ] && ! rm -f "$agy_dl"; then log_detail "setup-antigravity: could not remove $agy_dl"; fi
+            if [ -n "$agy_tmp" ] && [ "$agy_tmp" != "/dev/null" ] && ! rm -f "$agy_tmp"; then log_detail "setup-antigravity: could not remove $agy_tmp"; fi
         fi
 
         # Verify installation
-        # command -v returns 1 when not on PATH; handled by the if/elif/else below
+        # 2>/dev/null: command -v returns 1 when not on PATH; handled by the if/elif/else below
         if agy_bin=$(command -v agy 2>/dev/null); then
             agy_on_path=true
+            # 2>/dev/null: version probe stderr ignored; fallback handles empty output
             agy_ver=$("$agy_bin" --version 2>/dev/null | sed -n '1p') || agy_ver=""
             log_ok "Antigravity CLI installed (${agy_ver:-unknown})"
             log "Install path: $agy_bin"
             write_summary OK "antigravity cli" "$(short_detail "${agy_ver:-installed}")"
         elif [ -x "$HOME/.local/bin/agy" ]; then
             agy_bin="$HOME/.local/bin/agy"
+            # 2>/dev/null: version probe stderr ignored; fallback handles empty output
             agy_ver=$("$agy_bin" --version 2>/dev/null | sed -n '1p') || agy_ver=""
             log_ok "Antigravity CLI installed at $(display_path "$agy_bin") (${agy_ver:-unknown})"
             write_error "antigravity cli" "installed but not on PATH" "add ~/.local/bin to PATH and restart your shell"
@@ -200,19 +235,14 @@ if $agy_on_path && [ -n "$agy_bin" ] && ! $DRY_RUN; then
     if [ "$auth_rc" -eq 0 ]; then
         auth_line=$(printf '%s\n' "$auth_out" | sed -n '1p')
         log_ok "Antigravity auth: ${auth_line:-authenticated}"
+    elif [ "${AGY_ADC_AUTH:-}" = "true" ]; then
+        log_ok "Antigravity auth: AGY_ADC_AUTH=true set (ADC mode)"
+    elif ! is_local_environment || { $IS_LINUX && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
+        write_action "antigravity cli" "not authenticated -- run: agy login --no-browser (agy login --status exit $auth_rc)" \
+            "Run: agy login --no-browser (or configure GEMINI_API_KEY / AGY_ADC_AUTH=true)"
     else
-        # In headless/cloud Linux, note GEMINI_API_KEY / AGY_ADC_AUTH / --no-browser alternatives.
-        if ! is_local_environment || { $IS_LINUX && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
-            if [ "${AGY_ADC_AUTH:-}" = "true" ]; then
-                log_ok "Antigravity auth: AGY_ADC_AUTH=true set (ADC mode)"
-            else
-                write_action "antigravity cli" "not authenticated (agy login --status exit $auth_rc)" \
-                    "Run: agy login --no-browser (or configure GEMINI_API_KEY / AGY_ADC_AUTH=true)"
-            fi
-        else
-            write_action "antigravity cli" "not authenticated (agy login --status exit $auth_rc)" \
-                "Run: agy login"
-        fi
+        write_action "antigravity cli" "not authenticated -- run: agy login (agy login --status exit $auth_rc)" \
+            "Run: agy login"
     fi
 fi
 
@@ -254,7 +284,7 @@ install_gui_surface() {
             return 0
         fi
 
-        # command -v returns 1 when brew is absent; handled by if/else below
+        # 2>/dev/null: command -v returns 1 when brew is absent; handled by if/else below
         if ! command -v brew >/dev/null 2>&1; then
             write_action "$tool_name" "Homebrew not found -- cannot install $display_name automatically" \
                 "Install Homebrew or download $display_name from https://antigravity.google/download"
