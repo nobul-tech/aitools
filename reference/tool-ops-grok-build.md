@@ -1,17 +1,45 @@
-# Tool ops: Cursor (IDE and CLI)
+# Tool ops: Grok Build (the agent CLI)
 
-**Intent**: **Purpose**: Hold operational knowledge about Cursor (desktop IDE
-and the `agent` CLI) that the harness depends on: where Cursor reads
-user-level rules, in what format, which files its agent's tools can reach,
-and how to verify it. **Scope**: Rules location, format and loading
-behaviour; ignore files and the agent's file access; agent modes; doc
-access; verification. NOT install methods (`/tool-registry` skill). NOT the
-ops metadata registry (`/tool-ops` skill). NOT project rule parity
-(`reference/cursor-practices.md`). **Audience**: Agents that change
-`setup-user-cursor`, the harness rules fan-out, anything Cursor loads from
-`~/.cursor/`, or the aitools `.cursorignore`; every agent working in Cursor.
+**Intent**: **Purpose**: Hold the operational knowledge about Grok Build
+(the agent CLI) that the harness depends on: which rules and context
+sources it reads, how its hooks, subagents and docs behave, and how to
+verify it; and keep the Cursor IDE facts this file recorded before the
+rename, each section labelled with the product it describes. **Scope**:
+Grok Build operations, and the Cursor IDE sections already here. NOT new
+Cursor IDE work: those sections are not maintained by the Grok Build work
+(commander, GB-1). NOT install methods or versions (`/tool-registry`
+skill). NOT the ops metadata registry (`/tool-ops` skill, key
+`grok-build`). NOT project rule parity (`reference/cursor-practices.md`).
+**Audience**: Agents that run in Grok Build or delegate to it; agents that
+change `setup-user-cursor`, the harness rules fan-out, anything Grok Build
+or the Cursor IDE loads from `~/.cursor/` or `~/.grok/`, or the aitools
+`.cursorignore`.
+
+v2.0 (2026-12-10, mission baf2-8-grok-build-docs, session 91343f5b):
+renamed and retitled for Grok Build; every section labelled with its
+product. Grok Build sections follow in later versions. Before v2.0 the
+file had no version line and was titled "Tool ops: Cursor (IDE and CLI)".
+
+**Former names and synonyms.** This file was `reference/tool-ops-cursor.md` and its `/tool-ops` key was `cursor`; both are now `grok-build`. <!-- path-ref: ignore (the file's former name) -->
+"Grok Build", "agent CLI" and "Cursor CLI" name one product: on this Mac
+the `agent`, `grok` and `cursor-agent` commands run one binary, Grok Build
+2.0.15, since the Cursor CLI switched itself over on 2026-12-10 (commander,
+GB-1 and GB-11, `plans/grok-build-context-management.md`; baf2-4 report,
+"Objective 1"). The Cursor IDE is a separate product, out of scope for
+this work (GB-1).
+
+Decision ids (GB-n) and finding ids (F-n) in this file are those of
+`plans/grok-build-context-management.md`; the mission reports it cites are
+under `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/`.
 
 ## User-level rules
+
+*Product: the Cursor IDE, and the Cursor CLI (Node bundle 2026.05.21) as it
+was before it became Grok Build. Not maintained by the Grok Build work
+(GB-1), except "Harness deployment" below. Grok Build also reads
+`~/.cursor/rules`, behind the `compat.cursor.rules` setting, but loads it
+differently (`plans/grok-build-context-management.md` F-10; baf2-4 report,
+"Objective 3").*
 
 | Item | Value | Source |
 |------|-------|--------|
@@ -70,6 +98,11 @@ list with indented `  - ` items; items at column 0 are not read.
 
 ### Harness deployment
 
+*Product: both. The fan-out writes the files the Cursor IDE reads and that
+Grok Build reads while `compat.cursor.rules` is on; with it on, the five
+user rules load twice in Grok Build (F-5). The commander's decision GB-7
+is to turn it off (deploy: mission baf2-7).*
+
 `setup-user-cursor` step 4 fans `~/.aitools/rules` out here: every rule
 except the ones the rules manifest retires (shared, aitools and dotprofile
 sources alike; `@reference/rules.md` R-6). It converts each Claude Code
@@ -82,6 +115,10 @@ sources alike; `@reference/rules.md` R-6). It converts each Claude Code
   value) is reported as a warning.
 
 ## Ignore files and agent file tools
+
+*Product: the Cursor IDE (3.30.14, Windows 11). Not maintained by the Grok
+Build work (GB-1). Whether Grok Build applies `.cursorignore` to its file
+tools: unknown, not tested.*
 
 Verified 2026-11-14 on Cursor IDE 3.30.14 (Windows 11, x64) in the aitools
 workspace: each file tool was run on `.scratch/` before and after `.scratch/`,
@@ -126,6 +163,9 @@ What the harness does with this:
 
 ## Agent modes
 
+*Product: the Cursor IDE agent (Windows, 2026-11-13). Not maintained by the
+Grok Build work (GB-1); Grok Build's permission modes are not covered here.*
+
 - **Ask mode** runs shell commands under a read-only sandbox. On a Windows
   machine without a sandbox backend, every Shell call fails with: `Terminal
   unavailable: this machine cannot enforce the 'workspace_readonly' sandbox
@@ -135,6 +175,11 @@ What the harness does with this:
   fail too; switch to Agent mode for anything that needs a shell.
 
 ## Known gaps
+
+*Product: the Cursor IDE and the Cursor CLI before the switch. Not
+maintained by the Grok Build work (GB-1). The first gap does not hold for
+Grok Build: it loads `~/.cursor/AGENTS.md` (84 KB) into every session and
+subagent, behind `compat.cursor.agents` (F-2, F-10).*
 
 - `~/.cursor/AGENTS.md` (the relay mirror written by `aitools` / install step
   22) is not read by the rules loader in either bundle. The loader reads
@@ -151,12 +196,23 @@ What the harness does with this:
 
 ## Doc access
 
+*Product: the Cursor IDE (cursor.com docs). Grok Build's docs are at
+docs.grok.com (the cursor.com CLI pages redirect there with HTTP 308) and in
+the local `~/.grok/docs/user-guide/`, whose content depends on which binary
+last ran (F-11); the method is in the `/tool-ops` entry `grok-build`,
+`docAccess`.*
+
 Use the chrome-devtools skill. Every docs page has a `.md` variant listed in
 https://cursor.com/llms.txt (`/docs/<page>.md`, `/help/<area>/<page>.md`).
 Fetch it in-page for verbatim text. Do not use WebFetch for content that
 feeds source-of-truth files (registries, rules, references).
 
 ## Verification (manual canary)
+
+*Product: written for the Cursor CLI before the switch; never run. `agent`
+is now Grok Build (F-12): never run it against the real home; run any
+canary only under the isolation in F-15
+(`env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin`).*
 
 Requires `agent login`. Run from a workspace under `~`:
 

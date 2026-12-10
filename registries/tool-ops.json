@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool-ops-session-audit.sh hook, setup scripts"
     },
-    "lastUpdated": "2026-11-14"
+    "lastUpdated": "2026-12-10"
   },
   "tools": {
     "claude-code": {
@@ -130,47 +130,191 @@
       "docAccess": "chrome-devtools skill navigates to code.claude.com/docs/en/*.md",
       "verificationMethod": "echo JSON | bash hook.sh — check exit code, stdout, and (where expectStderr is set) stderr"
     },
-    "cursor": {
+    "grok-build": {
+      "displayName": "Grok Build",
+      "synonyms": ["agent CLI", "Cursor CLI", "Grok Build CLI", "agent", "grok", "cursor-agent", "agent-host"],
+      "formerKeys": ["cursor"],
+      "reference": "reference/tool-ops-grok-build.md",
+      "scope": "Grok Build, the agent CLI (commander GB-1, GB-11: agent CLI and Cursor CLI are synonyms). The Cursor IDE is a separate product: cursorIde keeps the Cursor IDE facts recorded under the former key cursor, not maintained by the Grok Build work (GB-1). Finding ids F-n and decision ids GB-n: plans/grok-build-context-management.md",
       "governanceModes": {
+        "hooks": "audit",
         "contextInjection": "audit",
-        "versionDeps": "audit"
+        "versionDeps": "audit",
+        "verifications": "audit"
       },
+      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. F-7 is verified in part: the rows below come from the b2eb-1 probe of the unchanged aitools hooks (2026-12-10); the baf2-6-hooks mission report and its hook changes are pending",
+      "hooks": [
+        {
+          "event": "PreToolUse",
+          "matcher": "Bash",
+          "script": "standing-order-guard.sh",
+          "purpose": "Fires: Bash matches the Shell tool (tool_name run_terminal_command); the script reads tool_input.command, which Grok Build sends, and blocks as on Claude Code (b2eb-1 report (a); mock run 2026-12-10: '&&' exit 2)"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "Write|Edit",
+          "script": "sh-file-fixup.sh",
+          "purpose": "Fires on write (Write) and search_replace (StrReplace); the script reads tool_input.file_path, which Grok Build sends on the daemon route (the docs' path and contents keys are falsified there); its additionalContext reaches the model with the tool result (b2eb-1 report (a))"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Read|Grep",
+          "script": "glossary-skill-guard.sh",
+          "purpose": "Matcher fires (read_file, grep), but the script reads file_path and Grok Build sends target_file (Read) and path (Grep): the guard sees no path and stays silent (b2eb-1 report (a); mock run 2026-12-10). Fix owned by mission baf2-6"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Agent",
+          "script": "delegation-duty-guard.sh",
+          "purpose": "Matcher fires on spawn_subagent (a Task launch through CallDynamicTool; prompt in tool_input.prompt), but the script gates on tool_name Agent|Task and exits 0 silently: no /delegate reminder and no element check on Grok Build Task launches (F-7; b2eb-1 report (a); mock run 2026-12-10). host.agent launches appear only as Execute, with the prompt inside tool_input.code. Fix owned by mission baf2-6"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Agent",
+          "script": "block-claude-code-guide.sh, block-explore-agent.sh",
+          "purpose": "Matcher fires on spawn_subagent, but the Task payload carries no subagent type (description, prompt, background only; b2eb-1 report (a)); whether these hooks block anything in Grok Build is unknown (not tested)"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Workflow",
+          "script": "workflow-delegation-guard.sh",
+          "purpose": "Never fires: Grok Build has no Workflow tool (b2eb-1 report (a))"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "session-archive.sh, harvest-session.sh, tool-ops-session-audit.sh, harness-db-sessionend.sh",
+          "purpose": "Fire at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e))"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "command-channel-stop.sh",
+          "purpose": "Stop hooks fire at the end of each turn and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g))"
+        },
+        {
+          "event": "SubagentStart",
+          "matcher": "*",
+          "script": "none registered (b2eb-1 capture probe)",
+          "purpose": "Fires in the parent, with subagentId (the child's session id) and subagentType; its systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result: the channel for the skills list (GB-5; b2eb-1 report (b), (c))"
+        },
+        {
+          "event": "PreCompact, PostCompact",
+          "matcher": "*",
+          "script": "none registered (b2eb-1 capture probe)",
+          "purpose": "Their output reaches no model. The trigger is in source (manual), not trigger; PreCompact gets transcriptPath. A marker written by PostCompact and turned into additionalContext by the next PostToolUse does reach the model: the channel for /handoff around compaction (GB-3; b2eb-1 report (d))"
+        }
+      ],
       "contextInjection": {
-        "docBaseUrl": "https://cursor.com/docs/",
-        "keyPages": [
-          "rules.md",
-          "cli/using.md",
-          "skills.md",
-          "hooks.md",
-          "subagents.md",
-          "cli/reference/configuration.md",
-          "reference/ignore-file.md",
-          "agent/security.md"
-        ],
-        "helpPages": [
-          "https://cursor.com/help/customization/rules.md",
-          "https://cursor.com/help/customization/ignore-files.md"
-        ],
-        "userRules": {
-          "location": "~/.cursor/rules/ (Windows: %USERPROFILE%\\.cursor\\rules\\)",
-          "format": "*.mdc with a leading --- frontmatter block (alwaysApply / globs / description); plain .md is ignored; a .mdc without frontmatter is skipped",
-          "loading": "IDE and CLI walk the workspace and every ancestor directory and load <dir>/.cursor/rules/**/*.mdc, so user rule files reach only workspaces under the home directory",
-          "globAnchoring": "IDE matches a relative glob against the path relative to the directory owning .cursor/rules (home for user rules); use **/<pattern> to match inside repos; inline globs are comma-split, so use an indented block list; CLI anchoring unknown",
-          "deployedBy": "setup-user-cursor step 4 (fan-out of ~/.aitools/rules, .md converted to .mdc)",
-          "verifiedOn": "Cursor IDE 3.13.10 and CLI 2026.05.21-f84ab11, bundle inspection 2026-10-22; live canary not run (CLI unauthenticated)"
+        "docBaseUrl": "https://docs.grok.com/build/",
+        "keyPages": ["overview.md", "whats-new.md", "settings.md", "settings/reference", "cli/reference.md"],
+        "localDocs": "~/.grok/docs/user-guide/ (the 2.0.15 set: 29 files, among them 10-hooks.md, 12-project-rules.md, 17-sessions.md, 26-config-reference.md); version-dependent, see docAccess (F-11)",
+        "settingsFile": "$GROK_HOME/config.toml (default ~/.grok/config.toml); ~/.cursor/cli-config.json is never read (F-12)",
+        "subagentContext": "A subagent (Task at levels 1 and 2, workflow host.agent) starts with the project Claude.md, every .claude/rules/*.md in full (paths: frontmatter ignored, F-4), .mdc rules in full or as a description stub when they have globs, the user CLAUDE.md, the user rules, ~/.cursor/AGENTS.md (the 84 KB relay mirror), memory, git status and the tool catalog: about 85k tokens (F-2). Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route; F-1)",
+        "skills": "The main session gets an <available_skills> block from ~/.claude/skills, project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, .grok/skills and $GROK_HOME/skills. A subagent gets no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3): every skill a delegate needs goes in its prompt (GB-6) or reaches it through a PreToolUse or PostToolUse hook (see hooks)",
+        "sourceSwitches": {
+          "compat.cursor.rules": "drops ~/.cursor/rules, project .cursor/rules (every .mdc mode) and .cursorrules; ends the double load of the five user rules (F-5); decision GB-7: turn it off",
+          "compat.claude.rules": "drops ~/.claude/rules and project .claude/rules",
+          "compat.claude.agents": "drops only ~/.claude/CLAUDE.md and project .claude/CLAUDE.md",
+          "compat.cursor.agents": "drops only ~/.cursor/AGENTS.md (the relay mirror)",
+          "compat.{claude,cursor}.{skills,hooks,mcps}": "drop that vendor's skill, hook or MCP sources",
+          "environmentVariables": "GROK_CLAUDE_RULES_ENABLED and GROK_CURSOR_RULES_ENABLED (=0 or =false) behave as the rules keys; the variable forms of the other keys were not tested (baf2-4 report v1.1, Objective 3)"
         },
-        "ignoreFiles": {
-          "effect": ".cursorignore blocks the agent's file tools (Read, Write and Grep refuse; Glob leaves ignored files out) and @ mentions, not only indexing; the terminal and MCP tools are not blocked",
-          "gitignore": ".gitignore and Cursor's default ignore list (it has *.tmp) do not block Read, Write or StrReplace; Glob and Grep from the workspace root skip git-ignored directories, inside one they skip files matching another .gitignore pattern, and Grep given a single file's path searches it",
-          "outsideWorkspace": "in a repo outside the workspace (a git worktree under ~/.cursor/worktrees/), Read and Write ignore that repo's .cursorignore; Grep applies it and kept the version it first saw after the file changed",
-          "configEdits": "the file tools refuse to edit any .cursorignore (Blocked by permissions configuration): configuration files need the user's approval",
-          "harnessPractice": "do not add to aitools .cursorignore a path agents must read or write: .scratch/, *.log and *.tmp removed 2026-11-14 (commander); harvesting/, .claude/worktrees/ and the full-session transcripts are still listed (open)",
-          "verifiedOn": "Cursor IDE 3.30.14 (Windows 11 x64), before-and-after test 2026-11-14, after-test re-run independently by a delegate; reference/ignore-file.md and agent/security.md read 2026-11-14"
-        },
-        "quickRef": "User Rules in Customize -> Rules live on the Cursor account (not files); user rule FILES live in ~/.cursor/rules; ~/.cursor/AGENTS.md is not read by the rules loader (loader reads <ancestor>/AGENTS.md)"
+        "nativeSources": "No switch: ~/.grok/rules/*.md, ~/.grok/AGENTS.md (undocumented), project .grok/rules/*.md (needs folder trust), [paths] extra_rule_dirs, and AGENTS.md / Claude.md / CLAUDE.md / CLAUDE.local.md from the repo root to cwd; all load whole. Only .cursor/rules .mdc can be glob-scoped (as a description stub). Home sources load only when the workspace is inside $HOME. An account-level rule ('General questions: answer first, then build') survives every switch; its source is undocumented (F-10)",
+        "quickRef": "settings: ~/.grok/config.toml; subagents get no skills list and no parent conversation; ~/.cursor/AGENTS.md loads in every session and subagent; isolate every test with env -i HOME=<iso> GROK_HOME=<iso>/.grok (F-15)",
+        "verifiedOn": "agent-host 2.0.15 [unified], macOS arm64 (nobul-mac), 2026-12-10, daemon route; not verified on Windows or Linux"
       },
-      "docAccess": "chrome-devtools skill: navigate to cursor.com, then fetch the .md variant of each page in-page (index: https://cursor.com/llms.txt); help center pages under cursor.com/help/*.md",
-      "verificationMethod": "manual canary: put a .mdc with alwaysApply: true and a unique token in ~/.cursor/rules, run agent -p --trust --mode ask from a workspace under ~ asking for the token without tools, remove the file (requires agent login)"
+      "versionDeps": {
+        "verifiedVersion": "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified] (agent-host)",
+        "verifiedOn": "macOS arm64 (nobul-mac), 2026-12-10; not verified on Windows or Linux",
+        "recheckWhen": "the agent-host version changes; read it only under isolation (F-15), never with the real home (F-11)",
+        "items": [
+          { "id": "one-binary", "fact": "agent, grok, cursor-agent, agent-host and the cursor agent shim run one X.AI-signed binary, ~/.grok/downloads/agent-host-2.0.15-macos-aarch64, installed by the Cursor CLI's agent-host switch at 2026-12-10T01:26:17Z (~/.cursor/grok-switch.json); switch back: cursor-agent update --channel cursor", "source": "baf2-4 report, Objective 1" },
+          { "id": "settings-file", "fact": "reads $GROK_HOME/config.toml; never reads ~/.cursor/cli-config.json (a model and a deny rule there were ignored, a malformed copy drew no warning)", "source": "F-12; baf2-4 report, Objective 2" },
+          { "id": "docs-set", "fact": "agent-host 2.0.15 writes its 29-file set to ~/.grok/docs/user-guide/ on app commands (inspect, about; not --version or --help); the legacy 0.2.51 and 0.2.3 binaries write a 22-file set even on --version (moved out of ~/.grok, GB-8)", "source": "F-11" },
+          { "id": "compaction", "fact": "daemon route: hosted models (claude-opus-5-5 included) ignore every threshold setting and compact at a fixed 85% at the start of the next turn; custom-endpoint models honour it; no setting disables auto-compaction; the features.compaction_* and [compaction.pruning] keys have no effect; manual /compact kept 7/7 facts and the last user message verbatim, auto-compaction 5-6/7 and lost the last assistant reply", "source": "F-13; baf2-5 report" },
+          { "id": "hook-payloads", "fact": "hooks see internal tool names (run_terminal_command, write, search_replace, read_file, grep, list_dir, spawn_subagent, Execute), matched through Claude-name aliases; tool_input keys: file_path and content (Write), target_file (Read), path (Grep)", "source": "b2eb-1 report (a)" },
+          { "id": "subagent-depth", "fact": "Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route, 1 on the shell route); level 5 has no Task tool and host.agent fails there", "source": "F-1" }
+        ]
+      },
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard.sh",
+          "cases": [
+            {
+              "input": {"tool_name":"run_terminal_command","tool_input":{"command":"git status","description":"x"}},
+              "expectExit": 0,
+              "expectStdout": null
+            },
+            {
+              "input": {"tool_name":"run_terminal_command","tool_input":{"command":"git status && git log","description":"x"}},
+              "expectExit": 2,
+              "expectStdout": null,
+              "expectStderr": "Don't use '&&' to chain commands"
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "context sources and their switches (F-10)",
+          "cases": [
+            {
+              "input": "isolated HOME and GROK_HOME (F-15); ~/.cursor/rules/canary.mdc with alwaysApply: true and a unique token; config.toml without [compat]",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "token present in the session's stored first-turn context (agent-host/sessions/<id>/session.sqlite)"
+            },
+            {
+              "input": "same, with [compat.cursor] rules = false in config.toml",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "token absent from the stored first-turn context"
+            }
+          ]
+        }
+      ],
+      "docAccess": "chrome-devtools skill: docs.grok.com/build/*.md (index https://docs.grok.com/llms.txt); the cursor.com CLI pages redirect there (HTTP 308). The local copy ~/.grok/docs/user-guide/ is version-dependent: agent-host 2.0.15 writes its 29-file set on app commands, legacy binaries wrote a 22-file set even on --version, so quote a local page with its version and read time (F-11). Never run grok or agent against the real home to refresh it (F-15)",
+      "verificationMethod": "isolated runs only (F-15): env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin, the project inside <iso>, and a copied auth.json for a model turn; the evidence is a canary in the stored first-turn context (session.sqlite) or a capture hook's log, not the model's answer; grok inspect --json lists project sources but not home sources (baf2-4 report, assumption A8). Hook scripts alone: echo JSON | bash hook.sh with an isolated HOME",
+      "cursorIde": {
+        "note": "Facts recorded under the former key cursor (2026-10-22 to 2026-11-14) about the Cursor IDE and the Cursor CLI before it became Grok Build (CLI 2026.05.21). Kept as recorded; not maintained by the Grok Build work (GB-1). userRules.deployedBy also applies to Grok Build while compat.cursor.rules is on (reference/tool-ops-grok-build.md, \"Harness deployment\")",
+        "contextInjection": {
+          "docBaseUrl": "https://cursor.com/docs/",
+          "keyPages": [
+            "rules.md",
+            "cli/using.md",
+            "skills.md",
+            "hooks.md",
+            "subagents.md",
+            "cli/reference/configuration.md",
+            "reference/ignore-file.md",
+            "agent/security.md"
+          ],
+          "helpPages": [
+            "https://cursor.com/help/customization/rules.md",
+            "https://cursor.com/help/customization/ignore-files.md"
+          ],
+          "userRules": {
+            "location": "~/.cursor/rules/ (Windows: %USERPROFILE%\\.cursor\\rules\\)",
+            "format": "*.mdc with a leading --- frontmatter block (alwaysApply / globs / description); plain .md is ignored; a .mdc without frontmatter is skipped",
+            "loading": "IDE and CLI walk the workspace and every ancestor directory and load <dir>/.cursor/rules/**/*.mdc, so user rule files reach only workspaces under the home directory",
+            "globAnchoring": "IDE matches a relative glob against the path relative to the directory owning .cursor/rules (home for user rules); use **/<pattern> to match inside repos; inline globs are comma-split, so use an indented block list; CLI anchoring unknown",
+            "deployedBy": "setup-user-cursor step 4 (fan-out of ~/.aitools/rules, .md converted to .mdc)",
+            "verifiedOn": "Cursor IDE 3.13.10 and CLI 2026.05.21-f84ab11, bundle inspection 2026-10-22; live canary not run (CLI unauthenticated)"
+          },
+          "ignoreFiles": {
+            "effect": ".cursorignore blocks the agent's file tools (Read, Write and Grep refuse; Glob leaves ignored files out) and @ mentions, not only indexing; the terminal and MCP tools are not blocked",
+            "gitignore": ".gitignore and Cursor's default ignore list (it has *.tmp) do not block Read, Write or StrReplace; Glob and Grep from the workspace root skip git-ignored directories, inside one they skip files matching another .gitignore pattern, and Grep given a single file's path searches it",
+            "outsideWorkspace": "in a repo outside the workspace (a git worktree under ~/.cursor/worktrees/), Read and Write ignore that repo's .cursorignore; Grep applies it and kept the version it first saw after the file changed",
+            "configEdits": "the file tools refuse to edit any .cursorignore (Blocked by permissions configuration): configuration files need the user's approval",
+            "harnessPractice": "do not add to aitools .cursorignore a path agents must read or write: .scratch/, *.log and *.tmp removed 2026-11-14 (commander); harvesting/, .claude/worktrees/ and the full-session transcripts are still listed (open)",
+            "verifiedOn": "Cursor IDE 3.30.14 (Windows 11 x64), before-and-after test 2026-11-14, after-test re-run independently by a delegate; reference/ignore-file.md and agent/security.md read 2026-11-14"
+          },
+          "quickRef": "User Rules in Customize -> Rules live on the Cursor account (not files); user rule FILES live in ~/.cursor/rules; ~/.cursor/AGENTS.md is not read by the rules loader (loader reads <ancestor>/AGENTS.md)"
+        },
+        "docAccess": "chrome-devtools skill: navigate to cursor.com, then fetch the .md variant of each page in-page (index: https://cursor.com/llms.txt); help center pages under cursor.com/help/*.md",
+        "verificationMethod": "manual canary: put a .mdc with alwaysApply: true and a unique token in ~/.cursor/rules, run agent -p --trust --mode ask from a workspace under ~ asking for the token without tools, remove the file (requires agent login)"
+      }
     }
   }
 }

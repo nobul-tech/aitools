@@ -126,7 +126,7 @@ The agent CLI reads rules and context from these locations:
 
 | Source | Location | Notes |
 |--------|----------|-------|
-| User rule files | `~/.cursor/rules/**/*.mdc`, found by the ancestor walk (workspaces under `~` only) | `@reference/tool-ops-cursor.md` |
+| User rule files | `~/.cursor/rules/**/*.mdc`, found by the ancestor walk (workspaces under `~` only) | `@reference/tool-ops-grok-build.md` (Cursor IDE sections) |
 | `AGENTS.md` | `<workspace or ancestor>/AGENTS.md` | |
 | `CLAUDE.md`, `CLAUDE.local.md` | per ancestor, only with third-party extensibility on | |
 | Project rules | `.cursor/rules/*.mdc` | Cursor-specific rules |
@@ -144,7 +144,7 @@ not; date of that check unknown): unknown.
 ### User Rules (deprecated workflow)
 
 UI "User Rules" (Customize → Rules) are stored on the Cursor account
-(`@reference/tool-ops-cursor.md`). The harness does not write them; it writes
+(`@reference/tool-ops-grok-build.md`). The harness does not write them; it writes
 file-based user rules to `~/.cursor/rules/*.mdc` instead (`setup-user-cursor`).
 
 The automated clipboard-copy workflow (via `setup-user-cursor`) has been removed as of v3.11. Cursor project rules (`.cursor/rules/*.mdc`) are auto-loaded and cover the same ground. If manual User Rules are still needed, copy from `shared/cursor-rules/user-rules.md` directly.
@@ -153,7 +153,7 @@ The automated clipboard-copy workflow (via `setup-user-cursor`) has been removed
 
 When **"Include third party skills, subagents and other configs"** is enabled in Cursor Settings, the **Cursor IDE** reads `~/.claude/CLAUDE.md` at the user level (same as Claude Code).
 
-**Important:** The **Cursor Agent CLI** (`agent`) does NOT read `~/.claude/CLAUDE.md`. It uses the rules loader described in `@reference/tool-ops-cursor.md` "Loading behaviour" (`.cursor/rules/**/*.mdc`, `AGENTS.md`, and `CLAUDE.md` only with third-party extensibility, for the workspace and every ancestor). See "Rule Sources" above.
+**Important:** The **Cursor Agent CLI** (`agent`) as it was before it became Grok Build (Node bundle 2026.05.21) does NOT read `~/.claude/CLAUDE.md`. It uses the rules loader described in `@reference/tool-ops-grok-build.md` "Loading behaviour" (`.cursor/rules/**/*.mdc`, `AGENTS.md`, and `CLAUDE.md` only with third-party extensibility, for the workspace and every ancestor). See "Rule Sources" above. Grok Build, the agent CLI since 2026-12-10, does read `~/.claude/CLAUDE.md` and `~/.claude/rules` (`plans/grok-build-context-management.md` F-2, F-10).
 
 Cursor does **not** resolve `@import` / `@"path"` directives — it reads the file as-is. Content must be inlined for Cursor to see it.
 

@@ -20,6 +20,9 @@ draft (D-DEL5). Describes `main` at `ab3bc22`. Paths: `~` is `$HOME` on
 macOS/Linux and `%USERPROFILE%` on Windows; section 8 lists both forms.
 v1.1, 2026-11-15: warnings and errors named by the `aitools-lib` helpers of
 `@reference/logging.md` section 8 (legend below).
+v1.2, 2026-12-10 (mission baf2-8-grok-build-docs): the Cursor ops
+reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
+is the agent CLI, GB-1).
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -258,7 +261,7 @@ Permission rules for these servers are not written here: they are
 
 What `agent mcp remove` changes on disk, and whether the next run re-adds
 the two servers to `mcp.json`, is not recorded in the script or in
-`@reference/tool-ops-cursor.md`; verify before relying on either.
+`@reference/tool-ops-grok-build.md`; verify before relying on either.
 
 ### 6.3 Cursor CLI: ~/.cursor/cli-config.json (setup-user-cursor step 3)
 

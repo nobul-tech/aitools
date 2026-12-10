@@ -46,6 +46,10 @@ dotprofile handoff file is legacy, we working only off the one in
 shared/rules/ now"); sections 4 and 10 updated. The v1.4 note above is
 history.
 
+v1.6 (2026-12-10, mission baf2-8-grok-build-docs): the Cursor ops
+reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
+is the agent CLI, GB-1); the two citations in sections 5 and 7 follow.
+
 v1.1 changes: R-2 superseded by R-6 (Cursor gets every rule minus retired);
 R-7 (skills deploy like rules); sections 5, 6.1 and 7 describe the fan-out
 as built by the FO batches; the Claude Code rule-loading facts are verified
@@ -235,7 +239,7 @@ How the tools load rules:
   user rule's `paths:` against the session's primary working directory;
   Cursor matches a user rule's `globs:` against the path relative to `$HOME`
   (the directory that owns `~/.cursor/rules`), so the fan-out rewrites each
-  relative pattern as `**/<pattern>` (`@reference/tool-ops-cursor.md` "Glob
+  relative pattern as `**/<pattern>` (`@reference/tool-ops-grok-build.md` "Glob
   anchoring"). The same rule therefore scopes slightly differently in the
   two tools: `**/scripts/**` also matches a `scripts/` nested deeper in the
   repo.
@@ -321,7 +325,7 @@ too. The duplicate project-level copies are removed by the commander later
 - **Cursor pays the same cost (R-6).** The Cursor fan-out converts every
   non-retired rule, the aitools ones included, into `~/.cursor/rules/*.mdc`;
   a rule without `paths:` becomes `alwaysApply: true`
-  (`@reference/tool-ops-cursor.md` "Harness deployment"), and Cursor loads
+  (`@reference/tool-ops-grok-build.md` "Harness deployment"), and Cursor loads
   `~/.cursor/rules` in every workspace under `$HOME` (section 5). So the
   same ~79 KB of unscoped rules reach every Cursor workspace, and the
   scoped ones attach wherever their `**/<pattern>` globs match. How many
