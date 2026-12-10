@@ -11,6 +11,7 @@ open questions for this work. NOT the Cursor IDE (out of scope, commander
 skill, written by mission baf2-8). **Audience**: The session commander, the
 mission commanders and their delegates, and the commander reviewing the work.
 
+v1.4 (2026-12-10): GB-23 (Jose, 11:41); RFI baf2-11 closed.
 v1.3 (2026-12-10): decisions GB-18 to GB-22 (Jose, 11:31); RFI baf2-10 closed.
 v1.2 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`):
 decisions GB-9 to GB-17; findings F-7, F-8, F-10, F-11 updated with test
@@ -43,6 +44,7 @@ GB-7, GB-8, F-10, F-11. v1.0: same day.
 | GB-20 | Setup script's Cursor CLI install and `agent` symlink step (RFI baf2-14 / baf2-7-3) | "14) yes" (a follow-up PR, not baf2-7's) |
 | GB-21 | Auto-compact threshold for custom-endpoint models (RFI baf2-10) | "i dont use custom endpoints, can set to whatever" (kept at 100) |
 | GB-22 | baf2-8's one-comment `.cursorignore` edit with a Perl one-liner (RFI baf2-15) | "15) yes" |
+| GB-23 | Spend 2-3M tokens to prove where a 1M-context hosted model compacts (RFI baf2-11) | "record the inferred result" (about 850k tokens, inferred from the fixed 85% measured on claude-haiku-5-5; confirm when a real session reaches it) |
 
 Earlier in the same session (verbatim): "we are going to expand our harness
 artifacts with new knowledge we gather from docs and tests.  i want to focus
@@ -112,8 +114,6 @@ the session scratch directory as `baf2_<mission>-brief.md`. Reports go to
 
 ## Open questions
 
-- RFI baf2-11: spend 2-3M tokens to confirm a 1M-context hosted model
-  compacts at about 850k (suggested no; record as inferred).
 - Long term (GB-7): the agent CLI gets native rules (F-10: `~/.grok/rules`,
   project `.grok/rules`, `extra_rule_dirs`, `AGENTS.md`) and stops depending
   on Claude Code rules; glob-scoped loading exists only in `.cursor/rules`
