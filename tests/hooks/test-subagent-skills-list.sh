@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-subagent-skills-list.sh -- tests for shared/hooks/subagent-skills-list.sh
-# (SubagentStart, matcher ""; injects the skills list, never blocks).
+# (SubagentStart and PostToolUse, matcher ""; injects the skills list, never
+# blocks).
 #
 # Covers, with fixture skill directories under an isolated HOME, GROK_HOME and
 # CLAUDE_PROJECT_DIR: every frontmatter shape (plain, double- and
@@ -12,8 +13,17 @@
 # from the payload cwd's git toplevel, and the telemetry event; the 9,000
 # character budget (cut descriptions; the "more skills not listed" line);
 # empty and malformed stdin; no skill directory at all; the fallback text when
-# perl fails. Every run: exit 0, one line of valid JSON with hookEventName
-# "SubagentStart", no stderr unless the fallback ran.
+# perl fails. Every SubagentStart run: exit 0, one line of valid JSON with
+# hookEventName "SubagentStart", no stderr unless the fallback ran.
+# PostToolUse (the Grok Build channel), with TMPDIR under the test dir: no
+# output for a main-session payload (Grok or Claude Code shape, also with
+# "subagentType" only inside a string value), for other events and for a child
+# with no usable id, and no external command on the fast path; the list once
+# per child id ("sessionId", "session_id", $GROK_SESSION_ID), with
+# hookEventName "PostToolUse", the same body as the SubagentStart list and a
+# sanitized marker name; spaced JSON and a large payload; an unwritable marker
+# directory (list printed, one stderr line); markers older than 7 days
+# removed; the fallback text; the "event" telemetry field.
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
 # Usage: bash tests/hooks/test-subagent-skills-list.sh
 #        AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-subagent-skills-list.sh
@@ -41,6 +51,8 @@ file_has_re() { grep -E -- "$1" "$2" >/dev/null; }     # file_has_re <ERE> <file
 
 # one_line: OUT is a single line
 one_line() { case "$OUT" in *$'\n'*) false ;; *) true ;; esac; }
+# one_err_line: ERR is exactly one non-empty line
+one_err_line() { [ -n "$ERR" ] && case "$ERR" in *$'\n'*) false ;; *) true ;; esac; }
 
 # ctx_lacks <event> <substring>: valid JSON whose context does not contain it
 ctx_lacks() {
@@ -158,6 +170,11 @@ if git init -q "$GP" >/dev/null 2>&1; then
     check "cwd with escaped slashes: git toplevel skill listed" ctx_has SubagentStart "- gitskill: From the git toplevel."
     check "telemetry: one hook_fire event, src ssl" file_has '"type":"hook_fire","src":"ssl"' "$WORK/sess/events.jsonl"
     check "telemetry: d carries skills, total, chars, truncated" file_has_re '"d":\{"skills":[0-9]+,"total":[0-9]+,"chars":[0-9]+,"truncated":0\}' "$WORK/sess/events.jsonl"
+    check "telemetry: the SubagentStart event is named" file_has '"src":"ssl","event":"SubagentStart"' "$WORK/sess/events.jsonl"
+    printf '{"sessionId":"tel-child","cwd":"%s","subagentType":"general-purpose","hook_event_name":"PostToolUse"}' "$(native_path "$GP/sub")" > "$P"
+    run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR= TMPDIR="$WORK/tmp-git" USER=tester GROK_SESSION_ID=
+    check "telemetry: a PostToolUse child run, exit 0, no stderr" rc0_quiet_err
+    check "telemetry: the PostToolUse event is named" file_has '"src":"ssl","event":"PostToolUse"' "$WORK/sess/events.jsonl"
 else
     skip "git init failed: git toplevel and telemetry cases"
 fi
@@ -225,5 +242,137 @@ check "perl fails: one line" one_line
 check "perl fails: fallback text" ctx_has SubagentStart "could not build the skills list when this subagent started (the scan failed: perl exit 2;"
 check "perl fails: names the existing directories" ctx_has SubagentStart "Skill directories that exist: $(native_path "$PROJ")/.claude/skills, $(native_path "$CU"),"
 check "perl fails: one diagnostic line on stderr" [ "$ERR" = "subagent-skills-list: the scan failed: perl exit 2" ]
+
+echo "== PostToolUse: the Grok Build channel, once per child =="
+MT="$WORK/tmp"                              # TMPDIR of these runs
+MD="$MT/aitools-hooks-tester/skills-list"   # their marker directory
+mkdir -p "$MT"
+# GROK_SESSION_ID= in every run: a run from inside a Grok Build session would
+# otherwise inherit that session's id
+PTU_ENV=(GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ" TMPDIR="$MT" USER=tester GROK_SESSION_ID=)
+
+# ptu <file> <members>: a Grok Build PostToolUse payload (compact, as sent),
+# <members> inserted after toolResult, each with a leading comma
+ptu() {
+    printf '{"hookEventName":"post_tool_use","cwd":"%s","toolName":"run_terminal_command","toolInput":{"command":"echo hi"},"toolResult":{"type":"Bash","output":[104,105,10],"output_for_prompt":"hi"}%s,"hook_event_name":"PostToolUse"}' \
+        "$(native_path "$NOGIT")" "$2" > "$1"
+}
+# no_fork_log: the fast path started no command from the fake PATH below
+no_fork_log() { [ ! -e "$WORK/forks.log" ]; }
+# same_list_body: the PostToolUse context ($WORK/ptu-ctx.txt) and the
+# SubagentStart context ($WORK/ss-ctx.txt) differ only in the header line
+same_list_body() {
+    [ -s "$WORK/ptu-ctx.txt" ] && [ -s "$WORK/ss-ctx.txt" ] || return "$SKIP_RC"
+    [ "$(sed -n '2,$p' "$WORK/ptu-ctx.txt")" = "$(sed -n '2,$p' "$WORK/ss-ctx.txt")" ]
+}
+FB="$WORK/forkbin"
+mkdir -p "$FB"
+for _c in cat git perl mkdir date find sed; do
+    printf '#!/bin/sh\necho %s >> "%s"\nexit 0\n' "$_c" "$WORK/forks.log" > "$FB/$_c"
+    chmod +x "$FB/$_c"
+done
+
+ptu "$P" ',"sessionId":"main-1","subagentTypeX":1,"session_id":"main-1"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "main session (no subagentType): exit 0, no output" quiet0
+check "main session: no marker directory created" [ ! -e "$MT/aitools-hooks-tester" ]
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$FB:$PATH"
+check "main session: no output with cat, git, perl, mkdir, date, find, sed faked" quiet0
+check "main session: the fast path ran no external command" no_fork_log
+ptu "$P" ',"sessionId":"main-1","toolNote":"he wrote \"subagentType\": \"general-purpose\""'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "main session, subagentType only inside a string value: no output" quiet0
+printf '{"session_id":"cc-1","transcript_path":"/x/cc-1.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"description":"d","prompt":"p","subagent_type":"general-purpose"},"tool_response":{"content":[]},"tool_use_id":"t1","agent_id":"a1","agent_type":"general-purpose"}' \
+    "$(native_path "$NOGIT")" > "$P"
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "Claude Code subagent PostToolUse (agent_id, agent_type, no subagentType): no output" quiet0
+check "Claude Code payload: no marker directory created" [ ! -e "$MT/aitools-hooks-tester" ]
+
+ptu "$P" ',"sessionId":"child-1","subagentType":"general-purpose","session_id":"child-1"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "child, first tool call: exit 0, no stderr" rc0_quiet_err
+check "child, first tool call: one line" one_line
+check "child, first tool call: PostToolUse JSON with the first-tool-call header" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call by the aitools hook subagent-skills-list.sh, because Grok Build delivers no SubagentStart context (user rule delegation.md, D-DEL15). To use one, Read its SKILL.md and follow it."
+check "child, first tool call: the list" ctx_has PostToolUse "- plain: Plain one-line description."
+check "child, first tool call: not the SubagentStart header" ctx_lacks PostToolUse "when this subagent started"
+check "child, first tool call: marker created" [ -f "$MD/child-1" ]
+: > "$WORK/ptu-ctx.txt"
+if json_ctx PostToolUse; then cp "$WORK/ctx.txt" "$WORK/ptu-ctx.txt"; fi
+printf '{"session_id":"s1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$NOGIT")" > "$WORK/p-ss.json"
+run_hook "$HOOK" "$WORK/p-ss.json" "$NOGIT" "${PTU_ENV[@]}"
+: > "$WORK/ss-ctx.txt"
+if json_ctx SubagentStart; then cp "$WORK/ctx.txt" "$WORK/ss-ctx.txt"; fi
+check "child, first tool call: the same list as SubagentStart, only the header differs" same_list_body
+ptu "$P" ',"sessionId":"child-1","subagentType":"general-purpose","session_id":"child-1"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "the same child again: exit 0, no output" quiet0
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$FB:$PATH"
+check "the same child again, commands faked: no output, no external command" eval 'quiet0 && no_fork_log'
+ptu "$P" ',"sessionId":"child-2","subagentType":"general-purpose","session_id":"child-2"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "a second child: exit 0, no stderr" rc0_quiet_err
+check "a second child: the list again" ctx_has PostToolUse "- grokone: Grok user skill."
+check "a second child: its own marker" [ -f "$MD/child-2" ]
+ptu "$P" ',"subagentType":"general-purpose","session_id":"child-3"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "child id from session_id: the list" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call"
+check "child id from session_id: marker" [ -f "$MD/child-3" ]
+ptu "$P" ',"subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" GROK_SESSION_ID=child-env
+check "child id from GROK_SESSION_ID: the list" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call"
+check "child id from GROK_SESSION_ID: marker" [ -f "$MD/child-env" ]
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "child payload with no session id: exit 0, no output" quiet0
+ptu "$P" ',"sessionId":".","subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "child id \".\": exit 0, no output" quiet0
+ptu "$P" ',"sessionId":"../evil/x","subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "child id with / and ..: the list" ctx_has PostToolUse "- plain: Plain one-line description."
+check "child id with / and ..: sanitized marker name" [ -f "$MD/.._evil_x" ]
+check "child id with / and ..: nothing written outside the marker directory" [ ! -e "$MT/aitools-hooks-tester/evil" ]
+printf '{"hook_event_name": "PostToolUse", "sessionId": "child-sp", "cwd": "%s", "subagentType": "general-purpose"}' "$(native_path "$NOGIT")" > "$P"
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "spaced JSON: the list" ctx_has PostToolUse "- plain: Plain one-line description."
+check "spaced JSON: marker" [ -f "$MD/child-sp" ]
+perl -e 'my $a = join(",", map { 97 + $_ % 26 } 1 .. 40000); my $c = $ARGV[0];
+    print qq({"hookEventName":"post_tool_use","sessionId":"child-big","cwd":"$c","toolResult":{"output":[$a],"output_for_prompt":"), "x" x 40000,
+        qq("},"subagentType":"general-purpose","hook_event_name":"PostToolUse","tool_response":{"output":[$a]}});' "$(native_path "$NOGIT")" > "$P"
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "large child payload (about 360 KB): exit 0, no stderr" rc0_quiet_err
+check "large child payload: the list" ctx_has PostToolUse "- bundledone: Grok bundled skill."
+check "large child payload: marker" [ -f "$MD/child-big" ]
+
+for _ev in PreToolUse Stop SubagentStop; do
+    printf '{"sessionId":"other-%s","cwd":"%s","subagentType":"general-purpose","hook_event_name":"%s"}' "$_ev" "$(native_path "$NOGIT")" "$_ev" > "$P"
+    run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+    check "$_ev payload from a child: exit 0, no output" quiet0
+    check "$_ev payload from a child: no marker" [ ! -e "$MD/other-$_ev" ]
+done
+
+: > "$WORK/notadir"
+ptu "$P" ',"sessionId":"child-nodir","subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$WORK/notadir"
+check "unwritable marker directory: exit 0" [ "$RC" -eq 0 ]
+check "unwritable marker directory: the list, printed once (one line)" one_line
+check "unwritable marker directory: PostToolUse list" ctx_has PostToolUse "- plain: Plain one-line description."
+check "unwritable marker directory: one stderr line naming it" eval 'one_err_line && contains "$ERR" "subagent-skills-list: cannot create the marker directory $WORK/notadir/aitools-hooks-tester/skills-list ("'
+
+mkdir -p "$MD"
+printf 'x' > "$MD/old-child"
+printf 'x' > "$MD/fresh-child"
+perl -e 'my $t = time - 8 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$MD/old-child"
+ptu "$P" ',"sessionId":"child-prune","subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "prune: exit 0, no stderr" rc0_quiet_err
+check "prune: a marker older than 7 days removed" [ ! -e "$MD/old-child" ]
+check "prune: a fresh marker kept" [ -f "$MD/fresh-child" ]
+check "prune: the new marker created" [ -f "$MD/child-prune" ]
+
+ptu "$P" ',"sessionId":"child-fb","subagentType":"general-purpose"'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$WORK/fakebin:$PATH"
+check "PostToolUse, perl fails: exit 0, one line" eval '[ "$RC" -eq 0 ] && one_line'
+check "PostToolUse, perl fails: fallback text" ctx_has PostToolUse "could not build the skills list at this subagent's first tool call (the scan failed: perl exit 2;"
+check "PostToolUse, perl fails: one diagnostic line on stderr" [ "$ERR" = "subagent-skills-list: the scan failed: perl exit 2" ]
 
 finish_tests "test-subagent-skills-list"

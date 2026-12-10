@@ -22,6 +22,7 @@
     { "file": "delegation-duty-guard.sh",      "event": "PreToolUse",   "matcher": "Agent" },
     { "file": "workflow-delegation-guard.sh",  "event": "PreToolUse",   "matcher": "Workflow|Execute" },
     { "file": "sh-file-fixup.sh",              "event": "PostToolUse",  "matcher": "Write|Edit" },
+    { "file": "subagent-skills-list.sh",       "event": "PostToolUse",  "matcher": "" },
     { "file": "command-channel-stop.sh",       "event": "Stop",         "matcher": "" },
     { "file": "failure-mode-identity-stop.sh", "event": "Stop",         "matcher": "" },
     { "file": "failure-mode-verify-stop.sh",   "event": "Stop",         "matcher": "" },
