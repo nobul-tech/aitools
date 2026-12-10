@@ -237,6 +237,19 @@ try {
     Merge "$Fix/f17/profile.json" $T
     Check "badprofile: status error-profile with its reason, nothing created" { ((St) -ceq "error-profile") -and ((Rs) -ceq "profile.json is not valid JSON") -and -not (Exists $G) }
 
+    # profile.json that is not UTF-8, or holds a lone surrogate escape: the JSON
+    # reader's own errors are error-profile (as JSON::PP), never error-render
+    Setup-Case badutf8
+    $P = Join-Path $C "profile.json"
+    [IO.File]::WriteAllBytes($P, [byte[]](@([Text.Encoding]::ASCII.GetBytes('{"grok":{"config":{"a":"')) + @(0xFF) + @([Text.Encoding]::ASCII.GetBytes('"}}}'))))
+    Render $P (Join-Path $C "config.toml")
+    Check "badutf8: error-profile, not valid JSON" { (IsClean) -and ((St) -ceq "error-profile") -and ((Rs) -ceq "profile.json is not valid JSON") }
+    Setup-Case surrogate
+    $P = Join-Path $C "profile.json"
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"a":"\ud800"}}}', $Utf8)
+    Render $P (Join-Path $C "config.toml")
+    Check "surrogate: error-profile, not valid JSON" { (IsClean) -and ((St) -ceq "error-profile") -and ((Rs) -ceq "profile.json is not valid JSON") }
+
     # --- wrapper: validation failure restores the original bytes -----------------
     Setup-Case broken
     $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"
@@ -296,6 +309,28 @@ try {
         [IO.File]::CreateSymbolicLink($T, $RT) | Out-Null
         Merge "$Fix/f02/profile.json" $T -Hook "1"
         Check "symlinkbroken: error-validate restores the resolved file, link kept" { ((St) -ceq "error-validate") -and (IsLink $T) -and (SameFile $RT "$Fix/f02/config.toml") -and ((Others $Real) -eq 0) }
+
+        # The pure renderer given a dangling link: the target is missing (as bash's
+        # -e), so created, and neither the link nor its target is touched
+        Setup-Case renderdangling
+        $T = Join-Path $C "config.toml"; $RT = Join-Path $C "missing/config.toml"
+        [IO.File]::CreateSymbolicLink($T, $RT) | Out-Null
+        Render "$Fix/f01/profile.json" $T
+        Check "renderdangling: created, protocol and text equal f01" { (IsClean) -and ((St) -ceq "created") -and (TextIsFile (Protocol $R) "$Fix/f01/expected.out") -and (TextIsFile $R.Content "$Fix/f01/expected.toml") }
+        Check "renderdangling: link kept, its target still missing" { (IsLink $T) -and -not (Exists $RT) }
+
+        # Before PowerShell 7.2 (no FileInfo.LinkTarget) a symlinked target is
+        # refused, never replaced: $AitLibGrokPsVersion is the library's version seam
+        Setup-Case symlinkoldps
+        $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"; $Real = Join-Path $C "real"; $RT = Join-Path $Real "config.toml"
+        MkDirs @($G, $Real)
+        Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination $RT
+        [IO.File]::CreateSymbolicLink($T, $RT) | Out-Null
+        $savedPs = $script:AitLibGrokPsVersion
+        $script:AitLibGrokPsVersion = [version]"7.1.0"
+        try { Merge "$Fix/f02/profile.json" $T } finally { $script:AitLibGrokPsVersion = $savedPs }
+        Check "symlinkoldps: error-write, symlinked config.toml needs PowerShell 7.2+" { (IsClean) -and ((St) -ceq "error-write") -and ((Rs) -ceq "symlinked config.toml needs PowerShell 7.2+") }
+        Check "symlinkoldps: link and its file untouched, no backup" { (IsLink $T) -and (SameFile $RT "$Fix/f02/config.toml") -and ((Baks $Real) -eq 0) -and ((Others $Real) -eq 0) }
     }
 
     # --- the hook is honoured only when set to 1 or crash ------------------------

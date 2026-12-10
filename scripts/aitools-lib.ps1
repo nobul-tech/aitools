@@ -5187,9 +5187,16 @@ function Normalize-JsonForComparison {
 #   detail. Test hook (tests only): AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a
 #   line that is not TOML to the written file; =crash makes the validation
 #   render throw "simulated renderer crash". Both reach the restore path.
+#   The error-write REASON texts differ from bash (accepted, Task 2 review):
+#   they show the raw path and append the cause ("cannot copy <path>: <why>").
 # Both take absolute paths: the .NET file APIs they use resolve a relative path
 # against the process directory, not the PowerShell location.
+# Needs PowerShell 7.2+ (FileInfo.LinkTarget, File.Move with overwrite). On an
+# older PowerShell a symlinked target is error-write "symlinked config.toml
+# needs PowerShell 7.2+" instead of being replaced; $script:AitLibGrokPsVersion
+# (Major.Minor of the running PowerShell) is the version the wrapper checks.
 # ---------------------------------------------------------------------------
+$script:AitLibGrokPsVersion = [version]::new($PSVersionTable.PSVersion.Major, $PSVersionTable.PSVersion.Minor)
 $script:AitLibGrokRx = @{
     Ws        = [regex]::new('\G[ \t]*')
     Bare      = [regex]::new('\G[A-Za-z0-9_-]+')
@@ -5545,13 +5552,16 @@ function Get-GrokConfigMerge {
     $off = 0
     if ($praw.Length -ge 3 -and $praw[0] -eq 0xEF -and $praw[1] -eq 0xBB -and $praw[2] -eq 0xBF) { $off = 3 }
     if (-not $script:AitLibGrokJsonLoaded) { Add-Type -AssemblyName System.Text.Json; $script:AitLibGrokJsonLoaded = $true }
+    # Only the JSON reader's own errors are error-profile (invalid UTF-8, invalid
+    # JSON, a lone surrogate in GetString); anything else is an internal error
+    # and reaches the caller (Invoke-GrokConfigMerge: error-render)
     try {
         $json = $strict.GetString($praw, $off, $praw.Length - $off)
         $opts = [System.Text.Json.JsonDocumentOptions]::new()
         $opts.MaxDepth = 512
         $doc = [System.Text.Json.JsonDocument]::Parse($json, $opts)
         try { $prof = ConvertFrom-AitLibGrokJson $doc.RootElement } finally { $doc.Dispose() }
-    } catch {
+    } catch [System.Text.Json.JsonException], [System.Text.DecoderFallbackException], [System.InvalidOperationException] {
         return (& $finish "error-profile" "profile.json is not valid JSON")
     }
     if (-not (& $isObject $prof)) { return (& $finish "error-profile" "profile.json is not a JSON object") }
@@ -5567,7 +5577,7 @@ function Get-GrokConfigMerge {
     if ($leaves.Count -eq 0) { return (& $finish "n/a") }
 
     # --- config.toml -> lines and entries ------------------------------------------
-    $exists = [IO.File]::Exists($TargetPath) -or [IO.Directory]::Exists($TargetPath)
+    $exists = Test-AitLibGrokTargetExists $TargetPath
     $text = ""; $bom = ""
     if ($exists) {
         if ([IO.Directory]::Exists($TargetPath)) { return (& $finish "error-corrupt" "config.toml cannot be read") }
@@ -5763,6 +5773,26 @@ function Get-GrokConfigMerge {
     return (& $finish $status $null ($bom + $sb.ToString()))
 }
 
+# Whether PATH exists, following symlinks as perl -e does: a dangling link, or a
+# link loop, is a missing target
+function Test-AitLibGrokTargetExists([string]$Path) {
+    if (-not ([IO.File]::Exists($Path) -or [IO.Directory]::Exists($Path))) { return $false }
+    if ($null -eq [IO.FileInfo]::new($Path).LinkTarget) { return $true }
+    try { $final = Resolve-AitLibGrokLink $Path }
+    catch {
+        LogDetail "grok config: $Path is a symlink loop, treated as missing ($($_.Exception.Message))"
+        return $false
+    }
+    return ([IO.File]::Exists($final) -or [IO.Directory]::Exists($final))
+}
+
+# Remove the wrapper's temp file on an error path; a failed removal is logged,
+# never thrown, so the error the caller reports stays the one that happened
+function Remove-AitLibGrokTemp([string]$Path) {
+    try { if ([IO.File]::Exists($Path)) { [IO.File]::Delete($Path) } }
+    catch { LogDetail "grok config: cannot remove the temp file ${Path}: $($_.Exception.Message)" }
+}
+
 # The path a symlink chain at PATH ends on (the last target may not exist yet);
 # throws on a loop (more than 40 links)
 function Resolve-AitLibGrokLink([string]$Path) {
@@ -5784,6 +5814,22 @@ function Invoke-GrokConfigMerge {
     )
     $res = [pscustomobject]@{ Status = ""; Content = $null; Lines = [string[]]@(); Reason = "" }
     $target = $TargetPath
+    # Before PowerShell 7.2 there is no FileInfo.LinkTarget to resolve a link
+    # with: a symlinked target is refused, never replaced by a file
+    if ($script:AitLibGrokPsVersion -lt [version]"7.2") {
+        $attrs = $null
+        try { $attrs = [IO.File]::GetAttributes($target) }
+        catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
+            LogDetail "grok config: $target does not exist yet ($($_.Exception.Message))"
+        } catch {
+            $res.Status = "error-write"; $res.Reason = "cannot read the attributes of ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
+            return $res
+        }
+        if ($null -ne $attrs -and ($attrs -band [IO.FileAttributes]::ReparsePoint)) {
+            $res.Status = "error-write"; $res.Reason = "symlinked config.toml needs PowerShell 7.2+"
+            return $res
+        }
+    }
     # A symlinked target is written through: every step below acts on the
     # resolved file, and the link stays a link
     try {
@@ -5816,7 +5862,7 @@ function Invoke-GrokConfigMerge {
             [IO.File]::Copy($target, $tmpNew, $true)
         } catch {
             $res.Status = "error-write"; $res.Reason = "cannot copy ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
-            if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+            Remove-AitLibGrokTemp $tmpNew
             return $res
         }
         Backup-File $target
@@ -5835,13 +5881,13 @@ function Invoke-GrokConfigMerge {
         }
     } catch {
         $res.Status = "error-write"; $res.Reason = "cannot write ${tmpNew}: $(Get-AitErrorReason -ErrorRecord $_)"
-        if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+        Remove-AitLibGrokTemp $tmpNew
         return $res
     }
     try { [IO.File]::Move($tmpNew, $target, $true) }
     catch {
         $res.Status = "error-write"; $res.Reason = "cannot replace ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
-        if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+        Remove-AitLibGrokTemp $tmpNew
         return $res
     }
 
