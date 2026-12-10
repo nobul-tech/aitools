@@ -11,6 +11,7 @@ open questions for this work. NOT the Cursor IDE (out of scope, commander
 skill, written by mission baf2-8). **Audience**: The session commander, the
 mission commanders and their delegates, and the commander reviewing the work.
 
+v1.6 (2026-12-10): Jose, 13:20: proceed with the resumes and the independent review. baf2-9 reviews PR #205; baf2-10 resumes the profile deploy from Task 3; baf2-11 resumes the docs branch. The Opus commanders were told to stop.
 v1.5 (2026-12-10): GB-24 (Jose, 11:43): new subagents on `grok-4.7-high`.
 v1.4 (2026-12-10): GB-23 (Jose, 11:41); RFI baf2-11 closed.
 v1.3 (2026-12-10): decisions GB-18 to GB-22 (Jose, 11:31); RFI baf2-10 closed.
@@ -84,8 +85,9 @@ directory.
 
 Mission commanders orchestrate: they split their work into small batches and
 delegate each to a fresh subagent (2-3 files or one test group per batch),
-verifying between batches (GB-6). Every subagent runs on
-`claude-opus-5-5-medium` and passes that order down (GB-17). Briefs live in
+verifying between batches (GB-6). Every new subagent runs on
+`grok-4.7-high` and passes that order down (GB-24, which replaces GB-17
+for launches after 11:43). Briefs live in
 the session scratch directory as `baf2_<mission>-brief.md`. Reports go to
 `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/<mission>/`.
 
@@ -93,9 +95,12 @@ the session scratch directory as `baf2_<mission>-brief.md`. Reports go to
 |---------|-------|-----------|------------|-------|-------|
 | baf2-4-settings-source | 1 | Establish what `agent` and `grok` are, which config file Grok Build reads, which rule, skill and hook sources it loads | none | report | done (report v1.1) |
 | baf2-5-compaction-tests | 1 | Test every compaction and pruning setting and recommend the max-fidelity block | none | report | done |
-| baf2-6-hooks | 1 | Hooks under Grok Build's tool names; SubagentStart skills-list hook and the rule text (D-DEL15, GB-5); PreCompact/PostCompact hooks for `/handoff` (GB-3) | none | PR | running |
-| baf2-7-profile-deploy | 2 | Deploy the chosen settings from `profile.json` to `~/.grok/config.toml` (F-12), verified under an isolated `HOME`, then on a relaunch (F-14) | baf2-4, baf2-5 | PR | launched |
-| baf2-8-grok-build-docs | 2 | Record everything in tool-ops (key and reference renamed `grok-build`), the tool registry, the glossary, `/delegate`, `/handoff`, the `/tool-ops` skill, rule text, `.gitignore` (GB-9 to GB-14) | all reports | PR | launched |
+| baf2-6-hooks | 1 | Hooks under Grok Build's tool names; SubagentStart skills-list hook and the rule text (D-DEL15, GB-5); PreCompact/PostCompact hooks for `/handoff` (GB-3) | none | PR | PR #205 open, CI green (2026-12-10 13:15). Review is baf2-9. Do not merge |
+| baf2-7-profile-deploy | 2 | Deploy the chosen settings from `profile.json` to `~/.grok/config.toml` (F-12), verified under an isolated `HOME`, then on a relaunch (F-14) | baf2-4, baf2-5 | PR | Tasks 1-2 committed on `feature/baf2-7-grok-config` (`b5982900`). Opus commander stopped. Resumed by baf2-10 from Task 3 |
+| baf2-8-grok-build-docs | 2 | Record everything in tool-ops (key and reference renamed `grok-build`), the tool registry, the glossary, `/delegate`, `/handoff`, the `/tool-ops` skill, rule text, `.gitignore` (GB-9 to GB-14) | all reports | PR | 16 commits on `docs/baf2-8-grok-build-docs`, not pushed. Opus commander stopped. Resumed by baf2-11 |
+| baf2-9-review-205 | 2 | Independent review of PR #205. The reviewer did not write that PR and does not get the author's working notes | baf2-6 | PR comment | launched |
+| baf2-10-profile-resume | 2 | Finish baf2-7 from Task 3 (step 6, retire step 3) through its PR. Do not merge | baf2-7 Tasks 1-2 | PR | launched |
+| baf2-11-docs-resume | 2 | Finish baf2-8, merge `origin/main`, push, open the PR. Do not merge. Leave the lines baf2-10 owns | baf2-8 commits | PR | launched |
 
 ## Safety constraints (every mission)
 
