@@ -101,12 +101,16 @@ unless explicitly reopened.
 ### Subagent context gap
 
 What a sub-agent receives varies by type, launch path and version:
-general-purpose Agent-tool delegates receive the CLAUDE.md files and the
-rules without `paths:` frontmatter at launch, and `paths:` rules only after
-they read files (Claude Code 2.1.325), all from the session's working
-directory, not the delegate's worktree; Explore, Plan, some built-in types
-and Workflow `agent()` calls may omit them; skills loaded in the parent are
-not inherited (aitools `reference/tool-ops-claude-code.md` item #5). There is no
+Claude Code general-purpose Agent-tool delegates receive the CLAUDE.md
+files and the rules without `paths:` frontmatter at launch, and Claude
+Code honours `paths:`: `paths:` rules load only after they read files
+(Claude Code 2.1.325), all from the session's working directory, not
+the delegate's worktree; Explore, Plan, some built-in types and Workflow
+`agent()` calls may omit them; skills loaded in the parent are not
+inherited (aitools `reference/tool-ops-claude-code.md` item #5). Grok
+Build loads every `.claude/rules` `*.md` whole; `paths:` does not scope
+that load. Only `.cursor/rules` `.mdc` globs scope loading (aitools
+`reference/rules.md` "How the tools load rules"). There is no
 SubagentStart injection hook. Mitigation: the delegation prompt lists
 every CLAUDE.md and rule to read in full and restates the critical ones
 (`/delegate` element 2).
