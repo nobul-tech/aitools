@@ -18,6 +18,9 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.2 (2026-12-10, mission 69eb-8-t3, review 69eb-9-r3): the isolation
+recipe uses no machine paths or pinned version; the `GROK_*` row of the
+relaunch table records that one variable did join a shared service.
 v2.1 (2026-12-10, mission 69eb-8-t3 under baf2-8-grok-build-docs, session
 91343f5b): Grok Build sections "Identity and binaries", "Settings file",
 "Install and update", "Docs sets", "Test isolation" and "Relaunch and when
@@ -333,17 +336,20 @@ Recipe (2730-2 "Isolation recipe"; multi-line, so put it in a scratch
 script):
 
 ```bash
-S=/Users/new-jose/repos/aitools/.scratch/session-<you>
-H=$S/home-<x>; P=$S/proj-<x>
+S="<your session scratch dir, absolute>"
+H="$S/home-<x>"; P="$S/proj-<x>"
 mkdir -p "$H/.grok" "$P" "$S/tmp-<x>"
-git init -q "$P"     # its own repo root, else the project root is the aitools repo
+git init -q "$P"     # its own repo root, else the project root is the repo around $S
+# the installed binary, resolved now (the version in its file name changes with each update)
+BIN="$HOME/.grok/bin/$(readlink "$HOME/.grok/bin/agent-host")"
 # only when the test needs a model turn: auth into the isolated home only
-cp /Users/new-jose/.grok/auth.json "$H/.grok/auth.json"; chmod 600 "$H/.grok/auth.json"
+cp "$HOME/.grok/auth.json" "$H/.grok/auth.json"; chmod 600 "$H/.grok/auth.json"
 cd "$P"
+# $USER, $SHELL and $BIN expand in this shell, before env -i clears the environment
 env -i HOME="$H" GROK_HOME="$H/.grok" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  USER=new-jose LOGNAME=new-jose SHELL=/bin/zsh TERM=dumb TMPDIR="$S/tmp-<x>/" \
+  USER="$USER" LOGNAME="$USER" SHELL="$SHELL" TERM=dumb TMPDIR="$S/tmp-<x>/" \
   perl -e 'alarm shift; exec @ARGV' 60 \
-  /Users/new-jose/.grok/downloads/agent-host-2.0.15-macos-aarch64 \
+  "$BIN" \
   inspect --json --leader-socket "$H/leader-test.sock"
 # a turn: replace `inspect --json` with
 #   -p "<prompt>" --output-format json --no-memory --max-turns 4
@@ -352,6 +358,13 @@ env -i HOME="$H" GROK_HOME="$H/.grok" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 
 Notes (2730-2 "Isolation recipe", "Assumptions"; baf2-4 report "Isolation
 recipe"):
+
+- The missions ran the binary by its file path
+  (`~/.grok/downloads/agent-host-2.0.15-macos-aarch64` on 2026-12-10);
+  `$BIN` above resolves to that same file through the `~/.grok/bin/agent-host`
+  link (`~/.grok/bin/../downloads/agent-host-<version>-<platform>`), so the
+  recipe keeps working after a `grok update`. Calling the link
+  `~/.grok/bin/agent-host` itself was not tested.
 
 - `inspect`, `about`, `models` and `doctor` work signed out; a `-p` turn
   needs the copied `auth.json` (signed out it exits 1: "Not signed in. To
@@ -402,7 +415,7 @@ When a changed setting takes effect (2730-4 "Table"; 5929-4 "3. Table"):
 | Setting | Live setup: own daemon per window, and every `grok -p` | Leader mode: shared service | Evidence |
 |---------|--------------------------------------------------------|-----------------------------|----------|
 | Hook file contents, `features.cursor_hook_entries`, `compat.*`, `ui.permission_mode`, `[models] default` | the next window or run | the next session that joins the running service | 2730-4 B2-B5, B9 (tested) |
-| A `GROK_*` variable on the client | that process | never reaches a running shared service: a window whose environment differs in any way runs a daemon of its own | 2730-4 b8, B1, W2 (tested) |
+| A `GROK_*` variable on the client | that process | never reaches a running shared service: a window with a different `GROK_DEFAULT_MODEL` or `AGENT_CLI_EXIT_ON_COMPLETION` ran a daemon of its own (2730-4 b8, B1, W2); a window with an extra `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` joined it and the variable had no effect (5929-4 "3. Table" row 2) | 2730-4 b8, B1, W2; 5929-4 row 2 (tested) |
 | `subagents.max_depth` | the next window or run | service restart (the docs give no timing) | 2730-4 B7, R2, R3 (tested) |
 | `features.daemon_feedback_drafts`, and the keys the docs mark "Read when Grok's background service starts" (`features.history_tree`, `idle_root_unload`, ...) | the next window or run | service restart | 2730-4 B6, R1 (tested); docs |
 | `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models, `claude-opus-5-5` included, get none of these through any channel (F-13; 5929-4 "1. Answer" item 3) |
