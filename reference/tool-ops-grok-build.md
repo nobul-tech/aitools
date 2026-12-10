@@ -1,20 +1,27 @@
 # Tool ops: Grok Build (the agent CLI)
 
 **Intent**: **Purpose**: Hold the operational knowledge about Grok Build
-(the agent CLI) that the harness depends on: which rules and context
-sources it reads, how its hooks, subagents and docs behave, and how to
-verify it; and keep the Cursor IDE facts this file recorded before the
-rename, each section labelled with the product it describes. **Scope**:
-Grok Build operations, and the Cursor IDE sections already here. NOT new
-Cursor IDE work: those sections are not maintained by the Grok Build work
-(commander, GB-1). NOT install methods or versions (`/tool-registry`
-skill). NOT the ops metadata registry (`/tool-ops` skill, key
-`grok-build`). NOT project rule parity (`reference/cursor-practices.md`).
-**Audience**: Agents that run in Grok Build or delegate to it; agents that
-change `setup-user-cursor`, the harness rules fan-out, anything Grok Build
-or the Cursor IDE loads from `~/.cursor/` or `~/.grok/`, or the aitools
-`.cursorignore`.
+(the agent CLI) that the harness depends on: what it is on this machine,
+how it got there and how it updates, which settings file it reads, which
+docs to trust, how to test it without touching the live install, when a
+changed setting takes effect, which rules and context sources it reads,
+how its hooks, subagents and docs behave, and how to verify it; and keep
+the Cursor IDE facts this file recorded before the rename, each section
+labelled with the product it describes. **Scope**: Grok Build operations,
+and the Cursor IDE sections already here. NOT new Cursor IDE work: those
+sections are not maintained by the Grok Build work (commander, GB-1). NOT
+the registry record of install commands and verified versions per
+platform (`/tool-registry` skill). NOT the ops metadata registry
+(`/tool-ops` skill, key `grok-build`). NOT project rule parity
+(`reference/cursor-practices.md`). **Audience**: Agents that run in Grok
+Build, test it or delegate to it; agents that change `setup-user-cursor`,
+the harness rules fan-out, anything Grok Build or the Cursor IDE loads
+from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.1 (2026-12-10, mission 69eb-8-t3 under baf2-8-grok-build-docs, session
+91343f5b): Grok Build sections "Identity and binaries", "Settings file",
+"Install and update", "Docs sets", "Test isolation" and "Relaunch and when
+settings apply" added; the intent now covers install, update and settings.
 v2.0 (2026-12-10, mission baf2-8-grok-build-docs, session 91343f5b):
 renamed and retitled for Grok Build; every section labelled with its
 product. Grok Build sections follow in later versions. Before v2.0 the
@@ -31,6 +38,414 @@ this work (GB-1).
 Decision ids (GB-n) and finding ids (F-n) in this file are those of
 `plans/grok-build-context-management.md`; the mission reports it cites are
 under `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/`.
+
+## Identity and binaries
+
+*Product: Grok Build. Verified 2026-12-10 on macOS arm64 (nobul-mac), Grok
+Build `agent-host` 2.0.15; not verified on Windows or Linux.*
+
+On this Mac the commands `agent`, `grok` and `cursor-agent` all run one
+binary, Grok Build 2.0.15:
+`~/.grok/downloads/agent-host-2.0.15-macos-aarch64`, a Mach-O arm64 file
+signed "Developer ID Application: X.AI Corporation (5Y6N3AJ54S)". Every
+name prints `grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]` (2730-1
+report, "Per-name identity"; F-12).
+
+| Command | Resolves through (symlinks) | Source |
+|---------|-----------------------------|--------|
+| `agent` | `~/.local/bin/agent` -> `~/.grok/bin/agent-host` -> `../downloads/agent-host-2.0.15-macos-aarch64` | 2730-1 "Per-name identity"; session commander relay, 2026-12-10 |
+| `cursor-agent` | `~/.local/bin/cursor-agent` -> `~/.grok/bin/agent-host` -> the same file | same |
+| `grok` | `~/.local/bin/grok` -> `~/.grok/bin/agent-host` -> the same file; also `~/.grok/bin/grok` -> `agent-host` (later on `PATH`) | 2730-1 "Per-name identity" |
+| `agent-host` | `~/.grok/bin/agent-host` -> the same file | same |
+| `cursor agent` | `~/.local/bin/cursor`, an `sh` shim, runs `exec "$HOME/.local/bin/agent" "$@"` | same |
+| `gork` | not installed. The 2.0.15 changelog adds it as an alias of the same CLI, but the unified installer does not link it while a Cursor switch is active | 2730-1 "Verdict", "Install method" |
+
+The name changes only the `--help` usage line (`Usage: agent` when called
+as `agent`, `Usage: grok` otherwise); `--version`, `about` and
+`update --help` were otherwise identical. Interactive and headless runs
+were not compared by name (2730-1 "Per-name identity", "Unknown").
+
+**How the names came to point there: the Cursor CLI's own channel switch.**
+At 2026-12-10T01:26:17Z the Cursor CLI 2026.12.09-ee3ce49 (channel `lab`)
+ran its built-in "agent-host switch": it downloaded the unified build from
+`https://x.ai/cli/unified`, installed it under `~/.grok`, and repointed
+`agent`, `cursor-agent` and `grok` to it. Its record is
+`~/.cursor/grok-switch.json`: `"provider": "cursor-cli"`, `"state":
+"active"`, `"switchedAt": "2026-12-10T01:26:17.254Z"`, `"grokHost":
+{"version": "2.0.15", ..., "agentHostInstalledByCursor": true, "grokLink":
+"repointed"}`. Grok's log `~/.grok/logs/unified.jsonl` records
+`"install_source":"CursorSwitch"`. Before the switch, `agent` and
+`cursor-agent` ran the Node.js Cursor CLI 2026.12.09-ee3ce49 and `grok` ran
+the legacy native Grok CLI 0.2.51 (the record's `previous` block). What
+triggered the switch (a manual `cursor-agent update --channel grok`, or the
+Cursor CLI's `cli_grok_host_*_switch` feature flags) is unknown (2730-1
+"Install method"; baf2-4 report "Objective 1"; session commander relay,
+2026-12-10).
+
+The official docs say the same: "The new Grok Build CLI combines the best
+of the two CLIs, the Grok CLI and the `agent` CLI"
+(https://docs.grok.com/build/whats-new.md, read 2026-12-10), and the
+cursor.com CLI docs URLs redirect (HTTP 308) to docs.grok.com (2730-1
+"Official web docs").
+
+**Other copies on disk, none on `PATH`** (2730-1 "Other copies on disk";
+GB-8):
+
+- Node.js Cursor CLI builds in `~/.local/share/cursor-agent/versions/`
+  (2026.12.09-ee3ce49, the recorded switch-back target; 2026.12.08-8b6fa6d;
+  2026.11.19-262d1cc).
+- The Cursor IDE extension's own Node.js Cursor CLI under
+  `~/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/`,
+  which the IDE runs as workers and keeps updated. It was not switched.
+  Cursor IDE territory (GB-1): leave it alone.
+- The legacy native Grok CLI binaries 0.2.51 (`grok-0.2.51-macos-aarch64`)
+  and 0.2.3 (`grok-macos-aarch64`): moved out of `~/.grok/downloads/` on
+  2026-12-10 at 10:01 local to
+  `~/.aitools/backups/grok-legacy-2026-12-10T1801Z/`, which has a README
+  (GB-8, Jose's "yes"). Do not run them: they rewrite the local docs on any
+  launch ("Docs sets").
+- No Homebrew formula or cask.
+
+**Switch-back note.** `cursor-agent update --channel cursor` hands the
+names back to the Cursor CLI (whats-new FAQ; the Cursor CLI's `record.ts`).
+`grok-switch.json` `previous.grokHomeTargets.grok` still names
+`../downloads/grok-0.2.51-macos-aarch64`, and the switch-back relinks
+`~/.grok/bin/grok` to that target. Since the GB-8 move that file is
+missing, so after a switch-back `~/.grok/bin/grok` would point at nothing
+until the binary is put back from the backup or the link is fixed by hand.
+Read from the Cursor CLI's code (`restoreOtherNames` in
+`command-names.ts`), not tested (2730-1 "Observations for later missions"
+item 5).
+
+## Settings file
+
+*Product: Grok Build. Verified 2026-12-10, Grok Build 2.0.15, macOS, by
+authenticated isolated turns ("Test isolation"); not verified on Windows
+or Linux.*
+
+Grok Build reads **`$GROK_HOME/config.toml`** (default
+`~/.grok/config.toml`; the docs give `%USERPROFILE%\.grok\config.toml` on
+Windows, not tested). It **does not read `~/.cursor/cli-config.json`**: in
+real turns a model and a `permissions.deny` rule set there had no effect,
+a malformed copy drew no warning and stayed byte-identical, and a missing
+one was never created (2730-2 report, "Verdict", "Test matrix" r1, r3,
+r10, r12, m1; F-12). The live `~/.cursor/cli-config.json` was last written
+at 01:26:14Z, 3 seconds before the switch, and no Grok Build session has
+written it since (2730-2 "Live evidence"). No page says "deprecated" in
+words, but https://cursor.com/docs/cli/reference/configuration now
+redirects (308) to https://docs.grok.com/build/settings/reference, which
+documents only `config.toml` (2730-2 "Official web docs").
+
+What this means for the harness (F-9, F-12; session commander relay,
+2026-12-10):
+
+- Today `setup-user-cursor` step 3 merges `profile.json` `cursor.cli`
+  values into `cli-config.json`, which Grok Build ignores, and nothing
+  manages `config.toml`. The live session runs on `config.toml`'s model,
+  not on the drifted `cli-config.json` model.
+- Jose's decisions (2026-12-10 11:31): `profile.json` gets a top-level
+  `grok.config` section that mirrors `~/.grok/config.toml` (GB-18, "12)
+  yes"), and `setup-user-cursor` stops writing `~/.cursor/cli-config.json`
+  and leaves the user's file untouched (GB-19, "13) yes"). Pending: mission
+  baf2-7-profile-deploy owns both; until its PR merges, the harness still
+  writes `cli-config.json`.
+
+Keys (2730-2 "Keys"; baf2-4 report "Settings files and keys honoured"):
+
+| File or variable | Key | Honoured by Grok Build | Evidence |
+|------------------|-----|------------------------|----------|
+| `config.toml` | `[models] default` | yes: decides the turn's model | 2730-2 c, d (shell); r2-r12 (turns) |
+| `config.toml` | `[permission] deny` | yes: enforced in turns | 2730-2 c, d; r11 |
+| `config.toml` | `[permission] allow` | yes, listed as a source; in turns not separable, because headless `-p` ran commands with no approval prompt anyway | 2730-2 c, d; r4-r9 |
+| `config.toml` | `[cli] channel` | yes (update channel) | 2730-2 c, d |
+| `config.toml` | `[ui] permission_mode` | yes, in the TUI (status line) | 2730-4 B1-B5 |
+| `config.toml` | `[compat.*]`, `[paths] extra_rule_dirs` | yes | baf2-4 "Settings files and keys honoured" (2730-3) |
+| `config.toml` | `subagents.max_depth`, `features.*` | yes; when each applies: "Relaunch and when settings apply" | 2730-4 |
+| `config.toml` | `[keys] vim` | unknown (TUI only, not observed) | 2730-2 "Unknown" |
+| `$GROK_HOME/managed_config.toml` | `[models]`, `[cli]`, `[permission]` | yes, below `config.toml` | 2730-2 q1, p1 |
+| project `.grok/config.toml` | `[models]`, `[cli]` | no, as documented | 2730-2 p1 |
+| project `.grok/config.toml` | `[permission]` | not listed as a source, although the docs say it contributes | 2730-2 p1 (shell route only) |
+| `~/.cursor/cli-config.json` | every key (`model.modelId`, `selectedModel`, `hasChangedDefaultModel`, `permissions`, `channel`, `approvalMode`, `editor.vimMode`) | no: never parsed | 2730-2 "Keys" |
+
+Compaction keys are honoured only for custom-endpoint models; hosted
+models ignore every threshold key (F-13).
+
+**Precedence, highest first** (2730-2 "Precedence"; docs
+`05-configuration.md` "Precedence", 2.0.15 set):
+
+1. CLI flags (`--model`, `--sandbox`, ...): documented, not tested.
+2. `GROK_*` environment variables: `GROK_DEFAULT_MODEL` and
+   `GROK_UPDATE_CHANNEL` tested.
+3. `requirements.toml` / MDM pins: documented, not tested.
+4. The `GROK_CONFIG` (inline JSON) / `GROK_CONFIG_PATH` (TOML file)
+   overlay, allowlisted keys only (`models`, `features`, a narrowed
+   `toolset`, `shell_environment_policy` filters); `cli.channel` is dropped.
+   Tested.
+5. `$GROK_HOME/config.toml`. Tested.
+6. `$GROK_HOME/managed_config.toml`, then `/etc/grok/managed_config.toml`
+   (the second not tested).
+7. Built-in defaults: model `grok-4.7` when signed in with cursor.com.
+
+`~/.cursor/cli-config.json` is in no tier. `grok inspect --json` lists the
+files that contributed (`configSources.layers`) but no key values (2730-4
+"Observations"); agents run it only isolated.
+
+## Install and update
+
+*Product: Grok Build. Verified 2026-12-10, Grok Build 2.0.15, macOS; `grok
+update` was not run. The registry record of install commands is the
+`/tool-registry` skill's.*
+
+**Install method on this Mac**: the Cursor CLI's agent-host switch
+("Identity and binaries"), not the Grok installer, Homebrew or npm. The
+layout is the switch's: no `~/.grok/bin/agent`, no `gork`, no
+`~/.local/bin/agent-host`, and `config.toml` `[cli]` holds only
+`installer = "internal"` (2730-1 "Install method").
+
+**Official install** (https://docs.grok.com/build/overview.md, read
+2026-12-10, verbatim): macOS and Linux
+`curl -fsSL https://x.ai/cli/unified/install.sh | bash`; Windows
+`irm https://x.ai/cli/unified/install.ps1 | iex`; "macOS (Apple silicon or
+Intel) or Linux (x86\_64 or arm64) with glibc 2.28 or later. Alpine and
+other musl-based distributions aren't supported. On Windows, use
+PowerShell or WSL." The unified installer leaves the `grok`, `agent` and
+`gork` links and `config.toml` alone while `grok-switch.json` reads as a
+pending or active switch (its header, read, never run). The local
+`01-getting-started.md` (2.0.15 set) still gives the older native
+installer, `https://x.ai/cli/install.sh` (2730-1 "Official web docs",
+"Install method", "Local docs and changelog").
+
+`curl https://cursor.com/install -fsS | bash` now installs the legacy
+Node.js Cursor CLI (2026.12.10-878bda3 when read) and relinks
+`~/.local/bin/agent` and `~/.local/bin/cursor-agent` to it, undoing the
+switch (2730-1 "Claims and evidence" 18; script read, never run).
+
+**Update channel** (2730-1 "Update channel"):
+
+| Layer | Value | Evidence |
+|-------|-------|----------|
+| Build line | `unified` | `--version` tag `[unified]`; `grok inspect --json` `"channel": "unified"` |
+| Explicit update channel | none | `grok inspect --json` `"updateChannel": null`; no `channel` key in `config.toml` `[cli]` |
+| Feed | `https://x.ai/cli/unified` (fallback `https://storage.googleapis.com/grok-build-public-artifacts/cli/unified`) | Cursor CLI `feed.ts`; the installer |
+| Latest on the feed | `2.0.15` (2026-12-10T17:5xZ) | `curl https://x.ai/cli/unified/latest?nocache`; `grok about`: "Latest 2.0.15 (up to date)" |
+| Cursor CLI channel before the switch | `lab` | `grok-switch.json` `previous.cursorChannel` |
+| Switch back | `cursor-agent update --channel cursor` | whats-new FAQ; `record.ts` |
+
+Who updates the binary under the switch: `grok update` and the on-launch
+check (`cli.auto_update`) update it from the unified feed, and the channel
+choice belongs to the switch record. That reading comes from the binary's
+strings ("Already switched to the Grok CLI, which updates itself.. To
+switch back: cursor-agent update --channel cursor"), not from a run
+(2730-1 "Update channel"). `grok update --help` on 2.0.15 offers
+`--check`, `--json`, `--force-reinstall`, `--version <VERSION>`,
+`--alpha`, `--stable`, `--debug`, `--debug-file`, `--leader-socket`; it has
+no `--channel` and no `--legacy-stable`, although the web docs list
+`grok update --channel unified` and `grok update --legacy-stable`.
+
+**Harness state and pending work** (2730-1 "Observations for later
+missions" item 1; session commander relay, 2026-12-10; GB-20):
+
+- `scripts/setup-user-cursor.sh` step 2 ("Cursor CLI (agent)") runs
+  `curl https://cursor.com/install -fsS | bash` when `agent` is not on
+  `PATH` (the `.ps1` twin: `https://cursor.com/install?win32=true`). Step
+  2b ("Manage the agent -> cursor-agent symlink (harness-owned)") says
+  "the harness owns the `agent` shim so `agent` deterministically means
+  Cursor, never a stale grok symlink", relinks `~/.local/bin/agent` to
+  `cursor-agent` whenever it is not exactly that, and warns when `agent`
+  resolves into `~/.grok/`. Both assume the Cursor CLI must win, which
+  GB-1 reverses. The next `aitools` run relinks `agent` to `cursor-agent`
+  (which still reaches `agent-host`), a layout the switch and Grok's
+  installer do not expect.
+- Jose's decision GB-20 ("14) yes", 2026-12-10 11:31, to "Fix the agent
+  CLI install step in this PR, or as a follow-up?"): a follow-up PR, after
+  and separate from baf2-7's PR. Not yet opened.
+
+## Docs sets
+
+*Product: Grok Build. Version-dependent: re-verify after every Grok Build
+update. Verified 2026-12-10, Grok Build 2.0.15 and the legacy 0.2.51 and
+0.2.3 binaries, macOS, in isolated homes (2730-1 "Docs sets"; F-11).*
+
+**Do not trust `~/.grok/docs/user-guide/` as the docs for the installed
+version without checking it.** Each Grok binary writes its own embedded
+docs set into `$GROK_HOME/docs/user-guide/`, so the directory holds what
+the last binary that ran wrote:
+
+| Binary | Set it writes | When |
+|--------|---------------|------|
+| Grok Build 2.0.15 (`agent-host`) | 29 files `01`-`29`, 1,109,585 bytes; `10-hooks.md` 127,128 bytes, `26-config-reference.md` 141,200 | on app commands (`inspect`, `about`, `-p`), not on `--version`, `--help` or `agent --help`; it rewrote a differing set and left an identical one |
+| legacy native 0.2.51 | 22 files `01`-`22`; `10-hooks.md` 15,177 bytes | every launch, even `--version`; replaces the whole set (removes `23`-`29`) |
+| legacy native 0.2.3 | 21 files `01`-`21`; `10-hooks.md` 11,741 bytes | every launch; overwrites only its own file names |
+
+On 2026-12-10 mission runs against the real home flipped the live set to
+22 files at 09:49:40 local (0.2.51, then 0.2.3, `--version`) and back to
+the 29-file set at 09:52:23 (2.0.15 `grok about`). The live set is now the
+2.0.15 one (set digest `49daea20f2173f46`, equal to an isolated 2.0.15
+extraction). No file in the set carries a version string and no marker
+file says which binary wrote it; what triggers 2.0.15's rewrite (content
+or file names) is unknown (2730-1 "Docs sets"; baf2-4 report "Docs sets").
+The legacy binaries were moved out of `~/.grok` (GB-8), so today only Grok
+Build writes the set, unless someone runs a binary from the backup.
+
+How to use the docs:
+
+- Before quoting the local docs, check the set: 29 files `01`-`29` and a
+  127,128-byte `10-hooks.md` is the 2.0.15 set (`ls -l`, read-only). Quote
+  with the version and the read time, e.g. "(2.0.15 set, read 2026-12-10
+  09:46)".
+- The published source is docs.grok.com (`https://docs.grok.com/llms.txt`
+  lists the pages; each has a `.md` form). Read it with the chrome-devtools
+  skill, passing `pageId` on every call. The method is in the `/tool-ops`
+  entry `grok-build`, `docAccess`.
+- Local and web docs disagree in places: the local `01-getting-started.md`
+  gives the native installer and the web overview the unified one; the web
+  lists `grok update --channel unified` and `--legacy-stable`, which the
+  2.0.15 `grok update --help` lacks. Whether the web docs describe a newer
+  build is unknown (2730-1 "Unknown").
+- `~/.grok/CHANGELOG.md` covers only 2.0.15 and 2.0.14.
+- Text read from the earlier 2.0.15 set before the 09:49 rewrite is kept
+  verbatim in
+  `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/baf2-docs-before-0949.md`.
+
+## Test isolation
+
+*Product: Grok Build. Verified 2026-12-10, Grok Build 2.0.15, macOS (2730-2
+"Isolation recipe", used by 2730-3, 2730-4 and baf2-5; F-15).*
+
+**Never run `grok`, `agent` or `cursor-agent` against the real home** (any
+subcommand; `--help`, `--version` and `inspect` included). Only Jose runs
+them there. Why:
+
+- Every app command writes state into its home: the docs set ("Docs
+  sets"), logs, `agent_id`, `agent-host/sessions/`, and an unpacked runtime
+  of about 350-370 MB per home (2730-2 "Assumptions" A2, "Isolation
+  recipe").
+- A shell inside a Grok Build session inherits about 25 `GROK_*` and
+  `CURSOR_*` variables, among them `GROK_SESSION_ID`, `GROK_AGENT=1`,
+  `CURSOR_API_ENDPOINT`, `GROK_PERMISSION_*` and
+  `GROK_HOST_SERVER_REMOTE_SETTINGS_FILE`, which points into the live
+  `~/.grok/agent-host/`. A child `grok` picks them up; `env -i` clears them
+  (2730-2 "Isolation recipe"; baf2-4 report "Isolation recipe").
+- `GROK_HOME` decides where Grok's state is; `HOME` decides where
+  `~/.claude` and `~/.cursor` are read. Set both (2730-2 A7).
+
+Recipe (2730-2 "Isolation recipe"; multi-line, so put it in a scratch
+script):
+
+```bash
+S=/Users/new-jose/repos/aitools/.scratch/session-<you>
+H=$S/home-<x>; P=$S/proj-<x>
+mkdir -p "$H/.grok" "$P" "$S/tmp-<x>"
+git init -q "$P"     # its own repo root, else the project root is the aitools repo
+# only when the test needs a model turn: auth into the isolated home only
+cp /Users/new-jose/.grok/auth.json "$H/.grok/auth.json"; chmod 600 "$H/.grok/auth.json"
+cd "$P"
+env -i HOME="$H" GROK_HOME="$H/.grok" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  USER=new-jose LOGNAME=new-jose SHELL=/bin/zsh TERM=dumb TMPDIR="$S/tmp-<x>/" \
+  perl -e 'alarm shift; exec @ARGV' 60 \
+  /Users/new-jose/.grok/downloads/agent-host-2.0.15-macos-aarch64 \
+  inspect --json --leader-socket "$H/leader-test.sock"
+# a turn: replace `inspect --json` with
+#   -p "<prompt>" --output-format json --no-memory --max-turns 4
+# the turn's model: $H/.grok/agent-host/sessions/<id>/session.sqlite, ItemTable agentHost:turnModel
+```
+
+Notes (2730-2 "Isolation recipe", "Assumptions"; baf2-4 report "Isolation
+recipe"):
+
+- `inspect`, `about`, `models` and `doctor` work signed out; a `-p` turn
+  needs the copied `auth.json` (signed out it exits 1: "Not signed in. To
+  authenticate without a browser, run: grok login --device-code").
+- Put the project inside the isolated `HOME` when home rule sources
+  matter: they load only for a workspace inside `$HOME` (F-10).
+- In `env -i`, a later assignment of the same variable wins.
+- Each `-p` turn starts its own daemon, which exits with the run. To find
+  a leftover one: `ps eww -p <pid> | grep -F "GROK_HOME=$H/.grok"`; stop
+  only processes of your isolated home. An isolated daemon with a long
+  `GROK_HOME` path puts its socket under `/var/folders/.../T/grok-501/`
+  (2730-4 "Process architecture").
+- Never edit live files under `~/.grok`, `~/.claude` or `~/.cursor`, and
+  never stop or restart the live Grok Build service: the session runs
+  inside it.
+
+## Relaunch and when settings apply
+
+*Product: Grok Build. Verified 2026-12-10, Grok Build 2.0.15 daemon route,
+macOS, in isolated homes and by read-only `ps` (2730-4; baf2-5
+`5929-4-relaunch-report.md`; F-14). The native shell route was not
+tested.*
+
+**Process architecture on this machine.** Each `agent` window starts a
+background service of its own: the window (`agent`) -> a
+`grok-agent-host-supervisor` -> the daemon,
+`node ... host-dist/bin/xai-grok-agent-host.cjs --listen
+unix:///Users/new-jose/.grok/agent-host/daemon-<window pid>.sock
+--stop-on-stdin-close --local-loop ...`, with `deno` isolates under it for
+`Execute` cells. The daemon stops when its window closes. There is no
+leader mode: `features.shared_daemon` and `cli.use_leader` are unset in
+`~/.grok/config.toml`, and there is no `~/.grok/leader.sock` and no
+`grok agent leader` process. The `grok-agents` process (a child of
+launchd) is the Cursor IDE's daemon, not part of the CLI; relaunching CLI
+windows does not restart it (2730-4 "Process architecture").
+
+So on this machine **quitting every window and starting a new one
+restarts the service**, and the new window reads every setting fresh:
+`~/.grok/config.toml`, the hooks in `~/.claude/settings.json` and
+`~/.cursor/hooks.json`, rules and skills. **`grok -p` and
+`grok agent stdio` always start their own daemon**, even with leader mode
+configured (`warning: ignoring --leader: with Grok's background service it
+only works when opening the interactive TUI`), so a change applies on
+their next run (2730-4 "Bottom line" 1-2; 5929-4 "1. Answer" item 1).
+
+When a changed setting takes effect (2730-4 "Table"; 5929-4 "3. Table"):
+
+| Setting | Live setup: own daemon per window, and every `grok -p` | Leader mode: shared service | Evidence |
+|---------|--------------------------------------------------------|-----------------------------|----------|
+| Hook file contents, `features.cursor_hook_entries`, `compat.*`, `ui.permission_mode`, `[models] default` | the next window or run | the next session that joins the running service | 2730-4 B2-B5, B9 (tested) |
+| A `GROK_*` variable on the client | that process | never reaches a running shared service: a window whose environment differs in any way runs a daemon of its own | 2730-4 b8, B1, W2 (tested) |
+| `subagents.max_depth` | the next window or run | service restart (the docs give no timing) | 2730-4 B7, R2, R3 (tested) |
+| `features.daemon_feedback_drafts`, and the keys the docs mark "Read when Grok's background service starts" (`features.history_tree`, `idle_root_unload`, ...) | the next window or run | service restart | 2730-4 B6, R1 (tested); docs |
+| `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models, `claude-opus-5-5` included, get none of these through any channel (F-13; 5929-4 "1. Answer" item 3) |
+| `features.shared_daemon`, `cli.use_leader`, the keys the docs mark "Read at launch" (`ui.screen_mode`, keybindings, ...) | the next window | the next window | docs; 2730-4 t1, wA2, W3 |
+| `features.shared_daemon_keep_alive`, `features.cursor_relay_login` | the next window | leader start | docs only |
+| `toolset.web_search.*`, `toolset.ask_user_question.*` | the next session | the next session | docs only |
+| `keys.vim` | at once, in every session of that process | same | docs only |
+
+Not tested: a new session in an already-open window (`/new`), and the next
+turn in an open session (2730-4 "Unknown").
+
+**Safe relaunch procedure after a deploy** (Jose runs it; agents never stop
+or restart the live service) (2730-4 "Safe relaunch procedure for Jose
+after a deploy"):
+
+1. Let running turns, subagents and workflows finish, or accept losing
+   them: quitting outside leader mode stops the window's service and the
+   work in it.
+2. Quit every Grok Build window (`agent` / `grok` TUI) in every terminal.
+   Each keeps the daemon it started with, and that daemon keeps the
+   settings it read at its start.
+3. Check that no daemon of the real home is left:
+   `ps -axo pid,ppid,command | grep -F 'xai-grok-agent-host.cjs --listen unix:///Users/new-jose/.grok/agent-host/'`
+   and `ps -axo pid,command | grep -F 'grok agent leader'` print nothing
+   (ignore `grok-agents`, the Cursor IDE's daemon, and anything under
+   `/repos/aitools/.scratch/`). A leftover line names a window you missed.
+4. Start a new window as usual (`agent`). Its new daemon reads every file
+   fresh.
+5. Verify in the new window: the status line shows the model and the
+   permission mode; `/hooks` lists the loaded hooks with any load errors.
+
+Shortcut: a change to hook files alone can be picked up in an open window
+with `/hooks`, then `r` (docs `10-hooks.md` "Mid-Session Reload"; not
+tested).
+
+If leader mode is ever turned on, also: after step 2, wait until the
+shared service is gone (about 10 seconds after the last window leaves with
+keep-alive off, tested twice; up to 12 hours with
+`features.shared_daemon_keep_alive` and work still running, per the docs);
+`grok leader kill` stops it at once but "ends running turns in every
+window", so it is Jose's call only. Start the first window from the shell
+environment every later window will use (2730-4 "Safe relaunch
+procedure").
 
 ## User-level rules
 
@@ -199,8 +614,8 @@ subagent, behind `compat.cursor.agents` (F-2, F-10).*
 *Product: the Cursor IDE (cursor.com docs). Grok Build's docs are at
 docs.grok.com (the cursor.com CLI pages redirect there with HTTP 308) and in
 the local `~/.grok/docs/user-guide/`, whose content depends on which binary
-last ran (F-11); the method is in the `/tool-ops` entry `grok-build`,
-`docAccess`.*
+last ran (F-11; section "Docs sets"); the method is in the `/tool-ops`
+entry `grok-build`, `docAccess`.*
 
 Use the chrome-devtools skill. Every docs page has a `.md` variant listed in
 https://cursor.com/llms.txt (`/docs/<page>.md`, `/help/<area>/<page>.md`).
