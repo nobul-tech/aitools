@@ -370,6 +370,29 @@ check "script dry: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script dry: OK dry-run would create" "row_has 'OK|grok config|dry-run: would create'"
 check "script dry: no file written" "[ ! -e '$C/grok/config.toml' ]"
 
+# dry run on a target the profile would change: the row is would update, and
+# the file is not written (review minor 2). The bash step 6 already has this arm.
+script_home dryupdate
+use_fixture f02
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+cp "$C/grok/config.toml" "$C/dryupdate-before"
+run_setup dry
+check "script dryupdate: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script dryupdate: OK dry-run would update" "row_has 'OK|grok config|dry-run: would update'"
+check "script dryupdate: target byte-identical" "cmp -s '$C/grok/config.toml' '$C/dryupdate-before'"
+
+# dry run on a target already equal to the profile: the row is verified, and
+# the bytes and mtime stay (review minor 2). Unchanged is verified in a dry run.
+script_home dryverified
+use_fixture f01
+cp "$FIX/f01/expected.toml" "$C/grok/config.toml"
+touch -t 202001010000 "$C/grok/config.toml"
+DRY_MTIME=$(mtime "$C/grok/config.toml")
+run_setup dry
+check "script dryverified: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script dryverified: OK verified" "row_has 'OK|grok config|verified'"
+check "script dryverified: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml' && [ \"\$(mtime '$C/grok/config.toml')\" = '$DRY_MTIME' ]"
+
 # GROK_HOME unset: the file is $HOME/.grok/config.toml
 script_home nohome
 use_fixture f01

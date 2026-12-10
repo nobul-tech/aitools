@@ -143,26 +143,22 @@ check "cursor rc3 parity: summary rows match golden" "golden_match cursor-rc3.ro
 # Step 3 no longer writes cursor cli rows (GB-19). With the stub agent on PATH
 # every run's OK row is the stub version. No dotprofile: grok config is
 # n/a (no dotprofile). First a dry run, then a real run, then a dry run again.
-if ! command -v node >/dev/null 2>&1; then
-    printf 'SKIP cursor dry-run sh (node not on PATH)\n'; SKIP=$((SKIP + 1))
-else
-    setup_case "cursor-dry-$lang"
-    run_script setup-user-cursor --dry-run
-    check "cursor $lang dry (missing config): exit 0" "[ \"\$(rc)\" = 0 ]"
-    check "cursor $lang dry (missing config): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
-    check "cursor $lang dry (missing config): nothing written" "[ ! -e '$H/.cursor/cli-config.json' ]"
-    rows > "$TMP_ROOT/cursor-dry1.rows"
-    check "cursor dry parity (missing config): rows match golden" "golden_match cursor-dry1.rows '$TMP_ROOT/cursor-dry1.rows'"
-    : > "$C/summary"
-    run_script setup-user-cursor
-    check "cursor $lang real run: OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
-    : > "$C/summary"
-    run_script setup-user-cursor --dry-run
-    check "cursor $lang dry (up to date): exit 0" "[ \"\$(rc)\" = 0 ]"
-    check "cursor $lang dry (up to date): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
-    rows > "$TMP_ROOT/cursor-dry2.rows"
-    check "cursor dry parity (up to date): rows match golden" "golden_match cursor-dry2.rows '$TMP_ROOT/cursor-dry2.rows'"
-fi
+setup_case "cursor-dry-$lang"
+run_script setup-user-cursor --dry-run
+check "cursor $lang dry (missing config): exit 0" "[ \"\$(rc)\" = 0 ]"
+check "cursor $lang dry (missing config): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
+check "cursor $lang dry (missing config): nothing written" "[ ! -e '$H/.cursor/cli-config.json' ]"
+rows > "$TMP_ROOT/cursor-dry1.rows"
+check "cursor dry parity (missing config): rows match golden" "golden_match cursor-dry1.rows '$TMP_ROOT/cursor-dry1.rows'"
+: > "$C/summary"
+run_script setup-user-cursor
+check "cursor $lang real run: OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
+: > "$C/summary"
+run_script setup-user-cursor --dry-run
+check "cursor $lang dry (up to date): exit 0" "[ \"\$(rc)\" = 0 ]"
+check "cursor $lang dry (up to date): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
+rows > "$TMP_ROOT/cursor-dry2.rows"
+check "cursor dry parity (up to date): rows match golden" "golden_match cursor-dry2.rows '$TMP_ROOT/cursor-dry2.rows'"
 
 # --- A-24: check-lib reports a resolver error as a WARN step --------------------
 # A minimal check script in the check-script block order (check-lib, init-logging,

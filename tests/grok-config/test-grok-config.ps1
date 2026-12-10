@@ -135,6 +135,89 @@ function IsClean { ($null -eq $script:Thrown) -and ($script:Errs.Count -eq 0) -a
 function St { if ($script:R) { [string]$script:R.Status } else { "<no result>" } }
 function Rs { if ($script:R) { [string]$script:R.Reason } else { "<no result>" } }
 
+# Script cases run setup-user-cursor.ps1 in a child pwsh. Stubs: .cmd on
+# Windows (native pwsh does not run an extensionless bash stub), a chmod'd
+# shell stub on macOS and Linux. AITOOLS_PROFILE_PS1 points at the real
+# resolver so a scratch copy of the script, used only by the macOS runner,
+# still finds it.
+$script:CursorScript = if ($env:AITOOLS_TEST_CURSOR_PS1) { $env:AITOOLS_TEST_CURSOR_PS1 } else { Join-Path $root "scripts/setup-user-cursor.ps1" }
+$script:RetiredStep3 = 'Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged'
+
+function Write-CursorStub([string]$Dir) {
+    MkDirs @($Dir)
+    if ($IsWindows) {
+        [IO.File]::WriteAllText((Join-Path $Dir "rg.cmd"), "@echo ripgrep 14.1.0`r`n", $Utf8)
+        [IO.File]::WriteAllText((Join-Path $Dir "agent.cmd"), "@echo 2026.05.21-stub`r`n", $Utf8)
+    } else {
+        [IO.File]::WriteAllText((Join-Path $Dir "rg"), "#!/bin/sh`necho ripgrep 14.1.0`n", $Utf8)
+        [IO.File]::WriteAllText((Join-Path $Dir "agent"), "#!/bin/sh`necho 2026.05.21-stub`n", $Utf8)
+        & chmod a+x (Join-Path $Dir "rg") (Join-Path $Dir "agent")
+    }
+}
+function Script-Home([string]$Name) {
+    Setup-Case "script-$Name"
+    Write-CursorStub (Join-Path $script:C "bin")
+    MkDirs @(
+        (Join-Path $script:C "home/.aitools"),
+        (Join-Path $script:C "dp"),
+        (Join-Path $script:C "grok"),
+        (Join-Path $script:C "home/.cursor"),
+        (Join-Path $script:C "logs")
+    )
+    [IO.File]::WriteAllText((Join-Path $script:C "summary"), "")
+    $script:ScriptRc = $null
+}
+function Use-Fixture([string]$Name) {
+    $dp = Join-Path $script:C "dp"
+    Copy-Item -LiteralPath (Join-Path $Fix "$Name/profile.json") -Destination (Join-Path $dp "profile.json")
+    $escaped = $dp.Replace('\', '\\').Replace('"', '\"')
+    $json = '{"userRepoPath":"' + $escaped + '","machineAlias":"m1"}' + "`n"
+    [IO.File]::WriteAllText((Join-Path $script:C "home/.aitools/config.json"), $json, $Utf8)
+}
+function Clear-Summary { [IO.File]::WriteAllText((Join-Path $script:C "summary"), "") }
+function Row-Has([string]$Row) {
+    $sum = Join-Path $script:C "summary"
+    if (-not (Exists $sum)) { return $false }
+    $lines = @(([IO.File]::ReadAllText($sum) -replace "`r", "") -split "`n" | Where-Object { $_ -ne "" })
+    return [bool]($lines -ccontains $Row)
+}
+function Log-Has([string]$Text) {
+    $log = Join-Path $script:C "logs/deploy.log"
+    if (-not (Exists $log)) { return $false }
+    $t = [regex]::Replace(([IO.File]::ReadAllText($log) -replace "`r", ""), "\e\[[0-9;]*m", "")
+    return $t.Contains($Text)
+}
+function No-CliBak {
+    $dir = Join-Path $script:C "home/.cursor"
+    $names = @([IO.Directory]::GetFileSystemEntries($dir) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    return -not [bool]@($names | Where-Object { $_.Contains("cli-config.json.bak.") })
+}
+function Plant-CliConfig {
+    $p = Join-Path $script:C "home/.cursor/cli-config.json"
+    [IO.File]::WriteAllText($p, '{"version":1,"kept":true}' + "`n", $Utf8)
+    Copy-Item -LiteralPath $p -Destination (Join-Path $script:C "cli-before")
+    [IO.File]::SetLastWriteTimeUtc($p, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $script:CliMtime = [IO.File]::GetLastWriteTimeUtc($p)
+}
+function Run-Setup([string]$Mode) {
+    $caseHome = Join-Path $script:C "home"
+    $envs = @{
+        HOME = $caseHome
+        USERPROFILE = $caseHome
+        PATH = ((Join-Path $script:C "bin") + [IO.Path]::PathSeparator + [Environment]::GetEnvironmentVariable("PATH"))
+        AITOOLS_LOG_DIR = (Join-Path $script:C "logs")
+        AITOOLS_SUMMARY_FILE = (Join-Path $script:C "summary")
+        AITOOLS_USER_REPO_PATH = $null
+        AITOOLS_FORCE = $null
+        AITOOLS_DRY_RUN = $null
+        GROK_HOME = $null
+        AITOOLS_PROFILE_PS1 = $(if ($env:AITOOLS_TEST_PROFILE_PS1) { $env:AITOOLS_TEST_PROFILE_PS1 } else { Join-Path $root "scripts/aitools-profile.ps1" })
+    }
+    if ($Mode -eq "grok" -or $Mode -eq "dry") { $envs["GROK_HOME"] = (Join-Path $script:C "grok") }
+    if ($Mode -eq "dry") { $envs["AITOOLS_DRY_RUN"] = "1" }
+    $pwshExe = (Get-Command pwsh -ErrorAction Stop).Source
+    $script:ScriptRc = Invoke-TestScript -FilePath $pwshExe -ArgumentList @("-NoProfile", "-NonInteractive", "-File", $script:CursorScript) -Environment $envs -OutFile (Join-Path $script:C "out")
+}
 try {
     # --- golden cases: Get-GrokConfigMerge on every fixture -----------------------
     $cases = @(Names $Fix)
@@ -338,6 +421,99 @@ try {
     $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"
     Merge "$Fix/f01/profile.json" $T -Hook "0"
     Check "hookoff: AITOOLS_TEST_GROK_RENDER_BROKEN=0 writes normally" { ((St) -ceq "created") -and (SameFile $T "$Fix/f01/expected.toml") }
+
+    # --- script: setup-user-cursor.ps1 step 6 ------------------------------------
+    # The same cases as the .sh harness. On macOS the suite's guard refuses;
+    # the scratch runner comments the product script's guard in a copy.
+    Script-Home fresh
+    Use-Fixture f01
+    Plant-CliConfig
+    Run-Setup grok
+    Check "script fresh: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script fresh: OK grok config created" { Row-Has 'OK|grok config|created' }
+    Check "script fresh: file equals f01 expected.toml" { SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f01/expected.toml" }
+    Check "script fresh: Step 6 log line" { Log-Has 'Step 6: Grok Build config.toml' }
+    Check "script fresh: retired step 3 log line" { Log-Has $script:RetiredStep3 }
+    Check "script fresh: cli-config.json bytes and mtime unchanged" { (SameFile (Join-Path $script:C "home/.cursor/cli-config.json") (Join-Path $script:C "cli-before")) -and ([IO.File]::GetLastWriteTimeUtc((Join-Path $script:C "home/.cursor/cli-config.json")) -eq $script:CliMtime) }
+    Check "script fresh: no cli-config.json.bak" { No-CliBak }
+    $freshTarget = Join-Path $script:C "grok/config.toml"
+    if (Exists $freshTarget) {
+        [IO.File]::SetLastWriteTimeUtc($freshTarget, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    }
+    $script:FreshMtime = if (Exists $freshTarget) { [IO.File]::GetLastWriteTimeUtc($freshTarget) } else { [datetime]::MinValue }
+    Clear-Summary
+    Run-Setup grok
+    Check "script fresh rerun: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script fresh rerun: OK grok config verified" { Row-Has 'OK|grok config|verified' }
+    Check "script fresh rerun: bytes and mtime unchanged" { (SameFile $freshTarget "$Fix/f01/expected.toml") -and ([IO.File]::GetLastWriteTimeUtc($freshTarget) -eq $script:FreshMtime) }
+
+    Script-Home live
+    Use-Fixture f02
+    Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination (Join-Path $script:C "grok/config.toml")
+    Run-Setup grok
+    Check "script live: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script live: OK grok config updated" { Row-Has 'OK|grok config|updated' }
+    Check "script live: file equals f02 expected.toml" { SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f02/expected.toml" }
+    Check "script live: DETAIL added pruning" { Row-Has 'DETAIL|grok config|compaction.pruning.enabled = false' }
+    Check "script live: DETAIL added rules" { Row-Has 'DETAIL|grok config|compat.cursor.rules = false' }
+    Check "script live: DETAIL changed default" { Row-Has 'DETAIL|grok config|models.default: "claude-opus-5-5" -> "claude-opus-5-5[fast=false,context=1m]"' }
+    Check "script live: DETAIL added threshold" { Row-Has 'DETAIL|grok config|session.auto_compact_threshold_percent = 100' }
+
+    Script-Home bad
+    Use-Fixture f06
+    Copy-Item -LiteralPath "$Fix/f06/config.toml" -Destination (Join-Path $script:C "grok/config.toml")
+    Run-Setup grok
+    Check "script bad: exit 1" { $script:ScriptRc -eq 1 }
+    Check "script bad: ERROR grok config not merged" { Row-Has 'ERROR|grok config|config.toml not merged|line 3: not a TOML line' }
+    Check "script bad: target byte-identical" { SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f06/config.toml" }
+
+    Script-Home noconfig
+    Use-Fixture f16
+    Run-Setup grok
+    Check "script noconfig: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script noconfig: OK n/a no grok.config" { Row-Has 'OK|grok config|n/a (no grok.config in profile)' }
+    Check "script noconfig: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+
+    Script-Home nodp
+    Run-Setup grok
+    Check "script nodp: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script nodp: OK n/a no dotprofile" { Row-Has 'OK|grok config|n/a (no dotprofile)' }
+    Check "script nodp: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+
+    Script-Home dry
+    Use-Fixture f01
+    Run-Setup dry
+    Check "script dry: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script dry: OK dry-run would create" { Row-Has 'OK|grok config|dry-run: would create' }
+    Check "script dry: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+
+    Script-Home dryupdate
+    Use-Fixture f02
+    Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination (Join-Path $script:C "grok/config.toml")
+    Copy-Item -LiteralPath (Join-Path $script:C "grok/config.toml") -Destination (Join-Path $script:C "dryupdate-before")
+    Run-Setup dry
+    Check "script dryupdate: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script dryupdate: OK dry-run would update" { Row-Has 'OK|grok config|dry-run: would update' }
+    Check "script dryupdate: target byte-identical" { SameFile (Join-Path $script:C "grok/config.toml") (Join-Path $script:C "dryupdate-before") }
+
+    Script-Home dryverified
+    Use-Fixture f01
+    $dryTarget = Join-Path $script:C "grok/config.toml"
+    Copy-Item -LiteralPath "$Fix/f01/expected.toml" -Destination $dryTarget
+    [IO.File]::SetLastWriteTimeUtc($dryTarget, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $script:DryMtime = [IO.File]::GetLastWriteTimeUtc($dryTarget)
+    Run-Setup dry
+    Check "script dryverified: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script dryverified: OK verified" { Row-Has 'OK|grok config|verified' }
+    Check "script dryverified: bytes and mtime unchanged" { (SameFile $dryTarget "$Fix/f01/expected.toml") -and ([IO.File]::GetLastWriteTimeUtc($dryTarget) -eq $script:DryMtime) }
+
+    Script-Home nohome
+    Use-Fixture f01
+    Run-Setup nogrok
+    Check "script nohome: exit 0" { $script:ScriptRc -eq 0 }
+    Check "script nohome: OK grok config created" { Row-Has 'OK|grok config|created' }
+    Check "script nohome: file is HOME/.grok/config.toml" { SameFile (Join-Path $script:C "home/.grok/config.toml") "$Fix/f01/expected.toml" }
+    Check "script nohome: GROK_HOME path not used" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
 } finally {
     Remove-TestTempRoot $tmpRoot
 }
