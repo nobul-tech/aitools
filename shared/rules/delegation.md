@@ -95,6 +95,14 @@ holds its `SKILL.md`. The list says what exists; the delegation prompt still
 names every skill the delegate must load, with its `SKILL.md` path (element
 3 of the `/delegate` skill).
 
+Grok Build gives a subagent's model nothing a SubagentStart hook prints
+(measured 2026-12-10, grok 2.0.15), so the same hook also runs on
+PostToolUse: in a Grok Build subagent it adds the block to the result of
+the subagent's first tool call, once per subagent. A subagent that makes
+no tool call gets no block. Claude Code delivers the SubagentStart block
+before the subagent's first model request (and also gives subagents its
+own skills listing, without the `SKILL.md` paths).
+
 If your context has no `[skills-list]` block, nothing was injected (the hook
 is not deployed, the harness did not deliver it, or it failed): gather the
 list yourself before other work. In each of these directories that exists,
@@ -128,9 +136,11 @@ not drafts (D-DEL5), and for a code change its pushed branch and PR URL
 
 Two aitools hooks (`shared/hooks/`) remind the caller to load `/delegate` and
 check the eight elements, in observe mode: `delegation-duty-guard.sh`
-(PreToolUse on the Agent tool) checks the Agent prompt, and
-`workflow-delegation-guard.sh` (PreToolUse on the Workflow tool) checks each
-`agent()` prompt in the workflow script. Mechanisms the hooks cannot see (cloud
+(PreToolUse on the Agent tool, and on Grok Build's Task tool) checks the
+delegation prompt, and `workflow-delegation-guard.sh` (PreToolUse on the
+Workflow tool, and on Grok Build's Execute tool) checks each `agent()`
+prompt in the workflow script and each `host.agent()` prompt in an Execute
+cell. Mechanisms the hooks cannot see (cloud
 agents, manually started sessions) rely on this rule and the skill alone.
 
 ### Cross-references
