@@ -393,6 +393,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/hooks/test-subagent-skills-list.sh
 
+      - name: Hook output-channel tests, Grok Build session events (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/hooks/test-grok-session-events.sh
+
       - name: Hook output-channel tests, smoke (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/hooks/test-hooks-smoke.sh
@@ -412,6 +416,10 @@ jobs:
       - name: Hook output-channel tests, subagent-skills-list (macOS /bin/bash 3.2)
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-subagent-skills-list.sh
+
+      - name: Hook output-channel tests, Grok Build session events (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-grok-session-events.sh
 
       - name: Hook output-channel tests, smoke (macOS /bin/bash 3.2)
         if: ${{ !cancelled() }}
@@ -733,6 +741,10 @@ jobs:
       - name: Hook output-channel tests, subagent-skills-list
         if: ${{ !cancelled() }}
         run: bash tests/hooks/test-subagent-skills-list.sh
+
+      - name: Hook output-channel tests, Grok Build session events
+        if: ${{ !cancelled() }}
+        run: bash tests/hooks/test-grok-session-events.sh
 
       - name: Hook output-channel tests, smoke
         if: ${{ !cancelled() }}
@@ -1170,6 +1182,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: bash tests/hooks/test-subagent-skills-list.sh
+
+      - name: Hook output-channel tests, Grok Build session events (via Git Bash)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash tests/hooks/test-grok-session-events.sh
 
       - name: Hook output-channel tests, smoke (via Git Bash)
         if: ${{ !cancelled() }}

@@ -23,10 +23,21 @@
 # helper) stay synchronous -- they are instant and never archive anything.
 #
 # Baseline: Claude Code 2.1.51 hook schema (session_id, cwd, transcript_path).
+#
+# Grok Build subagent filter: a payload with a "subagentType" key (a Grok
+# Build subagent's own SessionEnd) exits 0 at once, before any other work.
+# Grok Build fires SessionEnd for every subagent, Claude Code for none
+# (measured, b2eb-1-gbprobe 2026-12-10). A narrowing: Claude Code payloads
+# never carry the key and run as before.
 
 set -euo pipefail
 
 INPUT=$(cat)
+
+_gb_subagent='"subagentType"[[:space:]]*:'
+if [[ "$INPUT" =~ $_gb_subagent ]]; then
+    exit 0
+fi
 
 # Bash-only fallback logger for the pre-Python / no-Python branches (§20.2 C3).
 # Never fails the hook: if even logging is impossible, we still exit 0.

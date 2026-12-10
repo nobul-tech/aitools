@@ -3,7 +3,7 @@
 #
 # Runs, in order: test-sh-file-fixup.sh, test-glossary-skill-guard.sh,
 # test-sessionstart-harness-db.sh, test-subagent-skills-list.sh,
-# test-hooks-smoke.sh. Each runs under
+# test-grok-session-events.sh, test-hooks-smoke.sh. Each runs under
 # AITOOLS_TEST_BASH (default bash), which is passed through, so
 #   AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/run-hook-tests.sh
 # runs both the tests and the hooks under macOS bash 3.2.
@@ -22,7 +22,7 @@ fi
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BASH_BIN="${AITOOLS_TEST_BASH:-bash}"
 failed=""
-for t in test-sh-file-fixup.sh test-glossary-skill-guard.sh test-sessionstart-harness-db.sh test-subagent-skills-list.sh test-hooks-smoke.sh; do
+for t in test-sh-file-fixup.sh test-glossary-skill-guard.sh test-sessionstart-harness-db.sh test-subagent-skills-list.sh test-grok-session-events.sh test-hooks-smoke.sh; do
     printf '\n### %s\n' "$t"
     if ! "$BASH_BIN" "$DIR/$t"; then
         failed="$failed $t"

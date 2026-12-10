@@ -19,6 +19,11 @@
 # Platform: macOS + Linux + Windows Git Bash (bash 3.2 compatible)
 #   - Cross-platform: Python sqlite3 works on macOS, Windows Git Bash, Linux
 #   - Session ID from CC hook input (same pattern as harvest-session.sh)
+#   - Grok Build subagent filter: a payload with a "subagentType" key (a Grok
+#     Build subagent's own SessionEnd) exits 0 at once, before any other work.
+#     Grok Build fires SessionEnd for every subagent, Claude Code for none
+#     (measured, b2eb-1-gbprobe 2026-12-10). A narrowing: Claude Code
+#     payloads never carry the key and run as before.
 
 set -euo pipefail
 
@@ -36,6 +41,12 @@ json_field() {
 
 # Read hook input from stdin
 INPUT=$(cat)
+
+_gb_subagent='"subagentType"[[:space:]]*:'
+if [[ "$INPUT" =~ $_gb_subagent ]]; then
+    exit 0
+fi
+
 SESSION_ID=$(json_field "$INPUT" "session_id")
 
 # Bail if no session ID (defensive)
