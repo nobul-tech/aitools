@@ -468,12 +468,13 @@ else
     _ver21_pyscript=$(mktemp)
     _ver21_output=$(mktemp)
     cat > "$_ver21_pyscript" <<'PYEOF'
-import json, sys, subprocess, datetime, platform
+import json, os, sys, subprocess, datetime, platform
 with open(sys.argv[1]) as f:
     data = json.load(f)
 today = datetime.date.today()
 TOOL_CMDS = {
     'vercel-cli':       ['vercel', '--version'],
+    'antigravity-cli':  ['agy', '--version'],
     'cursor-agent-cli': ['agent', '--version'],
     'node':             ['node', '--version'],
     'pandoc':           ['pandoc', '--version'],
@@ -491,6 +492,11 @@ TOOL_CMDS = {
     # Managed library (tool-lifecycle.md "Managed libraries"): version from package metadata
     'pywinpty':         ['python3', '-c', "import importlib.metadata as m; print(m.version('pywinpty'))"],
 }
+if platform.system() == 'Darwin' and os.path.exists('/usr/libexec/PlistBuddy'):
+    if os.path.exists('/Applications/Antigravity.app/Contents/Info.plist'):
+        TOOL_CMDS['antigravity'] = ['/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', '/Applications/Antigravity.app/Contents/Info.plist']
+    if os.path.exists('/Applications/Antigravity IDE.app/Contents/Info.plist'):
+        TOOL_CMDS['antigravity-ide'] = ['/usr/libexec/PlistBuddy', '-c', 'Print :CFBundleShortVersionString', '/Applications/Antigravity IDE.app/Contents/Info.plist']
 plat_key = {'Darwin': 'macos', 'Windows': 'windows'}.get(platform.system(), 'linux')
 plat_name = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux'}[plat_key]
 for key, tool in data['tools'].items():

@@ -1,4 +1,4 @@
-# check-post-push.ps1 -- automated post-push checklist for aitools
+﻿# check-post-push.ps1 -- automated post-push checklist for aitools
 # Usage: .\scripts\check-post-push.ps1
 # Platform: Windows (pwsh 7: 3-argument Join-Path). Runs no Git Bash: step 4 runs
 # aitools.ps1 with pwsh, step 6 leaves the .sh syntax check to CI and
@@ -527,6 +527,7 @@ if (-not (Test-Path $versionsJson)) {
     $platformKey = 'windows'
     $toolCmds = @{
         'vercel-cli'       = @('vercel', '--version')
+        'antigravity-cli'  = @('agy', '--version')
         'cursor-agent-cli' = @('agent', '--version')
         'node'             = @('node', '--version')
         'pandoc'           = @('pandoc', '--version')

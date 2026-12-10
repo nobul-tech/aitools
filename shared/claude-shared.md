@@ -62,6 +62,7 @@ use `npx`, `bunx`, or other package runners.
 | Tool | Command |
 |------|---------|
 | Claude Code | `claude` |
+| Antigravity CLI | `agy` |
 | Cursor CLI | `agent` |
 | GitHub CLI | `gh` |
 | Vercel CLI | `vercel` |

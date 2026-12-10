@@ -1,4 +1,4 @@
-# aitools-install.ps1 -- Install aitools command + configure environment
+﻿# aitools-install.ps1 -- Install aitools command + configure environment
 # Run once for first-time setup, or re-run via `aitools` to stay current.
 #
 # Installs/updates gh CLI, configures repos directory, auto-detects Google
@@ -164,6 +164,7 @@ function Get-InstallTool([string]$Script) {
     switch ($Script -replace '\.ps1$', '') {
         "setup-gh-cli"         { return "gh cli" }
         "setup-user-shell"     { return "shell" }
+        "setup-antigravity"    { return "antigravity cli" }
         "setup-vercelcli"      { return "vercel cli" }
         "setup-pandoc"         { return "pandoc" }
         "setup-rust"           { return "rust/cargo" }
@@ -626,6 +627,21 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
     } catch {
         Write-AitError "claude code" "Claude Code install failed" (Get-AitErrorReason -Output $installOut -ExitCode 1 -ErrorRecord $_)
     }
+}
+
+# ============================================================
+# 9b. Antigravity (CLI, Agents UI, IDE)
+# ============================================================
+# Ordered adjacent to Step 9 (Claude Code CLI) per commander directive (2026-12-10).
+# Unified setup-antigravity.ps1 manages antigravity-cli (native), antigravity
+# (Agents UI via winget), and antigravity-ide (standalone IDE via winget).
+Log "Step 9b: Antigravity"
+
+$antigravityScript = Join-Path $PSScriptRoot "setup-antigravity.ps1"
+if (Test-Path $antigravityScript) {
+    Invoke-ValidatedScript "Step 9b" $antigravityScript
+} else {
+    Write-AitWarn "antigravity cli" "setup-antigravity.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================

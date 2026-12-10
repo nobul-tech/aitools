@@ -12,6 +12,31 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.79.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
+
+Not tagged. Adopted Google Antigravity across all three surfaces (`antigravity-cli`, `antigravity`, `antigravity-ide`) per commander directive (2026-12-10: Phase 2 trial waived, full adoption and evaluation docs in parallel, ordered adjacent to Claude Code in the install process).
+
+### New Tools
+
+| # | Change |
+|---|--------|
+| 1 | `scripts/setup-antigravity.sh` + `scripts/setup-antigravity.ps1`: unified cross-platform setup pair managing `antigravity cli` (`agy` via official native `install.sh` / `install.ps1`, `agy update`, `agy login --status`, legacy 1.x dangling-symlink and Homebrew cask wrapper warnings), `antigravity` (Agents UI / App 2.0 via Homebrew cask on macOS with pre-existing direct-DMG `/Applications/Antigravity.app` detection, WinGet `Google.Antigravity` `Scope: user` on Windows 11, `n/a` in cloud/headless Linux, `ACTION` on local Linux Desktop), and `antigravity ide` (standalone IDE via Homebrew cask / WinGet `Google.AntigravityIDE`, reading macOS `Info.plist` `CFBundleShortVersionString` instead of `antigravity-ide --version`) |
+| 2 | `scripts/aitools-install.sh` + `scripts/aitools-install.ps1`: wired `Step 9b: Antigravity` immediately after `Step 9: Claude Code CLI` (and added `setup-antigravity` -> `antigravity cli` in `install_tool` / `Get-InstallTool`) |
+| 3 | `scripts/build-deploy.sh`: added copy-as-is pair block generating `deploy/setup-antigravity.sh` and `deploy/setup-antigravity.ps1` |
+| 4 | Tool registry (`/tool-registry` skill): added `antigravity-cli`, `antigravity`, and `antigravity-ide` entries with full provenance, health flags, versions, authentication, and non-preferred method metadata |
+| 5 | `shared/claude-shared.md`: added `Antigravity CLI` (`agy`) row adjacent to `Claude Code` in Managed CLI Tools |
+| 6 | `scripts/check-post-push.sh` + `.ps1`: added `antigravity-cli` (`agy --version`) and macOS `PlistBuddy` checks for `antigravity` / `antigravity-ide` to Step 21 version freshness |
+
+### Tests & Documentation
+
+| # | Change |
+|---|--------|
+| 1 | `reference/evaluations/antigravity-multiplatform-2026-12-10.md`: full `/tool-eval` provenance, method comparison, Homebrew/WinGet audit, local macOS verification snapshot, and disclosed yellow flags |
+| 2 | `reference/script-standards-detail.md`: added `antigravity cli`, `antigravity`, and `antigravity ide` to the canonical Tool Name Table |
+| 3 | `tests/antigravity/test-setup-antigravity.sh` + `.ps1` and `.github/workflows/check.yml`: isolated-`HOME` stubbed tests across macOS (bash 5 + `/bin/bash` 3.2), Linux (`local` headless, desktop, `claude-code-web`), and Windows (`pwsh`) |
+
+---
+
 ## v0.78.4 -- Delegating agents bring clarity when a mission stops short; a session stop's "rejected" text explained (2026-12-08)
 
 Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-delegate-gaps of viewsesh session 64a39e81). Commander, 2026-12-08: "On the stopped mission that says the user declined review: i was never prompted for review.  the request never made it to me.  why? we need to update the delegation skill to better explain and instruct delegating agents what to do when missions stop short and work is ambiguous/vague.  the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done."
