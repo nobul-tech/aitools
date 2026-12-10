@@ -19,6 +19,10 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.6 (2026-12-10, review baf2-11-5-review of PR #210): the relaunch
+table's hosted-model cell names claude-haiku-5-5 as the measurement.
+The same claim for claude-opus-5-5 is inferred (F-13), not stated as
+measured.
 v2.5 (2026-12-10, mission 69eb-12-t4, review 69eb-14-r4): a
 delegate reads its parent's transcript from the root-session path;
 project paths are not cited as repo files; the hosted-model inference,
@@ -431,7 +435,7 @@ When a changed setting takes effect (2730-4 "Table"; 5929-4 "3. Table"):
 | A `GROK_*` variable on the client | that process | never reaches a running shared service: a window with a different `GROK_DEFAULT_MODEL` or `AGENT_CLI_EXIT_ON_COMPLETION` ran a daemon of its own (2730-4 b8, B1, W2); a window with an extra `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` joined it and the variable had no effect (5929-4 "3. Table" row 2) | 2730-4 b8, B1, W2; 5929-4 row 2 (tested) |
 | `subagents.max_depth` | the next window or run | service restart (the docs give no timing) | 2730-4 B7, R2, R3 (tested) |
 | `features.daemon_feedback_drafts`, and the keys the docs mark "Read when Grok's background service starts" (`features.history_tree`, `idle_root_unload`, ...) | the next window or run | service restart | 2730-4 B6, R1 (tested); docs |
-| `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models, `claude-opus-5-5` included, get none of these through any channel (F-13; 5929-4 "1. Answer" item 3) |
+| `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models get none of these through any channel. That was measured on claude-haiku-5-5 (5929-4 "1. Answer" item 3). The same claim for `claude-opus-5-5` is inferred from that hosted path (F-13), not named in that item |
 | `features.shared_daemon`, `cli.use_leader`, the keys the docs mark "Read at launch" (`ui.screen_mode`, keybindings, ...) | the next window | the next window | docs; 2730-4 t1, wA2, W3 |
 | `features.shared_daemon_keep_alive`, `features.cursor_relay_login` | the next window | leader start | docs only |
 | `toolset.web_search.*`, `toolset.ask_user_question.*` | the next session | the next session | docs only |
