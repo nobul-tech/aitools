@@ -14,14 +14,14 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
 
-Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), and `"4) leave off"` (no attribution line on Antigravity commits).
+Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), `"4) leave off"` (no attribution line on Antigravity commits), and RFI `1d6c-15 (b)` (fold verified global rule auto-load and UI Queue/Send-now findings into PR #206).
 
 ### New features
 
 | # | Change |
 |---|--------|
-| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
-| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, rules/skills loading, hooks contract, delegation/ops behavior, doc access, and verification method |
+| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, verified 7/9 global rule auto-load matrix with live reload and `trigger: always_on` requirement, local plugin auto-enable, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, UI "Queue" vs "Send now" behavior while subagents run, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
+| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, verified global rule auto-load, rules/skills loading, hooks contract, delegation/ops behavior (including UI "Queue"/"Send now"), doc access, and verification method |
 
 ### Improvements
 
@@ -35,7 +35,7 @@ Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-
 |------|---------|
 | `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
 
-**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probe `1d6c-1-probe-subagent`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probes `1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
 
 ---
 
