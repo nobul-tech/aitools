@@ -90,8 +90,8 @@ json_ctx() {
 import json, sys
 event = sys.argv[1]
 try:
-    obj = json.loads(sys.stdin.read())
-except ValueError:
+    obj = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+except (ValueError, UnicodeDecodeError):
     sys.exit(1)
 if not isinstance(obj, dict):
     sys.exit(1)
@@ -99,17 +99,21 @@ h = obj.get("hookSpecificOutput")
 if not isinstance(h, dict) or h.get("hookEventName") != event:
     sys.exit(1)
 v = h.get("additionalContext", h.get("permissionDecisionReason", ""))
-sys.stdout.write(v if isinstance(v, str) else "")
+sys.stdout.buffer.write((v if isinstance(v, str) else "").encode("utf-8"))
 ' "$event" > "$WORK/ctx.txt"
         return $?
     fi
     if perl -MJSON::PP -e 1 >/dev/null 2>&1; then
-        printf '%s' "$OUT" | perl -MJSON::PP -0777 -e '
-            my $j = eval { JSON::PP->new->utf8(0)->decode(<STDIN>) } or exit 1;
+        printf '%s' "$OUT" | PERLIO=:perlio perl -MJSON::PP -0777 -e '
+            binmode(STDIN);
+            binmode(STDOUT);
+            my $j = eval { JSON::PP->new->utf8(1)->decode(<STDIN>) } or exit 1;
             ref $j eq "HASH" or exit 1;
             my $h = $j->{hookSpecificOutput} or exit 1;
             exit 1 unless ($h->{hookEventName} // "") eq $ARGV[0];
-            print $h->{additionalContext} // $h->{permissionDecisionReason} // "";
+            my $v = $h->{additionalContext} // $h->{permissionDecisionReason} // "";
+            utf8::encode($v);
+            print $v;
         ' "$event" > "$WORK/ctx.txt"
         return $?
     fi

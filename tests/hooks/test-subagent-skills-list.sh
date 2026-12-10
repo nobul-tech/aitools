@@ -394,6 +394,7 @@ mkskill "$U8_PROJ/.claude/skills/u8-skill" "name: u8-skill" "description: Test $
 printf '{"session_id":"u8-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$NOGIT")" > "$P"
 run_hook "$HOOK" "$P" "$NOGIT" HOME="$WORK/emptyhome" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR="$U8_PROJ"
 check "B-4 UTF-8 path + em-dash: exit 0, no stderr" rc0_quiet_err
+check "B-4 UTF-8 path + em-dash: JSON escapes non-ASCII without mojibake" eval 'contains "$OUT" "caf\\u00e9" && contains "$OUT" "Test \\u2014 em-dash" && ! contains "$OUT" "\\u00c3\\u00a9"'
 check "B-4 UTF-8 path + em-dash: preserves UTF-8 path verbatim" ctx_has SubagentStart "$(native_path "$U8_PROJ")/.claude/skills"
 check "B-4 UTF-8 path + em-dash: preserves em-dash verbatim" ctx_has SubagentStart "- u8-skill: Test $_EMDASH em-dash description."
 
