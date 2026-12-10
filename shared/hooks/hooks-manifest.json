@@ -20,7 +20,7 @@
     { "file": "block-claude-code-guide.sh",    "event": "PreToolUse",   "matcher": "Agent" },
     { "file": "block-explore-agent.sh",        "event": "PreToolUse",   "matcher": "Agent" },
     { "file": "delegation-duty-guard.sh",      "event": "PreToolUse",   "matcher": "Agent" },
-    { "file": "workflow-delegation-guard.sh",  "event": "PreToolUse",   "matcher": "Workflow" },
+    { "file": "workflow-delegation-guard.sh",  "event": "PreToolUse",   "matcher": "Workflow|Execute" },
     { "file": "sh-file-fixup.sh",              "event": "PostToolUse",  "matcher": "Write|Edit" },
     { "file": "command-channel-stop.sh",       "event": "Stop",         "matcher": "" },
     { "file": "failure-mode-identity-stop.sh", "event": "Stop",         "matcher": "" },

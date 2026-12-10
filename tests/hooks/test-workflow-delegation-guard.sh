@@ -24,6 +24,15 @@
 # (spec v1.1); resolution and scoring budgets; a CRLF backslash line
 # continuation; the "why" telemetry field. Without python3 the JSON checks
 # are SKIPs (counted), and timing WARNs are counted.
+# Also (mission b2eb-6-execguard, 2026-12-10): Grok Build Execute payloads
+# (tool_name Execute, tool_input.code, camelCase copies of every key, as
+# measured by b2eb-1-gbprobe): host.agent( call sites scored like agent(
+# (string, template, constant, concatenation, labels, unresolved, fallback);
+# cells with no call site, or host.agent( only in comments, strings or
+# member chains, are silent with no event; only the snake tool_input is
+# read; the real probe payload (fixtures/workflow/execute-gbprobe-t3.json);
+# a Workflow script's host.agent( is not counted; Execute telemetry
+# (tool Execute), enforce, perl absent; timing of a 50 KB cell.
 # Usage: bash tests/hooks/test-workflow-delegation-guard.sh
 #        AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-workflow-delegation-guard.sh
 
@@ -294,6 +303,109 @@ run_hook "$WORK/p.json"
 has "$(summary 60 0 0)" && has "  ... and 55 more" && ok "60 gaps: at most 5 listed, then '... and 55 more'" || bad "many: [$ERR]"
 ctx_check "additionalContext <= 4000 characters"
 
+echo "== Grok Build Execute (host.agent) =="
+# Grok Build sends an Execute call as tool_name Execute with tool_input.code,
+# plus camelCase copies of every key, in this key order (b2eb-1-gbprobe
+# report section (a), grok 2.0.15, daemon route).
+GB_COMMON='"cwd":"/Users/x/repos/r","hookEventName":"pre_tool_use","hook_event_name":"PreToolUse","permissionMode":"default","permission_mode":"default","sessionId":"s1","session_id":"s1","timestamp":"2026-12-10T17:55:55+00:00"'
+REMINDER_EX="[workflow-guard] Load /delegate before every Execute cell that calls host.agent(), as before every Workflow call; every host.agent() prompt, like a Workflow agent() prompt, is a delegation prompt and needs all eight elements."
+# ex_payload <code file> [toolInput code file] > payload: tool_input.code is
+# the first file's text; toolInput.code the second's (default: the same).
+ex_payload() {
+    perl -e '
+        sub esc { my $s = shift; $s = "" unless defined $s;
+            $s =~ s/([\\"])/\\$1/g; $s =~ s/\n/\\n/g; $s =~ s/\t/\\t/g; $s =~ s/\r/\\r/g;
+            $s =~ s/([\x00-\x1f])/sprintf("\\u%04x", ord $1)/ge; return $s; }
+        sub slurp { open(my $f, "<", $_[0]) or die "$_[0]: $!"; local $/; my $t = <$f>; close($f); return $t; }
+        my $s = esc(slurp($ARGV[1]));
+        my $c = defined $ARGV[2] ? esc(slurp($ARGV[2])) : $s;
+        print "{$ARGV[0],\"toolInput\":{\"code\":\"$c\"},\"toolInputTruncated\":false,\"toolName\":\"Execute\",\"toolUseId\":\"toolu_01\",\"tool_input\":{\"code\":\"$s\"},\"tool_name\":\"Execute\",\"tool_use_id\":\"toolu_01\"}";
+    ' "$GB_COMMON" "$@"
+}
+# run_ex <code>: write it, wrap it as an Execute payload, run the hook.
+run_ex() {
+    printf '%s\n' "$1" > "$WORK/s.js"
+    ex_payload "$WORK/s.js" > "$WORK/p.json"
+    run_hook "$WORK/p.json"
+}
+exsum() { printf '[workflow-guard] Execute: %s host.agent() prompts, %s with all eight, %s unresolved.' "$1" "$2" "$3"; }
+is_silent() { [ "$RC" -eq 0 ] && [ -z "$ERR" ] && [ -z "$OUT" ]; }
+
+run_ex "const h = host.agent(\"$FULL\");
+await h.wait();"
+if [ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER_EX"$'\n'"$(exsum 1 1 0)" ]; then ok "host.agent(\"<8 elements>\"): Execute reminder + summary only"; else bad "execute 8/8: rc=$RC [$ERR]"; fi
+ctx_check "Execute: stdout is JSON; additionalContext = stderr"
+run_ex "const h = host.agent('$(prompt_without WRITE_BLOCKED)')
+const r = await h.wait()"
+has "$(exsum 1 0 0)" && has "  host.agent@L1 7/8 missing WRITE_BLOCKED" && has "WRITE_BLOCKED: on a denied write" \
+    && ok "partial host.agent prompt: default label host.agent@L1, missing element, guidance" || bad "execute partial: [$ERR]"
+run_ex "const ID = 'You are S3-X.'
+const h = host.agent(\`\${ID} $(prompt_without identity)\`)
+const P = '$E_identity $E_rules $E_skills $E_OL'
+const h2 = host.agent(P + ' $E_conflict $E_WRITE_BLOCKED $E_access $E_mdprefix')"
+has "$(exsum 2 2 0)" && ok "template literal with \${CONST}, and a constant + string: both resolved, 8/8" || bad "execute tpl/const: [$ERR]"
+run_ex "const a = host.agent('$FULL')
+const b = host.agent('$(prompt_without OL)', { label: 'second' })
+await Promise.all([a.wait(), b.wait()])"
+has "$(exsum 2 1 0)" && has "  second 7/8 missing OL" && ok "two host.agent calls: two prompts, label: from the options" || bad "execute two: [$ERR]"
+run_ex "const h = host . agent('$FULL')
+const g = host/* c */.
+  agent('$FULL')
+agent('$FULL', { label: 'bare' })"
+has "$(exsum 3 3 0)" && ok "whitespace and a comment around the dot; a bare agent( in a cell also counts" || bad "execute spacing: [$ERR]"
+run_ex "const task = makeTask()
+const h = host.agent(task)"
+has "$(exsum 1 0 1)" && has "  host.agent@L2 unresolved (identifier task is not a string constant)" && ! has "Guidance:" \
+    && ok "host.agent(<runtime value>): unresolved, no guidance" || bad "execute unresolved: [$ERR]"
+run_ex "return 1 + 1"
+is_silent && ok "Execute with no host.agent (return 1 + 1): silent" || bad "execute no call: rc=$RC [$ERR] [$OUT]"
+run_ex "const r = await host.run('git status')
+return r.text"
+is_silent && ok "Execute with host.run only: silent" || bad "execute host.run: rc=$RC [$ERR]"
+run_ex "// host.agent('in a comment')
+/* host.agent(\"in a block comment\") */
+const s = \"host.agent('in a string')\"
+const t = \`host.agent('in a template')\`
+return s + t"
+is_silent && ok "host.agent( inside comments, strings and templates: silent" || bad "execute comments: rc=$RC [$ERR]"
+run_ex "x.host.agent('$FULL')
+host?.agent('$FULL')
+obj.agent('$FULL')
+function agent(p) { return p }"
+is_silent && ok "x.host.agent(, host?.agent(, obj.agent( and function agent(: no call site, silent" || bad "execute members: rc=$RC [$ERR]"
+run_ex "const s = 'unterminated"
+is_silent && ok "unlexable cell without the text agent(: silent (not parsed)" || bad "execute unlexable: rc=$RC [$ERR]"
+run_ex "const h = host.agent(\`You are S3-X. $E_rules"
+[ "$RC" -eq 0 ] && has "$REMINDER_EX" \
+    && has "[workflow-guard] per-host.agent() extraction failed (unterminated template); the Execute code was checked as one text: 2/8, missing skills,OL,conflict,WRITE_BLOCKED,access,md-prefix." \
+    && ok "unterminated template in a delegating cell: whole-text fallback" || bad "execute fallback: [$ERR]"
+ctx_check "Execute fallback: stdout JSON = stderr"
+printf '{"tool_name":"Execute","tool_input":{}}' > "$WORK/p.json"
+run_hook "$WORK/p.json"
+is_silent && ok "Execute with no code key: silent" || bad "execute no code: rc=$RC [$ERR]"
+printf '{"tool_name":"Execute","tool_input":{"args":{"code":"host.agent(\\u0027%s\\u0027)"}}}' "$FULL" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+is_silent && ok "nested args.code decoy only: silent (only the top-level key counts)" || bad "execute nested code: rc=$RC [$ERR]"
+printf 'return 1\n' > "$WORK/s.js"
+printf "const h = host.agent('%s')\n" "$FULL" > "$WORK/s2.js"
+ex_payload "$WORK/s.js" "$WORK/s2.js" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+is_silent && ok "camelCase toolInput is not read: a host.agent only there is silent" || bad "execute camel decoy: rc=$RC [$ERR]"
+ex_payload "$WORK/s2.js" "$WORK/s.js" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+has "$(exsum 1 1 0)" && ok "snake tool_input.code is read whatever toolInput holds" || bad "execute snake: [$ERR]"
+run_hook "$FX/execute-gbprobe-t3.json"
+[ "$RC" -eq 0 ] && has "$REMINDER_EX" && has "$(exsum 1 0 0)" \
+    && has "  host.agent@L1 1/8 missing rules,skills,OL,conflict,WRITE_BLOCKED,access,md-prefix" \
+    && ok "real Grok Build Execute payload (b2eb-1-gbprobe T3): 1 prompt, 1/8" || bad "execute-gbprobe-t3: rc=$RC [$ERR]"
+ctx_check "real Execute payload: stdout JSON = stderr"
+run_js "host.agent('$FULL')
+agent('$FULL', { label: 'real' })"
+has "$(summary 1 1 0)" && ok "Workflow script: host.agent( is a member call, not counted (unchanged)" || bad "workflow host.agent: [$ERR]"
+run_js "const h = host.agent('$FULL')"
+[ "$ERR" = "$REMINDER"$'\n'"[workflow-guard] Workflow: no agent() call in the script; duty elements not checked." ] \
+    && ok "Workflow script with only host.agent(: no agent() call, Workflow reminder (unchanged)" || bad "workflow only host.agent: [$ERR]"
+
 echo "== Telemetry =="
 mkdir -p "$WORK/repo/.scratch/session-t"
 git -C "$WORK/repo" init -q
@@ -440,6 +552,64 @@ s001="$(fixture_scores "$FX/workflow-001.json")"
 s011="$(fixture_scores "$FX/workflow-011.json")"
 [ "$s011" = "Probe-L1 workflow=1 " ] && ok "workflow-011: Probe-L1 1/8" || bad "011 scores: [$s011]"
 
+echo "== Grok Build Execute: telemetry, enforce, perl absent =="
+# ex_in_repo <code>: run an Execute payload from the temp repo (telemetry on).
+ex_in_repo() {
+    printf '%s\n' "$1" > "$WORK/t.js"
+    ex_payload "$WORK/t.js" > "$WORK/p.json"
+    (cd "$WORK/repo" && "$BASH_BIN" "$HOOK" < "$WORK/p.json" >/dev/null 2>&1)
+}
+: > "$EV"
+ex_in_repo "const a = host.agent('$FULL')
+const b = host.agent('$(prompt_without conflict)', { label: 'gap' })
+host.agent(mk(1))"
+n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
+[ "$n" = "3" ] && ok "Execute: one event per host.agent() call site (3)" || bad "execute event count=$n"
+grep -q '"d":{"score":8,"total":8,"missing":"","mode":"observe","tool":"Execute","checked":1,"scope":"agent","agent":"host.agent@L1"}' "$EV" \
+    && ok "Execute 8/8 event: tool Execute, default label host.agent@L1" || bad "execute full event: $(sed -n '1p' "$EV")"
+grep -q '"d":{"score":7,"total":8,"missing":"conflict","mode":"observe","tool":"Execute","checked":1,"scope":"agent","agent":"gap"}' "$EV" \
+    && ok "Execute gap event: score 7, label from the options" || bad "execute gap event: $(sed -n '2p' "$EV")"
+grep -q '"d":{"score":0,"total":8,"missing":"","mode":"observe","tool":"Execute","checked":0,"scope":"agent","agent":"host.agent@L3","why":"call"}' "$EV" \
+    && ok "Execute unresolved event: checked 0, why call" || bad "execute un event: $(sed -n '3p' "$EV")"
+ex_in_repo "return 1 + 1"
+ex_in_repo "// host.agent('x')
+return 2"
+printf '{"tool_name":"Execute","tool_input":{}}' > "$WORK/p.json"
+(cd "$WORK/repo" && "$BASH_BIN" "$HOOK" < "$WORK/p.json" >/dev/null 2>&1)
+n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
+[ "$n" = "3" ] && ok "silent Execute cells (no call site, comment only, no code): no event" || bad "execute silent events: count=$n"
+ex_in_repo "host.agent(\`You are S3-X."
+sed -n '4p' "$EV" | grep '"tool":"Execute","checked":1,"scope":"script","why":"unterminated template"}' >/dev/null \
+    && ok "Execute fallback event: tool Execute, scope script, why" || bad "execute fallback event: $(sed -n '4p' "$EV")"
+if $HAVE_PY; then
+    python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$EV" && ok "Execute events are valid JSON" || bad "execute events not valid JSON"
+else
+    skip "Execute events are valid JSON (python3 not found)"
+fi
+run_ex "host.agent('$(prompt_without OL)')"
+run_hook "$WORK/p.json" "$WORK/enforce.sh"
+[ "$RC" -eq 2 ] && [ -z "$OUT" ] && has "  host.agent@L1 7/8 missing OL" && ok "enforce + Execute gap: exit 2, stderr only" || bad "execute enforce gap rc=$RC out=[$OUT]"
+run_ex "return 1 + 1"
+run_hook "$WORK/p.json" "$WORK/enforce.sh"
+is_silent && ok "enforce + Execute with no call site: silent, exit 0" || bad "execute enforce silent rc=$RC [$ERR]"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        skip "Execute, perl absent (Windows Git Bash: perl shares /usr/bin with the tools the hook needs)" ;;
+    *)
+        mkdir -p "$WORK/bin"
+        for t in cat date; do ln -sf "$(command -v "$t")" "$WORK/bin/$t"; done
+        run_ex "const h = host.agent('$FULL')"
+        RC=0
+        PATH="$WORK/bin" "$BASH_ABS" "$HOOK" < "$WORK/p.json" > "$WORK/out.txt" 2> "$WORK/err.txt" || RC=$?
+        ERR="$(cat "$WORK/err.txt")"
+        [ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER_EX"$'\n'"[workflow-guard] perl not found: duty elements not checked." ] \
+            && ok "no perl, Execute with host.agent(: Execute reminder + not checked" || bad "execute no perl: rc=$RC [$ERR]"
+        run_ex "return 1 + 1"
+        RC=0
+        PATH="$WORK/bin" "$BASH_ABS" "$HOOK" < "$WORK/p.json" > "$WORK/out.txt" 2> "$WORK/err.txt" || RC=$?
+        [ "$RC" -eq 0 ] && [ ! -s "$WORK/err.txt" ] && [ ! -s "$WORK/out.txt" ] && ok "no perl, Execute without agent(: silent" || bad "execute no perl silent: rc=$RC" ;;
+esac
+
 echo "== Timing (500 KB, best of 5) =="
 # best_ms <payload>: best of 5 runs in ms; prints "rc=<n>" instead when any
 # run exits with a status other than 0 (a crash must not pass as fast).
@@ -490,6 +660,12 @@ timing "500 KB script, one 486 KB prompt" "$WORK/one.json" "$(summary 1 1 0)"
 perl -e 'print "agent(`", "name prefix x.md " x 28000, "`)\n"' > "$WORK/adv.js"
 wf_payload "$WORK/adv.js" > "$WORK/adv.json"
 timing "adversarial 476 KB 'name prefix x.md' prompt" "$WORK/adv.json" "$(summary 1 0 0)" 250
+# Grok Build Execute: a 50 KB cell with 10 host.agent() calls of ~5 KB each
+# (the payload is ~100 KB: Grok Build sends the code in toolInput and in
+# tool_input).
+perl -e 'my $p = shift; for my $i (1 .. 10) { print "const h$i = host.agent(\"$p ", "lorem ipsum dolor sit amet " x 180, "\", { label: \"t$i\" })\n"; } print "return await Promise.all([h1.wait()])\n";' "$FULL" > "$WORK/ex50.js"
+ex_payload "$WORK/ex50.js" > "$WORK/ex50.json"
+timing "50 KB Execute cell, 10 host.agent() prompts" "$WORK/ex50.json" "$(exsum 10 10 0)"
 
 echo
 printf 'workflow-delegation-guard: %d passed, %d failed, %d skipped, %d warnings (bash: %s)\n' "$PASS" "$FAIL" "$SKIP" "$WARN" "$("$BASH_BIN" -c 'echo $BASH_VERSION')"
