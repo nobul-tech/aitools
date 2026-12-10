@@ -1,0 +1,12 @@
+# my settings
+top = 1
+
+[models]
+default_reasoning_effort = "high"   # keep
+
+# trailing comment of models
+
+[ui]
+yolo = false
+
+[session]

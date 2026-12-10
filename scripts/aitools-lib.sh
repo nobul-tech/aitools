@@ -4969,6 +4969,479 @@ normalize_json() {
 }
 
 # ---------------------------------------------------------------------------
+# Grok Build config.toml merge (plans/grok-build-profile-deploy/implementation-plan.md
+# "Global Constraints"; .claude/rules/config-file-safety.md). Twin:
+# Get-GrokConfigMerge / Invoke-GrokConfigMerge in aitools-lib.ps1; both give the
+# same bytes for every fixture in tests/grok-config/fixtures/.
+#
+# Managed fields: every leaf of profile.json grok.config (a mirror of
+#   config.toml: {"models": {"default": "x"}} is [models] default = "x").
+# Preserved: every other byte of config.toml -- other keys, tables, comments,
+#   blank lines, key spelling, spacing and trailing comments of managed keys.
+# Overwrites: no (read-then-merge). A file the scanner cannot read is never
+#   rewritten, --force included.
+#
+# grok_config_render PROFILE TARGET OUT
+#   Pure: reads PROFILE and TARGET (absent = created), prints the protocol on
+#   stdout and writes the merged text to OUT only when the status is created or
+#   updated. Protocol, one item per line: every "WARN: <text>", then every
+#   "CHANGED: <path>: <old raw> -> <new>" and "ADDED: <path> = <new>" in leaf
+#   order, then at most one "REASON: <text>", then "STATUS: <status>" (created,
+#   updated, unchanged, n/a, error-corrupt, error-conflict, error-profile).
+#   Leaf order (R4): byte-ordinal sort of the dotted path; a new table is placed
+#   in the order of its first leaf. A multi-line old value is shown on one line
+#   (each line break and the indentation after it become one space). Exits 0;
+#   non-zero only when perl itself fails (OUT unwritable, JSON::PP missing).
+# grok_config_merge PROFILE TARGET DRY_RUN
+#   Renders; on created/updated and DRY_RUN != true: backs up TARGET
+#   (backup_file), writes a temp file beside it, renames it over TARGET, then
+#   re-renders the written file: anything but unchanged restores the old bytes
+#   (or deletes a created file). Sets GROK_CONFIG_STATUS (the render status, or
+#   error-render, error-write, error-validate), GROK_CONFIG_RESULT (the full
+#   protocol text) and GROK_CONFIG_REASON. Returns 0: callers read the status.
+#   Test hook: AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a line that is not
+#   TOML to the written file, so the validation and restore paths can be tested.
+# ---------------------------------------------------------------------------
+_AITLIB_GROK_CONFIG_PL='
+use strict; use warnings;
+use JSON::PP (); use B (); use Encode ();
+binmode STDOUT, ":encoding(UTF-8)";
+my ($profile_path, $target_path, $out_path) = @ARGV;
+my (@warn, @changes);
+sub finish {
+    my ($status, $reason) = @_;
+    print "WARN: $_->[1]\n" for sort { $a->[0] cmp $b->[0] } @warn;
+    unless (defined $reason) { print "$_->[1]\n" for sort { $a->[0] cmp $b->[0] } @changes }
+    print "REASON: $reason\n" if defined $reason;
+    print "STATUS: $status\n";
+    exit 0;
+}
+my %ESC = (b => "\x08", t => "\t", n => "\n", f => "\f", r => "\r", e => "\x1B", q{"} => q{"}, "\\" => "\\");
+sub unesc {
+    my $s = shift; my $ok = 1;
+    $s =~ s{\\(?:([btnfre"\\])|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|(.?))}{
+        defined $1 ? $ESC{$1} : defined $2 ? chr(hex $2) : defined $3 ? chr(hex $3)
+            : defined $4 ? chr(hex $4) : do { $ok = 0; "" } }gse;
+    return $ok ? $s : undef;
+}
+sub tstr {
+    my $s = shift;
+    $s =~ s/\\/\\\\/g; $s =~ s/"/\\"/g;
+    $s =~ s/\x08/\\b/g; $s =~ s/\t/\\t/g; $s =~ s/\n/\\n/g; $s =~ s/\f/\\f/g; $s =~ s/\r/\\r/g;
+    $s =~ s/([\x00-\x1F\x7F])/sprintf("\\u%04X", ord $1)/ge;
+    return qq{"$s"};
+}
+sub seg_r { my $s = shift; $s =~ /\A[A-Za-z0-9_-]+\z/ ? $s : tstr($s) }
+sub path_r { join ".", map { seg_r($_) } @_ }
+sub pkey { join "\0", @_ }
+sub is_prefix { my ($p, $q) = @_; return 0 unless @$p < @$q; for my $n (0 .. $#$p) { return 0 if $p->[$n] ne $q->[$n] } 1 }
+sub same { my ($p, $q) = @_; @$p == @$q && pkey(@$p) eq pkey(@$q) }
+
+# --- profile.json -> leaves -------------------------------------------------
+my $praw;
+if (open my $fh, "<:raw", $profile_path) { local $/; $praw = <$fh>; close $fh }
+finish("error-profile", "profile.json cannot be read") unless defined $praw;
+$praw =~ s/\A\xEF\xBB\xBF//;
+my $prof;
+finish("error-profile", "profile.json is not valid JSON")
+    unless eval { $prof = JSON::PP->new->utf8->allow_nonref->decode($praw); 1 };
+finish("error-profile", "profile.json is not a JSON object") unless ref $prof eq "HASH";
+finish("n/a") unless exists $prof->{grok};
+finish("error-profile", "grok is not an object") unless ref $prof->{grok} eq "HASH";
+finish("n/a") unless exists $prof->{grok}{config};
+my $cfg = $prof->{grok}{config};
+finish("error-profile", "grok.config is not an object") unless ref $cfg eq "HASH";
+sub jtype {
+    my $v = shift;
+    return "null" unless defined $v;
+    return "bool" if JSON::PP::is_bool($v);
+    return "object" if ref $v eq "HASH";
+    return "array" if ref $v eq "ARRAY";
+    my $f = B::svref_2object(\$v)->FLAGS;
+    return "string" if $f & B::SVf_POK;
+    return "integer" if $f & B::SVf_IOK;
+    return "float";
+}
+sub scalar_r {
+    my ($v, $t) = @_;
+    return (tstr($v)) if $t eq "string";
+    return ($v ? "true" : "false") if $t eq "bool";
+    return ("$v") if $t eq "integer";
+    return (undef, $t);
+}
+sub value_r {
+    my $v = shift; my $t = jtype($v);
+    return scalar_r($v, $t) unless $t eq "array";
+    my @el;
+    for my $e (@$v) {
+        my $et = jtype($e);
+        return (undef, "nested array") if $et eq "array";
+        my ($txt, $bad) = scalar_r($e, $et);
+        return (undef, "$bad in array") unless defined $txt;
+        push @el, $txt;
+    }
+    return ("[" . join(", ", @el) . "]");
+}
+my @leaves;
+sub flatten {
+    my ($h, @pre) = @_;
+    for my $k (sort keys %$h) {
+        my @p = (@pre, $k); my $v = $h->{$k};
+        if (ref $v eq "HASH") { flatten($v, @p); next }
+        my ($txt, $bad) = value_r($v);
+        my $path = path_r(@p);
+        if (defined $bad) { push @warn, [$path, "grok.config.$path: unsupported value ($bad), not deployed"]; next }
+        push @leaves, { segs => \@p, path => $path, val => $txt };
+    }
+}
+flatten($cfg);
+@leaves = sort { $a->{path} cmp $b->{path} } @leaves;
+finish("n/a") unless @leaves;
+
+# --- config.toml -> lines and entries ------------------------------------------
+my $exists = -e $target_path;
+my ($text, $bom) = ("", "");
+if ($exists) {
+    finish("error-corrupt", "config.toml cannot be read") if -d $target_path;
+    my $traw;
+    if (open my $fh, "<:raw", $target_path) { local $/; $traw = <$fh>; close $fh }
+    finish("error-corrupt", "config.toml cannot be read") unless defined $traw;
+    my $copy = $traw;
+    finish("error-corrupt", "config.toml is not valid UTF-8")
+        unless eval { $text = Encode::decode("UTF-8", $copy, Encode::FB_CROAK); 1 };
+    if ($text =~ s/\A\x{FEFF}//) { $bom = "\x{FEFF}" }
+}
+my $eol = $text =~ /\r\n/ ? "\r\n" : "\n";
+my (@content, @term);
+for my $l (split /(?<=\n)/, $text) {
+    my $t = $l =~ s/(\r?\n)\z// ? $1 : "";
+    push @content, $l; push @term, $t;
+}
+sub corrupt { finish("error-corrupt", "line $_[0]: $_[1]") }
+
+sub parse_key {
+    my @segs;
+    while (1) {
+        $_[0] =~ /\G[ \t]*/gc;
+        if ($_[0] =~ /\G([A-Za-z0-9_-]+)/gc) { push @segs, $1 }
+        elsif ($_[0] =~ /\G"((?:[^"\\]|\\.)*)"/gc) { my $d = unesc($1); return unless defined $d; push @segs, $d }
+        elsif ($_[0] =~ /\G\x27([^\x27]*)\x27/gc) { push @segs, $1 }
+        else { return }
+        my $save = pos($_[0]);
+        $_[0] =~ /\G[ \t]*/gc;
+        next if $_[0] =~ /\G\./gc;
+        pos($_[0]) = $save;
+        return \@segs;
+    }
+}
+sub scan_ml {
+    my ($i, $p, $d, $esc) = @_;
+    my $j = $i; my $q = substr($d, 0, 1);
+    while (1) {
+        my $s = $content[$j];
+        while ($p < length $s) {
+            my $ch = substr($s, $p, 1);
+            if ($esc && $ch eq "\\") { $p += 2; next }
+            if (substr($s, $p, 3) eq $d) {
+                my $n = 3; $n++ while $n < 5 && substr($s, $p + $n, 1) eq $q;
+                return ($j, $p + $n);
+            }
+            $p++;
+        }
+        $j++; $p = 0;
+        return (undef, "line " . ($i + 1) . ": unterminated multi-line value") if $j > $#content;
+    }
+}
+sub scan_bracket {
+    my ($i, $p) = @_;
+    my $j = $i; my $depth = 0;
+    while (1) {
+        my $s = $content[$j];
+        while ($p < length $s) {
+            my $ch = substr($s, $p, 1);
+            if ($ch eq "[" || $ch eq "{") { $depth++; $p++; next }
+            if ($ch eq "]" || $ch eq "}") { $depth--; $p++; return ($j, $p) if $depth == 0; next }
+            last if $ch eq "#";
+            if ($ch eq q{"} || $ch eq "\x27") {
+                my $tri = $ch x 3;
+                if (substr($s, $p, 3) eq $tri) {
+                    my ($jj, $pp) = scan_ml($j, $p + 3, $tri, $ch eq q{"});
+                    return (undef, $pp) unless defined $jj;
+                    ($j, $p) = ($jj, $pp); $s = $content[$j]; next;
+                }
+                my $rest = substr($s, $p);
+                if ($ch eq q{"} ? $rest =~ /\A"(?:[^"\\]|\\.)*"/ : $rest =~ /\A\x27[^\x27]*\x27/) { $p += $+[0]; next }
+                return (undef, "line " . ($j + 1) . ": unterminated string");
+            }
+            $p++;
+        }
+        $j++; $p = 0;
+        return (undef, "line " . ($i + 1) . ": unterminated multi-line value") if $j > $#content;
+    }
+}
+sub scan_value {
+    my ($i, $c) = @_;
+    my $rest = substr($content[$i], $c);
+    return scan_ml($i, $c + 3, q{"""}, 1) if $rest =~ /\A"""/;
+    return scan_ml($i, $c + 3, "\x27\x27\x27", 0) if $rest =~ /\A\x27\x27\x27/;
+    return ($i, $c + $+[0]) if $rest =~ /\A"(?:[^"\\]|\\.)*"/ || $rest =~ /\A\x27[^\x27]*\x27/;
+    return (undef, "line " . ($i + 1) . ": unterminated string") if $rest =~ /\A["\x27]/;
+    return scan_bracket($i, $c) if $rest =~ /\A[\[\{]/;
+    if ($rest =~ /\A([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[^ \t#]*|[^ \t#]+)/) {
+        my $tok = $1;
+        return ($i, $c + length $tok)
+            if $tok =~ /\A(?:true|false|[+-]?(?:inf|nan)|[+-]?[0-9][0-9A-Za-z_:.+-]*|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9:.+A-Za-z-]*)\z/;
+    }
+    return (undef, "line " . ($i + 1) . ": invalid value");
+}
+
+my $root = { segs => [], line => undef, array => 0, last => undef };
+my @tables = ($root);
+my (@entries, %seen, $first_header);
+my $cur = $root; my $aid = 0;
+for (my $i = 0; $i <= $#content; $i++) {
+    my $s = $content[$i];
+    next if $s =~ /\A[ \t]*(?:#.*)?\z/;
+    if ($s =~ /\A[ \t]*\[/) {
+        my $arr = $s =~ /\A[ \t]*\[\[/ ? 1 : 0;
+        $s =~ /\A([ \t]*)/;
+        pos($s) = length($1) + 1 + $arr;
+        my $k = parse_key($s);
+        corrupt($i + 1, "invalid table header") unless $k;
+        $s =~ /\G[ \t]*/gc;
+        corrupt($i + 1, "invalid table header") unless $s =~ /\G\]/gc && (!$arr || $s =~ /\G\]/gc) && $s =~ /\G[ \t]*(?:#.*)?\z/gc;
+        my $t = { segs => $k, line => $i, array => $arr, last => undef, id => $arr ? "A" . ++$aid : "" };
+        unless ($arr) {
+            my $sk = "T\0" . pkey(@$k);
+            corrupt($i + 1, "table [" . path_r(@$k) . "] is already defined at line " . ($seen{$sk} + 1)) if exists $seen{$sk};
+            $seen{$sk} = $i;
+        }
+        push @tables, $t; push @entries, { kind => "table", t => $t, line => $i };
+        $first_header = $i unless defined $first_header;
+        $cur = $t;
+        next;
+    }
+    pos($s) = 0;
+    my $k = parse_key($s);
+    corrupt($i + 1, "not a TOML line") unless $k && $s =~ /\G[ \t]*=[ \t]*/gc;
+    my $c = pos($s);
+    my ($j, $e) = scan_value($i, $c);
+    finish("error-corrupt", $e) unless defined $j;
+    corrupt($j + 1, "text after value") unless substr($content[$j], $e) =~ /\A[ \t]*(?:#.*)?\z/;
+    my @full = (@{ $cur->{segs} }, @$k);
+    my $sk = ($cur->{array} ? "K$cur->{id}\0" . pkey(@$k) : "K\0" . pkey(@full));
+    corrupt($i + 1, path_r(@full) . " is already defined at line " . ($seen{$sk} + 1)) if exists $seen{$sk};
+    $seen{$sk} = $i;
+    push @entries, { kind => "kv", full => \@full, keysegs => $k, t => $cur, line => $i, j => $j, c => $c, e => $e };
+    $cur->{last} = $j;
+    $i = $j;
+}
+
+# --- merge ---------------------------------------------------------------------
+sub canon {
+    my $r = shift;
+    if ($r =~ /\A"((?:[^"\\]|\\.)*)"\z/) { my $d = unesc($1); return defined $d ? tstr($d) : undef }
+    return tstr($1) if $r =~ /\A\x27([^\x27]*)\x27\z/;
+    return $r if $r eq "true" || $r eq "false";
+    if ($r =~ /\A([+-]?)([0-9](?:_?[0-9])*)\z/) {
+        my ($sg, $d) = ($1, $2); $d =~ s/_//g; $d =~ s/\A0+(?=[0-9])//;
+        return ($sg eq "-" && $d ne "0" ? "-" : "") . $d;
+    }
+    if ($r =~ /\A\[(.*)\]\z/) {
+        my $in = $1; my @el;
+        pos($in) = 0; $in =~ /\G[ \t]*/gc;
+        while (pos($in) < length $in) {
+            my $tok;
+            if ($in =~ /\G("(?:[^"\\]|\\.)*")/gc || $in =~ /\G(\x27[^\x27]*\x27)/gc || $in =~ /\G([^,\s\[\]{}"\x27]+)/gc) { $tok = $1 }
+            else { return undef }
+            my $cv = canon($tok);
+            return undef unless defined $cv && $cv !~ /\A\[/;
+            push @el, $cv;
+            $in =~ /\G[ \t]*/gc;
+            last unless $in =~ /\G,/gc;
+            $in =~ /\G[ \t]*/gc;
+        }
+        return undef unless pos($in) == length $in;
+        return "[" . join(", ", @el) . "]";
+    }
+    return undef;
+}
+sub raw_of {
+    my $x = shift;
+    return substr($content[$x->{line}], $x->{c}, $x->{e} - $x->{c}) if $x->{line} == $x->{j};
+    my $r = substr($content[$x->{line}], $x->{c}) . $term[$x->{line}];
+    $r .= $content[$_] . $term[$_] for $x->{line} + 1 .. $x->{j} - 1;
+    return $r . substr($content[$x->{j}], 0, $x->{e});
+}
+my (%repl, %after, @newt, %newt);
+sub insert_after { my ($t, $line) = @_; push @{ $after{ defined $t->{last} ? $t->{last} : $t->{line} } }, $line }
+for my $lf (@leaves) {
+    my $P = $lf->{segs}; my $match;
+    for my $x (@entries) {
+        my $ln = $x->{line} + 1;
+        if ($x->{kind} eq "kv") {
+            my $F = $x->{full};
+            if (same($F, $P)) { $match ||= $x; next }
+            finish("error-conflict", "$lf->{path}: " . path_r(@$F) . " is already set at line $ln")
+                if is_prefix($F, $P) || is_prefix($P, $F);
+        } else {
+            my $T = $x->{t}{segs};
+            if ($x->{t}{array}) {
+                finish("error-conflict", "$lf->{path}: [[" . path_r(@$T) . "]] is an array of tables at line $ln")
+                    if is_prefix($T, $P) || same($T, $P) || is_prefix($P, $T);
+            } elsif (same($T, $P) || is_prefix($P, $T)) {
+                finish("error-conflict", "$lf->{path}: [" . path_r(@$T) . "] is a table at line $ln");
+            }
+        }
+    }
+    if ($match) {
+        my $raw = raw_of($match);
+        next if $raw eq $lf->{val};
+        my $cv = canon($raw);
+        next if defined $cv && $cv eq $lf->{val};
+        (my $shown = $raw) =~ s/\r?\n[ \t]*/ /g;
+        $repl{ $match->{line} } = { j => $match->{j}, c => $match->{c}, e => $match->{e}, val => $lf->{val} };
+        push @changes, [$lf->{path}, "CHANGED: $lf->{path}: $shown -> $lf->{val}"];
+        next;
+    }
+    push @changes, [$lf->{path}, "ADDED: $lf->{path} = $lf->{val}"];
+    my @tp = @$P[0 .. $#$P - 1];
+    my ($host) = grep { !$_->{array} && same($_->{segs}, \@tp) } @tables;
+    if ($host && !@tp) {
+        my $at = defined $root->{last} ? $root->{last} : defined $first_header ? $first_header - 1 : $#content;
+        push @{ $after{$at} }, "$lf->{path} = $lf->{val}";
+        next;
+    }
+    if ($host) { insert_after($host, seg_r($P->[-1]) . " = $lf->{val}"); next }
+    my ($dot) = grep { $_->{kind} eq "kv" && !$_->{t}{array} && is_prefix(\@tp, $_->{full})
+                       && is_prefix($_->{t}{segs}, \@tp) } @entries;
+    if ($dot) {
+        my $h = $dot->{t}; my @rel = @$P[scalar @{ $h->{segs} } .. $#$P];
+        if ($h == $root) { push @{ $after{ $root->{last} } }, path_r(@rel) . " = $lf->{val}" }
+        else { insert_after($h, path_r(@rel) . " = $lf->{val}") }
+        next;
+    }
+    my $tk = pkey(@tp);
+    unless ($newt{$tk}) { $newt{$tk} = { segs => \@tp, lines => [] }; push @newt, $newt{$tk} }
+    push @{ $newt{$tk}{lines} }, seg_r($P->[-1]) . " = $lf->{val}";
+}
+finish("unchanged") if $exists && !@changes;
+
+my $body = join "", map { "$_$eol" } @{ $after{-1} || [] };
+for (my $n = 0; $n <= $#content;) {
+    my ($line, $t, $last);
+    if (my $r = $repl{$n}) {
+        $line = substr($content[$n], 0, $r->{c}) . $r->{val} . substr($content[ $r->{j} ], $r->{e});
+        ($t, $last) = ($term[ $r->{j} ], $r->{j});
+    } else { ($line, $t, $last) = ($content[$n], $term[$n], $n) }
+    my $ins = $after{$last};
+    $t = $eol if $ins && $t eq "";
+    $body .= $line . $t;
+    $body .= join "", map { "$_$eol" } @$ins if $ins;
+    $n = $last + 1;
+}
+if (@newt) {
+    if ($body ne "") {
+        $body .= $eol unless $body =~ /\n\z/;
+        $body .= $eol unless $body =~ /(?:\A|\n)[ \t]*\r?\n\z/;
+    }
+    my $first = 1;
+    for my $t (@newt) {
+        $body .= $eol unless $first; $first = 0;
+        $body .= "[" . path_r(@{ $t->{segs} }) . "]$eol";
+        $body .= "$_$eol" for @{ $t->{lines} };
+    }
+}
+open my $oh, ">:raw", $out_path or die "cannot write $out_path: $!\n";
+print $oh Encode::encode("UTF-8", $bom . $body) or die "cannot write $out_path: $!\n";
+close $oh or die "cannot write $out_path: $!\n";
+finish($exists ? "updated" : "created");
+'
+
+grok_config_render() {
+    perl -e "$_AITLIB_GROK_CONFIG_PL" "$1" "$2" "$3"
+}
+
+# _grok_config_field TEXT FIELD: the value of the protocol line "FIELD: <value>"
+_grok_config_field() {
+    printf '%s\n' "$1" | perl -ne 'print $1 if /^\Q'"$2"'\E: (.*)$/'
+}
+
+grok_config_merge() {
+    local profile="$1" target="$2" dry_run="${3:-false}"
+    local tmpd result vresult vstatus rc=0 had_target=false tmp_new line
+    GROK_CONFIG_STATUS="" GROK_CONFIG_RESULT="" GROK_CONFIG_REASON=""
+    if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/aitools-grok-config.XXXXXX"); then
+        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create a temp directory"
+        return 0
+    fi
+    # 2>file: the renderer's stderr is its failure reason, read below when it fails
+    if result=$(grok_config_render "$profile" "$target" "$tmpd/merged.toml" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
+    GROK_CONFIG_RESULT="$result"
+    GROK_CONFIG_STATUS=$(_grok_config_field "$result" STATUS)
+    GROK_CONFIG_REASON=$(_grok_config_field "$result" REASON)
+    if [ "$rc" -ne 0 ] || [ -z "$GROK_CONFIG_STATUS" ]; then
+        GROK_CONFIG_STATUS="error-render"
+        GROK_CONFIG_REASON=$(error_reason "$(cat "$tmpd/err")" "$rc")
+        rm -rf "$tmpd"
+        return 0
+    fi
+    while IFS= read -r line; do
+        if [ -n "$line" ]; then log_detail "grok config: $line"; fi
+    done <<< "$result"
+    case "$GROK_CONFIG_STATUS" in
+        created|updated) ;;
+        *) rm -rf "$tmpd"; return 0 ;;
+    esac
+    if [ "$dry_run" = "true" ]; then rm -rf "$tmpd"; return 0; fi
+
+    tmp_new="${target}.aitools-tmp.$$"
+    if [ -e "$target" ]; then
+        had_target=true
+        # The restore copy is ours; backup_file keeps the retained .bak history
+        if ! cp -p "$target" "$tmpd/orig" || ! cp -p "$target" "$tmp_new"; then
+            GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot copy $(display_path "$target")"
+            rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+        fi
+        backup_file "$target"
+    elif ! mkdir -p "$(dirname "$target")"; then
+        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create $(display_path "$(dirname "$target")")"
+        rm -rf "$tmpd"; return 0
+    fi
+    if ! cp "$tmpd/merged.toml" "$tmp_new"; then
+        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot write $(display_path "$tmp_new")"
+        rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+    fi
+    if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "1" ]; then
+        printf 'broken by AITOOLS_TEST_GROK_RENDER_BROKEN\n' >> "$tmp_new"
+    fi
+    if ! mv -f "$tmp_new" "$target"; then
+        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot replace $(display_path "$target")"
+        rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+    fi
+
+    # Validation: the written file must re-render unchanged
+    if vresult=$(grok_config_render "$profile" "$target" "$tmpd/check.toml" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
+    vstatus=$(_grok_config_field "$vresult" STATUS)
+    if [ "$rc" -ne 0 ] || [ "$vstatus" != "unchanged" ]; then
+        GROK_CONFIG_STATUS="error-validate"
+        GROK_CONFIG_REASON="the written file re-renders as ${vstatus:-a renderer failure}"
+        if [ -n "$(_grok_config_field "$vresult" REASON)" ]; then
+            GROK_CONFIG_REASON="$GROK_CONFIG_REASON ($(_grok_config_field "$vresult" REASON))"
+        fi
+        if [ "$had_target" = true ]; then
+            if ! cp "$tmpd/orig" "$target"; then
+                GROK_CONFIG_REASON="$GROK_CONFIG_REASON; restore failed, see the .bak copy"
+            fi
+        elif ! rm -f "$target"; then
+            GROK_CONFIG_REASON="$GROK_CONFIG_REASON; cannot remove the created file"
+        fi
+    fi
+    rm -rf "$tmpd"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # Go install provenance detection (macOS)
 # Returns: "homebrew", "pkg-installer", "goenv", "manual", "none", or "unknown"
 # ---------------------------------------------------------------------------

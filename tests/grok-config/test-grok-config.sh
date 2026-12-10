@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# test-grok-config.sh -- tests for the Grok Build config.toml merge in
+# scripts/aitools-lib.sh: grok_config_render (profile.json grok.config leaves +
+# the current config.toml -> line protocol + merged text) and grok_config_merge
+# (backup, atomic write, validation by re-render, restore on failure).
+#
+# Golden cases: every directory under tests/grok-config/fixtures/ holds
+# profile.json, an optional config.toml (absent = no target file),
+# expected.out (the protocol, byte for byte) and an optional expected.toml (the
+# merged text, byte for byte; absent = the renderer writes no file). The .ps1
+# harness (tests/grok-config/test-grok-config.ps1) runs the same fixtures with
+# Get-GrokConfigMerge, so both languages give the same bytes.
+# Wrapper cases run grok_config_merge with HOME and GROK_HOME under the test's
+# temp dir: apply twice, missing target, dry run, a corrupt target, and a
+# validation failure (AITOOLS_TEST_GROK_RENDER_BROKEN=1, honoured only in tests).
+#
+# Safe to re-run: every case works in a temp dir (removed on exit); the real
+# HOME and ~/.grok are never read or written.
+#
+# Platform targeting (plans/ci-platform-targeting.md; commander 2026-11-14:
+# "sh scripts and tests should only run on linux/mac and ps1 on windows"):
+# this harness runs the bash library on macOS/Linux and refuses Windows.
+# Platform: macOS, Linux. Exit 1 if any case fails.
+# Spec: plans/grok-build-profile-deploy/implementation-plan.md "Global
+# Constraints"; .claude/rules/config-file-safety.md.
+#
+# Usage: bash tests/grok-config/test-grok-config.sh [--bash-only] [--help]
+#   --bash-only  accepted for compatibility: the harness always runs only .sh
+#   AITOOLS_TEST_BASH=/bin/bash runs the library under that bash (CI: macOS 3.2)
+
+set -uo pipefail
+
+# OS guard: macOS/Linux only. BASH_VERSINFO[5] is bash's compiled-in machine
+# type (read-only, never taken from the environment), so neither a uname shim
+# on PATH nor an exported OSTYPE hides Git Bash.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        printf 'This script is for macOS/Linux. On Windows, run tests/grok-config/test-grok-config.ps1 with pwsh.\n' >&2
+        exit 1 ;;
+esac
+case "${BASH_VERSINFO[5]:-}" in
+    *-msys*|*-cygwin*|*-mingw*)
+        printf 'This script is for macOS/Linux. On Windows, run tests/grok-config/test-grok-config.ps1 with pwsh.\n' >&2
+        exit 1 ;;
+esac
+
+for arg in "$@"; do
+    case "$arg" in
+        --help|-h) perl -ne 'print if $. >= 2 && $. <= 29' "$0"; exit 0 ;;
+        --bash-only) ;;
+        *) printf 'Unknown option: %s (see --help)\n' "$arg"; exit 1 ;;
+    esac
+done
+TB="${AITOOLS_TEST_BASH:-bash}"
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+LIB="$ROOT/scripts/aitools-lib.sh"
+FIX="$ROOT/tests/grok-config/fixtures"
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+PASS=0
+FAIL=0
+
+check() {  # name, condition (eval'd)
+    if eval "$2"; then
+        printf 'PASS %s\n' "$1"; PASS=$((PASS + 1))
+    else
+        printf 'FAIL %s\n' "$1"; FAIL=$((FAIL + 1))
+        if [ -n "${C:-}" ] && [ -f "$C/out" ]; then
+            perl -pe 's/^/      | /' "$C/out"
+        fi
+    fi
+}
+
+# lib_run FUNC ARGS...: run one library function in a fresh "$TB" with
+# set -euo pipefail (as a setup script does), HOME and GROK_HOME under the case
+# dir. grok_config_merge also prints its three result variables to $C/vars.
+lib_run() {
+    env HOME="$C/home" GROK_HOME="$C/grok" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+        "$TB" -c '
+            set -euo pipefail
+            . "$1"; shift
+            logging_init test-grok-config
+            "$@"
+            if [ "$1" = grok_config_merge ]; then
+                printf "STATUS=%s\nREASON=%s\n--RESULT--\n%s\n" "$GROK_CONFIG_STATUS" "$GROK_CONFIG_REASON" "$GROK_CONFIG_RESULT" > "'"$C"'/vars"
+            fi
+        ' _ "$LIB" "$@"
+}
+
+setup_case() {
+    C="$TMP_ROOT/$1"
+    mkdir -p "$C/home" "$C/logs"
+    : > "$C/summary"
+}
+
+mtime() { perl -e 'print +(stat $ARGV[0])[9]' "$1"; }
+baks() { ls -A "$1" 2>/dev/null | grep -c '^config\.toml\.bak\.'; }
+var() { perl -ne 'print $1 if /^\Q'"$1"'\E=(.*)$/' "$C/vars"; }
+
+# --- golden cases: grok_config_render on every fixture -----------------------
+CASES=$(ls "$FIX")
+check "fixtures: found (27 or more)" "[ \"\$(printf '%s\n' \"\$CASES\" | wc -l | tr -d ' ')\" -ge 27 ]"
+for f in $CASES; do
+    setup_case "render-$f"
+    F="$FIX/$f"
+    if [ -f "$F/config.toml" ]; then cp "$F/config.toml" "$C/config.toml"; fi
+    lib_run grok_config_render "$F/profile.json" "$C/config.toml" "$C/merged.toml" > "$C/out" 2> "$C/err"
+    echo $? > "$C/rc"
+    check "$f: exit 0, nothing on stderr" "[ \"\$(cat '$C/rc')\" = 0 ] && [ ! -s '$C/err' ]"
+    check "$f: protocol equals expected.out" "cmp -s '$C/out' '$F/expected.out'"
+    if [ -f "$F/expected.toml" ]; then
+        check "$f: merged text equals expected.toml" "cmp -s '$C/merged.toml' '$F/expected.toml'"
+    else
+        check "$f: no merged text written" "[ ! -e '$C/merged.toml' ]"
+    fi
+    if [ -f "$F/config.toml" ]; then
+        check "$f: target untouched by the renderer" "cmp -s '$C/config.toml' '$F/config.toml'"
+    else
+        check "$f: no target created by the renderer" "[ ! -e '$C/config.toml' ]"
+    fi
+done
+
+# Every expected.toml is a fixed point: rendering it again reports unchanged
+for f in $CASES; do
+    F="$FIX/$f"
+    [ -f "$F/expected.toml" ] || continue
+    setup_case "fixed-$f"
+    cp "$F/expected.toml" "$C/config.toml"
+    lib_run grok_config_render "$F/profile.json" "$C/config.toml" "$C/merged.toml" > "$C/out" 2>&1
+    # WARN lines (unsupported leaves) repeat on every render; nothing else may
+    check "$f: expected.toml renders unchanged" "[ \"\$(grep -v '^WARN: ' '$C/out')\" = 'STATUS: unchanged' ] && [ ! -e '$C/merged.toml' ]"
+done
+
+# --- wrapper: apply twice on an existing target -----------------------------
+setup_case twice
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "twice: first run exit 0, status updated" "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = updated ]"
+check "twice: target equals f02 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml'"
+check "twice: one backup, holding the old bytes" "[ \"\$(baks '$C/grok')\" = 1 ] && cmp -s '$C/grok/'config.toml.bak.* '$FIX/f02/config.toml'"
+check "twice: GROK_CONFIG_RESULT is the protocol" "perl -ne 'print if \$f; \$f = 1 if /^--RESULT--\$/' '$C/vars' | cmp -s - '$FIX/f02/expected.out'"
+check "twice: no temp file left in the target dir" "[ \"\$(ls -A '$C/grok' | grep -vc '^config\.toml')\" = 0 ]"
+touch -t 202001010000 "$C/grok/config.toml"
+M1=$(mtime "$C/grok/config.toml")
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "twice: second run status unchanged" "[ \"\$(var STATUS)\" = unchanged ]"
+check "twice: second run leaves bytes and mtime" "cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml' && [ \"\$(mtime '$C/grok/config.toml')\" = '$M1' ]"
+check "twice: second run made no backup" "[ \"\$(baks '$C/grok')\" = 1 ]"
+
+# --- wrapper: missing target (and missing GROK_HOME dir) ---------------------
+setup_case created
+lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "created: status created, file equals f01 expected.toml" "[ \"\$(var STATUS)\" = created ] && cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml'"
+check "created: no backup" "[ \"\$(baks '$C/grok')\" = 0 ]"
+lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "created: second run unchanged, still no backup" "[ \"\$(var STATUS)\" = unchanged ] && [ \"\$(baks '$C/grok')\" = 0 ]"
+
+# --- wrapper: dry run writes nothing -----------------------------------------
+setup_case dry
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" true > "$C/out" 2>&1
+check "dry: status updated, protocol set" "[ \"\$(var STATUS)\" = updated ] && grep -qxF 'STATUS: updated' '$C/vars'"
+check "dry: target byte-identical, no backup, no other file" "cmp -s '$C/grok/config.toml' '$FIX/f02/config.toml' && [ \"\$(ls -A '$C/grok')\" = config.toml ]"
+setup_case drycreate
+lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" true > "$C/out" 2>&1
+check "drycreate: status created, no dir or file created" "[ \"\$(var STATUS)\" = created ] && [ ! -e '$C/grok' ]"
+
+# --- wrapper: corrupt target is never rewritten ------------------------------
+setup_case corrupt
+mkdir -p "$C/grok"
+cp "$FIX/f06/config.toml" "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f06/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "corrupt: exit 0, status error-corrupt, reason line 3" "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = error-corrupt ] && [ \"\$(var REASON)\" = 'line 3: not a TOML line' ]"
+check "corrupt: target byte-identical, no backup" "cmp -s '$C/grok/config.toml' '$FIX/f06/config.toml' && [ \"\$(baks '$C/grok')\" = 0 ]"
+
+# --- wrapper: n/a and error-profile write nothing ----------------------------
+setup_case na
+mkdir -p "$C/grok"
+cp "$FIX/f16/config.toml" "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f16/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "na: status n/a, target byte-identical" "[ \"\$(var STATUS)\" = n/a ] && cmp -s '$C/grok/config.toml' '$FIX/f16/config.toml' && [ \"\$(baks '$C/grok')\" = 0 ]"
+setup_case badprofile
+lib_run grok_config_merge "$FIX/f17/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "badprofile: status error-profile with its reason, nothing created" "[ \"\$(var STATUS)\" = error-profile ] && [ \"\$(var REASON)\" = 'profile.json is not valid JSON' ] && [ ! -e '$C/grok' ]"
+
+# --- wrapper: validation failure restores the original bytes -----------------
+setup_case broken
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+AITOOLS_TEST_GROK_RENDER_BROKEN=1 lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "broken: status error-validate with a reason" "[ \"\$(var STATUS)\" = error-validate ] && [ -n \"\$(var REASON)\" ]"
+check "broken: original bytes restored" "cmp -s '$C/grok/config.toml' '$FIX/f02/config.toml'"
+check "broken: no temp file left" "[ \"\$(ls -A '$C/grok' | grep -vc '^config\.toml')\" = 0 ]"
+setup_case brokencreate
+AITOOLS_TEST_GROK_RENDER_BROKEN=1 lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "brokencreate: status error-validate, created file removed" "[ \"\$(var STATUS)\" = error-validate ] && [ ! -e '$C/grok/config.toml' ]"
+
+# --- the hook is honoured only when set to 1 ---------------------------------
+setup_case hookoff
+AITOOLS_TEST_GROK_RENDER_BROKEN=0 lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "hookoff: AITOOLS_TEST_GROK_RENDER_BROKEN=0 writes normally" "[ \"\$(var STATUS)\" = created ] && cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml'"
+
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]
