@@ -11,7 +11,8 @@ open questions for this work. NOT the Cursor IDE (out of scope, commander
 skill, written by mission baf2-8). **Audience**: The session commander, the
 mission commanders and their delegates, and the commander reviewing the work.
 
-v1.0 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`).
+v1.1 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`):
+decisions GB-7, GB-8; findings F-10, F-11; RFI baf2-2 closed. v1.0 same day.
 
 ## Commander decisions (2026-12-10, verbatim answers to the scope form)
 
@@ -23,6 +24,9 @@ v1.0 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`).
 | GB-4 | Managed-tool onboarding | "agent cli has been a managed tool and it has become grok build by name so its just part of our tool lifecycle management" |
 | GB-5 | How delegates get the skills list | "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories" |
 | GB-6 | How to run the work | "run all of this as missions and have the mission commanders use subagent-driven execution.  since we dont have hooks for skills today the delegatino prompts must include explicit instructions of all skills." |
+
+| GB-7 | Which rules source Grok Build should stop loading (the five user rules load twice, F-5) | "turn off cursor rules for now, long term i want to support agent cli with native cursor rules and not depend on claude code rules" |
+| GB-8 | Legacy Grok binaries in `~/.grok/downloads` (RFI baf2-5) | "yes" (to: move them to a dated backup folder outside `~/.grok` once baf2-4 no longer needs them) |
 
 Earlier in the same session (verbatim): "we are going to expand our harness
 artifacts with new knowledge we gather from docs and tests.  i want to focus
@@ -44,6 +48,8 @@ agent binaries."
 | F-7 | Grok Build loads hooks from `~/.claude/settings.json` and `~/.cursor/hooks.json` once the folder is trusted (aitools is trusted); the aitools hook matchers use Claude Code tool names (`Bash`, `Write\|Edit`, `Agent`, `Workflow`) while Grok Build's tools are `Shell`, `StrReplace`/`Write`, `Task` (through `CallDynamicTool`) | docs `10-hooks.md` "Hook Locations"; `~/.grok/trusted_folders.toml`; `~/.claude/settings.json` | docs only; firing not tested |
 | F-8 | Context settings documented in `~/.grok/config.toml`: `[session] auto_compact_threshold_percent` (default 85), per-model `auto_compact_threshold_percent` and `context_window`, `features.compaction_mode` (summary/transcript/segments), `features.compaction_detail`, `features.compaction_verbatim_input` (default true), `features.two_pass_compaction` (default true), `[compaction.pruning]` (on by default: soft-trim over 4000 chars to 1500+1500, placeholder after 10 turns); hooks `PreCompact`/`PostCompact` (matcher `manual`/`auto`; their `systemMessage` is dropped) | docs `26-config-reference.md`, `13-memory.md`, `04-slash-commands.md`, `10-hooks.md`; remote overrides all null in `agent-host/daemon-*.remote-settings.json` | docs only; untested |
 | F-9 | `profile.json` deploys only `cursor.cli.vimMode` and `cursor.cli.model` to `~/.cursor/cli-config.json` (`setup-user-cursor`); live model drifted (profile `claude-opus-5-5`, file `claude-haiku-5-5`); nothing manages `~/.grok/config.toml` | `profile.json`, `cli-config.json`, `setup-user-cursor.sh` header | verified |
+| F-10 | Grok Build rule sources (docs `12-project-rules.md`, 29-file set): `compat.claude.rules` switches off `~/.claude/rules` AND every project `.claude/rules`; `compat.cursor.rules` switches off `~/.cursor/rules`, project `.cursor/rules` and `.cursorrules`; `compat.claude.agents` (CLAUDE.md files) is separate; `$GROK_HOME/rules`, project `.grok/rules` and `[paths] extra_rule_dirs` always load; a `*.md` rule loads whole whatever its frontmatter says (explains F-4); an `.mdc` loads whole with `alwaysApply: true`, as a pointer with `globs` | docs, 2026-12-10 | docs only; isolated test assigned to baf2-4 |
+| F-11 | Two docs sets overwrite `~/.grok/docs/user-guide/` depending on which binary ran last: agent-host 2.0.15 (`grok`, installed) writes 29 files; the legacy `~/.grok/downloads/grok-0.2.51-macos-aarch64` and `grok-macos-aarch64` (0.2.3) write 22, even for `--version`. Mission runs with the real home flipped them at 09:49:40 and 09:52:23; the live set is the 2.0.15 one (sha256-verified by baf2-4). Any `grok`/`agent` call, `--help`/`--version`/`inspect` included, writes state: tests set an isolated `GROK_HOME` and `HOME` | baf2-4, baf2-6 reports; `ls -la` | verified (legacy-binary cause under isolated confirmation) |
 
 ## Missions
 
@@ -79,5 +85,8 @@ directory as `baf2_<mission>-brief.md`. Reports go to
 
 - RFI baf2-1 (record Grok Build's subagent depth in tool-ops): folded into
   baf2-8.
-- RFI baf2-2 (rules loaded twice): the Cursor IDE is out of scope (GB-1) but
-  may still read the `.mdc` fan-out; decision pending after baf2-4.
+- RFI baf2-2 (rules loaded twice): closed by GB-7. baf2-7 deploys
+  `compat.cursor.rules = false` to Grok Build's config from `profile.json`.
+  Long term (GB-7): the agent CLI gets native Cursor rules (generated `.mdc`
+  or `.grok/rules`) and stops depending on Claude Code rules; needs its own
+  plan or roadmap row once baf2-4 reports which rule sources work.
