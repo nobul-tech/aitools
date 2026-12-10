@@ -12,6 +12,24 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.80.0 -- profile.json grok.config deploys to ~/.grok/config.toml (2026-12-10)
+
+v0.79.0 is PR #205 and is not in this file yet. v0.81.0 belongs to another branch.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `setup-user-cursor` step 6 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set). A file that does not parse is left unchanged. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 2 | Step 3 no longer writes `~/.cursor/cli-config.json`. An existing file is left unchanged. |
+
+---
+
 ## v0.78.4 -- Delegating agents bring clarity when a mission stops short; a session stop's "rejected" text explained (2026-12-08)
 
 Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-delegate-gaps of viewsesh session 64a39e81). Commander, 2026-12-08: "On the stopped mission that says the user declined review: i was never prompted for review.  the request never made it to me.  why? we need to update the delegation skill to better explain and instruct delegating agents what to do when missions stop short and work is ambiguous/vague.  the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done."
