@@ -4990,17 +4990,24 @@ normalize_json() {
 #   updated, unchanged, n/a, error-corrupt, error-conflict, error-profile).
 #   Leaf order (R4): byte-ordinal sort of the dotted path; a new table is placed
 #   in the order of its first leaf. A multi-line old value is shown on one line
-#   (each line break and the indentation after it become one space). Exits 0;
+#   (each line break and the indentation after it become one space). A number
+#   written with a fraction or exponent (1e3) is a float, an integer outside
+#   the signed 64-bit range is "integer out of range": both WARN, not deployed.
+#   An existing UTF-8 BOM is kept; a created file has none. Exits 0;
 #   non-zero only when perl itself fails (OUT unwritable, JSON::PP missing).
 # grok_config_merge PROFILE TARGET DRY_RUN
+#   A symlinked TARGET is resolved first (the whole chain; the last link may
+#   point at a file not created yet): the render, backup, write and validation
+#   act on the resolved file and the link stays a link.
 #   Renders; on created/updated and DRY_RUN != true: backs up TARGET
 #   (backup_file), writes a temp file beside it, renames it over TARGET, then
 #   re-renders the written file: anything but unchanged restores the old bytes
 #   (or deletes a created file). Sets GROK_CONFIG_STATUS (the render status, or
 #   error-render, error-write, error-validate), GROK_CONFIG_RESULT (the full
 #   protocol text) and GROK_CONFIG_REASON. Returns 0: callers read the status.
-#   Test hook: AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a line that is not
-#   TOML to the written file, so the validation and restore paths can be tested.
+#   Test hook (tests only): AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a line
+#   that is not TOML to the written file; =crash makes the validation render
+#   exit 3 with "simulated renderer crash" on stderr. Both reach the restore path.
 # ---------------------------------------------------------------------------
 _AITLIB_GROK_CONFIG_PL='
 use strict; use warnings;
@@ -5044,7 +5051,7 @@ finish("error-profile", "profile.json cannot be read") unless defined $praw;
 $praw =~ s/\A\xEF\xBB\xBF//;
 my $prof;
 finish("error-profile", "profile.json is not valid JSON")
-    unless eval { $prof = JSON::PP->new->utf8->allow_nonref->decode($praw); 1 };
+    unless eval { $prof = JSON::PP->new->utf8->allow_nonref->allow_bignum->decode($praw); 1 };
 finish("error-profile", "profile.json is not a JSON object") unless ref $prof eq "HASH";
 finish("n/a") unless exists $prof->{grok};
 finish("error-profile", "grok is not an object") unless ref $prof->{grok} eq "HASH";
@@ -5057,10 +5064,18 @@ sub jtype {
     return "bool" if JSON::PP::is_bool($v);
     return "object" if ref $v eq "HASH";
     return "array" if ref $v eq "ARRAY";
+    # allow_bignum: every number written with a fraction or an exponent (1e3,
+    # 1.0) is a Math::BigFloat, an integer too long for an IV a Math::BigInt
+    return "float" if ref $v eq "Math::BigFloat";
+    if (ref $v eq "Math::BigInt") {
+        return $v->bcmp("9223372036854775807") <= 0 && $v->bcmp("-9223372036854775808") >= 0
+            ? "integer" : "integer out of range";
+    }
     my $f = B::svref_2object(\$v)->FLAGS;
     return "string" if $f & B::SVf_POK;
-    return "integer" if $f & B::SVf_IOK;
-    return "float";
+    if ($f & B::SVf_IOK) { return $f & B::SVf_IVisUV ? "integer out of range" : "integer" }
+    # an NV here is an integer that overflowed (fractions are BigFloats)
+    return "integer out of range";
 }
 sub scalar_r {
     my ($v, $t) = @_;
@@ -5367,13 +5382,40 @@ _grok_config_field() {
     printf '%s\n' "$1" | perl -ne 'print $1 if /^\Q'"$2"'\E: (.*)$/'
 }
 
+# _grok_config_resolve PATH: PATH with every symlink in the chain followed
+# (the last target may not exist yet); exit 1 on an unreadable link or a loop
+_grok_config_resolve() {
+    perl -MFile::Basename=dirname -e '
+        my $p = shift; my $n = 0;
+        while (-l $p) {
+            my $l = readlink $p;
+            die "cannot read the link $p: $!\n" unless defined $l;
+            $p = $l =~ m{\A/} ? $l : dirname($p) . "/" . $l;
+            die "too many levels of symbolic links at $p\n" if ++$n > 40;
+        }
+        print $p;
+    ' "$1"
+}
+
 grok_config_merge() {
     local profile="$1" target="$2" dry_run="${3:-false}"
-    local tmpd result vresult vstatus rc=0 had_target=false tmp_new line
+    local tmpd result vresult vstatus rc=0 had_target=false tmp_new line resolved
     GROK_CONFIG_STATUS="" GROK_CONFIG_RESULT="" GROK_CONFIG_REASON=""
     if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/aitools-grok-config.XXXXXX"); then
         GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create a temp directory"
         return 0
+    fi
+    # A symlinked target is written through: every step below acts on the
+    # resolved file, and the link stays a link. 2>file: the resolver's stderr
+    # is its failure reason
+    if [ -L "$target" ]; then
+        if resolved=$(_grok_config_resolve "$target" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
+        if [ "$rc" -ne 0 ] || [ -z "$resolved" ]; then
+            GROK_CONFIG_STATUS="error-write"
+            GROK_CONFIG_REASON="cannot resolve the symlink $(display_path "$target"): $(error_reason "$(cat "$tmpd/err")" "$rc")"
+            rm -rf "$tmpd"; return 0
+        fi
+        target="$resolved"
     fi
     # 2>file: the renderer's stderr is its failure reason, read below when it fails
     if result=$(grok_config_render "$profile" "$target" "$tmpd/merged.toml" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
@@ -5420,12 +5462,19 @@ grok_config_merge() {
         rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
     fi
 
-    # Validation: the written file must re-render unchanged
-    if vresult=$(grok_config_render "$profile" "$target" "$tmpd/check.toml" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
+    # Validation: the written file must re-render unchanged. 2>file: the
+    # renderer's stderr is its failure reason, read below when it fails
+    if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "crash" ]; then
+        if vresult=$(perl -e 'print STDERR "simulated renderer crash\n"; exit 3' 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
+    elif vresult=$(grok_config_render "$profile" "$target" "$tmpd/check.toml" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
     vstatus=$(_grok_config_field "$vresult" STATUS)
     if [ "$rc" -ne 0 ] || [ "$vstatus" != "unchanged" ]; then
         GROK_CONFIG_STATUS="error-validate"
-        GROK_CONFIG_REASON="the written file re-renders as ${vstatus:-a renderer failure}"
+        if [ "$rc" -ne 0 ] || [ -z "$vstatus" ]; then
+            GROK_CONFIG_REASON="the written file could not be re-rendered: $(error_reason "$(cat "$tmpd/verr")" "$rc")"
+        else
+            GROK_CONFIG_REASON="the written file re-renders as $vstatus"
+        fi
         if [ -n "$(_grok_config_field "$vresult" REASON)" ]; then
             GROK_CONFIG_REASON="$GROK_CONFIG_REASON ($(_grok_config_field "$vresult" REASON))"
         fi

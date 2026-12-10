@@ -96,12 +96,17 @@ setup_case() {
 }
 
 mtime() { perl -e 'print +(stat $ARGV[0])[9]' "$1"; }
+# 2>/dev/null: ls fails only when DIR does not exist (a case that writes
+# nothing); grep -c then prints 0, which is the count the checks compare
 baks() { ls -A "$1" 2>/dev/null | grep -c '^config\.toml\.bak\.'; }
+# others DIR: the number of entries in DIR other than config.toml and its
+# backups (a leftover config.toml.aitools-tmp.* counts)
+others() { ls -A "$1" | grep -Evc '^config\.toml$|^config\.toml\.bak\.'; }
 var() { perl -ne 'print $1 if /^\Q'"$1"'\E=(.*)$/' "$C/vars"; }
 
 # --- golden cases: grok_config_render on every fixture -----------------------
 CASES=$(ls "$FIX")
-check "fixtures: found (27 or more)" "[ \"\$(printf '%s\n' \"\$CASES\" | wc -l | tr -d ' ')\" -ge 27 ]"
+check "fixtures: found (30 or more)" "[ \"\$(printf '%s\n' \"\$CASES\" | wc -l | tr -d ' ')\" -ge 30 ]"
 for f in $CASES; do
     setup_case "render-$f"
     F="$FIX/$f"
@@ -143,7 +148,7 @@ check "twice: first run exit 0, status updated" "[ \"\$(cat '$C/rc')\" = 0 ] && 
 check "twice: target equals f02 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml'"
 check "twice: one backup, holding the old bytes" "[ \"\$(baks '$C/grok')\" = 1 ] && cmp -s '$C/grok/'config.toml.bak.* '$FIX/f02/config.toml'"
 check "twice: GROK_CONFIG_RESULT is the protocol" "perl -ne 'print if \$f; \$f = 1 if /^--RESULT--\$/' '$C/vars' | cmp -s - '$FIX/f02/expected.out'"
-check "twice: no temp file left in the target dir" "[ \"\$(ls -A '$C/grok' | grep -vc '^config\.toml')\" = 0 ]"
+check "twice: no temp file left in the target dir" "[ \"\$(others '$C/grok')\" = 0 ]"
 touch -t 202001010000 "$C/grok/config.toml"
 M1=$(mtime "$C/grok/config.toml")
 lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
@@ -196,10 +201,44 @@ cp "$FIX/f02/config.toml" "$C/grok/config.toml"
 AITOOLS_TEST_GROK_RENDER_BROKEN=1 lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
 check "broken: status error-validate with a reason" "[ \"\$(var STATUS)\" = error-validate ] && [ -n \"\$(var REASON)\" ]"
 check "broken: original bytes restored" "cmp -s '$C/grok/config.toml' '$FIX/f02/config.toml'"
-check "broken: no temp file left" "[ \"\$(ls -A '$C/grok' | grep -vc '^config\.toml')\" = 0 ]"
+check "broken: no temp file left" "[ \"\$(others '$C/grok')\" = 0 ]"
 setup_case brokencreate
 AITOOLS_TEST_GROK_RENDER_BROKEN=1 lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
 check "brokencreate: status error-validate, created file removed" "[ \"\$(var STATUS)\" = error-validate ] && [ ! -e '$C/grok/config.toml' ]"
+
+# --- wrapper: the validation renderer itself fails ---------------------------
+# AITOOLS_TEST_GROK_RENDER_BROKEN=crash makes the validation render exit 3 with
+# "simulated renderer crash" on stderr; that text must reach the reason
+setup_case crash
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+AITOOLS_TEST_GROK_RENDER_BROKEN=crash lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "crash: status error-validate, reason carries the renderer's stderr" "[ \"\$(var STATUS)\" = error-validate ] && var REASON | grep -F 'simulated renderer crash' >/dev/null"
+check "crash: original bytes restored, no temp file left" "cmp -s '$C/grok/config.toml' '$FIX/f02/config.toml' && [ \"\$(others '$C/grok')\" = 0 ]"
+
+# --- wrapper: a symlinked target is written through, the link kept ----------
+setup_case symlink
+mkdir -p "$C/grok" "$C/real"
+cp "$FIX/f02/config.toml" "$C/real/config.toml"
+ln -s "$C/real/config.toml" "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "symlink: status updated, link still a link to the same file" "[ \"\$(var STATUS)\" = updated ] && [ -L '$C/grok/config.toml' ] && [ \"\$(readlink '$C/grok/config.toml')\" = '$C/real/config.toml' ]"
+check "symlink: resolved file holds the merge" "cmp -s '$C/real/config.toml' '$FIX/f02/expected.toml'"
+check "symlink: backup beside the resolved file, none beside the link" "[ \"\$(baks '$C/real')\" = 1 ] && [ \"\$(baks '$C/grok')\" = 0 ] && [ \"\$(others '$C/real')\" = 0 ] && [ \"\$(ls -A '$C/grok')\" = config.toml ]"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "symlink: second run unchanged, link kept" "[ \"\$(var STATUS)\" = unchanged ] && [ -L '$C/grok/config.toml' ] && [ \"\$(baks '$C/real')\" = 1 ]"
+# A relative link to a file that does not exist yet: the file is created there
+setup_case symlinkdangling
+mkdir -p "$C/grok" "$C/real"
+ln -s ../real/config.toml "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "symlinkdangling: status created through the link, link kept" "[ \"\$(var STATUS)\" = created ] && [ -L '$C/grok/config.toml' ] && cmp -s '$C/real/config.toml' '$FIX/f01/expected.toml'"
+setup_case symlinkbroken
+mkdir -p "$C/grok" "$C/real"
+cp "$FIX/f02/config.toml" "$C/real/config.toml"
+ln -s "$C/real/config.toml" "$C/grok/config.toml"
+AITOOLS_TEST_GROK_RENDER_BROKEN=1 lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "symlinkbroken: error-validate restores the resolved file, link kept" "[ \"\$(var STATUS)\" = error-validate ] && [ -L '$C/grok/config.toml' ] && cmp -s '$C/real/config.toml' '$FIX/f02/config.toml' && [ \"\$(others '$C/real')\" = 0 ]"
 
 # --- the hook is honoured only when set to 1 ---------------------------------
 setup_case hookoff
