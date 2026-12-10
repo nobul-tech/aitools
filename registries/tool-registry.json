@@ -213,8 +213,8 @@
             "method": "native",
             "command": "curl https://cursor.com/install -fsS | bash",
             "preferred": false,
-            "autoUpdates": true,
-            "ccCompatible": true,
+            "autoUpdates": false,
+            "ccCompatible": false,
             "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation (verbatim command). As of 2026-12-10 this command reinstalls the legacy Node.js Cursor CLI and relinks ~/.local/bin/agent and ~/.local/bin/cursor-agent, which undoes the Grok Build switch (reference/tool-ops-grok-build.md 'Install and update'; 2730-1 'Claims and evidence' 18; baf2-4 'Observations for later missions' item 1). Do not run it. Not preferred until /tool-eval re-verifies the install method (Install command verification gate) in the GB-20 follow-up PR. https://docs.grok.com/build/overview.md (read 2026-12-10) gives a different command; that command was read, never run, and is not recorded here as the install command."
           }
         ],
@@ -223,8 +223,8 @@
             "method": "native-powershell",
             "command": "irm 'https://cursor.com/install?win32=true' | iex",
             "preferred": false,
-            "autoUpdates": true,
-            "ccCompatible": true,
+            "autoUpdates": false,
+            "ccCompatible": false,
             "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation (Windows native). Not re-verified for Grok Build, and not verified on Windows. The macOS form of this installer undoes the switch; whether the Windows form does the same is unknown. Do not run it until the GB-20 follow-up re-verifies it with /tool-eval."
           }
         ],
@@ -233,8 +233,8 @@
             "method": "native",
             "command": "curl https://cursor.com/install -fsS | bash",
             "preferred": false,
-            "autoUpdates": true,
-            "ccCompatible": true,
+            "autoUpdates": false,
+            "ccCompatible": false,
             "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation. Not re-verified for Grok Build, and not verified on Linux. Same command as macOS, which undoes the switch there. Do not run it until the GB-20 follow-up re-verifies it with /tool-eval."
           }
         ]
@@ -331,9 +331,7 @@
           "lastVerified": null
         },
         "minVersion": null,
-        "blocked": [],
-        "maintenanceFile": "reference/tool-ops-grok-build.md",
-        "notes": "macOS (nobul-mac), 2026-12-10: agent --version prints grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]. The binary is ~/.grok/downloads/agent-host-2.0.15-macos-aarch64 (2730-1 'Per-name identity'; F-12). Windows and Linux are null: not verified. The previous Windows figure 2026.03.11-6dfa30c on 2026-03-13 was the Node Cursor CLI, not Grok Build. maintenanceFile sections: 'Identity and binaries', 'Settings file', 'Install and update'."
+        "blocked": []
       },
       "maintenance": {
         "harness": "scripts/setup-user-cursor.sh/.ps1 still install the Cursor CLI and own the agent symlink (steps 2 and 2b). Jose (GB-20, 2026-12-10 11:31) ordered that change as a follow-up PR, after baf2-7. This entry does not change those scripts.",
