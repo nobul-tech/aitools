@@ -18,6 +18,8 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.3 (2026-12-10, mission 69eb-8-t3): the relaunch section's daemon
+socket path and `ps` check use `$HOME`, not this Mac's home directory.
 v2.2 (2026-12-10, mission 69eb-8-t3, review 69eb-9-r3): the isolation
 recipe uses no machine paths or pinned version; the `GROK_*` row of the
 relaunch table records that one variable did join a shared service.
@@ -392,8 +394,9 @@ tested.*
 background service of its own: the window (`agent`) -> a
 `grok-agent-host-supervisor` -> the daemon,
 `node ... host-dist/bin/xai-grok-agent-host.cjs --listen
-unix:///Users/new-jose/.grok/agent-host/daemon-<window pid>.sock
---stop-on-stdin-close --local-loop ...`, with `deno` isolates under it for
+unix://$HOME/.grok/agent-host/daemon-<window pid>.sock
+--stop-on-stdin-close --local-loop ...` (`$HOME` stands for the home
+directory, expanded in the real command line), with `deno` isolates under it for
 `Execute` cells. The daemon stops when its window closes. There is no
 leader mode: `features.shared_daemon` and `cli.use_leader` are unset in
 `~/.grok/config.toml`, and there is no `~/.grok/leader.sock` and no
@@ -438,10 +441,12 @@ after a deploy"):
    Each keeps the daemon it started with, and that daemon keeps the
    settings it read at its start.
 3. Check that no daemon of the real home is left:
-   `ps -axo pid,ppid,command | grep -F 'xai-grok-agent-host.cjs --listen unix:///Users/new-jose/.grok/agent-host/'`
-   and `ps -axo pid,command | grep -F 'grok agent leader'` print nothing
-   (ignore `grok-agents`, the Cursor IDE's daemon, and anything under
-   `/repos/aitools/.scratch/`). A leftover line names a window you missed.
+   `ps -axo pid,ppid,command | grep -F "xai-grok-agent-host.cjs --listen unix://$HOME/.grok/agent-host/"`
+   (double quotes, so the shell expands `$HOME`) and
+   `ps -axo pid,command | grep -F 'grok agent leader'` print nothing
+   (ignore `grok-agents`, the Cursor IDE's daemon, and anything whose path
+   is under a `.scratch/` directory: isolated test homes). A leftover line
+   names a window you missed.
 4. Start a new window as usual (`agent`). Its new daemon reads every file
    fresh.
 5. Verify in the new window: the status line shows the model and the
