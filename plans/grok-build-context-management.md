@@ -11,6 +11,9 @@ open questions for this work. NOT the Cursor IDE (out of scope, commander
 skill, written by mission baf2-8). **Audience**: The session commander, the
 mission commanders and their delegates, and the commander reviewing the work.
 
+v1.5 (2026-12-10): GB-24 (Jose, 11:43): new subagents on `grok-4.7-high`.
+v1.4 (2026-12-10): GB-23 (Jose, 11:41); RFI baf2-11 closed.
+v1.3 (2026-12-10): decisions GB-18 to GB-22 (Jose, 11:31); RFI baf2-10 closed.
 v1.2 (2026-12-10, session 91343f5b-12d7-4e87-aad4-8b9cb7b2baf2, sid4 `baf2`):
 decisions GB-9 to GB-17; findings F-7, F-8, F-10, F-11 updated with test
 results, F-12 to F-15 added; missions baf2-7 and baf2-8 launched. v1.1:
@@ -37,6 +40,13 @@ GB-7, GB-8, F-10, F-11. v1.0: same day.
 | GB-15 | Probe transcripts in the dotprofile `sessions/ccprobe/` (RFI baf2-7) | "leave, gitignore it, add README.md and CLAUDE.md file that concicesly state each file there and how to use it on tests and which tests it was written for". Done: dotprofile 779de58 |
 | GB-16 | Start baf2-7 now (RFI baf2-9) | "yes". Stale dotprofile `.git/index.lock` (RFI baf2-6): "yes", removed |
 | GB-17 | Subagent model | "Use Opus 5.5 with medium effort for all subagents starting now.  you should be able to set model when launching.  ask subagents to do same recursively" (Task `model: claude-opus-5-5-medium`) |
+| GB-18 | profile.json section for Grok Build settings (RFI baf2-12 / baf2-7-1) | "12) yes" (new top-level `grok.config` mirroring `~/.grok/config.toml`, with the live model value `claude-opus-5-5[fast=false,context=1m]`) |
+| GB-19 | `~/.cursor/cli-config.json` writes (RFI baf2-13 / baf2-7-2) | "13) yes" (retire setup-user-cursor step 3; leave the user's file untouched) |
+| GB-20 | Setup script's Cursor CLI install and `agent` symlink step (RFI baf2-14 / baf2-7-3) | "14) yes" (a follow-up PR, not baf2-7's) |
+| GB-21 | Auto-compact threshold for custom-endpoint models (RFI baf2-10) | "i dont use custom endpoints, can set to whatever" (kept at 100) |
+| GB-22 | baf2-8's one-comment `.cursorignore` edit with a Perl one-liner (RFI baf2-15) | "15) yes" |
+| GB-23 | Spend 2-3M tokens to prove where a 1M-context hosted model compacts (RFI baf2-11) | "record the inferred result" (about 850k tokens, inferred from the fixed 85% measured on claude-haiku-5-5; confirm when a real session reaches it) |
+| GB-24 | Subagent model after the Opus quota ran low (replaces GB-17 for new launches) | "we are almost out of opus tokens here on cursor.  from now on when you launch subagents use either grok 4.7 high thinking or composer 2.5 in highest thinking possible.  you decide which model to use, idk which one works better/is smarter." Session commander chose `grok-4.7-high` (no measured comparison; reasoning: general model for long rule-heavy briefs and orchestration) |
 
 Earlier in the same session (verbatim): "we are going to expand our harness
 artifacts with new knowledge we gather from docs and tests.  i want to focus
@@ -106,10 +116,6 @@ the session scratch directory as `baf2_<mission>-brief.md`. Reports go to
 
 ## Open questions
 
-- RFI baf2-10: auto-compact threshold 100 or 95 for custom-endpoint models
-  (suggested 100; hosted models ignore it).
-- RFI baf2-11: spend 2-3M tokens to confirm a 1M-context hosted model
-  compacts at about 850k (suggested no; record as inferred).
 - Long term (GB-7): the agent CLI gets native rules (F-10: `~/.grok/rules`,
   project `.grok/rules`, `extra_rule_dirs`, `AGENTS.md`) and stops depending
   on Claude Code rules; glob-scoped loading exists only in `.cursor/rules`
