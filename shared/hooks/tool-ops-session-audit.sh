@@ -23,7 +23,7 @@ set -euo pipefail
 # Read JSON from stdin (SessionEnd provides session_id, etc.)
 input=$(cat)
 
-_gb_subagent='"subagentType"[[:space:]]*:'
+_gb_subagent='"subagentType"[[:space:]]*:[[:space:]]*"[^"]+"'
 if [[ "$input" =~ $_gb_subagent ]]; then
     exit 0
 fi

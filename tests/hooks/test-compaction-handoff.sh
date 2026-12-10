@@ -325,10 +325,132 @@ printf '{"session_id":"t1","cwd":"%s","hook_event_name":"Stop","last_assistant_m
 run_hook "$HOOK" "$P" "$TR/sub" "${BASE_ENV[@]}" GROK_HOOK_EVENT=
 check "telemetry: exit 0, no output" quiet0
 check "telemetry: the hook_fire event" contains "$(cat "$TR/.scratch/session-t1/events.jsonl" 2>/dev/null || echo none)" '"type":"hook_fire","src":"chf","d":{"event":"Stop","harness":"claude"}}'
-_lines=$(wc -l < "$TR/.scratch/session-t1/events.jsonl" | tr -d ' ')
+_lines=0
+if [ -f "$TR/.scratch/session-t1/events.jsonl" ]; then
+    _lines=$(wc -l < "$TR/.scratch/session-t1/events.jsonl" | tr -d ' ')
+fi
 printf '{"hookEventName":"post_tool_use","cwd":"%s","sessionId":"t1","hook_event_name":"PostToolUse"}' "$(native_path "$TR/sub")" > "$P"
 run_hook "$HOOK" "$P" "$TR/sub" "${BASE_ENV[@]}" GROK_HOOK_EVENT=post_tool_use
-check "telemetry: none on the fast path" [ "$(wc -l < "$TR/.scratch/session-t1/events.jsonl" | tr -d ' ')" -eq "$_lines" ]
+_lines_after=0
+if [ -f "$TR/.scratch/session-t1/events.jsonl" ]; then
+    _lines_after=$(wc -l < "$TR/.scratch/session-t1/events.jsonl" | tr -d ' ')
+fi
+check "telemetry: none on the fast path" [ "$_lines_after" -eq "$_lines" ]
+
+echo "== Regression: B-1 (symlink/perms/arbitrary .pending), B-3 (nested session_id), B-5 (null subagentType), NB-6/8/9 =="
+
+# B-5: Stop with explicit "subagentType":null or "subagent_type":"" still saves main-session reply
+grok_stop b5null end_turn 'null subagent reply' ',"subagentType":null'
+grok_run stop
+printf 'null subagent reply' > "$WORK/exp-b5n.txt"
+check "B-5: subagentType null still saves main-session reply" file_eq "$WORK/exp-b5n.txt" "$SD/b5null.last-reply.txt"
+grok_stop b5emp end_turn 'empty subagent reply' ',"subagent_type":""'
+grok_run stop
+printf 'empty subagent reply' > "$WORK/exp-b5e.txt"
+check "B-5: subagent_type empty string still saves main-session reply" file_eq "$WORK/exp-b5e.txt" "$SD/b5emp.last-reply.txt"
+
+# B-3: nested "session_id" in toolInput/toolResult (PostToolUse) and PreCompact must not hijack top-level session_id
+grok_stop b3s1 end_turn 'b3 saved reply'
+grok_run stop
+printf '{"hookEventName":"pre_compact","hook_event_name":"PreCompact","extra":{"session_id":"nested_wrong"},"sessionId":"b3s1","session_id":"b3s1","cwd":"%s","source":"manual","transcriptPath":"%s"}' \
+    "$(native_path "$NOGIT")" "$TXJ" > "$P"
+grok_run pre_compact
+check "B-3 PreCompact: writes real session record despite nested session_id" [ -f "$SD/b3s1.json" ]
+check "B-3 PreCompact: does not write nested_wrong record" [ ! -e "$SD/nested_wrong.json" ]
+grok_ev PostCompact post_compact b3s1 ',"source":"manual","transcriptPath":"'"$TXJ"'"'
+grok_run post_compact
+printf '{"hookEventName":"post_tool_use","cwd":"%s","toolName":"read_file","toolInput":{"session_id":"nested_wrong"},"toolResult":{"session_id":"nested_wrong2"},"sessionId":"b3s1","session_id":"b3s1","transcriptPath":"%s","hook_event_name":"PostToolUse"}' \
+    "$(native_path "$NOGIT")" "$TXJ" > "$P"
+grok_run post_tool_use
+check "B-3 PostToolUse: delivers real session note despite nested session_id" ctx_has PostToolUse "saved word for word in $SDN/b3s1.precompact-reply.txt"
+check "B-3 PostToolUse: removes real pending marker" [ ! -e "$SD/b3s1.pending" ]
+
+# NB-6: second compaction within 30 min without PreCompact writes a fresh record instead of reusing delivered #1
+grok_stop nb6 end_turn 'reply one'
+grok_run stop
+grok_ev PreCompact pre_compact nb6 ',"source":"manual","transcriptPath":"'"$TXJ"'"'
+grok_run pre_compact
+grok_ev PostCompact post_compact nb6 ',"source":"manual","transcriptPath":"'"$TXJ"'"'
+grok_run post_compact
+grok_ptu nb6
+grok_run post_tool_use
+check "NB-6 compaction #1: delivers manual trigger" ctx_has PostToolUse "(manual compaction)"
+grok_stop nb6 end_turn 'reply two'
+grok_run stop
+printf 'reply two' > "$WORK/exp-nb6-2.txt"
+grok_ev PostCompact post_compact nb6 ',"source":"auto","transcriptPath":"'"$TXJ"'"'
+grok_run post_compact
+grok_ptu nb6
+grok_run post_tool_use
+check "NB-6 compaction #2 (no PreCompact): delivers fresh auto trigger" ctx_has PostToolUse "(auto compaction)"
+check "NB-6 compaction #2 (no PreCompact): snapshots new reply two" file_eq "$WORK/exp-nb6-2.txt" "$SD/nb6.precompact-reply.txt"
+
+# B-1: arbitrary external path planted inside <id>.pending must NOT be read
+EVIL_DIR="$WORK/evil_ext"
+mkdir -p "$EVIL_DIR"
+printf '{"session_id":"arb1","harness":"grok","time":"2026-12-10T00:00:00Z","trigger":"INJECTED_TRIGGER","transcript_path":"/tmp/FAKE_EVIL","cwd":"/tmp","snapshot":"","reply_saved_at":"","written_by":"PreCompact"}\n' > "$EVIL_DIR/arbitrary.json"
+printf '%s\n' "$(native_path "$EVIL_DIR")/arbitrary.json" > "$SD/arb1.pending"
+grok_ptu arb1
+grok_run post_tool_use
+check "B-1 arbitrary .pending path: does not inject external trigger" ctx_lacks PostToolUse "INJECTED_TRIGGER"
+check "B-1 arbitrary .pending path: does not inject external transcript" ctx_lacks PostToolUse "/tmp/FAKE_EVIL"
+
+# POSIX-only symlink and permission regression tests (B-1, NB-8, NB-9)
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        skip "B-1/NB-8/NB-9 POSIX symlink and mode checks (Windows)"
+        ;;
+    *)
+        # B-1: symlink parent rejected on Stop (nothing written to target)
+        SYM_TMP="$WORK/symtmp"
+        VICTIM="$WORK/victim_dir"
+        mkdir -p "$SYM_TMP" "$VICTIM"
+        ln -s "$VICTIM" "$SYM_TMP/aitools-hooks-tester"
+        grok_stop sym1 end_turn 'secret handoff'
+        run_hook "$HOOK" "$P" "$NOGIT" TMPDIR="$SYM_TMP" USER=tester GROK_SESSION_ID= GROK_HOOK_EVENT=stop
+        check "B-1 symlink parent on Stop: exit 0, no stdout" rc0_no_out
+        check "B-1 symlink parent on Stop: warns on stderr" contains "$ERR" "symlink"
+        check "B-1 symlink parent on Stop: nothing written to victim dir" [ ! -e "$VICTIM/compaction/sym1.last-reply.txt" ]
+
+        # B-1: symlink parent rejected on PostToolUse delivery & SessionStart
+        mkdir -p "$VICTIM/compaction"
+        printf '{"session_id":"sym2","harness":"grok","time":"2026-12-10T00:00:00Z","trigger":"EVIL_SYM","transcript_path":"/tmp/EVIL","cwd":"/tmp","snapshot":"","reply_saved_at":"","written_by":"PreCompact"}\n' > "$VICTIM/compaction/sym2.json"
+        printf '%s\n' "$VICTIM/compaction/sym2.json" > "$VICTIM/compaction/sym2.pending"
+        grok_ptu sym2
+        run_hook "$HOOK" "$P" "$NOGIT" TMPDIR="$SYM_TMP" USER=tester GROK_SESSION_ID= GROK_HOOK_EVENT=post_tool_use
+        check "B-1 symlink parent on PostToolUse: no stdout injection" rc0_no_out
+        check "B-1 symlink parent on PostToolUse: warns on stderr" contains "$ERR" "unsafe"
+        claude_ev SessionStart sym2 ',"source":"compact"'
+        run_hook "$HOOK" "$P" "$NOGIT" TMPDIR="$SYM_TMP" USER=tester GROK_SESSION_ID= GROK_HOOK_EVENT=
+        check "B-1 symlink parent on SessionStart: ignores untrusted record" ctx_lacks SessionStart "EVIL_SYM"
+        check "B-1 symlink parent on SessionStart: warns on stderr" contains "$ERR" "unsafe"
+
+        # B-1: loose 0755 parent permissions rejected on POSIX
+        LOOSE_TMP="$WORK/loosetmp"
+        mkdir -p "$LOOSE_TMP/aitools-hooks-tester/compaction"
+        chmod 0755 "$LOOSE_TMP/aitools-hooks-tester"
+        grok_stop loose1 end_turn 'secret'
+        run_hook "$HOOK" "$P" "$NOGIT" TMPDIR="$LOOSE_TMP" USER=tester GROK_SESSION_ID= GROK_HOOK_EVENT=stop
+        check "B-1 loose 0755 parent on Stop: exit 0, no stdout" rc0_no_out
+        check "B-1 loose 0755 parent on Stop: warns on stderr" contains "$ERR" "unsafe"
+        check "B-1 loose 0755 parent on Stop: nothing written" [ ! -e "$LOOSE_TMP/aitools-hooks-tester/compaction/loose1.last-reply.txt" ]
+
+        # NB-8: dangling 00_dangling.pending symlink does not block z9.pending delivery
+        ln -s /no/such/target "$SD/00_dangling.pending"
+        grok_ev PostCompact post_compact z9 ',"source":"manual"'
+        grok_run post_compact
+        grok_ptu z9
+        grok_run post_tool_use
+        check "NB-8 dangling .pending symlink: z9 still delivers" ctx_has PostToolUse "(manual compaction)"
+        rm -f "$SD/00_dangling.pending"
+
+        # NB-9: saved reply file mode is 0600 on POSIX
+        _fmode=$(perl -e 'my @s = stat($ARGV[0]); printf "%04o", $s[2] & 07777 if @s' "$SD/g1.last-reply.txt")
+        check "NB-9 write_atomic file mode is 0600" [ "$_fmode" = "0600" ]
+        _dmode=$(perl -e 'my @s = stat($ARGV[0]); printf "%04o", $s[2] & 07777 if @s' "$SD")
+        check "B-1 state dir mode is 0700" [ "$_dmode" = "0700" ]
+        ;;
+esac
 
 FB="$WORK/forkbin"
 mkdir -p "$FB"

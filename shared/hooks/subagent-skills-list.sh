@@ -187,9 +187,11 @@ esac
 # --- Grok Build channel (header comment): once per child, at its first tool call
 if [ "$_SSL_EVENT" = "PostToolUse" ]; then
     case "$INPUT" in
-        *'"subagentType"'[:[:space:]]*) ;;
+        *'"subagentType"'*) ;;
         *) _ssl_quiet_exit ;;   # not a Grok Build child (every Claude Code payload)
     esac
+    _st_re='"subagentType"[[:space:]]*:[[:space:]]*"([^"]+)"'
+    [[ $INPUT =~ $_st_re ]] || _ssl_quiet_exit
     _id=""
     _id_re='"sessionId"[[:space:]]*:[[:space:]]*"([^"]*)"'
     if [[ $INPUT =~ $_id_re ]]; then
@@ -208,37 +210,67 @@ if [ "$_SSL_EVENT" = "PostToolUse" ]; then
     case "$_id" in
         ""|.|..) _ssl_quiet_exit ;;   # no usable id: nothing to key the marker on
     esac
-    _user="${USER:-user}"
+    _user="${USER:-${USERNAME:-${LOGNAME:-user}}}"
     _user="${_user//[!A-Za-z0-9._-]/_}"
     case "$_user" in
         ""|.|..) _user="user" ;;
     esac
     _tmp="${TMPDIR:-/tmp}"
-    _MARK_DIR="${_tmp%/}/aitools-hooks-$_user/skills-list"
+    _MARK_PARENT="${_tmp%/}/aitools-hooks-$_user"
+    _MARK_DIR="$_MARK_PARENT/skills-list"
     _MARK="$_MARK_DIR/$_id"
-    if [ -e "$_MARK" ]; then
+    if [ -d "$_MARK_PARENT" ] && [ ! -L "$_MARK_PARENT" ] && [ -O "$_MARK_PARENT" ] \
+        && [ -d "$_MARK_DIR" ] && [ ! -L "$_MARK_DIR" ] && [ -O "$_MARK_DIR" ] \
+        && [ -f "$_MARK" ] && [ ! -L "$_MARK" ]; then
         _ssl_quiet_exit   # this child already has the list
     fi
 
     # First tool call of this child: from here on a failure prints the fallback
     _SSL_QUIET=0
     _out=""
-    if ! _out=$(mkdir -p "$_MARK_DIR" 2>&1); then
-        printf 'subagent-skills-list: cannot create the marker directory %s (%s); the list is printed again at the next tool call\n' \
-            "$_MARK_DIR" "${_out//$'\n'/ }" >&2
-    elif _out=$(set -C; { : > "$_MARK"; } 2>&1); then
-        # Best effort: remove this directory's markers older than 7 days (10080
-        # minutes) so it does not grow without bound; a failure is reported on
-        # stderr and changes nothing else
-        if ! _out=$(find "$_MARK_DIR" -mindepth 1 -maxdepth 1 -type f -mmin +10080 -delete 2>&1); then
-            printf 'subagent-skills-list: removing markers older than 7 days in %s failed: %s\n' \
-                "$_MARK_DIR" "${_out//$'\n'/ }" >&2
+    _tmp_base="${_tmp%/}"
+    if [ -n "$_tmp_base" ] && [ ! -e "$_tmp_base" ] && [ ! -L "$_tmp_base" ]; then
+        if ! _out=$(mkdir -p "$_tmp_base" 2>&1) && [ ! -d "$_tmp_base" ]; then
+            printf 'subagent-skills-list: cannot create the temporary directory %s (%s); the list is printed again at the next tool call\n' \
+                "$_tmp_base" "${_out//$'\n'/ }" >&2
         fi
-    elif [ -e "$_MARK" ]; then
-        _ssl_quiet_exit   # a parallel first tool call of this child created it first
-    else
-        printf 'subagent-skills-list: cannot create the marker %s (%s); the list is printed again at the next tool call\n' \
-            "$_MARK" "${_out//$'\n'/ }" >&2
+    fi
+    _dir_ok=1
+    for _d in "$_MARK_PARENT" "$_MARK_DIR"; do
+        if [ -L "$_d" ]; then
+            printf 'subagent-skills-list: refusing unsafe marker directory %s (symlink or not owned by current user); the list is printed again at the next tool call\n' \
+                "$_d" >&2
+            _dir_ok=0
+            break
+        fi
+        if [ ! -d "$_d" ] && ! _out=$(mkdir -m 0700 "$_d" 2>&1) && [ ! -d "$_d" ]; then
+            printf 'subagent-skills-list: cannot create the marker directory %s (%s); the list is printed again at the next tool call\n' \
+                "$_d" "${_out//$'\n'/ }" >&2
+            _dir_ok=0
+            break
+        fi
+        if [ -L "$_d" ] || [ ! -O "$_d" ]; then
+            printf 'subagent-skills-list: refusing unsafe marker directory %s (symlink or not owned by current user); the list is printed again at the next tool call\n' \
+                "$_d" >&2
+            _dir_ok=0
+            break
+        fi
+    done
+    if [ "$_dir_ok" = 1 ]; then
+        if _out=$(set -C; { : > "$_MARK"; } 2>&1); then
+            # Best effort: remove this directory's markers older than 7 days (10080
+            # minutes) so it does not grow without bound; a failure is reported on
+            # stderr and changes nothing else
+            if ! _out=$(find "$_MARK_DIR" -mindepth 1 -maxdepth 1 -type f -mmin +10080 -delete 2>&1); then
+                printf 'subagent-skills-list: removing markers older than 7 days in %s failed: %s\n' \
+                    "$_MARK_DIR" "${_out//$'\n'/ }" >&2
+            fi
+        elif [ -f "$_MARK" ] && [ ! -L "$_MARK" ]; then
+            _ssl_quiet_exit   # a parallel first tool call of this child created it first
+        else
+            printf 'subagent-skills-list: cannot create the marker %s (%s); the list is printed again at the next tool call\n' \
+                "$_MARK" "${_out//$'\n'/ }" >&2
+        fi
     fi
 fi
 
@@ -281,6 +313,8 @@ fi
 if [ -n "$GIT_TOP" ] && [ -f "$GIT_TOP/.scratch/.current-session" ]; then
     # 2>/dev/null: an unreadable pointer only disables telemetry; checked: -d below
     if _sd=$(cat "$GIT_TOP/.scratch/.current-session" 2>/dev/null); then
+        _sd="${_sd%%$'\n'*}"
+        _sd="${_sd//$'\r'/}"
         if [ -d "$_sd" ]; then
             _SSL_SESSION_DIR="$_sd"
         fi
@@ -288,26 +322,32 @@ if [ -n "$GIT_TOP" ] && [ -f "$GIT_TOP/.scratch/.current-session" ]; then
 fi
 
 # --- Home directories, in mixed form on Windows Git Bash
-H="$HOME"
-G="${GROK_HOME:-$HOME/.grok}"
+H="${HOME:-}"
+G="${GROK_HOME:-${H:+$H/.grok}}"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         if command -v cygpath >/dev/null 2>&1; then
-            # 2>/dev/null: a cygpath failure keeps the paths as they are; checked: three non-empty lines
-            if _conv=$(cygpath -m "$H" "$G" "$PROJECT" 2>/dev/null); then
+            # 2>/dev/null: a cygpath failure keeps the paths as they are; checked: four non-empty lines
+            if _conv=$(cygpath -m "${H:-/}" "${G:-/}" "$PROJECT" "${_SSL_SESSION_DIR:-/}" 2>/dev/null); then
                 _h="${_conv%%$'\n'*}"
-                _rest="${_conv#*$'\n'}"
-                _g="${_rest%%$'\n'*}"
-                _p="${_rest#*$'\n'}"
-                if [ -n "$_h" ] && [ -n "$_g" ] && [ -n "$_p" ] && [ "$_rest" != "$_conv" ]; then
-                    H="$_h"
-                    G="$_g"
+                _r1="${_conv#*$'\n'}"
+                _g="${_r1%%$'\n'*}"
+                _r2="${_r1#*$'\n'}"
+                _p="${_r2%%$'\n'*}"
+                _s="${_r2#*$'\n'}"
+                if [ -n "$_h" ] && [ -n "$_g" ] && [ -n "$_p" ] && [ -n "$_s" ] && [ "$_r2" != "$_r1" ] && [ "$_s" != "$_r2" ]; then
+                    if [ -n "$H" ]; then H="$_h"; fi
+                    if [ -n "$G" ]; then G="$_g"; fi
                     PROJECT="$_p"
+                    if [ -n "$_SSL_SESSION_DIR" ]; then _SSL_SESSION_DIR="$_s"; fi
                 fi
             fi
         fi
         ;;
 esac
+[ "$H" = "/" ] || H="${H%/}"
+[ "$G" = "/" ] || G="${G%/}"
+[ "$PROJECT" = "/" ] || PROJECT="${PROJECT%/}"
 
 # add_root <label> <check-retired 0|1> <path>: keep it when it exists and is new
 add_root() {
@@ -315,14 +355,20 @@ add_root() {
     case "$_SSL_ROOTS" in *"	$3"$'\n'*) return 0 ;; esac
     _SSL_ROOTS="$_SSL_ROOTS$1	$2	$3"$'\n'
 }
-add_root "project" 0 "$PROJECT/.claude/skills"
-add_root "project" 0 "$PROJECT/.grok/skills"
-add_root "project" 0 "$PROJECT/.cursor/skills"
-add_root "claude user" 1 "$H/.claude/skills"
-add_root "aitools harness" 1 "$H/.aitools/skills"
-add_root "cursor user" 1 "$H/.cursor/skills"
-add_root "grok user" 0 "$G/skills"
-add_root "grok bundled" 0 "$G/bundled/skills"
+if [ -n "$PROJECT" ] && { [ -z "$H" ] || [ "$PROJECT" != "$H" ]; }; then
+    add_root "project" 0 "$PROJECT/.claude/skills"
+    add_root "project" 0 "$PROJECT/.grok/skills"
+    add_root "project" 0 "$PROJECT/.cursor/skills"
+fi
+if [ -n "$H" ]; then
+    add_root "claude user" 1 "$H/.claude/skills"
+    add_root "aitools harness" 1 "$H/.aitools/skills"
+    add_root "cursor user" 1 "$H/.cursor/skills"
+fi
+if [ -n "$G" ]; then
+    add_root "grok user" 0 "$G/skills"
+    add_root "grok bundled" 0 "$G/bundled/skills"
+fi
 
 if ! command -v perl >/dev/null 2>&1; then
     _SSL_DONE=1
@@ -333,9 +379,10 @@ fi
 # The scan, parse, format and JSON escape run in one perl process. The program
 # has no single quote (it sits in a single-quoted bash string): \x27 is used.
 _rc=0
+_SSL_MANIFEST="${H:+$H/.aitools/skills/.aitools-skills-manifest}"
 # 2>/dev/null: perl warnings are silenced; a failure is reported by the exit
 # code or an "SSL-ERROR <reason>" line on stdout, checked below
-OUT=$(PERLIO=:perlio SSL_ROOTS="$_SSL_ROOTS" SSL_MANIFEST="$H/.aitools/skills/.aitools-skills-manifest" \
+OUT=$(PERLIO=:perlio SSL_ROOTS="$_SSL_ROOTS" SSL_MANIFEST="$_SSL_MANIFEST" \
     SSL_SESSION_DIR="$_SSL_SESSION_DIR" SSL_EVENT="$_SSL_EVENT" perl -e '
 use strict;
 no warnings;
@@ -448,15 +495,21 @@ sub main {
     for my $line (split /\n/, $ENV{SSL_ROOTS} // "") {
         next if $line eq "";
         my ($label, $check, $path) = split /\t/, $line, 3;
-        push @roots, { label => $label, check => $check, path => $path };
+        my $disp = $path;
+        utf8::decode($disp);
+        push @roots, { label => $label, check => $check, path => $path, disp => $disp };
     }
     my %retired;
-    if (open(my $m, "<", $ENV{SSL_MANIFEST} // "")) {
+    my $mpath = $ENV{SSL_MANIFEST} // "";
+    if ($mpath ne "" && open(my $m, "<:raw", $mpath)) {
         while (my $x = <$m>) {
             $x =~ s/\r?\n\z//;
             next if $x =~ /^#/;
             my ($n, $s) = split /\t/, $x;
-            $retired{$n} = 1 if defined $s && $s eq "retired";
+            if (defined $s && $s eq "retired") {
+                utf8::decode($n);
+                $retired{$n} = 1;
+            }
         }
         close($m);
     }
@@ -469,17 +522,20 @@ sub main {
         my @ents;
         for my $rel (@rels) {
             my ($cont, $leaf) = ($rel =~ m{^(.*)/([^/]+)\z}) ? ($1, $2) : ("", $rel);
+            my ($cont_d, $leaf_d) = ($cont, $leaf);
+            utf8::decode($cont_d);
+            utf8::decode($leaf_d);
             my ($name, $desc) = frontmatter("$r->{path}/$rel/SKILL.md");
-            $name = $leaf if $name eq "";
-            next if $r->{check} && ($retired{$name} || $retired{$leaf});
+            $name = $leaf_d if $name eq "";
+            next if $r->{check} && ($retired{$name} || $retired{$leaf_d});
             $total++;
             next if $seen{$name}++;
-            push @ents, { root => $ri, cont => $cont, leaf => $leaf, name => $name, desc => $desc };
+            push @ents, { root => $ri, cont => $cont_d, leaf => $leaf_d, name => $name, desc => $desc };
         }
         push @listed, sort { ($a->{cont} ne "") <=> ($b->{cont} ne "") or $a->{cont} cmp $b->{cont}
             or lc($a->{leaf}) cmp lc($b->{leaf}) or $a->{leaf} cmp $b->{leaf} } @ents;
     }
-    my $scanned = @roots ? join(", ", map { $_->{path} } @roots) : "none (no skill directory exists)";
+    my $scanned = @roots ? join(", ", map { $_->{disp} } @roots) : "none (no skill directory exists)";
     my $event = ($ENV{SSL_EVENT} // "") eq "PostToolUse" ? "PostToolUse" : "SubagentStart";
     my $when = $event eq "PostToolUse" ? "at this subagent\x27s first tool call" : "when this subagent started";
     my $head = $event eq "PostToolUse"
@@ -498,11 +554,11 @@ sub main {
                 my $e = $listed[$i];
                 my $r = $roots[$e->{root}];
                 if ($e->{root} != $cur_root) {
-                    push @out, "$r->{path} ($r->{label}; each skill is $r->{path}/<dir>/SKILL.md):";
+                    push @out, "$r->{disp} ($r->{label}; each skill is $r->{disp}/<dir>/SKILL.md):";
                     ($cur_root, $cur_cont) = ($e->{root}, "");
                 }
                 if ($e->{cont} ne $cur_cont) {
-                    push @out, "$r->{path}/$e->{cont} ($r->{label}, nested; each skill is $r->{path}/$e->{cont}/<dir>/SKILL.md):";
+                    push @out, "$r->{disp}/$e->{cont} ($r->{label}, nested; each skill is $r->{disp}/$e->{cont}/<dir>/SKILL.md):";
                     $cur_cont = $e->{cont};
                 }
                 my $line = "- $e->{name}";

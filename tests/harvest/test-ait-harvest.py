@@ -369,6 +369,24 @@ class GrokArchive(unittest.TestCase):
         self.assertFalse((self.dest / self.name(self.C3)).exists())
         self.assertFalse((self.dest / self.name("other")).exists())
 
+    def test_symlink_subagent_ignored(self) -> None:
+        ext = write(TMP / "outside-secret.jsonl", '{"secret":1}\n')
+        ext_dir = TMP / "outside-subagent-dir"
+        write(ext_dir / f"{self.C4}.jsonl", '{"secret_dir":1}\n')
+        (self.subs / self.C3).mkdir(parents=True, exist_ok=True)
+        try:
+            (self.subs / self.C3 / f"{self.C3}.jsonl").symlink_to(ext)
+            (self.subs / self.C4).symlink_to(ext_dir)
+            (self.subs / "flat-link.jsonl").symlink_to(ext)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this platform")
+        self.dest.mkdir(parents=True)
+        got = ah._archive_subagents(self.transcript, self.TOP, self.dest, self.date, self.p8)
+        self.assertEqual(sorted(got), sorted([self.name(self.C1), self.name(self.C2)]))
+        self.assertFalse((self.dest / self.name(self.C3)).exists())
+        self.assertFalse((self.dest / self.name(self.C4)).exists())
+        self.assertFalse((self.dest / self.name("flat-link")).exists())
+
 
 class HarnessDbLookup(unittest.TestCase):
     """harness-db.py process-events finds full-id and legacy scratch dirs."""

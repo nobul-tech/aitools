@@ -803,20 +803,28 @@ def _archive_subagents(
 
     nested_root = transcript.parent / "subagents"
     nested: list[Path] = []
-    if nested_root.is_dir():
+    if nested_root.is_dir() and not nested_root.is_symlink():
         try:
-            nested = sorted(p for p in nested_root.glob("*/*.jsonl")
-                            if p.stem == p.parent.name)
+            nested = sorted(
+                p for p in nested_root.glob("*/*.jsonl")
+                if p.stem == p.parent.name
+                and not p.parent.is_symlink()
+                and p.is_file()
+                and not p.is_symlink()
+            )
         except OSError as e:
             log_warn(f"cannot list nested subagent transcripts in {nested_root}: {e}")
     nested_stems = {p.stem for p in nested}
 
     sub_files: list[Path] = list(nested)
     for sad in subagent_dirs:
-        if not sad.is_dir():
+        if not sad.is_dir() or sad.is_symlink():
             continue
         try:
-            flat = sorted(sad.glob("*.jsonl"))
+            flat = sorted(
+                p for p in sad.glob("*.jsonl")
+                if p.is_file() and not p.is_symlink()
+            )
         except OSError as e:
             log_warn(f"cannot list subagent transcripts in {sad}: {e}")
             continue

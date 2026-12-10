@@ -47,7 +47,7 @@ Grok Build loads the hooks in `~/.claude/settings.json` and matches the Claude t
 
 | # | Change |
 |---|--------|
-| 11 | `.claude/rules/hook-rollout.md`: the delegation-duty-guard and workflow-delegation-guard rows record the Grok Build widenings (both stay observe) |
+| 11 | `.claude/rules/hook-rollout.md` and `.cursor/rules/hook-rollout.mdc`: the delegation-duty-guard and workflow-delegation-guard rows record the Grok Build widenings (both stay observe) |
 
 ### Files created
 

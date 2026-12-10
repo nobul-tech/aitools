@@ -42,7 +42,7 @@ json_field() {
 # Read hook input from stdin
 INPUT=$(cat)
 
-_gb_subagent='"subagentType"[[:space:]]*:'
+_gb_subagent='"subagentType"[[:space:]]*:[[:space:]]*"[^"]+"'
 if [[ "$INPUT" =~ $_gb_subagent ]]; then
     exit 0
 fi

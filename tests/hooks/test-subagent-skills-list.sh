@@ -357,7 +357,7 @@ run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$WORK/notadir"
 check "unwritable marker directory: exit 0" [ "$RC" -eq 0 ]
 check "unwritable marker directory: the list, printed once (one line)" one_line
 check "unwritable marker directory: PostToolUse list" ctx_has PostToolUse "- plain: Plain one-line description."
-check "unwritable marker directory: one stderr line naming it" eval 'one_err_line && contains "$ERR" "subagent-skills-list: cannot create the marker directory $WORK/notadir/aitools-hooks-tester/skills-list ("'
+check "unwritable marker directory: one stderr line naming it" eval 'one_err_line && contains "$ERR" "subagent-skills-list: cannot create the marker directory $WORK/notadir/aitools-hooks-tester ("'
 
 mkdir -p "$MD"
 printf 'x' > "$MD/old-child"
@@ -375,5 +375,78 @@ run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$WORK/fakebin:$PATH"
 check "PostToolUse, perl fails: exit 0, one line" eval '[ "$RC" -eq 0 ] && one_line'
 check "PostToolUse, perl fails: fallback text" ctx_has PostToolUse "could not build the skills list at this subagent's first tool call (the scan failed: perl exit 2;"
 check "PostToolUse, perl fails: one diagnostic line on stderr" [ "$ERR" = "subagent-skills-list: the scan failed: perl exit 2" ]
+
+echo "== Regression: B-2 (0700 + symlink refusal), B-4 (UTF-8 path + em-dash), NB-4 (null subagentType), NB-10 (HOME edge cases) =="
+
+# NB-4: "subagentType":null and "subagentType":"" quiet-exit (do not inject on main session)
+ptu "$P" ',"sessionId":"null-st","subagentType":null'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "NB-4: subagentType null quiet-exits" quiet0
+ptu "$P" ',"sessionId":"empty-st","subagentType":""'
+run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+check "NB-4: subagentType empty string quiet-exits" quiet0
+
+# B-4: UTF-8 directory path + UTF-8 em-dash description must not corrupt path to mojibake
+_CAFE=$'caf\303\251'
+_EMDASH=$'\342\200\224'
+U8_PROJ="$WORK/$_CAFE"
+mkskill "$U8_PROJ/.claude/skills/u8-skill" "name: u8-skill" "description: Test $_EMDASH em-dash description."
+printf '{"session_id":"u8-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$NOGIT")" > "$P"
+run_hook "$HOOK" "$P" "$NOGIT" HOME="$WORK/emptyhome" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR="$U8_PROJ"
+check "B-4 UTF-8 path + em-dash: exit 0, no stderr" rc0_quiet_err
+check "B-4 UTF-8 path + em-dash: preserves UTF-8 path verbatim" ctx_has SubagentStart "$(native_path "$U8_PROJ")/.claude/skills"
+check "B-4 UTF-8 path + em-dash: preserves em-dash verbatim" ctx_has SubagentStart "- u8-skill: Test $_EMDASH em-dash description."
+
+# NB-10: PROJECT == HOME honors retired manifest; unset HOME does not crash
+printf '{"session_id":"ph-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$H")" > "$P"
+run_hook "$HOOK" "$P" "$H" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$H"
+check "NB-10 PROJECT == HOME: exit 0, no stderr" rc0_quiet_err
+check "NB-10 PROJECT == HOME: retired user skill stays skipped" ctx_lacks SubagentStart "Retired in user scope."
+printf '{"session_id":"nh-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$PROJ")" > "$P"
+RC=0
+(cd "$NOGIT" && env -u HOME GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ" "$BASH_BIN" "$HOOK" < "$P" > "$WORK/out.txt" 2> "$WORK/err.txt") || RC=$?
+OUT="$(cat "$WORK/out.txt")"
+ERR="$(cat "$WORK/err.txt")"
+check "NB-10 unset HOME: exit 0, no stderr" rc0_quiet_err
+check "NB-10 unset HOME: still lists project skills" ctx_has SubagentStart "- dup: Dup from project."
+
+# B-2: POSIX 0700 mode check and symlink refusal (must not delete files through symlink)
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        skip "B-2 POSIX 0700 and symlink refusal checks (Windows)"
+        ;;
+    *)
+        _pmode=$(perl -e 'my @s = stat($ARGV[0]); printf "%04o", $s[2] & 07777 if @s' "$MT/aitools-hooks-tester")
+        _dmode=$(perl -e 'my @s = stat($ARGV[0]); printf "%04o", $s[2] & 07777 if @s' "$MD")
+        check "B-2 shared parent dir mode is 0700" [ "$_pmode" = "0700" ]
+        check "B-2 skills-list dir mode is 0700" [ "$_dmode" = "0700" ]
+
+        SYM_TMP="$WORK/ssl-symtmp"
+        VICTIM="$WORK/ssl-victim"
+        mkdir -p "$SYM_TMP" "$VICTIM/skills-list"
+        printf 'precious\n' > "$VICTIM/skills-list/old-file"
+        perl -e 'my $t = time - 10 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$VICTIM/skills-list/old-file"
+        ln -s "$VICTIM" "$SYM_TMP/aitools-hooks-tester"
+        ptu "$P" ',"sessionId":"sym-child","subagentType":"general-purpose"'
+        run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$SYM_TMP"
+        check "B-2 symlink parent: exit 0 and still prints list" ctx_has PostToolUse "- plain: Plain one-line description."
+        check "B-2 symlink parent: warns on stderr" contains "$ERR" "refusing unsafe marker directory"
+        check "B-2 symlink parent: old file in target NOT deleted" [ -f "$VICTIM/skills-list/old-file" ]
+        check "B-2 symlink parent: marker NOT created in target" [ ! -e "$VICTIM/skills-list/sym-child" ]
+
+        # Symlink skills-list subdir also refused
+        SYM_TMP2="$WORK/ssl-symtmp2"
+        VICTIM2="$WORK/ssl-victim2"
+        mkdir -p "$SYM_TMP2/aitools-hooks-tester" "$VICTIM2"
+        chmod 0700 "$SYM_TMP2/aitools-hooks-tester"
+        printf 'precious2\n' > "$VICTIM2/old-file2"
+        perl -e 'my $t = time - 10 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$VICTIM2/old-file2"
+        ln -s "$VICTIM2" "$SYM_TMP2/aitools-hooks-tester/skills-list"
+        run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$SYM_TMP2"
+        check "B-2 symlink skills-list subdir: warns on stderr" contains "$ERR" "refusing unsafe marker directory"
+        check "B-2 symlink skills-list subdir: old file in target NOT deleted" [ -f "$VICTIM2/old-file2" ]
+        check "B-2 symlink skills-list subdir: marker NOT created in target" [ ! -e "$VICTIM2/sym-child" ]
+        ;;
+esac
 
 finish_tests "test-subagent-skills-list"

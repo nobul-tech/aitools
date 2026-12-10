@@ -92,11 +92,12 @@
 #     prompt-injection defenses" (b2eb-2-ccprobe-report.md section a.2)
 #
 # State directory: ${TMPDIR:-/tmp}/aitools-hooks-${USER:-user}/compaction/
-# (user name reduced to [A-Za-z0-9._-]), mode 0700, refused when another user
-# owns it. Files: <id>.last-reply.txt, <id>.precompact-reply.txt, <id>.json,
-# <id>.pending, <id>.delivered. Session-ephemeral and machine-local: whenever a
-# record is written, this hook's files older than 7 days there are removed
-# (best effort); the OS temp cleanup may remove them sooner.
+# (user name reduced to [A-Za-z0-9._-]), mode 0700, refused when a symlink,
+# wrong permissions (POSIX), or owned by another user. Files (mode 0600):
+# <id>.last-reply.txt, <id>.precompact-reply.txt, <id>.json, <id>.pending,
+# <id>.delivered. Session-ephemeral and machine-local: whenever a record is
+# written, this hook's files older than 7 days there are removed (best effort);
+# the OS temp cleanup may remove them sooner.
 #
 # Telemetry: one hook_fire event, src "chf", d {"event":"<event>","harness":
 # "grok|claude"}, appended to <session dir>/events.jsonl when the hook acted
@@ -108,7 +109,7 @@
 # Its fast path uses bash builtins only: stdin is read with $(< /dev/stdin), the
 # state directory is globbed for *.pending, and with no marker of this session
 # it exits. Everything else runs in one perl process (PERLIO=:perlio: no CRLF
-# layer under Strawberry Perl; no modules beyond Fcntl).
+# layer under Strawberry Perl; no modules beyond Fcntl and Errno).
 # Platform: macOS + Linux + Windows Git Bash (bash 3.2 compatible). On Windows
 # the paths given to perl and printed in the note are in mixed form (C:/...)
 # through cygpath -m.
@@ -148,7 +149,7 @@ case "$INPUT" in
     *) _chf_quiet_exit ;;
 esac
 
-_user="${USER:-user}"
+_user="${USER:-${USERNAME:-${LOGNAME:-user}}}"
 _user="${_user//[!A-Za-z0-9._-]/_}"
 case "$_user" in
     ""|.|..) _user="user" ;;
@@ -156,43 +157,33 @@ esac
 _tmp="${TMPDIR:-/tmp}"
 STATE="${_tmp%/}/aitools-hooks-$_user/compaction"
 
-# --- PostToolUse fast path, part 1: no marker of any session -> done
+# --- PostToolUse fast path: no undelivered marker matching this payload -> done
+# (bash builtins only; Perl parses the JSON authoritatively for top-level session_id)
 if [ "$_CHF_EVENT" = "PostToolUse" ]; then
     [ -d "$STATE" ] || _chf_quiet_exit
-    _any=0
-    for _f in "$STATE"/*.pending; do
-        if [ -e "$_f" ]; then
-            _any=1
-        fi
-        break
-    done
-    [ "$_any" = 1 ] || _chf_quiet_exit
-fi
-
-# --- Session id (builtins only)
-_id=""
-_id_re='"session_id"[[:space:]]*:[[:space:]]*"([^"]*)"'
-if [[ $INPUT =~ $_id_re ]]; then
-    _id="${BASH_REMATCH[1]}"
-fi
-if [ -z "$_id" ]; then
-    _id_re='"sessionId"[[:space:]]*:[[:space:]]*"([^"]*)"'
-    if [[ $INPUT =~ $_id_re ]]; then
-        _id="${BASH_REMATCH[1]}"
+    _hit=0
+    _gid=""
+    if [ -n "${GROK_SESSION_ID:-}" ]; then
+        _gid="${GROK_SESSION_ID//[!A-Za-z0-9._-]/_}"
     fi
-fi
-if [ -z "$_id" ]; then
-    _id="${GROK_SESSION_ID:-}"
-fi
-_id="${_id//[!A-Za-z0-9._-]/_}"
-case "$_id" in
-    ""|.|..) _chf_quiet_exit ;;   # no usable id: nothing to key the files on
-esac
-
-# --- PostToolUse fast path, part 2: no marker of this session, or already delivered
-if [ "$_CHF_EVENT" = "PostToolUse" ]; then
-    [ -e "$STATE/$_id.pending" ] || _chf_quiet_exit
-    [ ! -e "$STATE/$_id.delivered" ] || _chf_quiet_exit
+    for _f in "$STATE"/*.pending; do
+        [ -e "$_f" ] || continue
+        _pid="${_f##*/}"
+        _pid="${_pid%.pending}"
+        case "$_pid" in
+            *[!A-Za-z0-9._-]*|""|.|..) continue ;;
+        esac
+        [ ! -e "$STATE/$_pid.delivered" ] || continue
+        _pat="${_pid//_/?}"
+        case "$INPUT" in
+            *'"'$_pat'"'*) _hit=1; break ;;
+        esac
+        if [ -n "$_gid" ] && [ "$_gid" = "$_pid" ]; then
+            _hit=1
+            break
+        fi
+    done
+    [ "$_hit" = 1 ] || _chf_quiet_exit
 fi
 
 HARNESS="claude"
@@ -203,13 +194,13 @@ fi
 # --- Paths for perl, in mixed form on Windows Git Bash
 STATE_N="$STATE"
 HOME_N="${HOME:-}"
-GROK_N="${GROK_HOME:-${HOME:-}/.grok}"
+GROK_N="${GROK_HOME:-${HOME:+$HOME/.grok}}"
 PWD_N="$PWD"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         if command -v cygpath >/dev/null 2>&1; then
             # 2>/dev/null: a cygpath failure keeps the paths as they are; checked: four non-empty lines
-            if _conv=$(cygpath -m "$STATE" "${HOME:-/}" "$GROK_N" "$PWD" 2>/dev/null); then
+            if _conv=$(cygpath -m "$STATE" "${HOME:-/}" "${GROK_N:-/}" "$PWD" 2>/dev/null); then
                 _a="${_conv%%$'\n'*}"
                 _r1="${_conv#*$'\n'}"
                 _b="${_r1%%$'\n'*}"
@@ -221,7 +212,9 @@ case "$(uname -s)" in
                     if [ -n "${HOME:-}" ]; then
                         HOME_N="$_b"
                     fi
-                    GROK_N="$_c"
+                    if [ -n "$GROK_N" ]; then
+                        GROK_N="$_c"
+                    fi
                     PWD_N="$_d"
                 fi
             fi
@@ -239,10 +232,11 @@ fi
 # stderr and exits 0. The program has no single quote (it sits in a
 # single-quoted bash string): \x27 is used.
 _rc=0
-printf '%s' "$INPUT" | PERLIO=:perlio CHF_EVENT="$_CHF_EVENT" CHF_HARNESS="$HARNESS" CHF_ID="$_id" \
+printf '%s' "$INPUT" | PERLIO=:perlio CHF_EVENT="$_CHF_EVENT" CHF_HARNESS="$HARNESS" \
     CHF_STATE="$STATE_N" CHF_HOME="$HOME_N" CHF_GROK_HOME="$GROK_N" CHF_PWD="$PWD_N" perl -e '
 use strict;
 no warnings;
+use Errno;
 use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 $SIG{__WARN__} = sub { };
 binmode(STDIN);
@@ -250,8 +244,9 @@ binmode(STDOUT);
 
 my $EVENT = $ENV{CHF_EVENT} // "";
 my $HARNESS = ($ENV{CHF_HARNESS} // "") eq "grok" ? "grok" : "claude";
-my $ID = $ENV{CHF_ID} // "";
+my $ID = "";
 my $STATE = $ENV{CHF_STATE} // "";
+my $IS_WIN = ($^O eq "MSWin32" || $^O eq "msys" || $^O eq "cygwin");
 my $STALE_MIN = 30;       # SessionStart and PostCompact ignore an older record
 my $NOTE_MAX = 2000;      # characters of the note
 my $SUMMARY_MAX = 1500;   # characters of the PreCompact summary instructions
@@ -390,11 +385,14 @@ sub read_file {
     return $d // "";
 }
 
-# write_atomic: write through a temp file in the same directory, then rename
+# write_atomic: write through a 0600 exclusive temp file in the same directory, then rename
 sub write_atomic {
     my ($path, $data) = @_;
     my $tmp = "$path.tmp.$$";
-    open(my $fh, ">:raw", $tmp) or die "cannot write $tmp: $!\n";
+    unlink($tmp) if -e $tmp || -l $tmp;
+    my $fh;
+    sysopen($fh, $tmp, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "cannot write $tmp: $!\n";
+    binmode($fh);
     if (!(print $fh $data) || !close($fh)) {
         my $e = "$!";
         unlink($tmp);
@@ -407,17 +405,40 @@ sub write_atomic {
     }
 }
 
+sub state_parent {
+    my $p = $STATE;
+    $p =~ s{/[^/]*\z}{};
+    return $p;
+}
+
+# dir_is_safe: lstat-verified real directory owned by effective user, and 0700
+# (no group/other bits) on POSIX. lstat checks only the final component, so
+# macOS /tmp -> private/tmp stays valid.
+sub dir_is_safe {
+    my ($d) = @_;
+    return 0 if !defined($d) || $d eq "" || -l $d;
+    my @st = lstat($d);
+    return 0 unless @st && -d _;
+    return 0 unless $st[4] == $>;
+    return 0 if !$IS_WIN && ($st[2] & 0077) != 0;
+    return 1;
+}
+
+sub state_is_safe {
+    my $parent = state_parent();
+    return ($parent eq "" || dir_is_safe($parent)) && dir_is_safe($STATE);
+}
+
 sub ensure_state {
     die "no state directory (TMPDIR)\n" if $STATE eq "";
-    my $parent = $STATE;
-    $parent =~ s{/[^/]*\z}{};
-    for my $d ($parent, $STATE) {
-        next if $d eq "" || -d $d;
-        mkdir($d, 0700) or -d $d or die "cannot create $d: $!\n";
-    }
+    my $parent = state_parent();
     for my $d ($parent, $STATE) {
         next if $d eq "";
-        die "$d is not owned by this user; nothing saved\n" unless -O $d;
+        die "$d is a symlink; nothing saved\n" if -l $d;
+        if (!-d $d) {
+            mkdir($d, 0700) or (-d $d && !-l $d) or die "cannot create $d: $!\n";
+        }
+        die "$d is unsafe (symlink, permissions, or wrong owner); nothing saved\n" unless dir_is_safe($d);
     }
 }
 
@@ -427,6 +448,11 @@ sub main {
     my $p = jparse($raw);
     die "the payload is not a JSON object\n" unless ref($p) eq "HASH";
     return unless s_of($p, "hook_event_name") eq $EVENT;
+    my $raw_id = s_of($p, "session_id", "sessionId");
+    $raw_id = ($ENV{GROK_SESSION_ID} // "") if $raw_id eq "";
+    $raw_id =~ s/[^A-Za-z0-9._-]/_/g;
+    return if $raw_id eq "" || $raw_id eq "." || $raw_id eq "..";
+    $ID = $raw_id;
     $payload_cwd = s_of($p, "cwd");
     if ($EVENT eq "Stop") { do_stop($p); }
     elsif ($EVENT eq "PreCompact") { do_precompact($p); }
@@ -439,7 +465,7 @@ sub do_stop {
     my ($p) = @_;
     my $reason = s_of($p, "reason");
     return if $reason ne "" && $reason ne "end_turn";
-    return if exists($p->{subagentType}) || exists($p->{subagent_type});
+    return if s_of($p, "subagentType", "subagent_type") ne "";
     my $msg = s_of($p, "lastAssistantMessage", "last_assistant_message");
     return if $msg eq "";
     ensure_state();
@@ -447,12 +473,29 @@ sub do_stop {
     $acted = 1;
 }
 
+sub serialize_record {
+    my ($r, $delivered) = @_;
+    my @k = qw(session_id harness time trigger transcript_path cwd snapshot reply_saved_at written_by);
+    my @parts = map {
+        my $v = s_of($r, $_);
+        "\"$_\":" . ($v eq "" ? "null" : "\"" . jesc($v) . "\"");
+    } @k;
+    push @parts, "\"delivered\":" . ($delivered ? "true" : "false");
+    return "{" . join(",", @parts) . "}\n";
+}
+
+sub mark_delivered {
+    my ($r) = @_;
+    eval { write_atomic("$STATE/$ID.json", serialize_record($r, 1)); 1; }
+        or warnline("cannot mark $STATE/$ID.json delivered: $@");
+}
+
 # write_record: snapshot the saved reply and write <id>.json; returns the record
 sub write_record {
     my ($p, $by) = @_;
     my $last = "$STATE/$ID.last-reply.txt";
     my ($snap, $saved) = ("", "");
-    my $reply = read_file($last);
+    my $reply = (-f $last && !-l $last) ? read_file($last) : undef;
     if (defined $reply) {
         my $m = (stat($last))[9];
         write_atomic("$STATE/$ID.precompact-reply.txt", $reply);
@@ -465,24 +508,23 @@ sub write_record {
         transcript_path => s_of($p, "transcript_path", "transcriptPath"),
         cwd => s_of($p, "cwd"), snapshot => $snap, reply_saved_at => $saved, written_by => $by,
     );
-    my @k = qw(session_id harness time trigger transcript_path cwd snapshot reply_saved_at written_by);
-    my $json = "{" . join(",", map { "\"$_\":" . ($r{$_} eq "" ? "null" : "\"" . jesc($r{$_}) . "\"") } @k) . "}\n";
-    write_atomic("$STATE/$ID.json", $json);
+    write_atomic("$STATE/$ID.json", serialize_record(\%r, 0));
     prune();
     return \%r;
 }
 
 # read_record: the record at <path> (default <id>.json) for this session, or undef;
-# with $fresh, only one written at most $STALE_MIN minutes ago
+# with $fresh, only an undelivered record written at most $STALE_MIN minutes ago
 sub read_record {
     my ($path, $fresh) = @_;
     $path = "$STATE/$ID.json" if !defined($path) || $path eq "";
-    return undef unless -f $path;
+    return undef if -l $path || !-f $path;
     return undef if $fresh && (-M $path) * 1440 > $STALE_MIN;
     my $d = read_file($path);
     return undef unless defined $d;
     my $r = eval { jparse($d) };
     return undef unless ref($r) eq "HASH" && s_of($r, "session_id") eq $ID;
+    return undef if $fresh && ref($r->{delivered}) eq "SCALAR" && ${$r->{delivered}};
     return $r;
 }
 
@@ -498,6 +540,7 @@ sub prune {
     closedir($dh);
     for my $n (@n) {
         my $f = "$STATE/$n";
+        next if -l $f;
         next unless -f $f && -M $f > 7;
         unlink($f) or warnline("cannot remove $f (older than 7 days): $!");
     }
@@ -517,7 +560,7 @@ sub do_postcompact {
     ensure_state();
     write_record($p, "PostCompact") unless read_record("", 1);
     my $deliv = "$STATE/$ID.delivered";
-    if (-e $deliv && !unlink($deliv)) {
+    if ((-e $deliv || -l $deliv) && !unlink($deliv)) {
         die "cannot remove $deliv, so the note would not be delivered: $!\n";
     }
     write_atomic("$STATE/$ID.pending", "$STATE/$ID.json\n");
@@ -527,10 +570,21 @@ sub do_postcompact {
 sub do_sessionstart {
     my ($p) = @_;
     return unless s_of($p, "source") eq "compact";
-    my $note = note_text(read_record("", 1), $p);
-    my $pend = "$STATE/$ID.pending";
-    if (-e $pend && !unlink($pend)) {
-        warnline("cannot remove $pend: $!");
+    my $safe = state_is_safe();
+    if (!$safe) {
+        my $parent = state_parent();
+        if (-e $parent || -l $parent || -e $STATE || -l $STATE) {
+            warnline("$STATE is unsafe (symlink, permissions, or wrong owner); ignoring saved compaction state");
+        }
+    }
+    my $r = $safe ? read_record("", 1) : undef;
+    my $note = note_text($r, $p);
+    if ($safe) {
+        my $pend = "$STATE/$ID.pending";
+        if ((-e $pend || -l $pend) && !unlink($pend)) {
+            warnline("cannot remove $pend: $!");
+        }
+        mark_delivered($r) if $r;
     }
     $out = "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"" . jesc($note) . "\"}}\n";
     $acted = 1;
@@ -538,15 +592,20 @@ sub do_sessionstart {
 
 sub do_deliver {
     my ($p) = @_;
+    if (!state_is_safe()) {
+        warnline("$STATE is unsafe (symlink, permissions, or wrong owner); skipping delivery");
+        return;
+    }
     my $pend = "$STATE/$ID.pending";
     my $deliv = "$STATE/$ID.delivered";
-    my $rp = read_file($pend);
-    return unless defined $rp;   # a parallel tool call delivered it already
-    $rp =~ s/\s+\z//;
-    my $r = read_record($rp, 0) || read_record("", 0);
+    return unless -f $pend && !-l $pend;   # no pending marker, or a parallel tool call delivered it already
+    my $r = read_record("", 0);
     my $json = "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"" . jesc(note_text($r, $p)) . "\"}}\n";
     my $fh;
-    sysopen($fh, $deliv, O_WRONLY | O_CREAT | O_EXCL) or return;   # a parallel tool call is delivering it
+    if (!sysopen($fh, $deliv, O_WRONLY | O_CREAT | O_EXCL, 0600)) {
+        warnline("cannot create $deliv: $!") unless $!{EEXIST};
+        return;
+    }
     close($fh);
     if (!-e $pend) {   # delivered and removed by a parallel tool call just now
         unlink($deliv);
@@ -557,6 +616,7 @@ sub do_deliver {
     } else {
         warnline("cannot remove $pend ($!); $deliv keeps the note from being printed again");
     }
+    mark_delivered($r) if $r;
     $out = $json;
     $acted = 1;
 }
@@ -583,7 +643,7 @@ sub note_text {
         $saved = s_of($r, "reply_saved_at");
     }
     $tp = s_of($p, "transcript_path", "transcriptPath") if $tp eq "";
-    $snap = "" unless $snap ne "" && -f $snap;
+    $snap = "" unless $snap ne "" && -f $snap && !-l $snap;
 
     my $when;
     if ($time ne "") {

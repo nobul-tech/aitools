@@ -175,7 +175,14 @@ P_STOP_SHUT="$SNAP/stop-shutdown.json"
 printf '{"cwd":"%s","hookEventName":"stop","hook_event_name":"Stop","permissionMode":"bypassPermissions","permission_mode":"bypassPermissions","reason":"shutdown","sessionId":"%s","session_id":"%s","stopHookActive":false,"stop_hook_active":false,"timestamp":"2026-12-10T17:55:00.000000+00:00","transcriptPath":"","transcript_path":"","workspaceRoot":"%s"}' \
     "$NREPO" "$SID" "$SID" "$NREPO" > "$P_STOP_SHUT"
 P_STOP_CLOSED="$SNAP/stop-closed.json"
-perl -pe 's/"reason":"shutdown"/"reason":"channel_closed"/' "$P_STOP_SHUT" > "$P_STOP_CLOSED"
+PERLIO=:perlio perl -pe 's/"reason":"shutdown"/"reason":"channel_closed"/' "$P_STOP_SHUT" > "$P_STOP_CLOSED"
+# Grok Build SessionEnd with explicit null / empty subagentType (must NOT skip)
+P_SE_NULL="$SNAP/se-null.json"
+printf '{"hookEventName":"session_end","hook_event_name":"SessionEnd","sessionId":"%s","session_id":"%s","cwd":"%s","reason":"shutdown","subagentType":null}' \
+    "$SID" "$SID" "$NREPO" > "$P_SE_NULL"
+P_SE_EMPTY="$SNAP/se-empty.json"
+printf '{"hookEventName":"session_end","hook_event_name":"SessionEnd","sessionId":"%s","session_id":"%s","cwd":"%s","reason":"shutdown","subagentType":""}' \
+    "$SID" "$SID" "$NREPO" > "$P_SE_EMPTY"
 # Grok Build turn-end Stop (measured keys); the last message quotes a shutdown reason
 P_STOP_END="$SNAP/stop-end-turn.json"
 printf '{"backgroundTasks":[],"cwd":"%s","hookEventName":"stop","hook_event_name":"Stop","lastAssistantMessage":"payload was {\\"reason\\":\\"shutdown\\"}","last_assistant_message":"payload was {\\"reason\\":\\"shutdown\\"}","permissionMode":"bypassPermissions","permission_mode":"bypassPermissions","promptId":"p1","reason":"end_turn","sessionCrons":[],"sessionId":"%s","session_id":"%s","stopHookActive":false,"stop_hook_active":false,"timestamp":"2026-12-10T17:54:50.000000+00:00","transcriptPath":"","transcript_path":"","workspaceRoot":"%s"}' \
@@ -201,8 +208,13 @@ for h in session-archive.sh harvest-session.sh tool-ops-session-audit.sh harness
 done
 
 echo "== 1. SessionEnd hooks, Claude Code and Grok Build main payloads: normal path =="
-for p in "$P_SE_CC" "$P_SE_GROK"; do
-    case "$p" in *se-cc.json) lbl="claude" ;; *) lbl="grok main" ;; esac
+for p in "$P_SE_CC" "$P_SE_GROK" "$P_SE_NULL" "$P_SE_EMPTY"; do
+    case "$p" in
+        *se-cc.json) lbl="claude" ;;
+        *se-null.json) lbl="grok subagentType=null" ;;
+        *se-empty.json) lbl="grok subagentType=empty" ;;
+        *) lbl="grok main" ;;
+    esac
     for h in session-archive.sh harvest-session.sh; do
         log="$TEST_HOME/.aitools/logs/${h%.sh}.log"
         rm -f "$log"
@@ -265,7 +277,7 @@ for p in "$P_STOP_CC" "$P_STOP_CC_Q" "$P_STOP_END"; do
 done
 for h in failure-mode-identity-stop.sh failure-mode-verify-stop.sh; do
     INSTR="$WORK/instr-$h"
-    perl -0pe 's/\nexit 0\n\z/\nprintf "stub-normal-path\\n"\nexit 0\n/' "$HD/$h" > "$INSTR"
+    PERLIO=:perlio perl -0pe 's/\nexit 0\n\z/\nprintf "stub-normal-path\\n"\nexit 0\n/' "$HD/$h" > "$INSTR"
     check "$h: instrumented copy has the marker before its final exit 0" file_has 'printf "stub-normal-path\n"' "$INSTR"
     for p in "$P_STOP_CC" "$P_STOP_CC_Q" "$P_STOP_END"; do
         run_hook "$HD/$h" "$p" "$FXREPO"
