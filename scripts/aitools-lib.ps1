@@ -5139,6 +5139,737 @@ function Normalize-JsonForComparison {
 }
 
 # ---------------------------------------------------------------------------
+# Grok Build config.toml merge (plans/grok-build-profile-deploy/implementation-plan.md
+# "Global Constraints"; .claude/rules/config-file-safety.md). Twin:
+# grok_config_render / grok_config_merge in aitools-lib.sh; both give the same
+# bytes for every fixture in tests/grok-config/fixtures/.
+#
+# Managed fields: every leaf of profile.json grok.config (a mirror of
+#   config.toml: {"models": {"default": "x"}} is [models] default = "x").
+# Preserved: every other byte of config.toml -- other keys, tables, comments,
+#   blank lines, key spelling, spacing and trailing comments of managed keys.
+# Overwrites: no (read-then-merge). A file the scanner cannot read is never
+#   rewritten, -Force included.
+#
+# Get-GrokConfigMerge -ProfilePath P -TargetPath T
+#   Pure: reads P and T (absent = created) and returns
+#   [pscustomobject]@{ Status; Content; Lines; Reason }. Lines: the protocol, one
+#   item per line, as grok_config_render prints it: every "WARN: <text>", then
+#   every "CHANGED: <path>: <old raw> -> <new>" and "ADDED: <path> = <new>" in
+#   leaf order, then at most one "REASON: <text>", then "STATUS: <status>"
+#   (created, updated, unchanged, n/a, error-corrupt, error-conflict,
+#   error-profile). Content: the merged text when the status is created or
+#   updated (a kept BOM is its first character: write it as UTF-8 without a
+#   BOM), else $null. Reason: the REASON text, or "".
+#   Leaf order (R4): ordinal sort of the dotted path; a new table is placed in
+#   the order of its first leaf. A multi-line old value is shown on one line.
+#   profile.json is read with System.Text.Json (JsonDocument), not
+#   ConvertFrom-Json, so a number is classified by its JSON text as in the
+#   bash twin (a fraction or exponent is a float, an integer outside the signed
+#   64-bit range is "integer out of range": both WARN, not deployed), a string
+#   that looks like a date stays a string, and keys are case-sensitive (the
+#   last of duplicate keys wins). An existing UTF-8 BOM is kept; a created file
+#   has none. Throws only on an internal error (Invoke-GrokConfigMerge reports
+#   it as error-render).
+#   Known limits: [string]::CompareOrdinal sorts by UTF-16 code unit and the
+#   bash twin by code point, so the leaf order differs only between a key
+#   character above U+FFFF and one in U+E000-U+FFFF; a TOML \U escape above
+#   U+10FFFF is invalid here (the bash twin decodes it).
+# Invoke-GrokConfigMerge -ProfilePath P -TargetPath T [-DryRun]
+#   A symlinked T is resolved first (the whole chain; the last link may point
+#   at a file not created yet): the render, backup, write and validation act on
+#   the resolved file and the link stays a link.
+#   Renders; on created/updated without -DryRun: backs up T (Backup-File),
+#   writes a temp file beside it, renames it over T, then re-renders the written
+#   file: anything but unchanged restores the old bytes (or deletes a created
+#   file). Returns the same object, Status the render status or error-render,
+#   error-write, error-validate (Reason says why). Logs each protocol line at
+#   detail. Test hook (tests only): AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a
+#   line that is not TOML to the written file; =crash makes the validation
+#   render throw "simulated renderer crash". Both reach the restore path.
+# Both take absolute paths: the .NET file APIs they use resolve a relative path
+# against the process directory, not the PowerShell location.
+# ---------------------------------------------------------------------------
+$script:AitLibGrokRx = @{
+    Ws        = [regex]::new('\G[ \t]*')
+    Bare      = [regex]::new('\G[A-Za-z0-9_-]+')
+    Basic     = [regex]::new('\G"((?:[^"\\]|\\.)*)"')
+    Literal   = [regex]::new("\G'([^']*)'")
+    Dot       = [regex]::new('\G\.')
+    Eq        = [regex]::new('\G[ \t]*=[ \t]*')
+    Close     = [regex]::new('\G\]')
+    Tail      = [regex]::new('\G[ \t]*(?:#.*)?\z')
+    Blank     = [regex]::new('\A[ \t]*(?:#.*)?\z')
+    Header    = [regex]::new('\A[ \t]*\[')
+    ArrHeader = [regex]::new('\A[ \t]*\[\[')
+    Lead      = [regex]::new('\A[ \t]*')
+    BareSeg   = [regex]::new('\A[A-Za-z0-9_-]+\z')
+    Tok       = [regex]::new('\A([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[^ \t#]*|[^ \t#]+)')
+    TokOk     = [regex]::new('\A(?:true|false|[+-]?(?:inf|nan)|[+-]?[0-9][0-9A-Za-z_:.+-]*|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9:.+A-Za-z-]*)\z')
+    CBasic    = [regex]::new('\A"((?:[^"\\]|\\.)*)"\z')
+    CLiteral  = [regex]::new("\A'([^']*)'\z")
+    CInt      = [regex]::new('\A([+-]?)([0-9](?:_?[0-9])*)\z')
+    CArray    = [regex]::new('\A\[(.*)\]\z')
+    CTok      = [regex]::new('\G"(?:[^"\\]|\\.)*"|\G''[^'']*''|\G[^,\s\[\]{}"'']+')
+    Comma     = [regex]::new('\G,')
+    Fold      = [regex]::new('\r?\n[ \t]*')
+    LastBlank = [regex]::new('(?:\A|\n)[ \t]*\r?\n\z')
+    Float     = [regex]::new('[.eE]')
+}
+
+# TOML basic string for TEXT: \ " \b \t \n \f \r escaped, other U+0000-U+001F
+# and U+007F as \uXXXX (uppercase hex), everything else literal
+function ConvertTo-AitLibGrokTomlString([string]$Text) {
+    $sb = [Text.StringBuilder]::new($Text.Length + 2)
+    [void]$sb.Append('"')
+    foreach ($ch in $Text.ToCharArray()) {
+        $code = [int]$ch
+        if ($code -eq 0x5C) { [void]$sb.Append('\\') }
+        elseif ($code -eq 0x22) { [void]$sb.Append('\"') }
+        elseif ($code -eq 0x08) { [void]$sb.Append('\b') }
+        elseif ($code -eq 0x09) { [void]$sb.Append('\t') }
+        elseif ($code -eq 0x0A) { [void]$sb.Append('\n') }
+        elseif ($code -eq 0x0C) { [void]$sb.Append('\f') }
+        elseif ($code -eq 0x0D) { [void]$sb.Append('\r') }
+        elseif ($code -lt 0x20 -or $code -eq 0x7F) { [void]$sb.Append('\u').Append($code.ToString("X4", [Globalization.CultureInfo]::InvariantCulture)) }
+        else { [void]$sb.Append($ch) }
+    }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+# The decoded text of a TOML basic string body, or $null when an escape is invalid
+function ConvertFrom-AitLibGrokEscapes([string]$Text) {
+    $sb = [Text.StringBuilder]::new($Text.Length)
+    $i = 0
+    while ($i -lt $Text.Length) {
+        $ch = $Text[$i]
+        if ($ch -cne '\') { [void]$sb.Append($ch); $i++; continue }
+        $next = if ($i + 1 -lt $Text.Length) { [string]$Text[$i + 1] } else { "" }
+        $simple = @{ b = "`b"; t = "`t"; n = "`n"; f = "`f"; r = "`r"; e = [string][char]0x1B; '"' = '"'; '\' = '\' }
+        $hexLen = 0
+        if ($next -cmatch '\A[btnfre"\\]\z') { [void]$sb.Append($simple[$next]); $i += 2; continue }
+        elseif ($next -ceq "u") { $hexLen = 4 }
+        elseif ($next -ceq "U") { $hexLen = 8 }
+        elseif ($next -ceq "x") { $hexLen = 2 }
+        if ($hexLen -eq 0 -or $i + 2 + $hexLen -gt $Text.Length) { return $null }
+        $hex = $Text.Substring($i + 2, $hexLen)
+        if ($hex -cnotmatch '\A[0-9A-Fa-f]+\z') { return $null }
+        $code = [Convert]::ToInt64($hex, 16)
+        if ($code -le 0xFFFF) { [void]$sb.Append([char][int]$code) }
+        elseif ($code -le 0x10FFFF) { [void]$sb.Append([char]::ConvertFromUtf32([int]$code)) }
+        else { return $null }
+        $i += 2 + $hexLen
+    }
+    return $sb.ToString()
+}
+
+function Get-AitLibGrokSeg([string]$Seg) {
+    if ($script:AitLibGrokRx.BareSeg.IsMatch($Seg)) { return $Seg }
+    return (ConvertTo-AitLibGrokTomlString $Seg)
+}
+function Get-AitLibGrokPath([string[]]$Segs) {
+    $parts = foreach ($s in @($Segs)) { Get-AitLibGrokSeg $s }
+    return (@($parts) -join ".")
+}
+function Get-AitLibGrokKey([string[]]$Segs) { return [string]::Join([string][char]0, [string[]]@($Segs)) }
+function Test-AitLibGrokPrefix([string[]]$P, [string[]]$Q) {  # P is a strict prefix of Q
+    $pa = @($P); $qa = @($Q)
+    if ($pa.Count -ge $qa.Count) { return $false }
+    for ($n = 0; $n -lt $pa.Count; $n++) { if ($pa[$n] -cne $qa[$n]) { return $false } }
+    return $true
+}
+function Test-AitLibGrokSame([string[]]$P, [string[]]$Q) {
+    return (@($P).Count -eq @($Q).Count -and (Get-AitLibGrokKey $P) -ceq (Get-AitLibGrokKey $Q))
+}
+
+# profile.json JSON -> nodes: an ordinal Dictionary (object, last duplicate key
+# wins), a List (array), or @{ T = string|bool|integer|float|integer out of
+# range|null; V = text } (scalar). Numbers are classified by their JSON text.
+function ConvertFrom-AitLibGrokJson($El) {
+    $kind = $El.ValueKind
+    if ($kind -eq [System.Text.Json.JsonValueKind]::Object) {
+        $d = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+        foreach ($prop in $El.EnumerateObject()) { $d[$prop.Name] = ConvertFrom-AitLibGrokJson $prop.Value }
+        return $d
+    }
+    if ($kind -eq [System.Text.Json.JsonValueKind]::Array) {
+        $l = [System.Collections.Generic.List[object]]::new()
+        foreach ($item in $El.EnumerateArray()) { $l.Add((ConvertFrom-AitLibGrokJson $item)) }
+        return , $l
+    }
+    if ($kind -eq [System.Text.Json.JsonValueKind]::String) { return @{ T = "string"; V = $El.GetString() } }
+    if ($kind -eq [System.Text.Json.JsonValueKind]::True) { return @{ T = "bool"; V = $true } }
+    if ($kind -eq [System.Text.Json.JsonValueKind]::False) { return @{ T = "bool"; V = $false } }
+    if ($kind -eq [System.Text.Json.JsonValueKind]::Number) {
+        $raw = $El.GetRawText()
+        if ($script:AitLibGrokRx.Float.IsMatch($raw)) { return @{ T = "float" } }
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        $bi = [System.Numerics.BigInteger]::Parse($raw, $inv)
+        if ([System.Numerics.BigInteger]::Compare($bi, [System.Numerics.BigInteger]::new([long]::MaxValue)) -gt 0 -or
+            [System.Numerics.BigInteger]::Compare($bi, [System.Numerics.BigInteger]::new([long]::MinValue)) -lt 0) {
+            return @{ T = "integer out of range" }
+        }
+        return @{ T = "integer"; V = [long]::Parse($raw, [Globalization.NumberStyles]::AllowLeadingSign, $inv).ToString($inv) }
+    }
+    return @{ T = "null" }
+}
+function Get-AitLibGrokJsonType($Node) {
+    if ($Node -is [System.Collections.Generic.Dictionary[string, object]]) { return "object" }
+    if ($Node -is [System.Collections.Generic.List[object]]) { return "array" }
+    return [string]$Node.T
+}
+# @{ Txt = the TOML text; Bad = $null } or @{ Txt = $null; Bad = the WARN type word }
+function Get-AitLibGrokScalar($Node, [string]$Type) {
+    if ($Type -ceq "string") { return @{ Txt = (ConvertTo-AitLibGrokTomlString $Node.V); Bad = $null } }
+    if ($Type -ceq "bool") { return @{ Txt = $(if ($Node.V) { "true" } else { "false" }); Bad = $null } }
+    if ($Type -ceq "integer") { return @{ Txt = [string]$Node.V; Bad = $null } }
+    return @{ Txt = $null; Bad = $Type }
+}
+function Get-AitLibGrokValue($Node) {
+    $type = Get-AitLibGrokJsonType $Node
+    if ($type -cne "array") { return (Get-AitLibGrokScalar $Node $type) }
+    $el = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $Node) {
+        $itype = Get-AitLibGrokJsonType $item
+        if ($itype -ceq "array") { return @{ Txt = $null; Bad = "nested array" } }
+        $r = Get-AitLibGrokScalar $item $itype
+        if ($null -eq $r.Txt) { return @{ Txt = $null; Bad = "$($r.Bad) in array" } }
+        $el.Add($r.Txt)
+    }
+    return @{ Txt = "[" + ($el -join ", ") + "]"; Bad = $null }
+}
+function Add-AitLibGrokLeaves($Table, [string[]]$Prefix, $Leaves, $Warn) {
+    foreach ($key in $Table.Keys) {
+        [string[]]$segs = @($Prefix) + @($key)
+        $node = $Table[$key]
+        if ($node -is [System.Collections.Generic.Dictionary[string, object]]) {
+            Add-AitLibGrokLeaves $node $segs $Leaves $Warn
+            continue
+        }
+        $r = Get-AitLibGrokValue $node
+        $path = Get-AitLibGrokPath $segs
+        if ($null -ne $r.Bad) {
+            $Warn.Add(@{ Path = $path; Text = "grok.config.${path}: unsupported value ($($r.Bad)), not deployed" })
+            continue
+        }
+        $Leaves.Add(@{ Segs = $segs; Path = $path; Val = $r.Txt })
+    }
+}
+
+# A TOML key (bare, quoted or dotted) at POS of LINE: @{ Segs; Pos = the
+# position after it }, or $null when there is none
+function Read-AitLibGrokKey([string]$Line, [int]$Pos) {
+    $rx = $script:AitLibGrokRx
+    $segs = [System.Collections.Generic.List[string]]::new()
+    while ($true) {
+        $Pos += $rx.Ws.Match($Line, $Pos).Length
+        $m = $rx.Bare.Match($Line, $Pos)
+        if ($m.Success) {
+            $segs.Add($m.Value)
+        } else {
+            $m = $rx.Basic.Match($Line, $Pos)
+            if ($m.Success) {
+                $d = ConvertFrom-AitLibGrokEscapes $m.Groups[1].Value
+                if ($null -eq $d) { return $null }
+                $segs.Add($d)
+            } else {
+                $m = $rx.Literal.Match($Line, $Pos)
+                if (-not $m.Success) { return $null }
+                $segs.Add($m.Groups[1].Value)
+            }
+        }
+        $Pos += $m.Length
+        $save = $Pos
+        $Pos += $rx.Ws.Match($Line, $Pos).Length
+        if ($rx.Dot.Match($Line, $Pos).Success) { $Pos++; continue }
+        return @{ Segs = [string[]]$segs.ToArray(); Pos = $save }
+    }
+}
+
+# Value scanners: @{ J = the line the value ends on; E = the position after it }
+# or @{ Err = "line N: ..." }
+function Find-AitLibGrokMultiline($Content, [int]$I, [int]$Pos, [string]$Delim, [bool]$Esc) {
+    $j = $I; $q = $Delim[0]
+    while ($true) {
+        $s = $Content[$j]
+        while ($Pos -lt $s.Length) {
+            if ($Esc -and $s[$Pos] -ceq '\') { $Pos += 2; continue }
+            if ($Pos + 3 -le $s.Length -and [string]::CompareOrdinal($s, $Pos, $Delim, 0, 3) -eq 0) {
+                $n = 3
+                while ($n -lt 5 -and ($Pos + $n) -lt $s.Length -and $s[$Pos + $n] -ceq $q) { $n++ }
+                return @{ J = $j; E = $Pos + $n; Err = $null }
+            }
+            $Pos++
+        }
+        $j++; $Pos = 0
+        if ($j -ge $Content.Count) { return @{ Err = "line $($I + 1): unterminated multi-line value" } }
+    }
+}
+function Find-AitLibGrokBracket($Content, [int]$I, [int]$Pos) {
+    $rx = $script:AitLibGrokRx
+    $j = $I; $depth = 0
+    while ($true) {
+        $s = $Content[$j]
+        while ($Pos -lt $s.Length) {
+            $ch = $s[$Pos]
+            if ($ch -ceq '[' -or $ch -ceq '{') { $depth++; $Pos++; continue }
+            if ($ch -ceq ']' -or $ch -ceq '}') {
+                $depth--; $Pos++
+                if ($depth -eq 0) { return @{ J = $j; E = $Pos; Err = $null } }
+                continue
+            }
+            if ($ch -ceq '#') { break }
+            if ($ch -ceq '"' -or $ch -ceq "'") {
+                $tri = [string]::new($ch, 3)
+                if ($Pos + 3 -le $s.Length -and [string]::CompareOrdinal($s, $Pos, $tri, 0, 3) -eq 0) {
+                    $r = Find-AitLibGrokMultiline $Content $j ($Pos + 3) $tri ($ch -ceq '"')
+                    if ($null -ne $r.Err) { return $r }
+                    $j = $r.J; $Pos = $r.E; $s = $Content[$j]
+                    continue
+                }
+                if ($ch -ceq '"') { $m = $rx.Basic.Match($s, $Pos) } else { $m = $rx.Literal.Match($s, $Pos) }
+                if ($m.Success) { $Pos += $m.Length; continue }
+                return @{ Err = "line $($j + 1): unterminated string" }
+            }
+            $Pos++
+        }
+        $j++; $Pos = 0
+        if ($j -ge $Content.Count) { return @{ Err = "line $($I + 1): unterminated multi-line value" } }
+    }
+}
+function Find-AitLibGrokValue($Content, [int]$I, [int]$Col) {
+    $rx = $script:AitLibGrokRx
+    $s = $Content[$I]; $rest = $s.Substring($Col)
+    if ($rest.StartsWith('"""', [StringComparison]::Ordinal)) { return (Find-AitLibGrokMultiline $Content $I ($Col + 3) '"""' $true) }
+    if ($rest.StartsWith("'''", [StringComparison]::Ordinal)) { return (Find-AitLibGrokMultiline $Content $I ($Col + 3) "'''" $false) }
+    $m = $rx.Basic.Match($s, $Col)
+    if (-not $m.Success) { $m = $rx.Literal.Match($s, $Col) }
+    if ($m.Success) { return @{ J = $I; E = $Col + $m.Length; Err = $null } }
+    $first = if ($rest.Length -gt 0) { [string]$rest[0] } else { "" }
+    if ($first -ceq '"' -or $first -ceq "'") { return @{ Err = "line $($I + 1): unterminated string" } }
+    if ($first -ceq '[' -or $first -ceq '{') { return (Find-AitLibGrokBracket $Content $I $Col) }
+    $m = $rx.Tok.Match($rest)
+    if ($m.Success -and $rx.TokOk.IsMatch($m.Groups[1].Value)) { return @{ J = $I; E = $Col + $m.Groups[1].Length; Err = $null } }
+    return @{ Err = "line $($I + 1): invalid value" }
+}
+
+# The canonical TOML text of an existing value RAW (one-line basic or literal
+# string, true/false, decimal integer, one-line array of those), or $null
+function ConvertTo-AitLibGrokCanon([string]$Raw) {
+    $rx = $script:AitLibGrokRx
+    $m = $rx.CBasic.Match($Raw)
+    if ($m.Success) {
+        $d = ConvertFrom-AitLibGrokEscapes $m.Groups[1].Value
+        if ($null -eq $d) { return $null }
+        return (ConvertTo-AitLibGrokTomlString $d)
+    }
+    $m = $rx.CLiteral.Match($Raw)
+    if ($m.Success) { return (ConvertTo-AitLibGrokTomlString $m.Groups[1].Value) }
+    if ($Raw -ceq "true" -or $Raw -ceq "false") { return $Raw }
+    $m = $rx.CInt.Match($Raw)
+    if ($m.Success) {
+        $digits = ($m.Groups[2].Value -creplace '_', '') -creplace '\A0+(?=[0-9])', ''
+        $sign = if ($m.Groups[1].Value -ceq "-" -and $digits -cne "0") { "-" } else { "" }
+        return $sign + $digits
+    }
+    $m = $rx.CArray.Match($Raw)
+    if ($m.Success) {
+        $in = $m.Groups[1].Value
+        $el = [System.Collections.Generic.List[string]]::new()
+        $pos = $rx.Ws.Match($in, 0).Length
+        while ($pos -lt $in.Length) {
+            $t = $rx.CTok.Match($in, $pos)
+            if (-not $t.Success) { return $null }
+            $pos += $t.Length
+            $cv = ConvertTo-AitLibGrokCanon $t.Value
+            if ($null -eq $cv -or $cv.StartsWith("[", [StringComparison]::Ordinal)) { return $null }
+            $el.Add($cv)
+            $pos += $rx.Ws.Match($in, $pos).Length
+            if (-not $rx.Comma.Match($in, $pos).Success) { break }
+            $pos++
+            $pos += $rx.Ws.Match($in, $pos).Length
+        }
+        if ($pos -ne $in.Length) { return $null }
+        return "[" + ($el -join ", ") + "]"
+    }
+    return $null
+}
+
+# The raw text of entry X's value (with the line breaks of a multi-line value)
+function Get-AitLibGrokRaw($Content, $Term, $X) {
+    if ($X.Line -eq $X.J) { return $Content[$X.Line].Substring($X.C, $X.E - $X.C) }
+    $sb = [Text.StringBuilder]::new()
+    [void]$sb.Append($Content[$X.Line].Substring($X.C)).Append($Term[$X.Line])
+    for ($n = $X.Line + 1; $n -lt $X.J; $n++) { [void]$sb.Append($Content[$n]).Append($Term[$n]) }
+    [void]$sb.Append($Content[$X.J].Substring(0, $X.E))
+    return $sb.ToString()
+}
+
+function Get-GrokConfigMerge {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProfilePath,
+        [Parameter(Mandatory)][string]$TargetPath
+    )
+    $rx = $script:AitLibGrokRx
+    $warn = [System.Collections.Generic.List[object]]::new()
+    $changes = [System.Collections.Generic.List[object]]::new()
+    $byPath = [Comparison[object]] { param($x, $y) [string]::CompareOrdinal($x.Path, $y.Path) }
+    $finish = {
+        param([string]$Status, $Reason, $Merged)
+        $out = [System.Collections.Generic.List[string]]::new()
+        $warn.Sort($byPath)
+        foreach ($wItem in $warn) { $out.Add("WARN: $($wItem.Text)") }
+        if ($null -eq $Reason) {
+            $changes.Sort($byPath)
+            foreach ($cItem in $changes) { $out.Add($cItem.Text) }
+        } else {
+            $out.Add("REASON: $Reason")
+        }
+        $out.Add("STATUS: $Status")
+        [pscustomobject]@{
+            Status  = $Status
+            Content = $Merged
+            Lines   = [string[]]$out.ToArray()
+            Reason  = $(if ($null -eq $Reason) { "" } else { [string]$Reason })
+        }
+    }
+    $strict = [Text.UTF8Encoding]::new($false, $true)
+    $isObject = { param($n) $n -is [System.Collections.Generic.Dictionary[string, object]] }
+
+    # --- profile.json -> leaves --------------------------------------------------
+    # Each catch below is the reported outcome: the protocol's REASON and STATUS
+    try { $praw = [IO.File]::ReadAllBytes($ProfilePath) }
+    catch { return (& $finish "error-profile" "profile.json cannot be read") }
+    $off = 0
+    if ($praw.Length -ge 3 -and $praw[0] -eq 0xEF -and $praw[1] -eq 0xBB -and $praw[2] -eq 0xBF) { $off = 3 }
+    if (-not $script:AitLibGrokJsonLoaded) { Add-Type -AssemblyName System.Text.Json; $script:AitLibGrokJsonLoaded = $true }
+    try {
+        $json = $strict.GetString($praw, $off, $praw.Length - $off)
+        $opts = [System.Text.Json.JsonDocumentOptions]::new()
+        $opts.MaxDepth = 512
+        $doc = [System.Text.Json.JsonDocument]::Parse($json, $opts)
+        try { $prof = ConvertFrom-AitLibGrokJson $doc.RootElement } finally { $doc.Dispose() }
+    } catch {
+        return (& $finish "error-profile" "profile.json is not valid JSON")
+    }
+    if (-not (& $isObject $prof)) { return (& $finish "error-profile" "profile.json is not a JSON object") }
+    if (-not $prof.ContainsKey("grok")) { return (& $finish "n/a") }
+    $grok = $prof["grok"]
+    if (-not (& $isObject $grok)) { return (& $finish "error-profile" "grok is not an object") }
+    if (-not $grok.ContainsKey("config")) { return (& $finish "n/a") }
+    $cfg = $grok["config"]
+    if (-not (& $isObject $cfg)) { return (& $finish "error-profile" "grok.config is not an object") }
+    $leaves = [System.Collections.Generic.List[object]]::new()
+    Add-AitLibGrokLeaves $cfg @() $leaves $warn
+    $leaves.Sort($byPath)
+    if ($leaves.Count -eq 0) { return (& $finish "n/a") }
+
+    # --- config.toml -> lines and entries ------------------------------------------
+    $exists = [IO.File]::Exists($TargetPath) -or [IO.Directory]::Exists($TargetPath)
+    $text = ""; $bom = ""
+    if ($exists) {
+        if ([IO.Directory]::Exists($TargetPath)) { return (& $finish "error-corrupt" "config.toml cannot be read") }
+        try { $traw = [IO.File]::ReadAllBytes($TargetPath) }
+        catch { return (& $finish "error-corrupt" "config.toml cannot be read") }
+        try { $text = $strict.GetString($traw) }
+        catch { return (& $finish "error-corrupt" "config.toml is not valid UTF-8") }
+        if ($text.Length -gt 0 -and [int]$text[0] -eq 0xFEFF) { $bom = [string][char]0xFEFF; $text = $text.Substring(1) }
+    }
+    $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $content = [System.Collections.Generic.List[string]]::new()
+    $term = [System.Collections.Generic.List[string]]::new()
+    $start = 0
+    while ($start -lt $text.Length) {
+        $nl = $text.IndexOf([char]10, $start)
+        if ($nl -lt 0) { $piece = $text.Substring($start); $start = $text.Length }
+        else { $piece = $text.Substring($start, $nl - $start + 1); $start = $nl + 1 }
+        if ($piece.EndsWith("`r`n", [StringComparison]::Ordinal)) { $content.Add($piece.Substring(0, $piece.Length - 2)); $term.Add("`r`n") }
+        elseif ($piece.EndsWith("`n", [StringComparison]::Ordinal)) { $content.Add($piece.Substring(0, $piece.Length - 1)); $term.Add("`n") }
+        else { $content.Add($piece); $term.Add("") }
+    }
+
+    $root = @{ Segs = [string[]]@(); Line = $null; Array = $false; Last = $null; Id = "" }
+    $tables = [System.Collections.Generic.List[object]]::new()
+    $tables.Add($root)
+    $entries = [System.Collections.Generic.List[object]]::new()
+    $seen = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+    $firstHeader = $null
+    $cur = $root; $aid = 0
+    for ($i = 0; $i -lt $content.Count; $i++) {
+        $s = $content[$i]
+        if ($rx.Blank.IsMatch($s)) { continue }
+        if ($rx.Header.IsMatch($s)) {
+            $arr = $rx.ArrHeader.IsMatch($s)
+            $key = Read-AitLibGrokKey $s ($rx.Lead.Match($s).Length + 1 + [int]$arr)
+            if ($null -eq $key) { return (& $finish "error-corrupt" "line $($i + 1): invalid table header") }
+            $pos = $key.Pos
+            $pos += $rx.Ws.Match($s, $pos).Length
+            $closed = $rx.Close.Match($s, $pos).Success
+            if ($closed) { $pos++ }
+            if ($closed -and $arr) { $closed = $rx.Close.Match($s, $pos).Success; if ($closed) { $pos++ } }
+            if (-not ($closed -and $rx.Tail.Match($s, $pos).Success)) { return (& $finish "error-corrupt" "line $($i + 1): invalid table header") }
+            $tbl = @{ Segs = $key.Segs; Line = $i; Array = $arr; Last = $null; Id = "" }
+            if ($arr) { $aid++; $tbl.Id = "A$aid" }
+            else {
+                $sk = "T" + [char]0 + (Get-AitLibGrokKey $key.Segs)
+                if ($seen.ContainsKey($sk)) {
+                    return (& $finish "error-corrupt" "line $($i + 1): table [$(Get-AitLibGrokPath $key.Segs)] is already defined at line $($seen[$sk] + 1)")
+                }
+                $seen[$sk] = $i
+            }
+            $tables.Add($tbl)
+            $entries.Add(@{ Kind = "table"; T = $tbl; Line = $i })
+            if ($null -eq $firstHeader) { $firstHeader = $i }
+            $cur = $tbl
+            continue
+        }
+        $key = Read-AitLibGrokKey $s 0
+        $eq = $null
+        if ($null -ne $key) { $eq = $rx.Eq.Match($s, $key.Pos) }
+        if ($null -eq $eq -or -not $eq.Success) { return (& $finish "error-corrupt" "line $($i + 1): not a TOML line") }
+        $col = $key.Pos + $eq.Length
+        $v = Find-AitLibGrokValue $content $i $col
+        if ($null -ne $v.Err) { return (& $finish "error-corrupt" $v.Err) }
+        $j = $v.J
+        if (-not $rx.Tail.Match($content[$j], $v.E).Success) { return (& $finish "error-corrupt" "line $($j + 1): text after value") }
+        [string[]]$full = @($cur.Segs) + @($key.Segs)
+        if ($cur.Array) { $sk = "K" + $cur.Id + [char]0 + (Get-AitLibGrokKey $key.Segs) }
+        else { $sk = "K" + [char]0 + (Get-AitLibGrokKey $full) }
+        if ($seen.ContainsKey($sk)) {
+            return (& $finish "error-corrupt" "line $($i + 1): $(Get-AitLibGrokPath $full) is already defined at line $($seen[$sk] + 1)")
+        }
+        $seen[$sk] = $i
+        $entries.Add(@{ Kind = "kv"; Full = $full; KeySegs = $key.Segs; T = $cur; Line = $i; J = $j; C = $col; E = $v.E })
+        $cur.Last = $j
+        $i = $j
+    }
+
+    # --- merge ---------------------------------------------------------------------
+    $repl = [System.Collections.Generic.Dictionary[int, object]]::new()
+    $after = [System.Collections.Generic.Dictionary[int, System.Collections.Generic.List[string]]]::new()
+    $addAfter = {
+        param([int]$At, [string]$Entry)
+        if (-not $after.ContainsKey($At)) { $after[$At] = [System.Collections.Generic.List[string]]::new() }
+        $after[$At].Add($Entry)
+    }
+    $insertAfter = {
+        param($Tbl, [string]$Entry)
+        $atLine = if ($null -ne $Tbl.Last) { $Tbl.Last } else { $Tbl.Line }
+        & $addAfter $atLine $Entry
+    }
+    $newt = [System.Collections.Generic.List[object]]::new()
+    $newtByKey = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($lf in $leaves) {
+        $leafSegs = $lf.Segs; $match = $null
+        foreach ($x in $entries) {
+            $ln = $x.Line + 1
+            if ($x.Kind -ceq "kv") {
+                $entrySegs = $x.Full
+                if (Test-AitLibGrokSame $entrySegs $leafSegs) { if ($null -eq $match) { $match = $x }; continue }
+                if ((Test-AitLibGrokPrefix $entrySegs $leafSegs) -or (Test-AitLibGrokPrefix $leafSegs $entrySegs)) {
+                    return (& $finish "error-conflict" "$($lf.Path): $(Get-AitLibGrokPath $entrySegs) is already set at line $ln")
+                }
+            } else {
+                $tableSegs = $x.T.Segs
+                if ($x.T.Array) {
+                    if ((Test-AitLibGrokPrefix $tableSegs $leafSegs) -or (Test-AitLibGrokSame $tableSegs $leafSegs) -or (Test-AitLibGrokPrefix $leafSegs $tableSegs)) {
+                        return (& $finish "error-conflict" "$($lf.Path): [[$(Get-AitLibGrokPath $tableSegs)]] is an array of tables at line $ln")
+                    }
+                } elseif ((Test-AitLibGrokSame $tableSegs $leafSegs) -or (Test-AitLibGrokPrefix $leafSegs $tableSegs)) {
+                    return (& $finish "error-conflict" "$($lf.Path): [$(Get-AitLibGrokPath $tableSegs)] is a table at line $ln")
+                }
+            }
+        }
+        if ($null -ne $match) {
+            $raw = Get-AitLibGrokRaw $content $term $match
+            if ($raw -ceq $lf.Val) { continue }
+            $cv = ConvertTo-AitLibGrokCanon $raw
+            if ($null -ne $cv -and $cv -ceq $lf.Val) { continue }
+            $shown = $rx.Fold.Replace($raw, " ")
+            $repl[$match.Line] = @{ J = $match.J; C = $match.C; E = $match.E; Val = $lf.Val }
+            $changes.Add(@{ Path = $lf.Path; Text = "CHANGED: $($lf.Path): $shown -> $($lf.Val)" })
+            continue
+        }
+        $changes.Add(@{ Path = $lf.Path; Text = "ADDED: $($lf.Path) = $($lf.Val)" })
+        $tp = [string[]]::new($leafSegs.Count - 1)
+        [Array]::Copy($leafSegs, $tp, $leafSegs.Count - 1)
+        $lastSeg = Get-AitLibGrokSeg $leafSegs[$leafSegs.Count - 1]
+        $hostTable = $null
+        foreach ($tb in $tables) { if (-not $tb.Array -and (Test-AitLibGrokSame $tb.Segs $tp)) { $hostTable = $tb; break } }
+        if ($null -ne $hostTable -and $tp.Count -eq 0) {
+            if ($null -ne $root.Last) { $at = $root.Last }
+            elseif ($null -ne $firstHeader) { $at = $firstHeader - 1 }
+            else { $at = $content.Count - 1 }
+            & $addAfter $at "$($lf.Path) = $($lf.Val)"
+            continue
+        }
+        if ($null -ne $hostTable) { & $insertAfter $hostTable "$lastSeg = $($lf.Val)"; continue }
+        $dot = $null
+        foreach ($x in $entries) {
+            if ($x.Kind -ceq "kv" -and -not $x.T.Array -and (Test-AitLibGrokPrefix $tp $x.Full) -and (Test-AitLibGrokPrefix $x.T.Segs $tp)) { $dot = $x; break }
+        }
+        if ($null -ne $dot) {
+            $dt = $dot.T
+            $skip = @($dt.Segs).Count
+            [string[]]$rel = @($leafSegs | Select-Object -Skip $skip)
+            if ([object]::ReferenceEquals($dt, $root)) { & $addAfter $root.Last "$(Get-AitLibGrokPath $rel) = $($lf.Val)" }
+            else { & $insertAfter $dt "$(Get-AitLibGrokPath $rel) = $($lf.Val)" }
+            continue
+        }
+        $tk = Get-AitLibGrokKey $tp
+        if (-not $newtByKey.ContainsKey($tk)) {
+            $nt = @{ Segs = $tp; Lines = [System.Collections.Generic.List[string]]::new() }
+            $newtByKey[$tk] = $nt
+            $newt.Add($nt)
+        }
+        $newtByKey[$tk].Lines.Add("$lastSeg = $($lf.Val)")
+    }
+    if ($exists -and $changes.Count -eq 0) { return (& $finish "unchanged") }
+
+    $sb = [Text.StringBuilder]::new()
+    if ($after.ContainsKey(-1)) { foreach ($l in $after[-1]) { [void]$sb.Append($l).Append($eol) } }
+    $n = 0
+    while ($n -lt $content.Count) {
+        if ($repl.ContainsKey($n)) {
+            $r = $repl[$n]
+            $line = $content[$n].Substring(0, $r.C) + $r.Val + $content[$r.J].Substring($r.E)
+            $tm = $term[$r.J]; $last = $r.J
+        } else {
+            $line = $content[$n]; $tm = $term[$n]; $last = $n
+        }
+        $ins = $null
+        if ($after.ContainsKey($last)) { $ins = $after[$last] }
+        if ($null -ne $ins -and $tm -ceq "") { $tm = $eol }
+        [void]$sb.Append($line).Append($tm)
+        if ($null -ne $ins) { foreach ($l in $ins) { [void]$sb.Append($l).Append($eol) } }
+        $n = $last + 1
+    }
+    if ($newt.Count -gt 0) {
+        if ($sb.Length -gt 0) {
+            if (-not $sb.ToString().EndsWith("`n", [StringComparison]::Ordinal)) { [void]$sb.Append($eol) }
+            if (-not $rx.LastBlank.IsMatch($sb.ToString())) { [void]$sb.Append($eol) }
+        }
+        $firstTable = $true
+        foreach ($nt in $newt) {
+            if (-not $firstTable) { [void]$sb.Append($eol) }
+            $firstTable = $false
+            [void]$sb.Append("[").Append((Get-AitLibGrokPath $nt.Segs)).Append("]").Append($eol)
+            foreach ($l in $nt.Lines) { [void]$sb.Append($l).Append($eol) }
+        }
+    }
+    $status = if ($exists) { "updated" } else { "created" }
+    return (& $finish $status $null ($bom + $sb.ToString()))
+}
+
+# The path a symlink chain at PATH ends on (the last target may not exist yet);
+# throws on a loop (more than 40 links)
+function Resolve-AitLibGrokLink([string]$Path) {
+    $p = $Path; $n = 0
+    while ($null -ne ($l = [IO.FileInfo]::new($p).LinkTarget)) {
+        if ([IO.Path]::IsPathRooted($l)) { $p = $l } else { $p = [IO.Path]::Combine([IO.Path]::GetDirectoryName($p), $l) }
+        $n++
+        if ($n -gt 40) { throw "too many levels of symbolic links at $p" }
+    }
+    return $p
+}
+
+function Invoke-GrokConfigMerge {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProfilePath,
+        [Parameter(Mandatory)][string]$TargetPath,
+        [switch]$DryRun
+    )
+    $res = [pscustomobject]@{ Status = ""; Content = $null; Lines = [string[]]@(); Reason = "" }
+    $target = $TargetPath
+    # A symlinked target is written through: every step below acts on the
+    # resolved file, and the link stays a link
+    try {
+        if ($null -ne [IO.FileInfo]::new($target).LinkTarget) { $target = Resolve-AitLibGrokLink $target }
+    } catch {
+        $res.Status = "error-write"
+        $res.Reason = "cannot resolve the symlink ${TargetPath}: $(Get-AitErrorReason -ErrorRecord $_)"
+        return $res
+    }
+    try {
+        $r = Get-GrokConfigMerge -ProfilePath $ProfilePath -TargetPath $target
+    } catch {
+        $res.Status = "error-render"
+        $res.Reason = Get-AitErrorReason -ErrorRecord $_
+        return $res
+    }
+    $res.Status = $r.Status; $res.Content = $r.Content; $res.Lines = $r.Lines; $res.Reason = $r.Reason
+    foreach ($l in $r.Lines) { if ($l) { LogDetail "grok config: $l" } }
+    if ($r.Status -cne "created" -and $r.Status -cne "updated") { return $res }
+    if ($DryRun) { return $res }
+
+    $tmpNew = "$target.aitools-tmp.$PID"
+    $hadTarget = [IO.File]::Exists($target)
+    $orig = $null
+    if ($hadTarget) {
+        # The restore copy is ours; Backup-File keeps the retained .bak history.
+        # The temp file starts as a copy so it keeps the target's mode.
+        try {
+            $orig = [IO.File]::ReadAllBytes($target)
+            [IO.File]::Copy($target, $tmpNew, $true)
+        } catch {
+            $res.Status = "error-write"; $res.Reason = "cannot copy ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
+            if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+            return $res
+        }
+        Backup-File $target
+    } else {
+        $dir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($target))
+        try { [void][IO.Directory]::CreateDirectory($dir) }
+        catch {
+            $res.Status = "error-write"; $res.Reason = "cannot create ${dir}: $(Get-AitErrorReason -ErrorRecord $_)"
+            return $res
+        }
+    }
+    try {
+        [IO.File]::WriteAllBytes($tmpNew, [Text.UTF8Encoding]::new($false).GetBytes([string]$r.Content))
+        if ($env:AITOOLS_TEST_GROK_RENDER_BROKEN -ceq "1") {
+            [IO.File]::AppendAllText($tmpNew, "broken by AITOOLS_TEST_GROK_RENDER_BROKEN`n", [Text.UTF8Encoding]::new($false))
+        }
+    } catch {
+        $res.Status = "error-write"; $res.Reason = "cannot write ${tmpNew}: $(Get-AitErrorReason -ErrorRecord $_)"
+        if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+        return $res
+    }
+    try { [IO.File]::Move($tmpNew, $target, $true) }
+    catch {
+        $res.Status = "error-write"; $res.Reason = "cannot replace ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
+        if ([IO.File]::Exists($tmpNew)) { [IO.File]::Delete($tmpNew) }
+        return $res
+    }
+
+    # Validation: the written file must re-render unchanged
+    $v = $null; $verr = $null
+    try {
+        if ($env:AITOOLS_TEST_GROK_RENDER_BROKEN -ceq "crash") { throw "simulated renderer crash" }
+        $v = Get-GrokConfigMerge -ProfilePath $ProfilePath -TargetPath $target
+    } catch { $verr = $_ }
+    if ($null -eq $verr -and $v.Status -ceq "unchanged") { return $res }
+    $res.Status = "error-validate"
+    if ($null -ne $verr) {
+        $res.Reason = "the written file could not be re-rendered: $(Get-AitErrorReason -ErrorRecord $verr)"
+    } else {
+        $res.Reason = "the written file re-renders as $($v.Status)"
+        if ($v.Reason) { $res.Reason += " ($($v.Reason))" }
+    }
+    if ($hadTarget) {
+        try { [IO.File]::WriteAllBytes($target, $orig) }
+        catch { $res.Reason += "; restore failed, see the .bak copy"; LogDetail "grok config: restore failed: $($_.Exception.Message)" }
+    } else {
+        try { [IO.File]::Delete($target) }
+        catch { $res.Reason += "; cannot remove the created file"; LogDetail "grok config: remove failed: $($_.Exception.Message)" }
+    }
+    return $res
+}
+
+# ---------------------------------------------------------------------------
 # Go install provenance detection (Windows)
 # Returns: "winget", "chocolatey", "scoop", "msi", "none", or "unknown"
 # ---------------------------------------------------------------------------

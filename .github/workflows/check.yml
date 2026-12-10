@@ -1081,6 +1081,11 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tests/rules-fanout-cursor/test-rules-fanout-cursor.ps1
 
+      - name: Grok Build config.toml merge tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/grok-config/test-grok-config.ps1
+
       - name: Claude skills fan-out tests (PowerShell, native)
         if: ${{ !cancelled() }}
         shell: pwsh
