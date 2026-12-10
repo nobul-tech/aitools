@@ -12,6 +12,35 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.81.0 -- Grok Build documentation: ops reference, skills, glossary and registry (2026-12-10)
+
+Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.78.4, v0.79.0 is PR #205, and v0.80.0 is claimed by the profile-deploy mission (baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | Task 1. `.gitignore` replaces `.aitools/channel/` with `.aitools/channel/*` and `!.aitools/channel/handoffs/`, so a new handoff file is tracked (GB-10) while other channel paths stay ignored. Adds `.superpowers/` (GB-14); that workspace had been ignored only in this machine's `.git/info/exclude` |
+| 2 | Task 5. Registry slug `cursor-agent-cli` is `grok-build` (display name Grok Build; synonyms agent CLI and Cursor CLI). macOS last verified 2.0.15 on 2026-12-10; Windows and Linux are null. `~/.cursor/cli-config.json` is recorded as superseded by `~/.grok/config.toml`. The cursor.com/install command stays, preferred false, health red on macOS, because it reinstalls the Node Cursor CLI. `versions.maintenanceFile` stays absent so check-post-push step 21 still compares the installed binary with 2.0.15; the version notes (build hash f5c6f2a85b5a) sit on the top-level notes. `scripts/check-post-push.sh` and `scripts/check-post-push.ps1` use the `TOOL_CMDS` key `grok-build`; the command stays `agent --version`. `shared/claude-shared.md` Managed CLI Tools row is Grok Build (agent CLI), commands `agent` and `grok`. The dotprofile `claude/CLAUDE.md` row is not in these commits |
+| 3 | Task 7. `shared/skills/tool-ops/SKILL.md` lookup resolves displayName, formerKeys and synonyms, so the key `cursor` and the synonyms agent CLI and Cursor CLI reach `tools.grok-build` and `reference/tool-ops-grok-build.md`. The expected-behaviors former-name case was added in Task 2 and left unchanged |
+| 4 | Task 8. `shared/skills/delegate/SKILL.md` v2.8 adds "Grok Build specifics" beside "Claude Code specifics": the `Task` launch (`CallDynamicTool`, namespace `cursor`, `model` set explicitly), depth 5, no skills list so each prompt names a skill and its `SKILL.md` path, `$GROK_SESSION_ID`, the root-session transcript path, `SendToAgent` with agent_id `parent`, and `env -i` for `grok` and `agent`. "Environment limits" gains the Grok Build entries. The section links `reference/tool-ops-grok-build.md` by heading |
+| 5 | Task 9. `shared/skills/handoff/SKILL.md` v2.2 adds a Grok Build harness row. A hosted model compacts at a fixed 85% at the start of the next turn, and no setting disables that. The 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). Manual `/compact` is the last reply. The handoff procedure is not tested end to end in Grok Build. PreCompact and PostCompact hooks are PR #205, open and not merged |
+| 6 | Task 10. `paths:` sentences that named no harness now name one. Claude Code honours `paths:`. Grok Build loads every `.claude/rules` `*.md` whole, and `paths:` does not scope that load. Only `.cursor/rules` `.mdc` globs scope loading. Files: `reference/framework-three-layer-governance.md`, `shared/skills/planning/SKILL.md`, the last paragraph of `.claude/rules/hook-rollout.md` (enforcement tables unchanged), and `.cursor/rules/hook-rollout.mdc`. The same qualification for `reference/rules.md`, `reference/skills.md`, `reference/cursor-practices.md` and `reference/managed-context.md` is in Task 2 |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 7 | Task 2. `reference/tool-ops-cursor.md` moved to `reference/tool-ops-grok-build.md` (title "Tool ops: Grok Build (the agent CLI)"; redirect from the old file name and the key `cursor`). `registries/tool-ops.json` key `cursor` is `grok-build`, with the old Cursor IDE fields under `cursorIde`. Live references updated in `reference/README.md`, `reference/cursor-practices.md`, `reference/managed-configuration.md`, `reference/managed-context.md`, `reference/rules.md`, `reference/skills.md`, `shared/skills/tool-ops/tests/expected-behaviors.md`, and the `.cursorignore` comment. A review commit scopes agent-CLI loading claims in `reference/cursor-practices.md`, `reference/rules.md`, `reference/skills.md` and `reference/managed-context.md` to the Cursor CLI before the switch and states what Grok Build loads |
+| 8 | Task 3. `reference/tool-ops-grok-build.md` gains Identity and binaries, Settings file, Install and update, Docs sets, Test isolation, and Relaunch and when settings apply. Later commits on the same file correct the isolation recipe paths and the relaunch section's daemon path and `ps` check, which use `$HOME` |
+| 9 | Task 4. The same reference, now v2.5, gains Context sources and switches, Subagents, Compaction and pruning, Sessions and transcripts, Memory (memory-v2), Hooks in Grok Build, and Account-level rule. On the hosted daemon route, compaction at 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). A review commit states the transcript path as the root-session file |
+| 10 | Task 6. Governed term Grok Build, synonyms agent CLI and Cursor CLI, Cursor IDE excluded. Added together in `registries/glossary.json` and the word list in `.claude/rules/glossary.md`. No `.cursor/rules/glossary.mdc` is in the tree, so none was written |
+| 11 | Task 11. Incident #183, severity medium: the installed Grok Build 2.0.15 user-guide tells readers to tune `auto_compact_threshold_percent` and lists pruning and `features.compaction_*` keys that have no effect on the hosted daemon route. This branch records that in the reference and does not change the installed guide. A follow-up commit corrects the impact text: the 85% was measured on claude-haiku-5-5, and the same figure for claude-opus-5-5 is inferred (F-13) |
+
+**Verified on:** macOS. This entry records the commits on `docs/baf2-8-grok-build-docs` from 2740b5d3 through 38df2dc8. It changes no script. The task commits record their own checks. Not tagged.
+
+---
+
 ## v0.78.4 -- Delegating agents bring clarity when a mission stops short; a session stop's "rejected" text explained (2026-12-08)
 
 Not tagged. PR #193 from branch `docs/7141-23-delegate-gaps` (mission 7141-23-delegate-gaps of viewsesh session 64a39e81). Commander, 2026-12-08: "On the stopped mission that says the user declined review: i was never prompted for review.  the request never made it to me.  why? we need to update the delegation skill to better explain and instruct delegating agents what to do when missions stop short and work is ambiguous/vague.  the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done."
