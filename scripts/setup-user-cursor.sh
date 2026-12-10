@@ -3,18 +3,21 @@
 # Safe to re-run — checks each step and skips what's already done.
 # Install commands reference: /tool-registry skill (registries/tool-registry.json)
 #
-# Does five things:
+# Does six things:
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
 #   2. Installs Cursor CLI (agent command) if not already present
-#   3. Merges preferences into ~/.cursor/cli-config.json (preserves CLI-managed fields)
+#   3. Leaves ~/.cursor/cli-config.json untouched (retired: Grok Build reads ~/.grok/config.toml)
 #   4. Fans the harness rules (~/.aitools/rules) out to Cursor's user rule files
 #      (~/.cursor/rules/*.mdc), converting each Claude Code .md rule to .mdc
 #   5. Fans the harness skills (~/.aitools/skills) out to ~/.cursor/skills
 #      (fanout_harness_skills in aitools-lib.sh; no adopt target)
+#   6. Merges profile.json grok.config into ~/.grok/config.toml
 #
-# cli-config.json:
-#   Managed fields: version, editor, permissions, model, hasChangedDefaultModel
-#   Preserved: authInfo, privacyCache, network, statsigBootstrap, maxMode, all other fields
+# ~/.cursor/cli-config.json: no longer written. An existing file is left unchanged.
+# ~/.grok/config.toml:
+#   Managed: every leaf of profile.json grok.config
+#   Preserved: every other byte of config.toml -- other keys, tables, comments,
+#     blank lines, key spelling, spacing and trailing comments of managed keys
 # ~/.cursor/rules/ (additive deploy, pruned against the rules manifest):
 #   Managed: one <name>.mdc per ~/.aitools/rules/<name>.md that
 #            ~/.aitools/rules/.aitools-rules-manifest does not retire: shared,
@@ -74,12 +77,10 @@ write_output_detail() {  # label, output
 }
 
 CURSOR_DIR="$HOME/.cursor"
-CLI_CONFIG="$CURSOR_DIR/cli-config.json"
 
 # Track status for summary (plain vars -- bash 3.2 compat, no associative arrays)
 STATUS_ripgrep=""
 STATUS_cursorCli=""
-STATUS_cliConfig=""
 
 # --- 1. ripgrep (rg) ---
 
@@ -133,18 +134,21 @@ log "Step 2: Cursor CLI (agent)"
 
 if [ "$DRY_RUN" = "true" ]; then
     if command -v agent &>/dev/null; then
-        AGENT_VERSION=$(agent --version)
+        AGENT_VERSION=$(agent --version | sed -n '1p')
         log "[DRY RUN] Cursor CLI already installed: $AGENT_VERSION"
         STATUS_cursorCli="already installed ($AGENT_VERSION)"
+        write_summary OK "cursor cli" "${AGENT_VERSION:0:30}"
     else
         log "[DRY RUN] Would install Cursor CLI"
         STATUS_cursorCli="would install"
+        write_summary OK "cursor cli" "dry-run: would install"
     fi
 else
     if command -v agent &>/dev/null; then
-        AGENT_VERSION=$(agent --version)
+        AGENT_VERSION=$(agent --version | sed -n '1p')
         log_ok "Already installed: $AGENT_VERSION"
         STATUS_cursorCli="already installed ($AGENT_VERSION)"
+        write_summary OK "cursor cli" "${AGENT_VERSION:0:30}"
     else
         log "Installing Cursor CLI..."
         # Exit code decides (pipefail: a curl failure fails the pipeline). On
@@ -158,9 +162,10 @@ else
             write_error "cursor cli" "Cursor CLI installer failed" "$(error_reason "$cursor_out" "$cursor_rc")"
         elif command -v agent &>/dev/null; then
             write_output_detail "cursor-installer" "$cursor_out"
-            AGENT_VERSION=$(agent --version)
+            AGENT_VERSION=$(agent --version | sed -n '1p')
             log_ok "Installed: $AGENT_VERSION"
             STATUS_cursorCli="installed ($AGENT_VERSION)"
+            write_summary OK "cursor cli" "${AGENT_VERSION:0:30}"
         else
             write_output_detail "cursor-installer" "$cursor_out"
             STATUS_cursorCli="installed (restart terminal to verify)"
@@ -188,47 +193,13 @@ if [ "$DRY_RUN" != "true" ]; then
     esac
 fi
 
-# --- 3. cli-config.json (merge, not overwrite) ---
-
-log "Step 3: cli-config.json"
-
-if [ "$DRY_RUN" != "true" ]; then
-    backup_file "$CLI_CONFIG"
-fi
-
-mkdir -p "$CURSOR_DIR"
-
-if ! command -v node &>/dev/null; then
-    STATUS_cliConfig="SKIPPED (node not found)"
-    write_action "cursor cli" "node not found: cli-config.json not merged -- run: aitools install" "Run aitools install (installs node.js)"
-else
-    # Read cursor.cli preferences from <dotprofile>/profile.json. The dotprofile
-    # comes from the one resolver (reference/user-repo.md "Resolution"; SD-7) and
-    # reaches node as arguments (path, rc); node never reads config.json itself.
-    # rc is captured, not suppressed: 0 found, 1 no dotprofile (shared-only
-    # mode: default preferences), 3 resolver error (the library recorded it
-    # once: write_error "dotprofile"). On 3 the node preferences
-    # block skips the merge rather than write defaults over the user's choices.
-    # The generated deploy/ copy replaces that block with build-time values, so
-    # there the arguments are unused (build-deploy follow-up: B5).
-    URP_RC=0
-    resolve_user_repo_path || URP_RC=$?
-    USER_REPO_PATH="$AITLIB_USER_REPO_PATH"
-
-    # node's stderr goes to a temp file (its stdout is the protocol below): an
-    # uncaught error's message is the reason of a failed merge. Without a temp
-    # file the reason falls back to the exit code.
-    merge_err=""
-    merge_err=$(mktemp) || merge_err=""
-    merge_rc=0
-    MERGE_RESULT=$(node -e "
-$SORT_KEYS_JS
-const fs = require('fs');
-const path = require('path');
-const f = process.argv[1];
-const dryRun = process.argv[2] === 'true';
-const force = process.argv[3] === 'true';
-
+# --- 3. cli-config.json (retired, GB-19) ---
+# The file is no longer managed. Grok Build reads ~/.grok/config.toml (step 6).
+# Nothing is written, backed up or recorded. The profile-preferences span below
+# stays byte-identical, exactly once, so build-deploy.sh can still substitute
+# its two default lines. The span is not executed.
+log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged"
+: <<'AITOOLS_PROFILE_PREFERENCES'
 // --- BEGIN profile preferences (replaced by build-deploy) ---
 // argv[4] = dotprofile path (resolve_user_repo_path), argv[5] = its rc.
 let vimMode = false;
@@ -253,167 +224,7 @@ if (userRepoPath) {
     }
 }
 // --- END profile preferences (replaced by build-deploy) ---
-
-// --- Read existing cli-config.json ---
-let config = {};
-let corrupt = false;
-let parseError = '';
-try {
-    config = JSON.parse(fs.readFileSync(f, 'utf8'));
-} catch (e) {
-    if (e.code !== 'ENOENT') {
-        corrupt = true;
-        parseError = e.message;
-        // Recorded once below: as the error-corrupt reason, or as the
-        // --force warning (logging.md 8.3: one event, one record)
-        console.log('DETAIL: ' + f + ' is invalid JSON: ' + parseError);
-    }
-}
-const beforeKeys = Object.keys(config);
-const before = JSON.stringify(sortKeys(config));
-
-// Snapshot managed keys before merge for CHANGED: tracking
-const snapshotKeys = ['version', 'editor', 'permissions', 'model', 'hasChangedDefaultModel'];
-const beforeManaged = {};
-for (const k of snapshotKeys) beforeManaged[k] = JSON.stringify(sortKeys(config[k]));
-
-// --- Merge managed fields ---
-config.version = 1;
-if (!config.editor) config.editor = {};
-config.editor.vimMode = vimMode;
-if (!config.permissions) config.permissions = {};
-if (!Array.isArray(config.permissions.allow)) config.permissions.allow = [];
-if (!Array.isArray(config.permissions.deny)) config.permissions.deny = [];
-
-// Model: only set if profile specifies 'auto' (the only supported value for now)
-if (modelId === 'auto') {
-    config.model = {
-        modelId: 'default',
-        displayModelId: 'auto',
-        displayName: 'Auto',
-        displayNameShort: 'Auto',
-        aliases: ['auto'],
-        maxMode: false
-    };
-    config.hasChangedDefaultModel = true;
-}
-
-// --- Clobber detection ---
-const managedKeys = ['version', 'editor', 'permissions', 'model', 'hasChangedDefaultModel'];
-const afterKeys = Object.keys(config);
-const lostKeys = beforeKeys.filter(k => !afterKeys.includes(k));
-
-const after = JSON.stringify(sortKeys(config));
-
-// Diagnostics go to stdout with a prefix (MSG: info, WARN: warning, DETAIL: log
-// only, REASON: the reason of the error the status reports) so bash can log
-// and record them; the first unprefixed line is the status.
-if (dryRun) {
-    console.log('MSG: [DRY RUN] ' + f + ': merge');
-    console.log('MSG:   Managed fields: ' + managedKeys.join(', '));
-    if (lostKeys.length > 0) console.log('WARN: dry run: merge would lose non-managed fields: ' + lostKeys.join(', '));
-    if (corrupt) console.log('WARN: dry run: cli-config.json is corrupt (--force required to overwrite)');
-    console.log(before === after && !corrupt ? 'unchanged' : 'would-merge');
-} else if (corrupt && !force) {
-    console.log('REASON: ' + f + ' is not valid JSON: ' + parseError);
-    console.log('error-corrupt');
-} else if (lostKeys.length > 0 && !force) {
-    console.log('REASON: would drop ' + lostKeys.join(', '));
-    console.log('error-clobber');
-} else {
-    if (before === after) {
-        console.log('unchanged');
-    } else {
-        // A --force write that loses data stays a warning (logging.md 8.3)
-        if (corrupt) console.log('WARN: cli-config.json was not valid JSON (' + parseError + '): rewritten under --force');
-        if (lostKeys.length > 0) console.log('WARN: --force dropped fields of cli-config.json: ' + lostKeys.join(', '));
-        fs.writeFileSync(f, JSON.stringify(config, null, 2) + '\n');
-
-        // Post-write validation
-        const _v = JSON.parse(fs.readFileSync(f, 'utf8'));
-        const _missing = ['version'].filter(k => !(k in _v));
-        if (_missing.length) { console.log('REASON: validation failed: missing ' + _missing.join(', ')); process.exit(1); }
-
-        const changed = [];
-        for (const k of snapshotKeys) {
-            const oldVal = beforeManaged[k];
-            const newVal = JSON.stringify(sortKeys(config[k]));
-            if (oldVal !== newVal) changed.push(k + ': ' + (oldVal || '(unset)') + ' -> ' + (newVal || '(removed)'));
-        }
-        console.log(before === '{}' ? 'created' : 'merged');
-        changed.forEach(c => console.log('CHANGED: ' + c));
-    }
-}
-" "$CLI_CONFIG" "$DRY_RUN" "$FORCE" "$USER_REPO_PATH" "$URP_RC" 2>"${merge_err:-/dev/null}") || merge_rc=$?
-    merge_stderr=""
-    if [ -n "$merge_err" ]; then
-        merge_stderr=$(<"$merge_err")
-        rm -f "$merge_err"
-    fi
-    # On a failure error_reason logs it; otherwise (node warnings) it goes to
-    # the log as detail here, so nothing node printed is lost
-    if [ "$merge_rc" -eq 0 ] && [ -n "$merge_stderr" ]; then
-        write_output_detail "cli-config node stderr" "$merge_stderr"
-    fi
-
-    # Log and record node's prefixed diagnostics; the first unprefixed line is
-    # the status. REASON: is the reason of the error the status reports.
-    MERGE_STATUS=""
-    MERGE_REASON=""
-    while IFS= read -r line; do
-        case "$line" in
-            "MSG: "*)    log "${line#MSG: }" ;;
-            "WARN: "*)   write_warn "cursor cli" "${line#WARN: }" ;;
-            "DETAIL: "*) log_detail "cli-config: ${line#DETAIL: }" ;;
-            "REASON: "*) MERGE_REASON="${line#REASON: }" ;;
-            "CHANGED: "*) ;;
-            *) if [ -z "$MERGE_STATUS" ]; then MERGE_STATUS="$line"; fi ;;
-        esac
-    done <<< "$MERGE_RESULT"
-    # A non-zero node exit (post-write validation, uncaught error) overrides the status.
-    if [ "$merge_rc" -ne 0 ]; then MERGE_STATUS="error-exit"; fi
-    case "$MERGE_STATUS" in
-        unchanged)
-            log_ok "Already up to date: $(display_path "$CLI_CONFIG")"
-            STATUS_cliConfig="already up to date"
-            write_summary OK "cursor cli" "verified" ;;
-        created)
-            log_ok "Created: $(display_path "$CLI_CONFIG")"
-            STATUS_cliConfig="created"
-            emit_merge_details "$MERGE_RESULT" "cursor cli"
-            write_summary OK "cursor cli" "created" ;;
-        merged)
-            log_ok "Merged preferences into: $(display_path "$CLI_CONFIG")"
-            STATUS_cliConfig="merged"
-            emit_merge_details "$MERGE_RESULT" "cursor cli"
-            write_summary OK "cursor cli" "updated" ;;
-        would-merge)
-            log "[DRY RUN] Would write merged config"
-            STATUS_cliConfig="would merge (dry-run)"
-            write_summary OK "cursor cli" "dry-run: would update" ;;
-        skipped-dotprofile)
-            # A consequence of the resolver error, which the library recorded
-            # once (write_error "dotprofile", counted here: the exit status is
-            # 1): logged at info, not recorded again (G3 policy P1, one cause one
-            # red line; it supersedes the S3-M3Lead decision that counted it).
-            log "Dotprofile unresolved (resolver error above) -- $(display_path "$CLI_CONFIG") not merged, so defaults cannot replace the profile preferences"
-            STATUS_cliConfig="ERROR (dotprofile error)" ;;
-        error-corrupt)
-            STATUS_cliConfig="ERROR (corrupt, needs --force)"
-            write_error "cursor cli" "config corrupt" "$MERGE_REASON"
-            log "Use --force to overwrite it, or fix it by hand" ;;
-        error-clobber)
-            STATUS_cliConfig="ERROR (clobber, needs --force)"
-            write_error "cursor cli" "merge would lose fields" "$MERGE_REASON"
-            log "Use --force to proceed" ;;
-        error-exit)
-            STATUS_cliConfig="ERROR (merge failed)"
-            write_error "cursor cli" "config merge failed" "$(error_reason "${MERGE_REASON:-$merge_stderr}" "$merge_rc")" ;;
-        *)
-            STATUS_cliConfig="ERROR"
-            write_error "cursor cli" "unexpected merge result" "node printed: ${MERGE_STATUS:-nothing}" ;;
-    esac
-fi
+AITOOLS_PROFILE_PREFERENCES
 
 # --- 4. User rules fan-out: ~/.aitools/rules -> ~/.cursor/rules ---
 # Cursor (IDE and CLI) loads <dir>/.cursor/rules/**/*.mdc for the workspace and
@@ -1002,6 +813,82 @@ fi
 
 log "Step 5: Cursor user skills"
 fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""
+
+
+# --- 6. Grok Build config.toml ---
+# profile.json grok.config is merged into the R2 target: $GROK_HOME/config.toml
+# when GROK_HOME is set and non-empty, else $HOME/.grok/config.toml.
+# grok_config_merge (aitools-lib.sh) reads, backs up, writes and validates.
+# Rows use the tool name "grok config". Parity: step 6 in setup-user-cursor.ps1.
+log "Step 6: Grok Build config.toml"
+
+if [ -n "${GROK_HOME:-}" ]; then
+    GROK_TARGET="$GROK_HOME/config.toml"
+else
+    GROK_TARGET="$HOME/.grok/config.toml"
+fi
+
+URP_RC=0
+resolve_user_repo_path || URP_RC=$?
+case "$URP_RC" in
+    0) ;;
+    1)
+        log "No dotprofile: $(display_path "$GROK_TARGET") not merged"
+        write_summary OK "grok config" "n/a (no dotprofile)"
+        ;;
+    *)
+        # rc 3 (or anything else): the library already recorded the resolver
+        # error once. This consequence is info, with no row, as the retired
+        # cli-config step did.
+        log "Dotprofile unresolved (resolver error above) -- $(display_path "$GROK_TARGET") not merged, so defaults cannot replace the profile preferences"
+        ;;
+esac
+
+if [ "$URP_RC" -eq 0 ]; then
+    grok_config_merge "$AITLIB_USER_REPO_PATH/profile.json" "$GROK_TARGET" "$DRY_RUN"
+    grok_line=""
+    while IFS= read -r grok_line; do
+        case "$grok_line" in
+            "WARN: "*)    write_warn "grok config" "${grok_line#WARN: }" ;;
+            "CHANGED: "*) write_summary DETAIL "grok config" "${grok_line#CHANGED: }" ;;
+            "ADDED: "*)   write_summary DETAIL "grok config" "${grok_line#ADDED: }" ;;
+        esac
+    done <<< "${GROK_CONFIG_RESULT:-}"
+    case "$GROK_CONFIG_STATUS" in
+        created)
+            if [ "$DRY_RUN" = "true" ]; then
+                log "[DRY RUN] Would create $(display_path "$GROK_TARGET")"
+                write_summary OK "grok config" "dry-run: would create"
+            else
+                log_ok "Created: $(display_path "$GROK_TARGET")"
+                write_summary OK "grok config" "created"
+            fi
+            ;;
+        updated)
+            if [ "$DRY_RUN" = "true" ]; then
+                log "[DRY RUN] Would update $(display_path "$GROK_TARGET")"
+                write_summary OK "grok config" "dry-run: would update"
+            else
+                log_ok "Updated: $(display_path "$GROK_TARGET")"
+                write_summary OK "grok config" "updated"
+            fi
+            ;;
+        unchanged)
+            log_ok "Already up to date: $(display_path "$GROK_TARGET")"
+            write_summary OK "grok config" "verified"
+            ;;
+        n/a)
+            log "No grok.config in profile: $(display_path "$GROK_TARGET") not merged"
+            write_summary OK "grok config" "n/a (no grok.config in profile)"
+            ;;
+        error-*)
+            write_error "grok config" "config.toml not merged" "${GROK_CONFIG_REASON:-}"
+            ;;
+        *)
+            write_error "grok config" "config.toml not merged" "unexpected status: ${GROK_CONFIG_STATUS:-nothing}"
+            ;;
+    esac
+fi
 
 # --- END cursor body (extracted by build-deploy) ---
 

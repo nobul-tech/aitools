@@ -245,5 +245,139 @@ setup_case hookoff
 AITOOLS_TEST_GROK_RENDER_BROKEN=0 lib_run grok_config_merge "$FIX/f01/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
 check "hookoff: AITOOLS_TEST_GROK_RENDER_BROKEN=0 writes normally" "[ \"\$(var STATUS)\" = created ] && cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml'"
 
+# --- script: setup-user-cursor.sh step 6 ------------------------------------
+# Runs the script (not the library) under an isolated HOME. GROK_HOME is the
+# case dir except the unset case. rg and agent are stubs, first on PATH, the
+# way the cursor suites stub them. A fixture dotprofile is profile.json plus
+# config.json userRepoPath, as those suites point at a dotprofile. The real
+# HOME is never the target: AITOOLS_USER_REPO_PATH is unset so a developer
+# shell cannot redirect the resolver at the live dotprofile.
+CURSOR_SCRIPT="$ROOT/scripts/setup-user-cursor.sh"
+RETIRED_STEP3='Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged'
+
+script_home() {  # name
+    setup_case "script-$1"
+    mkdir -p "$C/bin" "$C/home/.aitools" "$C/dp" "$C/grok" "$C/home/.cursor"
+    printf '#!/usr/bin/env bash\necho "ripgrep 14.1.0"\n' > "$C/bin/rg"
+    printf '#!/usr/bin/env bash\necho "2026.05.21-stub"\n' > "$C/bin/agent"
+    chmod +x "$C/bin/rg" "$C/bin/agent"
+}
+
+use_fixture() {  # f01, f02, ...
+    cp "$FIX/$1/profile.json" "$C/dp/profile.json"
+    printf '{"userRepoPath":"%s","machineAlias":"m1"}\n' "$C/dp" > "$C/home/.aitools/config.json"
+}
+
+# run_setup MODE: grok (GROK_HOME=$C/grok), dry (same, AITOOLS_DRY_RUN=1),
+# nogrok (GROK_HOME unset).
+run_setup() {
+    case "$1" in
+        grok)
+            env -u AITOOLS_USER_REPO_PATH \
+                HOME="$C/home" GROK_HOME="$C/grok" PATH="$C/bin:$PATH" \
+                AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+                "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
+            ;;
+        dry)
+            env -u AITOOLS_USER_REPO_PATH \
+                HOME="$C/home" GROK_HOME="$C/grok" PATH="$C/bin:$PATH" \
+                AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+                AITOOLS_DRY_RUN=1 \
+                "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
+            ;;
+        nogrok)
+            env -u AITOOLS_USER_REPO_PATH -u GROK_HOME \
+                HOME="$C/home" PATH="$C/bin:$PATH" \
+                AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+                "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
+            ;;
+    esac
+    echo $? > "$C/rc"
+}
+
+row_has() { grep -xF "$1" "$C/summary" >/dev/null; }
+log_has() { perl -pe 's/\e\[[0-9;]*m//g' "$C/logs/deploy.log" | grep -F "$1" >/dev/null; }
+plant_cli_config() {
+    printf '{"version":1,"kept":true}\n' > "$C/home/.cursor/cli-config.json"
+    cp "$C/home/.cursor/cli-config.json" "$C/cli-before"
+    touch -t 202001010000 "$C/home/.cursor/cli-config.json"
+    CLI_MTIME=$(mtime "$C/home/.cursor/cli-config.json")
+}
+
+# fresh home: created, file equals f01, and an existing cli-config.json is
+# left byte-for-byte (step 3 retired: no backup either)
+script_home fresh
+use_fixture f01
+plant_cli_config
+run_setup grok
+check "script fresh: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script fresh: OK grok config created" "row_has 'OK|grok config|created'"
+check "script fresh: file equals f01 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml'"
+check "script fresh: Step 6 log line" "log_has 'Step 6: Grok Build config.toml'"
+check "script fresh: retired step 3 log line" "log_has '$RETIRED_STEP3'"
+check "script fresh: cli-config.json bytes and mtime unchanged" "cmp -s '$C/home/.cursor/cli-config.json' '$C/cli-before' && [ \"\$(mtime '$C/home/.cursor/cli-config.json')\" = '$CLI_MTIME' ]"
+check "script fresh: no cli-config.json.bak" "! ls -A '$C/home/.cursor' | grep -F 'cli-config.json.bak.' >/dev/null"
+touch -t 202001010000 "$C/grok/config.toml"
+FRESH_MTIME=$(mtime "$C/grok/config.toml")
+: > "$C/summary"
+run_setup grok
+check "script fresh rerun: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script fresh rerun: OK grok config verified" "row_has 'OK|grok config|verified'"
+check "script fresh rerun: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml' && [ \"\$(mtime '$C/grok/config.toml')\" = '$FRESH_MTIME' ]"
+
+# Jose's live shape (f02): updated, one DETAIL per CHANGED/ADDED line
+script_home live
+use_fixture f02
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+run_setup grok
+check "script live: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script live: OK grok config updated" "row_has 'OK|grok config|updated'"
+check "script live: file equals f02 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml'"
+check "script live: DETAIL added pruning" "row_has 'DETAIL|grok config|compaction.pruning.enabled = false'"
+check "script live: DETAIL added rules" "row_has 'DETAIL|grok config|compat.cursor.rules = false'"
+check "script live: DETAIL changed default" "row_has 'DETAIL|grok config|models.default: \"claude-opus-5-5\" -> \"claude-opus-5-5[fast=false,context=1m]\"'"
+check "script live: DETAIL added threshold" "row_has 'DETAIL|grok config|session.auto_compact_threshold_percent = 100'"
+
+# malformed target: ERROR, exit 1, bytes kept
+script_home bad
+use_fixture f06
+cp "$FIX/f06/config.toml" "$C/grok/config.toml"
+run_setup grok
+check "script bad: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "script bad: ERROR grok config not merged" "row_has 'ERROR|grok config|config.toml not merged|line 3: not a TOML line'"
+check "script bad: target byte-identical" "cmp -s '$C/grok/config.toml' '$FIX/f06/config.toml'"
+
+# profile with no grok.config
+script_home noconfig
+use_fixture f16
+run_setup grok
+check "script noconfig: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script noconfig: OK n/a no grok.config" "row_has 'OK|grok config|n/a (no grok.config in profile)'"
+check "script noconfig: no file written" "[ ! -e '$C/grok/config.toml' ]"
+
+# no dotprofile
+script_home nodp
+run_setup grok
+check "script nodp: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script nodp: OK n/a no dotprofile" "row_has 'OK|grok config|n/a (no dotprofile)'"
+check "script nodp: no file written" "[ ! -e '$C/grok/config.toml' ]"
+
+# dry run creates nothing
+script_home dry
+use_fixture f01
+run_setup dry
+check "script dry: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script dry: OK dry-run would create" "row_has 'OK|grok config|dry-run: would create'"
+check "script dry: no file written" "[ ! -e '$C/grok/config.toml' ]"
+
+# GROK_HOME unset: the file is $HOME/.grok/config.toml
+script_home nohome
+use_fixture f01
+run_setup nogrok
+check "script nohome: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "script nohome: OK grok config created" "row_has 'OK|grok config|created'"
+check "script nohome: file is HOME/.grok/config.toml" "cmp -s '$C/home/.grok/config.toml' '$FIX/f01/expected.toml'"
+check "script nohome: GROK_HOME path not used" "[ ! -e '$C/grok/config.toml' ]"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
