@@ -27,10 +27,11 @@ implement it. Rules are always in context (governance rules carry no
 `paths:` frontmatter) and contain trigger directives
 stating WHEN to invoke their corresponding skill. Claude Code honours
 `paths:`: a rule with `paths:` loads only once a matching file is read
-(`@reference/tool-ops-claude-code.md` item #28). Grok Build loads every
-`.claude/rules` `*.md` whole; `paths:` does not scope that load. Only
-`.cursor/rules` `.mdc` globs scope loading
-(`@reference/rules.md` "How the tools load rules"). The skill provides
+(`@reference/tool-ops-claude-code.md` item #28). Grok Build loads every `.claude/rules` `*.md` whole; `paths:` does not
+scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
+loading only as a description stub (never auto-attaching the body on file
+edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
+and `@reference/rules.md` "How the tools load rules"). The skill provides
 the governed process (loaded on demand). This is the primary enforcement
 mechanism in the prevention layer. Hook messages reference skills to close
 the detection-to-prevention remediation loop: a blocking hook (exit 2)

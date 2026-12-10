@@ -44,6 +44,11 @@ the next turn, and no setting disables that. Rule 3 asks for a manual
 `/compact` as the last reply. "After `/compact`" points at the Grok
 Build transcript. The measurements stay in aitools
 `reference/tool-ops-grok-build.md`.
+v2.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): "After `/compact`" notes
+that Grok Build JSONL lacks a top-level `"type"` key so `read-session.py`
+and `read-session-full.py` currently return no exchanges; search with `jq`
+or a short Python/Perl script using the root-session form until a Grok
+Build reader ships.
 
 ## Harness support
 
@@ -279,11 +284,15 @@ the handoff does not commit it.
 On Grok Build, step 1 is not the Claude Code result. Auto-compaction
 keeps nothing verbatim and loses the last assistant reply. A manual
 `/compact` kept the last user message verbatim (aitools
-`reference/tool-ops-grok-build.md` "Compaction and pruning"). Check the
-handoff against the transcript that "Sessions and transcripts" in that
-file names: the session JSONL under `$AGENT_TRANSCRIPTS`, read with
-`python3 ~/.aitools/bin/read-session.py` as that section says. That
-section names no reader for `session.sqlite`. Do not invent one. The
+`reference/tool-ops-grok-build.md` "Compaction and pruning"). Check the handoff against the transcript that "Sessions and transcripts" in
+that file names: the session JSONL under `$AGENT_TRANSCRIPTS` using the
+root-session form. Grok Build JSONL uses
+`{"role":"user"|"assistant","message":{"content":[...]}}` with no top-level
+`"type"` key, so `read-session.py` and `read-session-full.py` currently
+return no exchanges on Grok Build transcripts (verified 2026-12-10); until
+a Grok Build reader ships, search the JSONL with `jq` or a short
+Python/Perl script (never loading it whole). That section names no reader
+for `session.sqlite`. Do not invent one. The
 PreCompact and PostCompact hooks that would carry a handoff are
 [PR #205](https://github.com/nobul-tech/aitools/pull/205), open and not
 merged. Do not treat them as landed ("Hooks in Grok Build").

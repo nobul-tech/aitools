@@ -110,9 +110,10 @@ in `<session dir>/events.jsonl`.
 The hook lifecycle beyond rollout (source, deploy, adopt, user-created hooks,
 retirement) is governed by the project rule `@.claude/rules/hook-lifecycle.md`
 (loaded in aitools sessions only). Claude Code honours `paths:` and loads
-that rule only once a file matching its `paths:` frontmatter is read. Grok
-Build loads every `.claude/rules` `*.md` whole; `paths:` does not scope
-that load. Only `.cursor/rules` `.mdc` globs scope loading
-(`@reference/rules.md` "How the tools load rules"). Since 2026-11-06
+that rule only once a file matching its `paths:` frontmatter is read. Grok Build loads every `.claude/rules` `*.md` whole; `paths:` does not
+scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
+loading only as a description stub (never auto-attaching the body on file
+edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
+and `@reference/rules.md` "How the tools load rules"). Since 2026-11-06
 deploy-harness deploys `shared/rules/` only, so the rule no longer reaches
 `~/.claude/rules/` or `~/.cursor/rules/`.

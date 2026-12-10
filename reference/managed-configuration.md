@@ -23,6 +23,9 @@ v1.1, 2026-11-15: warnings and errors named by the `aitools-lib` helpers of
 v1.2, 2026-12-10 (mission baf2-8-grok-build-docs): the Cursor ops
 reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
 is the agent CLI, GB-1).
+v1.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): Section 6.3 notes that
+Grok Build ignores `~/.cursor/cli-config.json` in favor of
+`$GROK_HOME/config.toml` (F-12, GB-19).
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -280,6 +283,11 @@ the two servers to `mcp.json`, is not recorded in the script or in
               every other key
   rows:       OK "cursor cli" created | updated | verified | "dry-run: would update"
 ```
+
+Grok Build (the agent CLI since 2026-12-10) ignores
+`~/.cursor/cli-config.json` and reads `$GROK_HOME/config.toml` instead
+(`@reference/tool-ops-grok-build.md` "Settings file", F-12; GB-19 stops
+writing `cli-config.json` in a pending PR).
 
 ## 7. Delivery paths
 

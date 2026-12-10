@@ -28,6 +28,9 @@ is the agent CLI, GB-1). The Cursor statements below describe the Cursor
 IDE and the Cursor CLI before the switch; Grok Build does read
 `~/.claude/CLAUDE.md` and `~/.cursor/AGENTS.md`
 (`plans/grok-build-context-management.md` F-2, F-10).
+v1.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): updates Section 1 table
+and Section 2 body so `~/.cursor/AGENTS.md` consistently notes it is
+loaded by Grok Build (not by Cursor IDE or legacy Cursor CLI).
 
 Legend for the diagrams: `ERROR "<what>"` (or `ERROR "<tool>" "<what>"`) is
 one error, recorded with `write_error` (WHAT the failed step, REASON why it
@@ -47,8 +50,8 @@ is one warning (`write_warn`, or `log_warn`, which names the script);
   ~/.claude/skills/<n>/**                                                                  artifact-manifests.md)
   ~/.cursor/rules/*.mdc                Cursor IDE + CLI        setup-user-cursor fan-out   ~/.aitools/rules
   ~/.cursor/skills/<n>/**              Cursor                  setup-user-cursor fan-out   ~/.aitools/skills
-  ~/.cursor/AGENTS.md                  NOBODY (see 2)          sync-relay-to-cursor-       <aitools>/.aitools/channel/
-                                                               agents.py (direct write)    relay.md
+  ~/.cursor/AGENTS.md                  Grok Build only         sync-relay-to-cursor-       <aitools>/.aitools/channel/
+                                       (see 2; not Cursor IDE) agents.py (direct write)    relay.md
   Cursor Settings > Rules              Cursor (account-        a person, by hand           shared/cursor-rules/
   ("User Rules")                       stored, not a file)                                 user-rules.md
 ```
@@ -63,7 +66,8 @@ from the fanned-out `~/.cursor/rules/*.mdc` and the hand-pasted User Rules.
 
 ## 2. Are we doing anything for AGENTS.md?
 
-One thing, and it does not reach any agent today:
+One thing — ignored by Cursor IDE and legacy Cursor CLI, but loaded by
+Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
 
 ```
   <aitools>/.aitools/channel/relay.md            (tracked; the agent relay channel)
@@ -87,9 +91,14 @@ One thing, and it does not reach any agent today:
   (`aitools --dry-run`) writes a unified diff of old vs new into
   `deploy.log` instead of writing the file. (`.aitools/channel/relay.md` says the deploy goes through
   `deploy_managed_file`; the code does not.)
-- **Not read.** Cursor's rules loader reads `<workspace or ancestor>/AGENTS.md`,
-  so for a workspace under `~` it would read `~/AGENTS.md`, not
-  `~/.cursor/AGENTS.md` (`@reference/tool-ops-grok-build.md` "Known gaps").
+- **Not read by Cursor IDE; loaded by Grok Build.** Cursor IDE's rules
+  loader reads `<workspace or ancestor>/AGENTS.md`, so for a workspace
+  under `~` it would read `~/AGENTS.md`, not `~/.cursor/AGENTS.md`
+  (`@reference/tool-ops-grok-build.md` "Known gaps"). Grok Build (the agent
+  CLI since 2026-12-10) does load `~/.cursor/AGENTS.md` into every session
+  and subagent unless `compat.cursor.agents = false`
+  (`@reference/tool-ops-grok-build.md` "Context sources and switches", F-2,
+  F-10).
 - **Not on the MDM or package paths**: the relay file lives in the repo's
   `.aitools/`, which `deploy/` and the package payload do not carry (row
   OK `relay sync` `n/a (package)`; `.claude/rules/deploy-paths.md`

@@ -19,6 +19,17 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.7 (2026-12-10, remediation 1d6c-17-fix-pr210 after independent review
+1d6c-14-review-pr210): fixes B1 (Grok Build JSONL lacks top-level `"type"`,
+so `read-session.py` returns no exchanges; search with `jq`/Python/Perl
+instead), B2 (removes `SessionStart` from the unregistered `hookChannels`
+table and moves its event facts into "SessionStart scripts"), B3 parity in
+"Hooks in Grok Build" (`glossary-skill-guard` already reads `path` for Grep
+on main; only Read `target_file` is silent), and surgical refinements
+(NB1–NB5: MCP compat switches, workspace inside-or-beside `$HOME`, narrow
+compaction key note, `<project>/.agents/skills` and
+`$GROK_HOME/bundled/skills`, `realpath`, `5929-2` caveats, Grep
+`output_mode`).
 v2.6 (2026-12-10, review baf2-11-5-review of PR #210): the relaunch
 table's hosted-model cell names claude-haiku-5-5 as the measurement.
 The same claim for claude-opus-5-5 is inferred (F-13), not stated as
@@ -186,8 +197,10 @@ Keys (2730-2 "Keys"; baf2-4 report "Settings files and keys honoured"):
 | project `.grok/config.toml` | `[permission]` | not listed as a source, although the docs say it contributes | 2730-2 p1 (shell route only) |
 | `~/.cursor/cli-config.json` | every key (`model.modelId`, `selectedModel`, `hasChangedDefaultModel`, `permissions`, `channel`, `approvalMode`, `editor.vimMode`) | no: never parsed | 2730-2 "Keys" |
 
-Compaction keys are honoured only for custom-endpoint models; hosted
-models ignore every threshold key (F-13).
+Compaction threshold keys and `[model.<id>] context_window` are honoured
+only for custom-endpoint models; hosted models ignore every threshold key,
+and `[compaction.pruning]` and `[features]` compaction keys have no effect
+on either path on the daemon route (F-13; see "Compaction and pruning").
 
 **Precedence, highest first** (2730-2 "Precedence"; docs
 `05-configuration.md` "Precedence", 2.0.15 set):
@@ -357,7 +370,7 @@ H="$S/home-<x>"; P="$S/proj-<x>"
 mkdir -p "$H/.grok" "$P" "$S/tmp-<x>"
 git init -q "$P"     # its own repo root, else the project root is the repo around $S
 # the installed binary, resolved now (the version in its file name changes with each update)
-BIN="$HOME/.grok/bin/$(readlink "$HOME/.grok/bin/agent-host")"
+BIN="$(realpath "$HOME/.grok/bin/agent-host")"
 # only when the test needs a model turn: auth into the isolated home only
 cp "$HOME/.grok/auth.json" "$H/.grok/auth.json"; chmod 600 "$H/.grok/auth.json"
 cd "$P"
@@ -385,8 +398,11 @@ recipe"):
 - `inspect`, `about`, `models` and `doctor` work signed out; a `-p` turn
   needs the copied `auth.json` (signed out it exits 1: "Not signed in. To
   authenticate without a browser, run: grok login --device-code").
-- Put the project inside the isolated `HOME` when home rule sources
-  matter: they load only for a workspace inside `$HOME` (F-10).
+- Put the project inside or beside the isolated `HOME` (not a parent
+  directory containing `$HOME`) when home rule sources matter: home
+  sources load only when the workspace is inside or beside `$HOME`, not
+  when the workspace contains `$HOME` (2730-3 O1; F-10; see "Context
+  sources and switches").
 - In `env -i`, a later assignment of the same variable wins.
 - Each `-p` turn starts its own daemon, which exits with the run. To find
   a leftover one: `ps eww -p <pid> | grep -F "GROK_HOME=$H/.grok"`; stop
@@ -435,7 +451,7 @@ When a changed setting takes effect (2730-4 "Table"; 5929-4 "3. Table"):
 | A `GROK_*` variable on the client | that process | never reaches a running shared service: a window with a different `GROK_DEFAULT_MODEL` or `AGENT_CLI_EXIT_ON_COMPLETION` ran a daemon of its own (2730-4 b8, B1, W2); a window with an extra `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` joined it and the variable had no effect (5929-4 "3. Table" row 2) | 2730-4 b8, B1, W2; 5929-4 row 2 (tested) |
 | `subagents.max_depth` | the next window or run | service restart (the docs give no timing) | 2730-4 B7, R2, R3 (tested) |
 | `features.daemon_feedback_drafts`, and the keys the docs mark "Read when Grok's background service starts" (`features.history_tree`, `idle_root_unload`, ...) | the next window or run | service restart | 2730-4 B6, R1 (tested); docs |
-| `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models get none of these through any channel. That was measured on claude-haiku-5-5 (5929-4 "1. Answer" item 3). The same claim for `claude-opus-5-5` is inferred from that hosted path (F-13), not named in that item |
+| `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent`, `[model.<id>] context_window` (custom-endpoint models) | the next window or run | service restart: frozen when the service starts | 5929-4 "3. Table" rows 1, 4, 6 (tested headless and on a shared service; a window without leader mode was not run, it takes the same own-daemon path as headless: 5929-4 "6. Unknown or not run"). Hosted models get none of these through any channel. That was measured on `claude-haiku-5-5` (5929-4 "1. Answer" item 3). The same claim for `claude-opus-5-5` is inferred from that hosted path (F-13) |
 | `features.shared_daemon`, `cli.use_leader`, the keys the docs mark "Read at launch" (`ui.screen_mode`, keybindings, ...) | the next window | the next window | docs; 2730-4 t1, wA2, W3 |
 | `features.shared_daemon_keep_alive`, `features.cursor_relay_login` | the next window | leader start | docs only |
 | `toolset.web_search.*`, `toolset.ask_user_question.*` | the next session | the next session | docs only |
@@ -540,6 +556,8 @@ Env forms of agents, skills, hooks and MCP were documented and not tested
 | `~/.cursor/skills` and `<project>/.cursor/skills` | `compat.cursor.skills = false` | each other |
 | hooks in `~/.claude/settings.json` and `<project>/.claude/settings.json` | `compat.claude.hooks = false` | each other (inspect only; firing is "Hooks in Grok Build") |
 | `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | `<project>/.cursor/hooks.json`. The live home file does not exist (2730-3 O5) |
+| MCP servers in `~/.claude.json` | `compat.claude.mcps = false` | — |
+| MCP servers in `~/.cursor/mcp.json` and `<project>/.cursor/mcp.json` | `compat.cursor.mcps = false` | each other |
 
 **No switch** (they survive every Claude and Cursor compat cell off):
 `$GROK_HOME/rules/*.md`, `$GROK_HOME/AGENTS.md` (loads; not named in the
@@ -562,14 +580,15 @@ contains the isolated home. An untrusted folder loads no project
 instruction, rule, skill or hook; home sources still load (2730-3 O2).
 
 **Skills.** Measured in the `<available_skills>` block: `~/.claude/skills`
-only (2730-3 source table, that row's "yes, in `<available_skills>`";
-`<project>/.claude/skills` is named on the same row). b2eb-1 section (f)
+(with `<project>/.claude/skills` named on the same row of the 2730-3 source
+table as "yes, in `<available_skills>`"). b2eb-1 section (f)
 run T6 listed `handoff`, `delegate` and `scratch` after those three skills
 were copied into the isolated `~/.claude/skills` (19 bundled skills, and
-no `handoff`, when that directory had none). The other skill directories
-are loaded and are not shown measured in that block: `~/.cursor/skills`,
-`<project>/.cursor/skills`, `~/.agents/skills`, `<project>/.grok/skills`
-and `$GROK_HOME/skills` (2730-3 source table, the next three rows). A
+no `handoff`, when that directory had none). Other loaded skill directories
+(not shown measured in that block in 2730-3): `~/.cursor/skills`,
+`<project>/.cursor/skills`, `~/.agents/skills`, `<project>/.agents/skills`,
+`<project>/.grok/skills`, `$GROK_HOME/skills`, and
+`$GROK_HOME/bundled/skills` (2730-3 source table). A
 subagent gets no skills list
 (b2eb-1 (f), child "SKILLS LIST PRESENT: no"; F-3). `@` references in
 CLAUDE.md are not resolved (F-3).
@@ -643,7 +662,7 @@ request at 94.2% was sent with no compaction, and a request of 314,477
 tokens was accepted (5929-1 H8 b2, H9). Setting
 `auto_compact_threshold_percent = 100` does not stop or delay this for
 `claude-opus-5-5` either: inferred from the same hosted-model code path;
-measured on claude-haiku-5-5 only (5929-1 "Answer", scope paragraph;
+measured on `claude-haiku-5-5` only (5929-1 "Answer", scope paragraph;
 F-13). For a
 1M-context hosted model such as `claude-opus-5-5[context=1m]` that is
 about 850k tokens, INFERRED, not measured; confirm the first time a real
@@ -674,7 +693,9 @@ Build. Headless form: `grok -p "/compact" -r <id>` under the isolation in
 
 **Pruning and mode keys do nothing on this route.** No
 `[compaction.pruning]` key changed what was kept, including an aggressive
-block meant to force loss: nothing is pruned. A 9,989-character tool
+block meant to force loss: nothing is pruned (tested up to ~23k/300k
+tokens; a type error in `[compaction.pruning]` aborts the entire
+`config.toml` load, 5929-2). A 9,989-character tool
 result was kept in full through turn 13 (5929-2 Answer; baf2-5 section 1).
 The four `[features]` compaction keys (`features.compaction_mode`,
 `features.compaction_detail`, `features.compaction_verbatim_input`,
@@ -725,9 +746,13 @@ in `session.sqlite` (baf2-6 report, same section, citing baf2-5). Every
 `transcriptPath` on a SessionEnd in the b2eb-1 probe existed on disk
 (b2eb-1 (e)).
 
-**How a delegate reads its parent's transcript.** Read the JSONL with
-`python3 ~/.aitools/bin/read-session.py` (search; do not load the file
-whole). Use the root-session form. When the parent is the session, that
+**How a delegate reads its parent's transcript.** Grok Build JSONL uses
+`{"role":"user"|"assistant","message":{"content":[...]}}` with no top-level
+`"type"` key, so `read-session.py` and `read-session-full.py` currently
+return no exchanges on Grok Build transcripts (verified 2026-12-10). Until
+a Grok Build reader ships, search the JSONL with `jq` or a short
+Python/Perl script (never loading it whole), using the root-session form.
+When the parent is the session, that
 file is `$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`.
 When the parent is itself a subagent, that file is
 `$AGENT_TRANSCRIPTS/<root session id>/subagents/<parent id>/<parent id>.jsonl`.
@@ -784,7 +809,7 @@ camelCase keys (baf2-6 report, "Tool names and event shapes").
 | Write | `write` | `file_path`, `content` | `Write\|Edit` |
 | StrReplace | `search_replace` | `file_path`, `old_string`, `new_string` | `Write\|Edit` |
 | Read | `read_file` | `target_file` | `Read\|Grep` |
-| Grep | `grep` | `pattern`, `path` | `Read\|Grep` |
+| Grep | `grep` | `pattern`, `path`, `output_mode` | `Read\|Grep` |
 | Glob | `list_dir` | `pattern`, `target_directory` | `*` only; a `Glob` matcher was not tested (b2eb-1 (a)) |
 | Task (CallDynamicTool) | `spawn_subagent` | `description`, `prompt`, `background` | `Agent` (also `Task`) |
 | Execute (`host.agent`) | `Execute` | `code` | `Execute` only |
@@ -794,9 +819,10 @@ nothing. The Glob tool (`list_dir`) fired only `*`, and a `Glob` matcher
 was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit` matches the Write
 tool and StrReplace. As deployed on 2026-12-10, delegation-duty-guard does nothing on `Task`: its `Agent` matcher fires on `spawn_subagent`,
 then the script requires `tool_name` `Agent` or `Task` and exits 0
-(b2eb-1 (a); F-7). glossary-skill-guard's matcher fires, and the script
-reads `file_path` while Read sends `target_file`, so it sees no path
-(b2eb-1 (a)). Both are among the changes in PR #205
+(b2eb-1 (a); F-7). glossary-skill-guard's matcher fires: on main the script reads `file_path`
+and `path`, so Grep (`tool_input.path`) fires while Read
+(`tool_input.target_file`) sees no path and stays silent (b2eb-1 (a);
+verified on main 2026-12-10). Both are among the changes in PR #205
 (https://github.com/nobul-tech/aitools/pull/205).
 
 **Events that are channels, not registered hooks** (b2eb-1 capture; no
@@ -808,7 +834,6 @@ not on `hooks`.
 |-------|-------------------|
 | SubagentStart | Fires in the parent, with `subagentId` (the child's id) and `subagentType`. `systemMessage`, top-level `additionalContext` and `hookSpecificOutput.additionalContext` reach no model (b2eb-1 (b)) |
 | PreCompact, PostCompact | Trigger is `source` (`manual`; `auto` not reached), not `trigger`. PreCompact gets `transcriptPath`. Output reaches no model. A marker PostCompact writes, turned into `additionalContext` by the next PostToolUse, does reach the model (b2eb-1 (d)). That is the channel for `/handoff` around compaction |
-| SessionStart | Fires for a main session (`source` `new` or `load`). Never fires for a child. Does not fire after compaction. Its output reaches no model (b2eb-1 (b), (d), (e)) |
 
 Only a PreToolUse or PostToolUse `hookSpecificOutput.additionalContext`
 reaches the model, including inside a subagent, attached to that tool's
@@ -837,8 +862,10 @@ probed. PR #205 makes all four skip a Stop whose `reason` is not
 
 **SessionStart scripts**, same manifest: `scratch-init.sh`,
 `session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`.
-What each script does in Grok Build: not probed. The event facts are the
-SessionStart row above.
+The SessionStart event fires for a main session (`source` `new` or `load`),
+never fires for a child, does not fire after compaction, and its output
+reaches no model (b2eb-1 (b), (d), (e)). What each script does in Grok
+Build: not probed.
 
 `/handoff` is in a main session's skills list when
 `~/.claude/skills/handoff/` is present, and absent from a subagent's
