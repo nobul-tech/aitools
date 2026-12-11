@@ -202,7 +202,7 @@ class TestRegisterHooks(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="ait-reg-")
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
         self.home = self.root / "home"
         self.home.mkdir(parents=True)
         self.hooks_root = self.home / ".aitools" / "hooks"
@@ -350,7 +350,7 @@ class TestRegisterHooks(unittest.TestCase):
         self.assertEqual(len(shell_groups), 1)
         cc_cmd = shell_groups[0]["hooks"][0]["command"]
         self.assertIn(self.python_exe.replace("\\", "/"), cc_cmd)
-        self.assertIn(str(self.hooks_root / "dispatch.py").replace("\\", "/"), cc_cmd)
+        self.assertIn(str((self.hooks_root / "dispatch.py").resolve()).replace("\\", "/"), cc_cmd)
 
         # Execute the registered Claude Code command directly under empty PATH
         empty_env = _clean_env(self.home, path_val="")
@@ -388,7 +388,7 @@ class TestRegisterHooks(unittest.TestCase):
         )
         if os.name == "nt":
             agy_run = subprocess.run(
-                ["cmd", "/c", agy_cmd],
+                [empty_env.get("COMSPEC", "cmd"), "/c", agy_cmd],
                 input=agy_payload,
                 capture_output=True,
                 text=True,
@@ -913,7 +913,7 @@ class TestTask13SetupAndParity(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="ait-t13-")
-        self.root = Path(self._tmp.name)
+        self.root = Path(self._tmp.name).resolve()
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
