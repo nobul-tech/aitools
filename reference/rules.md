@@ -46,6 +46,17 @@ dotprofile handoff file is legacy, we working only off the one in
 shared/rules/ now"); sections 4 and 10 updated. The v1.4 note above is
 history.
 
+v1.6 (2026-12-10, mission baf2-8-grok-build-docs): the Cursor ops
+reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
+is the agent CLI, GB-1); the two citations in sections 5 and 7 follow.
+Section 5's "does not read `.claude/rules/`" is scoped to the Cursor CLI
+before the switch; Grok Build reads them (F-2, F-4).
+v1.7 (2026-12-10, remediation 1d6c-17-fix-pr210): promotes "How the tools
+load rules" to an H3 heading in section 5, scopes Cursor's "`.md` files are
+ignored" to Cursor IDE / legacy CLI (Grok Build loads plain `.md` in
+`.cursor/rules` whole), and distinguishes Claude Code vs Cursor IDE vs Grok
+Build `.mdc` `globs:` stub-only loading.
+
 v1.1 changes: R-2 superseded by R-6 (Cursor gets every rule minus retired);
 R-7 (skills deploy like rules); sections 5, 6.1 and 7 describe the fan-out
 as built by the FO batches; the Claude Code rule-loading facts are verified
@@ -208,7 +219,7 @@ and the "Rule Correspondence" table in `@reference/cursor-practices.md`), and
 user rules in `~/.cursor/rules/*.mdc` written by the setup-user-cursor
 fan-out.
 
-How the tools load rules:
+### How the tools load rules
 
 - **Claude Code**: user rules in `~/.claude/rules/` load in every project,
   before project rules, with no precedence on conflict; a rule without
@@ -224,21 +235,36 @@ How the tools load rules:
   (the main checkout), not the delegate's worktree; Explore, Plan and some
   built-in types get less (version dependency #5, issue #29423). Delegation
   prompts must carry the rules (user rule `delegation.md`, element 2).
-- **Cursor** loads `<dir>/.cursor/rules/**/*.mdc` for the workspace and every
-  ancestor directory, so `~/.cursor/rules` reaches every workspace under
-  `$HOME`; `.md` files are ignored and a `.mdc` needs frontmatter (header
-  comment of step 4 in `scripts/setup-user-cursor.sh`). The Cursor agent
-  CLI does not read `.claude/rules/` (`@reference/cursor-practices.md` "Rule
-  Sources"). Whether Claude Code loads an upper-case `.MD` rule is unknown
+- **Cursor IDE and legacy Cursor CLI (before the switch to Grok Build)**
+  load `<dir>/.cursor/rules/**/*.mdc` for the workspace and every ancestor
+  directory, so `~/.cursor/rules` reaches every workspace under `$HOME`;
+  plain `.md` files are ignored and a `.mdc` needs frontmatter (header
+  comment of step 4 in `scripts/setup-user-cursor.sh`), and the legacy
+  Cursor agent CLI (Node bundle 2026.05.21) did not read `.claude/rules/`
+  (`@reference/cursor-practices.md` "Rule Sources").
+- **Grok Build** (the agent CLI since 2026-12-10) reads `.claude/rules/*.md`
+  and plain `.cursor/rules/*.md` whole, ignoring `paths:` frontmatter
+  (`plans/grok-build-context-management.md` F-2, F-4;
+  `@reference/tool-ops-grok-build.md` "Context sources and switches"). For
+  `.cursor/rules/*.mdc` files, `alwaysApply: true` loads the full body,
+  while `globs:` or a description loads **only a description stub** (the
+  body never auto-attaches on file edit); `.mdc` files without frontmatter
+  load nothing. Home rule sources load when the workspace is inside or
+  beside `$HOME`, not when the workspace contains `$HOME`. Whether Claude
+  Code loads an upper-case `.MD` rule is unknown
   (`@plans/rules-fanout-claude.md` R10).
 - **Path scoping differs between the tools** (FX-58). Claude Code resolves a
-  user rule's `paths:` against the session's primary working directory;
-  Cursor matches a user rule's `globs:` against the path relative to `$HOME`
-  (the directory that owns `~/.cursor/rules`), so the fan-out rewrites each
-  relative pattern as `**/<pattern>` (`@reference/tool-ops-cursor.md` "Glob
-  anchoring"). The same rule therefore scopes slightly differently in the
-  two tools: `**/scripts/**` also matches a `scripts/` nested deeper in the
-  repo.
+  user rule's `paths:` against the session's primary working directory and
+  loads the rule body when a matching file is read; Cursor IDE matches a
+  user rule's `globs:` against the path relative to `$HOME` (the directory
+  that owns `~/.cursor/rules`) and auto-attaches the rule body, so the
+  fan-out rewrites each relative pattern as `**/<pattern>`
+  (`@reference/tool-ops-grok-build.md` "Glob anchoring"; `**/scripts/**`
+  therefore also matches a `scripts/` nested deeper in the repo); Grok Build
+  ignores `paths:` on `*.md` (loading them whole) and loads `.cursor/rules`
+  `.mdc` `globs:` rules only as a description stub without ever
+  auto-attaching the body on file edit (`@reference/tool-ops-grok-build.md`
+  "Context sources and switches").
 
 Where a skill goes, how skills are deployed and what they cost:
 `@reference/skills.md`.
@@ -321,7 +347,7 @@ too. The duplicate project-level copies are removed by the commander later
 - **Cursor pays the same cost (R-6).** The Cursor fan-out converts every
   non-retired rule, the aitools ones included, into `~/.cursor/rules/*.mdc`;
   a rule without `paths:` becomes `alwaysApply: true`
-  (`@reference/tool-ops-cursor.md` "Harness deployment"), and Cursor loads
+  (`@reference/tool-ops-grok-build.md` "Harness deployment"), and Cursor loads
   `~/.cursor/rules` in every workspace under `$HOME` (section 5). So the
   same ~79 KB of unscoped rules reach every Cursor workspace, and the
   scoped ones attach wherever their `**/<pattern>` globs match. How many

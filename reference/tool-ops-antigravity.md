@@ -307,5 +307,6 @@ context, and to return its report via `send_message` to the parent's
   `shared/rules/scratch.md`
 - Prompt-turn checklist: `shared/rules/prompt-turn.md`
 - Claude Code operational reference: `reference/tool-ops-claude-code.md`
-- Cursor operational reference: `reference/tool-ops-cursor.md`
+- Grok Build (agent CLI / former Cursor CLI) operational reference:
+  `reference/tool-ops-grok-build.md`
 - Hook manifest: `shared/hooks/hooks-manifest.json`

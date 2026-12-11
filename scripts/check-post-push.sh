@@ -475,7 +475,7 @@ today = datetime.date.today()
 TOOL_CMDS = {
     'vercel-cli':       ['vercel', '--version'],
     'antigravity-cli':  ['agy', '--version'],
-    'cursor-agent-cli': ['agent', '--version'],
+    'grok-build':       ['agent', '--version'],
     'node':             ['node', '--version'],
     'pandoc':           ['pandoc', '--version'],
     'pwsh':             ['pwsh', '--version'],

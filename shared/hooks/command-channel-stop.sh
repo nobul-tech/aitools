@@ -31,6 +31,13 @@
 #   for status='submitted' entries, since both tables serve the same
 #   purpose. commander_directives is the canonical table going forward.
 #
+# Grok Build session-end filter: a payload with a "reason" key whose value is
+#   not "end_turn" (Grok Build's session-end Stop: "shutdown",
+#   "channel_closed") exits 0 at once, before any other work. Grok Build
+#   ignores that Stop's decision (measured, b2eb-1-gbprobe 2026-12-10), so a
+#   directive acknowledged there would never be shown. A narrowing: Claude
+#   Code's Stop has no "reason" and runs as before, as does "end_turn".
+#
 # Platform: macOS + Linux + Windows Git Bash
 # Dependencies: Python 3 with sqlite3 stdlib (same as harness-db hooks)
 
@@ -38,6 +45,12 @@ set -euo pipefail
 
 # --- Read hook input from stdin ---
 INPUT=$(cat)
+
+_gb_reason='"reason"[[:space:]]*:[[:space:]]*"'
+_gb_end_turn='"reason"[[:space:]]*:[[:space:]]*"end_turn"'
+if [[ "$INPUT" =~ $_gb_reason ]] && ! [[ "$INPUT" =~ $_gb_end_turn ]]; then
+    exit 0
+fi
 
 # --- Pure-bash JSON field extraction (same pattern as other hooks) ---
 json_field() {

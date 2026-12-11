@@ -1,24 +1,33 @@
 #!/usr/bin/env bash
-# workflow-delegation-guard.sh — Claude Code PreToolUse hook (matcher: Workflow)
-# Reminds the caller to load the /delegate skill on EVERY Workflow call, and
-# checks EACH agent() prompt of the workflow script for the eight delegation
-# duty elements of /delegate v2.0 (one score per agent() call site).
+# workflow-delegation-guard.sh — Claude Code and Grok Build PreToolUse hook (matcher: Workflow|Execute)
+# Reminds the caller to load the /delegate skill on EVERY Claude Code
+# Workflow call and on every Grok Build Execute cell that delegates, and
+# checks EACH delegation prompt of the script (a Workflow script's agent()
+# calls; an Execute cell's host.agent() calls) for the eight delegation duty
+# elements of /delegate v2.0 (one score per call site).
 #
-# Intent: Detect workflow agent() prompts that omit delegation-duty elements
-# and remind the delegating agent of the duty on every Workflow launch
-# (detection layer for the user rule delegation.md, D-DEL7, and the
-# /delegate skill). It mirrors delegation-duty-guard.sh (the Agent tool),
-# adapted to scripts: Claude Code fires ONE PreToolUse(Workflow) event per
-# Workflow call, carrying the whole script, and no event per agent() call,
-# so the script is parsed here. NOT the duty itself (rule + skill). NOT a
-# prompt rewriter. NOT the Agent-tool check (delegation-duty-guard.sh).
-# Consumed by: Claude Code PreToolUse(Workflow), registered via
-# hooks-manifest.json; rollout governed by .claude/rules/hook-rollout.md.
-# Contract: .aitools/channel/handoffs/2026-10-21_10cf255a-c-missions/S3-Hook2/S3-Hook2-spec.md (v1.1)
+# Intent: Detect Claude Code workflow agent() prompts and Grok Build Execute
+# host.agent() prompts that omit delegation-duty elements, and remind the
+# delegating agent of the duty on every Workflow launch and every delegating
+# Execute cell (detection layer for the user rule delegation.md, D-DEL7, and
+# the /delegate skill). It mirrors delegation-duty-guard.sh (the Agent tool;
+# Grok Build's spawn_subagent), adapted to scripts: Claude Code fires ONE
+# PreToolUse(Workflow) event per Workflow call, carrying the whole script,
+# and no event per agent() call; Grok Build fires ONE PreToolUse(Execute)
+# event per Execute call, carrying the JavaScript cell, and no event per
+# host.agent() call (no Agent or Workflow matcher sees that launch). So the
+# script is parsed here. NOT the duty itself (rule + skill). NOT a prompt
+# rewriter. NOT the Agent / spawn_subagent check (delegation-duty-guard.sh).
+# Consumed by: Claude Code PreToolUse(Workflow) and Grok Build
+# PreToolUse(Execute), registered via hooks-manifest.json; rollout governed
+# by .claude/rules/hook-rollout.md.
+# Contract: .aitools/channel/handoffs/2026-10-21_10cf255a-c-missions/S3-Hook2/S3-Hook2-spec.md (v1.1);
+# Execute: mission b2eb-6-execguard brief, "duties" (2026-12-10)
 #
 # OBSERVE mode (MODE_WF_DUTY="observe"): always allows (exit 0). On every
-# Workflow call it emits the reminder line, a per-agent() summary, the worst
-# prompts and per-element guidance, two ways:
+# Workflow call, and on every Execute call with a call site, it emits the
+# reminder line, a per-call-site summary, the worst prompts and per-element
+# guidance, two ways:
 #   - stdout: {"hookSpecificOutput":{"hookEventName":"PreToolUse",
 #     "additionalContext":"..."}} -- the channel Claude reads on exit 0
 #     (Claude never sees stderr from a hook that exits 0). At most 4,000
@@ -29,33 +38,46 @@
 # per .claude/rules/hook-rollout.md (zero false positives).
 #
 # What is checked:
-#   - Script text: tool_input.script (JSON-unescaped); else the file named by
-#     tool_input.scriptPath (relative paths resolve against the payload's
-#     "cwd"; a readable regular file of at most 512 KB, read as is); else
-#     nothing is checked, but the reminder still prints. Only keys at the top
-#     level of tool_input count (a "script" key nested in args is ignored).
+#   - Script text, Workflow: tool_input.script (JSON-unescaped); else the
+#     file named by tool_input.scriptPath (relative paths resolve against the
+#     payload's "cwd"; a readable regular file of at most 512 KB, read as
+#     is); else nothing is checked, but the reminder still prints.
+#   - Script text, Execute (Grok Build): tool_input.code (JSON-unescaped);
+#     no code key: silent. Code without the text agent( (bare or after ".")
+#     cannot delegate: silent, not parsed.
+#   - Only keys at the top level of tool_input count (a "script" or "code"
+#     key nested in args is ignored); only the first 512 KB is parsed.
 #   - A Perl lexer (\G /gc regexes: comments, '...' and "..." strings,
 #     template literals with nested ${...}, regex literals by the
 #     previous-token heuristic) finds every agent( call site (a whole
 #     identifier, not after "." and not "function agent"; never inside a
-#     comment or string). Its first argument is resolved when it is string
+#     comment or string). In Execute code it also finds every host.agent(
+#     call site: a member call on the identifier host, whitespace or comments
+#     allowed around the "." (not obj.host.agent( or host?.agent(). In a
+#     Workflow script host.agent( is a member call like any other and does
+#     not count. Its first argument is resolved when it is string
 #     literals, template literals, constants (const/let/var NAME = <strings,
 #     templates, identifiers, + and parentheses>, resolved lazily, cycle
 #     checked, depth <= 10), "+" and parentheses. Inside a template, ${NAME}
 #     of a resolvable constant is replaced by its text; any other ${e} stays
 #     as the literal text "${e}". Anything else is "unresolved".
 #   - Label: a string/template "label:" in the second (object) argument,
-#     else agent@L<line>; sanitised to [A-Za-z0-9 :#._/-], max 60 chars.
+#     else agent@L<line> (host.agent@L<line> for a host.agent( site);
+#     sanitised to [A-Za-z0-9 :#._/-], max 60 chars.
 #   - Each resolved prompt is scored on its first 256 KB by the eight-element
 #     block shared verbatim with delegation-duty-guard.sh (between the
 #     "delegation elements block" markers; a test fails when they differ).
 #   - Fallback to ONE whole-script score (as delegation-duty-guard did) when
 #     the lexer fails (unterminated string, template or comment; nesting too
 #     deep), when the resolution budget (8 MB of resolved text) is exceeded,
-#     or on the 2 s time guard.
-#   - A script with no agent( call is "nothing to check" (spec v1.1): the
-#     reminder plus a note, a checked-0 event, never a block.
-#   - Any other tool: silent, exit 0. Without perl: the reminder only.
+#     or on the 2 s time guard. Workflow and Execute alike (Execute only past
+#     the agent( text check above).
+#   - A Workflow script with no agent( call is "nothing to check" (spec
+#     v1.1): the reminder plus a note, a checked-0 event, never a block. An
+#     Execute cell with no call site is not a delegation: silent (exit 0, no
+#     output, no event); most Execute cells do not delegate.
+#   - Any other tool: silent, exit 0. Without perl: the reminder only (for
+#     Execute, only when the payload holds the text agent().
 #
 # LIMITS (by design):
 #   - Static call sites, not runtime calls: an agent( inside a loop or map()
@@ -76,20 +98,39 @@
 #     script or scriptPath: "not checked"), and child workflows started from
 #     a script with workflow(...) (their agent() prompts reach no hook).
 #   - Only the first 512 KB of the script text is parsed.
+#   - Execute: the host.agent options keys Grok Build accepts are unknown
+#     (host.agent(task, { description }) is refused with "options contains
+#     an unknown key", probe baf2-3), so a label: key may never appear in a
+#     real cell; the default label host.agent@L<line> names the site.
+#   - Execute: a payload with toolInputTruncated true carries cut code; the
+#     lexer then usually fails and the whole-text fallback applies.
+#   - Execute: a bare agent( call site in a cell counts as in a Workflow
+#     script, although Grok Build has no agent() global (as far as known).
+#   - A checker that dies before naming the tool (perl compile error) leaves
+#     the tool unknown: the Workflow reminder prints and the event says
+#     "Workflow", for an Execute call too.
 #
 # Eight delegation duty elements (/delegate v2.0; detail and patterns in
 # delegation-duty-guard.sh): identity, rules, skills, OL, conflict,
 # WRITE_BLOCKED, access, md-prefix.
 #
 # Hook contract:
-#   - PreToolUse hook, matcher: Workflow
-#   - Receives JSON on stdin (tool_name, tool_input, cwd, ...)
+#   - PreToolUse hook, matcher: Workflow|Execute. Claude Code has no tool
+#     named Execute; Grok Build has no Workflow tool. Grok Build Execute
+#     measured by mission b2eb-1-gbprobe, 2026-12-10, grok 2.0.15, daemon
+#     route: tool_name Execute, tool_input {"code": "<the JavaScript
+#     cell>"}; the Execute matcher matches it, Workflow matches nothing, and
+#     PreToolUse hookSpecificOutput.additionalContext reaches the model
+#   - Receives JSON on stdin (tool_name, tool_input, cwd, ...; Grok Build
+#     also sends camelCase copies toolName, toolInput, ...: only the snake
+#     keys are read)
 #   - Exit 0 = allow (OBSERVE mode); exit 2 = block (ENFORCE mode only)
 #   - stdout -> hookSpecificOutput JSON (exit 0 only); stderr -> text
 #   - Must be fast: < 100 ms for a 500 KB script on macOS (one large prompt,
 #     or an adversarial one); a script dense with call sites may take longer
 #     (270 prompts in 500 KB: ~80 ms on an M-series Mac, ~130 ms on the
-#     GitHub macOS runner; the suite fails it at 250 ms)
+#     GitHub macOS runner; the suite fails it at 250 ms). A 50 KB Execute
+#     cell with 10 host.agent() prompts: ~27 ms on an M-series Mac (2026-12-10)
 #   - Must never crash or hang. The 2 s perl time guard (alarm) covers
 #     extraction and per-prompt scoring; the whole-script fallback score runs
 #     after it, unguarded, and relies on the bounded element regexes (the
@@ -102,12 +143,14 @@
 #
 # KPI definitions (logged to harness DB via session events.jsonl, src "wdg";
 # "delegation" events):
-#   - one event per agent() call site: score, total (8), missing (csv),
-#     mode, tool "Workflow", checked (1 scored, 0 unresolved), scope "agent",
-#     agent (the label); an unresolved one also carries why (the reason)
+#   - one event per call site: score, total (8), missing (csv), mode, tool
+#     ("Workflow" or "Execute"), checked (1 scored, 0 unresolved), scope
+#     "agent", agent (the label); an unresolved one also carries why (the
+#     reason)
 #   - fallback: one event, scope "script", checked 1, why
-#   - nothing to check (no script, no agent( call, no perl, checker
-#     failure): one event, scope "script", checked 0, why
+#   - nothing to check (no script, no agent( call in a Workflow script, no
+#     perl, checker failure): one event, scope "script", checked 0, why.
+#     An Execute cell with no call site writes no event
 #
 # Framework: reference/framework-hook-rollout.md (observe-then-enforce)
 # Platform: macOS + Linux + Windows Git Bash (bash 3.2 compatible)
@@ -121,6 +164,7 @@ CHECK_MAX_CHARS=262144
 CONTEXT_MAX_CHARS=4000
 
 REMINDER="[workflow-guard] Load /delegate before every Workflow call; every agent() prompt is a delegation prompt and needs all eight elements."
+REMINDER_EXECUTE="[workflow-guard] Load /delegate before every Execute cell that calls host.agent(), as before every Workflow call; every host.agent() prompt, like a Workflow agent() prompt, is a delegation prompt and needs all eight elements."
 
 # --- Telemetry: JSONL event emission ---
 # git may be absent or the cwd may not be a repo: both yield no session
@@ -163,29 +207,37 @@ finish() {
     exit "$rc"
 }
 
-# none_event <why>: the reason is a fixed ASCII text from this script
-# (JSON-safe as written).
+# none_event <why> [tool]: the reason is a fixed ASCII text from this
+# script and the tool Workflow (default) or Execute (JSON-safe as written).
 none_event() {
-    emit_hook_event "delegation" "{\"score\":0,\"total\":$DUTY_TOTAL,\"missing\":\"\",\"mode\":\"$MODE_WF_DUTY\",\"tool\":\"Workflow\",\"checked\":0,\"scope\":\"script\",\"why\":\"$1\"}"
+    emit_hook_event "delegation" "{\"score\":0,\"total\":$DUTY_TOTAL,\"missing\":\"\",\"mode\":\"$MODE_WF_DUTY\",\"tool\":\"${2:-Workflow}\",\"checked\":0,\"scope\":\"script\",\"why\":\"$1\"}"
 }
 
-# --- Only Workflow launches are checked ---
+# --- Only Workflow and Execute launches are checked ---
 # With perl, perl reads stdin itself and checks tool_name (keeping a 500 KB
 # payload out of bash variables saves ~20 ms). Without perl, bash does.
 if ! command -v perl >/dev/null 2>&1; then
     input=$(cat)
-    _tool_re='"tool_name"[[:space:]]*:[[:space:]]*"Workflow"'
+    _tool_re='"tool_name"[[:space:]]*:[[:space:]]*"(Workflow|Execute)"'
     if ! [[ "$input" =~ $_tool_re ]]; then
         exit 0
     fi
-    none_event "perl not found"
+    _tool="${BASH_REMATCH[1]}"
+    if [ "$_tool" = "Execute" ]; then
+        # An Execute cell without the text agent( cannot delegate: silent.
+        case "$input" in *"agent("*) ;; *) exit 0 ;; esac
+        REMINDER="$REMINDER_EXECUTE"
+    fi
+    none_event "perl not found" "$_tool"
     finish 0 "$REMINDER"$'\n'"[workflow-guard] perl not found: duty elements not checked."
 fi
 
 # --- The checker (Perl, core only) ---
-# Output: line 1 status (skip | agents | fallback:<reason> | none:<reason>),
-# line 2 gap (1 when a checked text misses an element), line 3 the union of
-# missing elements (csv), then the message lines after the reminder.
+# Output: line 1 the tool (Workflow | Execute | - for any other tool),
+# printed first so that a checker that dies later still names it; line 2
+# status (skip | agents | fallback:<reason> | none:<reason>), line 3 gap (1
+# when a checked text misses an element), line 4 the union of missing
+# elements (csv), then the message lines after the reminder.
 # perl appends the telemetry events itself (WDG_EVENTS, when set): one bash
 # loop per event cost ~40 ms on a 270-agent script.
 # read -d '' returns 1 at the end of the here-document (expected); the
@@ -195,12 +247,13 @@ IFS= read -r -d '' WDG_PERL <<'WDG_PERL_EOF' || true
 use strict;
 my ($MAXB, $CHARS, $MODE) = ($ENV{WDG_MAX}, $ENV{WDG_CHARS}, $ENV{WDG_MODE});
 my @EV;
+my $TOOL = "Workflow";
 sub why_clean { my ($x) = @_; $x = substr($x // "", 0, 80); $x =~ s/[^A-Za-z0-9 :#._\/()-]//g; return $x; }
 # ev(score, missing, checked, scope, [label], [why]): every value is JSON-safe
 # (labels and reasons are sanitised to [A-Za-z0-9 :#._/()-]).
 sub ev {
     my ($s, $m, $c, $scope, $label, $why) = @_;
-    my $j = "{\"score\":$s,\"total\":8,\"missing\":\"$m\",\"mode\":\"$MODE\",\"tool\":\"Workflow\",\"checked\":$c,\"scope\":\"$scope\"";
+    my $j = "{\"score\":$s,\"total\":8,\"missing\":\"$m\",\"mode\":\"$MODE\",\"tool\":\"$TOOL\",\"checked\":$c,\"scope\":\"$scope\"";
     $j .= ",\"agent\":\"$label\"" if defined $label;
     $j .= ",\"why\":\"" . why_clean($why) . "\"" if defined $why;
     push @EV, "$j}";
@@ -217,15 +270,18 @@ sub out {
             close($o);
         }
     }
+    # The tool line (line 1) is printed before the first out() call.
     print "$st\n$gap\n$union\n";
     print "$_\n" for @lines;
     exit 0;
 }
 my $in = do { local $/; <STDIN> };
 $in = "" unless defined $in;
-# The manifest matcher is Workflow; a mis-registered or manually piped
-# payload of another tool stays silent.
-out("skip", 0, "") if $in !~ /"tool_name"\s*:\s*"Workflow"/;
+# The manifest matcher is Workflow|Execute; a mis-registered or manually
+# piped payload of another tool stays silent.
+if ($in =~ /"tool_name"\s*:\s*"(Workflow|Execute)"/) { $TOOL = $1; print "$TOOL\n"; }
+else { print "-\n"; out("skip", 0, ""); }
+my $EXEC = $TOOL eq "Execute";
 
 # --- Script text: tool_input.script, else the scriptPath file ---
 # Only the top-level keys of tool_input count (review N2, PR #135): a key
@@ -270,9 +326,12 @@ sub junesc {
     return $t;
 }
 my ($src, $status) = (undef, "");
-my $raw = jfield("script");
+my $raw = jfield($EXEC ? "code" : "script");
 if (defined $raw) {
     $src = junesc($raw);
+} elsif ($EXEC) {
+    # An Execute call with no code cannot delegate.
+    out("skip", 0, "");
 } else {
     my $p = jfield("scriptPath");
     if (defined $p) {
@@ -298,6 +357,10 @@ if (!defined $src) {
     out($status, 0, "");
 }
 $src = substr($src, 0, $MAXB);
+# Most Execute cells do not delegate: one without the text agent( (bare or
+# host.agent) has no call site and is not parsed, so it stays silent even
+# where the lexer would fail on it.
+out("skip", 0, "") if $EXEC && $src !~ /(?<![\w\$])agent\s*\(/;
 
 # --- Scoring: the eight elements, shared verbatim with delegation-duty-guard.sh ---
 sub score_text {
@@ -605,7 +668,15 @@ my $ok = eval {
             my $tk = $A->[$i];
             next unless $tk->[0] eq "id" && $tk->[1] eq "agent" && is_p($A->[$i + 1], "(");
             my $pv = $i > 0 ? $A->[$i - 1] : undef;
-            next if $pv && (is_p($pv, ".") || is_p($pv, "?.") || ($pv->[0] eq "id" && $pv->[1] eq "function"));
+            my $host = 0;
+            if ($EXEC && $pv && is_p($pv, ".")) {
+                # Execute: host.agent( on the identifier host (not x.host.agent()
+                my ($hv, $hp) = ($i > 1 ? $A->[$i - 2] : undef, $i > 2 ? $A->[$i - 3] : undef);
+                next unless $hv && $hv->[0] eq "id" && $hv->[1] eq "host";
+                next if $hp && (is_p($hp, ".") || is_p($hp, "?."));
+                $host = 1;
+            }
+            next if !$host && $pv && (is_p($pv, ".") || is_p($pv, "?.") || ($pv->[0] eq "id" && $pv->[1] eq "function"));
             # A resolution-budget overrun marks this site unresolved; any
             # other die (time guard, parser) propagates to the outer eval.
             my ($st, $tx, $k) = eval { parse_expr($A, $i + 2, 1, 0, {}, 0) };
@@ -629,7 +700,7 @@ my $ok = eval {
                 $label = find_label($A, $m);
             }
             $label = clean(defined $label ? $label : "", 60);
-            $label = "agent\@L" . line_of($tk->[2]) if $label eq "";
+            $label = ($host ? "host.agent" : "agent") . "\@L" . line_of($tk->[2]) if $label eq "";
             if ($st eq "ok") {
                 my $len = length($tx) < $CHARS ? length($tx) : $CHARS;
                 if ($sbudget < $len) { ($st, $tx) = ("un", "scoring budget exceeded"); }
@@ -646,6 +717,8 @@ my $ok = eval {
 alarm 0;
 if (!$ok) { ($fail = $@ || "parser error") =~ s/\s+$//; @sites = (); }
 elsif (!@sites) {
+    # An Execute cell with no call site is not a delegation: silent.
+    out("skip", 0, "") if $EXEC;
     # Spec v1.1 (review N3, PR #135): no agent( call is nothing to check,
     # not a failed extraction; it never blocks (a script may delegate only
     # through child workflow() calls, which no hook sees).
@@ -657,8 +730,9 @@ if ($fail ne "") {
     my ($s, $m) = score_text($src);
     my $why = why_clean($fail);
     ev($s, $m, 1, "script", undef, $why);
+    my ($sites_word, $text_word) = $EXEC ? ("per-host.agent()", "the Execute code") : ("per-agent()", "the script");
     out("fallback:$why", ($s < 8 ? 1 : 0), $m,
-        "[workflow-guard] per-agent() extraction failed ($why); the script was checked as one text: $s/8, missing " . ($m eq "" ? "none" : $m) . ".");
+        "[workflow-guard] $sites_word extraction failed ($why); $text_word was checked as one text: $s/8, missing " . ($m eq "" ? "none" : $m) . ".");
 }
 my ($n, $full, $un) = (scalar(@sites), 0, 0);
 my %miss;
@@ -672,7 +746,7 @@ for my $r (@sites) {
         ev(0, "", 0, "agent", $r->{label}, $r->{reason});
     }
 }
-my @L = ("[workflow-guard] Workflow: $n agent() prompts, $full with all eight, $un unresolved.");
+my @L = ("[workflow-guard] $TOOL: $n " . ($EXEC ? "host.agent()" : "agent()") . " prompts, $full with all eight, $un unresolved.");
 # Worst first: scored prompts with gaps (lowest score first), then unresolved.
 my @worst = sort { $a->{score} <=> $b->{score} } grep { $_->{ok} && $_->{score} < 8 } @sites;
 push @worst, grep { !$_->{ok} } @sites;
@@ -701,7 +775,16 @@ result=$(PERLIO=:perlio WDG_MAX="$SCRIPT_MAX_BYTES" WDG_CHARS="$CHECK_MAX_CHARS"
 # :crlf layer that ignores PERLIO would otherwise break "1\r" = "1").
 result="${result//$'\r'/}"
 
-# Header: status, gap, union (one line each), then the message lines.
+# Header: tool, status, gap, union (one line each), then the message lines.
+case "$result" in
+    *$'\n'*) tool="${result%%$'\n'*}"; result="${result#*$'\n'}" ;;
+    *) tool="$result"; result="" ;;
+esac
+# A checker that died before naming the tool leaves it unknown: Workflow.
+case "$tool" in
+    Execute) REMINDER="$REMINDER_EXECUTE" ;;
+    *) tool="Workflow" ;;
+esac
 status="${result%%$'\n'*}"
 rest="${result#*$'\n'}"
 gap="${rest%%$'\n'*}"
@@ -711,7 +794,7 @@ lines=""
 case "$rest" in *$'\n'*) lines="${rest#*$'\n'}" ;; esac
 
 if [ "$rc" -ne 0 ] || [ -z "$status" ] || [ "$status" = "$result" ]; then
-    none_event "checker failed (perl exit $rc)"
+    none_event "checker failed (perl exit $rc)" "$tool"
     finish 0 "$REMINDER"$'\n'"[workflow-guard] the checker failed (perl exit $rc): duty elements not checked."
 fi
 
@@ -720,7 +803,7 @@ case "$status" in
         exit 0
         ;;
     none:*)
-        finish 0 "$REMINDER"$'\n'"[workflow-guard] Workflow: ${status#none:}; duty elements not checked."
+        finish 0 "$REMINDER"$'\n'"[workflow-guard] $tool: ${status#none:}; duty elements not checked."
         ;;
 esac
 

@@ -1,13 +1,13 @@
 # test-b8-consumers.ps1 -- dotprofile-resolver consumers outside tests/profile:
-# setup-user-skills.ps1, setup-user-cursor.ps1 (cli-config step) and
+# setup-user-skills.ps1, setup-user-cursor.ps1 (retired cli-config step, grok config) and
 # check-lib.ps1, on a dotprofile resolver error (rc 3) and on the cursor dry run.
 # The Windows harness of this suite; tests/b8-consumers/test-b8-consumers.sh is
 # the macOS/Linux harness of the same cases for the .sh scripts.
 #
 # Checks the S3-MF-Audit fixes: A-22 (skills writes the same rows and message on
 # rc 3 as the .sh), A-23 (cursor fails on rc 3), A-24 (a check run with a
-# resolver error reports a WARN step), A-26 cursor part (the cli-config dry run
-# writes a summary row). Since logging.md section 8 (plan summary-warn-reporting
+# resolver error reports a WARN step), A-26 cursor part (step 2 writes the
+# cursor cli OK row). Since logging.md section 8 (plan summary-warn-reporting
 # v4.5), the resolver's ERROR record is the only one on rc 3: the consumers log
 # their "not deployed" / "not merged" consequence at info.
 #
@@ -120,8 +120,9 @@ try {
     Write-Rows (Join-Path $tmpRoot "skills-rc3.rows")
     Check "skills rc3 parity: summary rows match golden (sh and ps1 share it)" (Test-GoldenMatch "skills-rc3.rows" (Join-Path $tmpRoot "skills-rc3.rows"))
 
-    # --- A-23: setup-user-cursor cli-config on a resolver error (rc 3) -------------
+    # --- A-23: setup-user-cursor on a resolver error (rc 3) -----------------------
     # The dry run keeps steps 1-2 to version checks; the rc 3 branch comes first.
+    # Step 6 logs the consequence against config.toml and writes no grok row.
     Setup-Case "cursor-rc3-$lang"
     $script:CaseEnv = Nowhere
     Run-Script setup-user-cursor @("-DryRun")
@@ -131,29 +132,32 @@ try {
     Check "cursor $lang rc3: one ERROR record (the resolver's)" (@(SummaryLines | Where-Object { $_ -cmatch '^ERROR\|' }).Count -eq 1)
     Check "cursor $lang rc3: no ERROR row cursor cli" (-not (SummaryMatch '^ERROR\|cursor cli\|'))
     Check "cursor $lang rc3: no 'skipped' detail" (-not ((ReadText (Join-Path $C "summary")) -match 'skipped'))
-    Check "cursor $lang rc3: consumer line logged at info" ((Strip (ReadText (Join-Path $C "logs/deploy.log"))) -match '\[info\] Dotprofile unresolved \(resolver error above\) -- .*cli-config.json not merged, so defaults cannot replace the profile preferences')
+    Check "cursor $lang rc3: consumer line logged at info" ((Strip (ReadText (Join-Path $C "logs/deploy.log"))) -match '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config\.toml not merged(?:\r?\n|$)')
     Check "cursor $lang rc3: error counted once (lib)" (InLog 'FAILED with 1 error(s)')
     Check "cursor $lang rc3: no cli-config written" (-not (Test-Path (Join-Path $H ".cursor/cli-config.json")))
     Write-Rows (Join-Path $tmpRoot "cursor-rc3.rows")
     Check "cursor rc3 parity: summary rows match golden" (Test-GoldenMatch "cursor-rc3.rows" (Join-Path $tmpRoot "cursor-rc3.rows"))
 
-    # --- A-26 (cursor part): cli-config dry run writes a row ------------------------
-    # No dotprofile (rc 1, defaults). First a dry run on a missing cli-config (would
-    # update), then a real run (created), then a dry run on the written file (verified).
+    # --- A-26 (cursor part): step 2 writes the cursor cli OK row -------------------
+    # Step 3 no longer writes cursor cli rows (GB-19). With the stub agent on PATH
+    # every run's OK row is the stub version. No dotprofile: grok config is
+    # n/a (no dotprofile). First a dry run, then a real run, then a dry run again.
     Setup-Case "cursor-dry-$lang"
     Run-Script setup-user-cursor @("-DryRun")
     Check "cursor $lang dry (missing config): exit 0" ($script:rc -eq 0)
-    Check "cursor $lang dry (missing config): OK row dry-run: would update" (HasRow 'OK|cursor cli|dry-run: would update')
+    Check "cursor $lang dry (missing config): OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
+    Check "cursor $lang dry (missing config): OK grok config n/a no dotprofile" (HasRow 'OK|grok config|n/a (no dotprofile)')
     Check "cursor $lang dry (missing config): nothing written" (-not (Test-Path (Join-Path $H ".cursor/cli-config.json")))
     Write-Rows (Join-Path $tmpRoot "cursor-dry1.rows")
     Check "cursor dry parity (missing config): rows match golden" (Test-GoldenMatch "cursor-dry1.rows" (Join-Path $tmpRoot "cursor-dry1.rows"))
     [IO.File]::WriteAllText((Join-Path $C "summary"), "")
     Run-Script setup-user-cursor
-    Check "cursor $lang real run: OK row created" (HasRow 'OK|cursor cli|created')
+    Check "cursor $lang real run: OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
     [IO.File]::WriteAllText((Join-Path $C "summary"), "")
     Run-Script setup-user-cursor @("-DryRun")
     Check "cursor $lang dry (up to date): exit 0" ($script:rc -eq 0)
-    Check "cursor $lang dry (up to date): OK row verified" (HasRow 'OK|cursor cli|verified')
+    Check "cursor $lang dry (up to date): OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
+    Check "cursor $lang dry (up to date): OK grok config n/a no dotprofile" (HasRow 'OK|grok config|n/a (no dotprofile)')
     Write-Rows (Join-Path $tmpRoot "cursor-dry2.rows")
     Check "cursor dry parity (up to date): rows match golden" (Test-GoldenMatch "cursor-dry2.rows" (Join-Path $tmpRoot "cursor-dry2.rows"))
 

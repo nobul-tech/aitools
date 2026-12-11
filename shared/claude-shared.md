@@ -63,7 +63,7 @@ use `npx`, `bunx`, or other package runners.
 |------|---------|
 | Claude Code | `claude` |
 | Antigravity CLI | `agy` |
-| Cursor CLI | `agent` |
+| Grok Build (agent CLI) | `agent`, `grok` |
 | GitHub CLI | `gh` |
 | Vercel CLI | `vercel` |
 | Pandoc | `pandoc` |
