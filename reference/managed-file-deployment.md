@@ -539,7 +539,7 @@ unchanged.
 - `created`
 - `updated`
 - `verified` (the OK text when the merge status is `unchanged`, including a dry run)
-- `n/a (no grok.config in profile)` (31 characters)
+- `n/a (no grok.config)`
 - `n/a (no dotprofile)`
 - `dry-run: would create`
 - `dry-run: would update`

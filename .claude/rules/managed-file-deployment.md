@@ -66,13 +66,21 @@ These apply equally regardless of file type:
    writing to an existing file. For markdown and shell script types and
    deployed JSON, `deploy_managed_file` handles this internally, for LOCAL
    and for the adopt target, and restores the backups when a write, merge or
-   validation fails. For the other JSON config writers, the caller MUST call
+   validation fails. For TOML config, `grok_config_merge()` in
+   `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge` in
+   `@scripts/aitools-lib.ps1` calls `backup_file` / `Backup-File` internally
+   before writing and restores the previous file (or removes a new one) on
+   validation failure. For the other JSON config writers, the caller MUST call
    it explicitly.
 2. **Diff logging**: log what changed to deploy.log before writing.
    Markdown/shell: handled by `deploy_managed_file`. JSON config: log
-   changed fields with old → new values.
+   changed fields with old → new values. TOML config: `grok_config_merge()` /
+   `Invoke-GrokConfigMerge` logs `CHANGED:` and `ADDED:` keys at `detail`
+   before writing.
 3. **Post-write validation**: verify the written file immediately.
-   JSON: valid parse + required keys. Markdown: non-empty + required
+   JSON: valid parse + required keys. TOML: `grok_config_merge()` /
+   `Invoke-GrokConfigMerge` re-renders the written file and requires status
+   `unchanged`, rolling back on failure. Markdown: non-empty + required
    sections. Shell: non-empty + executable bit.
 4. **Outcome tracking**: every deployment must resolve to a governed
    outcome and report it through the `aitools-lib` helpers

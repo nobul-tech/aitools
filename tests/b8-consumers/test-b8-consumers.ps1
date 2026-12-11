@@ -132,7 +132,7 @@ try {
     Check "cursor $lang rc3: one ERROR record (the resolver's)" (@(SummaryLines | Where-Object { $_ -cmatch '^ERROR\|' }).Count -eq 1)
     Check "cursor $lang rc3: no ERROR row cursor cli" (-not (SummaryMatch '^ERROR\|cursor cli\|'))
     Check "cursor $lang rc3: no 'skipped' detail" (-not ((ReadText (Join-Path $C "summary")) -match 'skipped'))
-    Check "cursor $lang rc3: consumer line logged at info" ((Strip (ReadText (Join-Path $C "logs/deploy.log"))) -match '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config.toml not merged, so defaults cannot replace the profile preferences')
+    Check "cursor $lang rc3: consumer line logged at info" ((Strip (ReadText (Join-Path $C "logs/deploy.log"))) -match '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config\.toml not merged(?:\r?\n|$)')
     Check "cursor $lang rc3: error counted once (lib)" (InLog 'FAILED with 1 error(s)')
     Check "cursor $lang rc3: no cli-config written" (-not (Test-Path (Join-Path $H ".cursor/cli-config.json")))
     Write-Rows (Join-Path $tmpRoot "cursor-rc3.rows")

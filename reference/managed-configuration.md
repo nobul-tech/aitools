@@ -20,10 +20,7 @@ draft (D-DEL5). Describes `main` at `ab3bc22`. Paths: `~` is `$HOME` on
 macOS/Linux and `%USERPROFILE%` on Windows; section 8 lists both forms.
 v1.1, 2026-11-15: warnings and errors named by the `aitools-lib` helpers of
 `@reference/logging.md` section 8 (legend below).
-v1.2, 2026-12-10 (mission baf2-8-grok-build-docs): the Cursor ops
-reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
-is the agent CLI, GB-1).
-v1.3, 2026-12-10 (mission 22c4-8-schema): `setup-user-cursor` step 6
+v1.2, 2026-12-10 (mission 22c4-8-schema): `setup-user-cursor` step 6
 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`.
 Step 3 does not write `~/.cursor/cli-config.json`; the user's file is
 left unchanged (GB-19).
@@ -267,7 +264,7 @@ Permission rules for these servers are not written here: they are
 
 What `agent mcp remove` changes on disk, and whether the next run re-adds
 the two servers to `mcp.json`, is not recorded in the script or in
-`@reference/tool-ops-grok-build.md`; verify before relying on either.
+`@reference/tool-ops-cursor.md`; verify before relying on either.
 
 ### 6.3 Grok Build: ~/.grok/config.toml (setup-user-cursor step 6)
 
@@ -276,7 +273,7 @@ left unchanged (GB-19).
 
 ```
   profile.json grok.config  (dotprofile via the resolver; a mirror of config.toml)
-     no grok.config -> not merged (OK "n/a (no grok.config in profile)")
+     no grok.config -> not merged (OK "n/a (no grok.config)")
      no dotprofile  -> not merged (OK "n/a (no dotprofile)")
      resolver error -> not merged (the resolver's error is already recorded;
                        this step writes no summary row)
@@ -325,6 +322,7 @@ No machine's values are interpolated at build time
   Claude settings             ~/.claude/settings.json        ~/.claude/settings.json        %USERPROFILE%\.claude\settings.json
   Claude MCP (CLI-owned)      ~/.claude.json                 ~/.claude.json                 %USERPROFILE%\.claude.json
   Cursor CLI config           ~/.cursor/cli-config.json      ~/.cursor/cli-config.json      %USERPROFILE%\.cursor\cli-config.json
+    (retired, not written)
   Grok Build config           ~/.grok/config.toml            ~/.grok/config.toml            %USERPROFILE%\.grok\config.toml
   Cursor IDE MCP              ~/.cursor/mcp.json             ~/.cursor/mcp.json             %USERPROFILE%\.cursor\mcp.json
   PATH block                  ~/.bash_profile                ~/.bash_profile                $PROFILE (PowerShell 7 profile)

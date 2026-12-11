@@ -74,6 +74,10 @@ or deployment type. This applies equally to all managed file types:
   `backup_file` internally — callers need not call it separately
 - **JSON config files**: caller MUST call `backup_file` / `Backup-File`
   before the merge write
+- **TOML config files**: `grok_config_merge()` in `@scripts/aitools-lib.sh` /
+  `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` calls `backup_file` /
+  `Backup-File` internally before writing and restores the previous file (or
+  removes a new one) on validation failure
 
 Retention:
 - **Single files**: `<file>.bak.<TIMESTAMP>`, keep at most 20, auto-prune oldest
@@ -163,13 +167,21 @@ Call site: `ValidateJsonConfig -File $file -RequiredKeys @("key1", "key2")`
 
 Check non-empty file and required sections (e.g., `## Machine-Specific`).
 
+#### TOML configs (`config.toml`)
+
+`grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge`
+in `@scripts/aitools-lib.ps1` validates immediately after writing by
+re-rendering the written file and requiring status `unchanged`; on failure it
+rolls back (restores the previous file or removes a newly created file) and
+returns `error-validate`.
+
 ### Reference examples
 
 These scripts demonstrate the patterns above. Do not assume they are
 violation-free -- always verify copied code against these rules.
 
 - Single config writer: `@scripts/setup-user-config.sh` / `.ps1` (config.json; bootstrap + derived keys)
-- setup-user-cursor step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml` and does not write `~/.cursor/cli-config.json`. The user's cli-config.json is left unchanged.
+- TOML config merge: `@scripts/setup-user-cursor.sh` / `.ps1` step 6 via `grok_config_merge()` / `Invoke-GrokConfigMerge` (read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`; does not write `~/.cursor/cli-config.json`, leaving the user's file unchanged)
 - Settings sync (field-level review): `@scripts/setup-user-settings.sh` via `sync_managed_json` (settings.json <-> profile.json)
 - Hook merge: `@scripts/setup-user-hooks.sh` (settings.json hooks array)
 - Bash `validate_json_config`: `@scripts/aitools-install.sh`

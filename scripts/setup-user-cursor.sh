@@ -823,7 +823,7 @@ fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""
 log "Step 6: Grok Build config.toml"
 
 if [ -n "${GROK_HOME:-}" ]; then
-    GROK_TARGET="$GROK_HOME/config.toml"
+    GROK_TARGET="${GROK_HOME%/}/config.toml"
 else
     GROK_TARGET="$HOME/.grok/config.toml"
 fi
@@ -840,7 +840,7 @@ case "$URP_RC" in
         # rc 3 (or anything else): the library already recorded the resolver
         # error once. This consequence is info, with no row, as the retired
         # cli-config step did.
-        log "Dotprofile unresolved (resolver error above) -- $(display_path "$GROK_TARGET") not merged, so defaults cannot replace the profile preferences"
+        log "Dotprofile unresolved (resolver error above) -- $(display_path "$GROK_TARGET") not merged"
         ;;
 esac
 
@@ -850,8 +850,16 @@ if [ "$URP_RC" -eq 0 ]; then
     while IFS= read -r grok_line; do
         case "$grok_line" in
             "WARN: "*)    write_warn "grok config" "${grok_line#WARN: }" ;;
-            "CHANGED: "*) write_summary DETAIL "grok config" "${grok_line#CHANGED: }" ;;
-            "ADDED: "*)   write_summary DETAIL "grok config" "${grok_line#ADDED: }" ;;
+            "CHANGED: "*)
+                if [ "$GROK_CONFIG_STATUS" = "created" ] || [ "$GROK_CONFIG_STATUS" = "updated" ]; then
+                    write_summary DETAIL "grok config" "${grok_line#CHANGED: }"
+                fi
+                ;;
+            "ADDED: "*)
+                if [ "$GROK_CONFIG_STATUS" = "created" ] || [ "$GROK_CONFIG_STATUS" = "updated" ]; then
+                    write_summary DETAIL "grok config" "${grok_line#ADDED: }"
+                fi
+                ;;
         esac
     done <<< "${GROK_CONFIG_RESULT:-}"
     case "$GROK_CONFIG_STATUS" in
@@ -879,10 +887,10 @@ if [ "$URP_RC" -eq 0 ]; then
             ;;
         n/a)
             log "No grok.config in profile: $(display_path "$GROK_TARGET") not merged"
-            write_summary OK "grok config" "n/a (no grok.config in profile)"
+            write_summary OK "grok config" "n/a (no grok.config)"
             ;;
         error-*)
-            write_error "grok config" "config.toml not merged" "${GROK_CONFIG_REASON:-}"
+            write_error "grok config" "config.toml not merged" "${GROK_CONFIG_REASON:-unknown error}"
             ;;
         *)
             write_error "grok config" "config.toml not merged" "unexpected status: ${GROK_CONFIG_STATUS:-nothing}"

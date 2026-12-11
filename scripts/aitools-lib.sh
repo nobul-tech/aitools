@@ -5027,8 +5027,14 @@ my %ESC = (b => "\x08", t => "\t", n => "\n", f => "\f", r => "\r", e => "\x1B",
 sub unesc {
     my $s = shift; my $ok = 1;
     $s =~ s{\\(?:([btnfre"\\])|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|(.?))}{
-        defined $1 ? $ESC{$1} : defined $2 ? chr(hex $2) : defined $3 ? chr(hex $3)
-            : defined $4 ? chr(hex $4) : do { $ok = 0; "" } }gse;
+        if (defined $1) { $ESC{$1} }
+        elsif (defined $2 || defined $3 || defined $4) {
+            my $cp = hex(defined $2 ? $2 : defined $3 ? $3 : $4);
+            if ($cp > 0x10FFFF || ($cp >= 0xD800 && $cp <= 0xDFFF)) { $ok = 0; "" }
+            else { chr($cp) }
+        }
+        else { $ok = 0; "" }
+    }gse;
     return $ok ? $s : undef;
 }
 sub tstr {
@@ -5040,9 +5046,14 @@ sub tstr {
 }
 sub seg_r { my $s = shift; $s =~ /\A[A-Za-z0-9_-]+\z/ ? $s : tstr($s) }
 sub path_r { join ".", map { seg_r($_) } @_ }
-sub pkey { join "\0", @_ }
+sub pkey { join "\0", map { length($_) . ":" . $_ } @_ }
 sub is_prefix { my ($p, $q) = @_; return 0 unless @$p < @$q; for my $n (0 .. $#$p) { return 0 if $p->[$n] ne $q->[$n] } 1 }
-sub same { my ($p, $q) = @_; @$p == @$q && pkey(@$p) eq pkey(@$q) }
+sub same {
+    my ($p, $q) = @_;
+    return 0 unless @$p == @$q;
+    for my $n (0 .. $#$p) { return 0 if $p->[$n] ne $q->[$n] }
+    return 1;
+}
 
 # --- profile.json -> leaves -------------------------------------------------
 my $praw;
@@ -5169,13 +5180,20 @@ sub scan_ml {
 }
 sub scan_bracket {
     my ($i, $p) = @_;
-    my $j = $i; my $depth = 0;
+    my $j = $i; my @stack;
     while (1) {
         my $s = $content[$j];
         while ($p < length $s) {
             my $ch = substr($s, $p, 1);
-            if ($ch eq "[" || $ch eq "{") { $depth++; $p++; next }
-            if ($ch eq "]" || $ch eq "}") { $depth--; $p++; return ($j, $p) if $depth == 0; next }
+            if ($ch eq "[") { push @stack, "]"; $p++; next }
+            if ($ch eq "{") { push @stack, "}"; $p++; next }
+            if ($ch eq "]" || $ch eq "}") {
+                return (undef, "line " . ($j + 1) . ": mismatched bracket")
+                    unless @stack && $stack[-1] eq $ch;
+                pop @stack; $p++;
+                return ($j, $p) unless @stack;
+                next;
+            }
             last if $ch eq "#";
             if ($ch eq q{"} || $ch eq "\x27") {
                 my $tri = $ch x 3;
@@ -5185,9 +5203,15 @@ sub scan_bracket {
                     ($j, $p) = ($jj, $pp); $s = $content[$j]; next;
                 }
                 my $rest = substr($s, $p);
-                if ($ch eq q{"} ? $rest =~ /\A"(?:[^"\\]|\\.)*"/ : $rest =~ /\A\x27[^\x27]*\x27/) { $p += $+[0]; next }
+                if ($ch eq q{"}) {
+                    if ($rest =~ /\A"((?:[^"\\]|\\.)*)"/) {
+                        return (undef, "line " . ($j + 1) . ": invalid escape sequence") unless defined unesc($1);
+                        $p += $+[0]; next;
+                    }
+                } elsif ($rest =~ /\A\x27[^\x27]*\x27/) { $p += $+[0]; next }
                 return (undef, "line " . ($j + 1) . ": unterminated string");
             }
+            return (undef, "line " . ($j + 1) . ": invalid value") unless $ch =~ /[A-Za-z0-9_ \t,=.:+-]/;
             $p++;
         }
         $j++; $p = 0;
@@ -5199,21 +5223,33 @@ sub scan_value {
     my $rest = substr($content[$i], $c);
     return scan_ml($i, $c + 3, q{"""}, 1) if $rest =~ /\A"""/;
     return scan_ml($i, $c + 3, "\x27\x27\x27", 0) if $rest =~ /\A\x27\x27\x27/;
-    return ($i, $c + $+[0]) if $rest =~ /\A"(?:[^"\\]|\\.)*"/ || $rest =~ /\A\x27[^\x27]*\x27/;
+    if ($rest =~ /\A"((?:[^"\\]|\\.)*)"/) {
+        return (undef, "line " . ($i + 1) . ": invalid escape sequence") unless defined unesc($1);
+        return ($i, $c + $+[0]);
+    }
+    return ($i, $c + $+[0]) if $rest =~ /\A\x27[^\x27]*\x27/;
     return (undef, "line " . ($i + 1) . ": unterminated string") if $rest =~ /\A["\x27]/;
     return scan_bracket($i, $c) if $rest =~ /\A[\[\{]/;
     if ($rest =~ /\A([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[^ \t#]*|[^ \t#]+)/) {
         my $tok = $1;
         return ($i, $c + length $tok)
-            if $tok =~ /\A(?:true|false|[+-]?(?:inf|nan)|[+-]?[0-9][0-9A-Za-z_:.+-]*|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9:.+A-Za-z-]*)\z/;
+            if $tok =~ /\A(?:true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*(?:[eE][+-]?[0-9](?:_?[0-9])*)?|[eE][+-]?[0-9](?:_?[0-9])*)?|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?|[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?)\z/;
     }
     return (undef, "line " . ($i + 1) . ": invalid value");
 }
 
-my $root = { segs => [], line => undef, array => 0, last => undef };
+my $root = { segs => [], line => undef, array => 0, in_array => 0, scope => "", last => undef };
 my @tables = ($root);
-my (@entries, %seen, $first_header);
+my (@entries, %seen, %arr_cur, $first_header);
 my $cur = $root; my $aid = 0;
+sub enclosing_arr_scope {
+    my ($segs) = @_;
+    for (my $len = @$segs - 1; $len >= 1; $len--) {
+        my $pk = pkey(@{$segs}[0 .. $len - 1]);
+        return $arr_cur{$pk}{id} if exists $arr_cur{$pk};
+    }
+    return "";
+}
 for (my $i = 0; $i <= $#content; $i++) {
     my $s = $content[$i];
     next if $s =~ /\A[ \t]*(?:#.*)?\z/;
@@ -5225,11 +5261,34 @@ for (my $i = 0; $i <= $#content; $i++) {
         corrupt($i + 1, "invalid table header") unless $k;
         $s =~ /\G[ \t]*/gc;
         corrupt($i + 1, "invalid table header") unless $s =~ /\G\]/gc && (!$arr || $s =~ /\G\]/gc) && $s =~ /\G[ \t]*(?:#.*)?\z/gc;
-        my $t = { segs => $k, line => $i, array => $arr, last => undef, id => $arr ? "A" . ++$aid : "" };
-        unless ($arr) {
-            my $sk = "T\0" . pkey(@$k);
-            corrupt($i + 1, "table [" . path_r(@$k) . "] is already defined at line " . ($seen{$sk} + 1)) if exists $seen{$sk};
-            $seen{$sk} = $i;
+        my $pscope = enclosing_arr_scope($k);
+        my $pk = pkey(@$k);
+        for (my $len = 1; $len < @$k; $len++) {
+            my @pre = @{$k}[0 .. $len - 1];
+            my $pre_scope = enclosing_arr_scope(\@pre);
+            my $kk = "K$pre_scope\0" . pkey(@pre);
+            corrupt($i + 1, path_r(@pre) . " is already defined at line " . ($seen{$kk} + 1)) if exists $seen{$kk};
+        }
+        my $t;
+        if ($arr) {
+            for my $kind ("T", "K", "D") {
+                my $ck = "$kind$pscope\0$pk";
+                corrupt($i + 1, "table [[" . path_r(@$k) . "]] is already defined at line " . ($seen{$ck} + 1)) if exists $seen{$ck};
+            }
+            $seen{"A$pscope\0$pk"} = $i unless exists $seen{"A$pscope\0$pk"};
+            my $elem_id = ($pscope ne "" ? "$pscope/A" . ++$aid : "A" . ++$aid);
+            for my $ak (keys %arr_cur) {
+                delete $arr_cur{$ak} if is_prefix($k, $arr_cur{$ak}{segs});
+            }
+            $arr_cur{$pk} = { segs => $k, id => $elem_id };
+            $t = { segs => $k, line => $i, array => 1, in_array => 1, scope => $elem_id, last => undef, id => $elem_id };
+        } else {
+            for my $kind ("T", "A", "K", "D") {
+                my $ck = "$kind$pscope\0$pk";
+                corrupt($i + 1, "table [" . path_r(@$k) . "] is already defined at line " . ($seen{$ck} + 1)) if exists $seen{$ck};
+            }
+            $seen{"T$pscope\0$pk"} = $i;
+            $t = { segs => $k, line => $i, array => 0, in_array => ($pscope ne "" ? 1 : 0), scope => $pscope, last => undef, id => "" };
         }
         push @tables, $t; push @entries, { kind => "table", t => $t, line => $i };
         $first_header = $i unless defined $first_header;
@@ -5244,9 +5303,22 @@ for (my $i = 0; $i <= $#content; $i++) {
     finish("error-corrupt", $e) unless defined $j;
     corrupt($j + 1, "text after value") unless substr($content[$j], $e) =~ /\A[ \t]*(?:#.*)?\z/;
     my @full = (@{ $cur->{segs} }, @$k);
-    my $sk = ($cur->{array} ? "K$cur->{id}\0" . pkey(@$k) : "K\0" . pkey(@full));
-    corrupt($i + 1, path_r(@full) . " is already defined at line " . ($seen{$sk} + 1)) if exists $seen{$sk};
-    $seen{$sk} = $i;
+    my $scope = $cur->{scope};
+    for (my $len = scalar(@{ $cur->{segs} }) + 1; $len < @full; $len++) {
+        my @pre = @full[0 .. $len - 1];
+        my $pre_pk = pkey(@pre);
+        for my $kind ("K", "T", "A") {
+            my $ck = "$kind$scope\0$pre_pk";
+            corrupt($i + 1, path_r(@pre) . " is already defined at line " . ($seen{$ck} + 1)) if exists $seen{$ck};
+        }
+        $seen{"D$scope\0$pre_pk"} = $i unless exists $seen{"D$scope\0$pre_pk"};
+    }
+    my $fpk = pkey(@full);
+    for my $kind ("K", "T", "A", "D") {
+        my $ck = "$kind$scope\0$fpk";
+        corrupt($i + 1, path_r(@full) . " is already defined at line " . ($seen{$ck} + 1)) if exists $seen{$ck};
+    }
+    $seen{"K$scope\0$fpk"} = $i;
     push @entries, { kind => "kv", full => \@full, keysegs => $k, t => $cur, line => $i, j => $j, c => $c, e => $e };
     $cur->{last} = $j;
     $i = $j;
@@ -5258,8 +5330,8 @@ sub canon {
     if ($r =~ /\A"((?:[^"\\]|\\.)*)"\z/) { my $d = unesc($1); return defined $d ? tstr($d) : undef }
     return tstr($1) if $r =~ /\A\x27([^\x27]*)\x27\z/;
     return $r if $r eq "true" || $r eq "false";
-    if ($r =~ /\A([+-]?)([0-9](?:_?[0-9])*)\z/) {
-        my ($sg, $d) = ($1, $2); $d =~ s/_//g; $d =~ s/\A0+(?=[0-9])//;
+    if ($r =~ /\A([+-]?)(0|[1-9](?:_?[0-9])*)\z/) {
+        my ($sg, $d) = ($1, $2); $d =~ s/_//g;
         return ($sg eq "-" && $d ne "0" ? "-" : "") . $d;
     }
     if ($r =~ /\A\[(.*)\]\z/) {
@@ -5321,14 +5393,14 @@ for my $lf (@leaves) {
     }
     push @changes, [$lf->{path}, "ADDED: $lf->{path} = $lf->{val}"];
     my @tp = @$P[0 .. $#$P - 1];
-    my ($host) = grep { !$_->{array} && same($_->{segs}, \@tp) } @tables;
+    my ($host) = grep { !$_->{in_array} && same($_->{segs}, \@tp) } @tables;
     if ($host && !@tp) {
         my $at = defined $root->{last} ? $root->{last} : defined $first_header ? $first_header - 1 : $#content;
         push @{ $after{$at} }, "$lf->{path} = $lf->{val}";
         next;
     }
     if ($host) { insert_after($host, seg_r($P->[-1]) . " = $lf->{val}"); next }
-    my ($dot) = grep { $_->{kind} eq "kv" && !$_->{t}{array} && is_prefix(\@tp, $_->{full})
+    my ($dot) = grep { $_->{kind} eq "kv" && !$_->{t}{in_array} && is_prefix(\@tp, $_->{full})
                        && is_prefix($_->{t}{segs}, \@tp) } @entries;
     if ($dot) {
         my $h = $dot->{t}; my @rel = @$P[scalar @{ $h->{segs} } .. $#$P];
@@ -5374,12 +5446,20 @@ finish($exists ? "updated" : "created");
 '
 
 grok_config_render() {
-    perl -e "$_AITLIB_GROK_CONFIG_PL" "$1" "$2" "$3"
+    perl -e "$_AITLIB_GROK_CONFIG_PL" -- "$1" "$2" "$3"
 }
 
 # _grok_config_field TEXT FIELD: the value of the protocol line "FIELD: <value>"
 _grok_config_field() {
-    printf '%s\n' "$1" | perl -ne 'print $1 if /^\Q'"$2"'\E: (.*)$/'
+    local text="$1" prefix="${2}: " line
+    while IFS= read -r line; do
+        case "$line" in
+            "$prefix"*)
+                printf '%s' "${line#"$prefix"}"
+                return 0 ;;
+        esac
+    done <<< "$text"
+    return 0
 }
 
 # _grok_config_resolve PATH: PATH with every symlink in the chain followed
@@ -5394,12 +5474,12 @@ _grok_config_resolve() {
             die "too many levels of symbolic links at $p\n" if ++$n > 40;
         }
         print $p;
-    ' "$1"
+    ' -- "$1"
 }
 
 grok_config_merge() {
     local profile="$1" target="$2" dry_run="${3:-false}"
-    local tmpd result vresult vstatus rc=0 had_target=false tmp_new line resolved
+    local tmpd result vresult vstatus vreason rc=0 had_target=false tmp_new="" tmp_restore="" target_dir line resolved
     GROK_CONFIG_STATUS="" GROK_CONFIG_RESULT="" GROK_CONFIG_REASON=""
     if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/aitools-grok-config.XXXXXX"); then
         GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create a temp directory"
@@ -5412,20 +5492,26 @@ grok_config_merge() {
         if resolved=$(_grok_config_resolve "$target" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
         if [ "$rc" -ne 0 ] || [ -z "$resolved" ]; then
             GROK_CONFIG_STATUS="error-write"
-            GROK_CONFIG_REASON="cannot resolve the symlink $(display_path "$target"): $(error_reason "$(cat "$tmpd/err")" "$rc")"
-            rm -rf "$tmpd"; return 0
+            GROK_CONFIG_REASON="cannot resolve the symlink $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/err")" "$rc")"
+            rm -rf -- "$tmpd"; return 0
         fi
         target="$resolved"
     fi
     # 2>file: the renderer's stderr is its failure reason, read below when it fails
     if result=$(grok_config_render "$profile" "$target" "$tmpd/merged.toml" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
     GROK_CONFIG_RESULT="$result"
+    if [ "$rc" -ne 0 ]; then
+        GROK_CONFIG_STATUS="error-render"
+        GROK_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
+        rm -rf -- "$tmpd"
+        return 0
+    fi
     GROK_CONFIG_STATUS=$(_grok_config_field "$result" STATUS)
     GROK_CONFIG_REASON=$(_grok_config_field "$result" REASON)
-    if [ "$rc" -ne 0 ] || [ -z "$GROK_CONFIG_STATUS" ]; then
+    if [ -z "$GROK_CONFIG_STATUS" ]; then
         GROK_CONFIG_STATUS="error-render"
-        GROK_CONFIG_REASON=$(error_reason "$(cat "$tmpd/err")" "$rc")
-        rm -rf "$tmpd"
+        GROK_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
+        rm -rf -- "$tmpd"
         return 0
     fi
     while IFS= read -r line; do
@@ -5433,33 +5519,53 @@ grok_config_merge() {
     done <<< "$result"
     case "$GROK_CONFIG_STATUS" in
         created|updated) ;;
-        *) rm -rf "$tmpd"; return 0 ;;
+        *) rm -rf -- "$tmpd"; return 0 ;;
     esac
-    if [ "$dry_run" = "true" ]; then rm -rf "$tmpd"; return 0; fi
+    if [ "$dry_run" = "true" ]; then rm -rf -- "$tmpd"; return 0; fi
 
-    tmp_new="${target}.aitools-tmp.$$"
+    target_dir=$(dirname -- "$target")
     if [ -e "$target" ]; then
         had_target=true
-        # The restore copy is ours; backup_file keeps the retained .bak history
-        if ! cp -p "$target" "$tmpd/orig" || ! cp -p "$target" "$tmp_new"; then
-            GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot copy $(display_path "$target")"
-            rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+        # The restore copy is ours; backup_file runs right before replace so a
+        # failed temp-file creation never leaves a spurious .bak copy.
+        if ! cp -p -- "$target" "$tmpd/orig" 2> "$tmpd/werr"; then
+            GROK_CONFIG_STATUS="error-write"
+            GROK_CONFIG_REASON="cannot copy $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+            rm -rf -- "$tmpd"; return 0
         fi
-        backup_file "$target"
-    elif ! mkdir -p "$(dirname "$target")"; then
-        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create $(display_path "$(dirname "$target")")"
-        rm -rf "$tmpd"; return 0
+    elif ! mkdir -p -- "$target_dir" 2> "$tmpd/werr"; then
+        GROK_CONFIG_STATUS="error-write"
+        GROK_CONFIG_REASON="cannot create $(display_path "$target_dir"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        rm -rf -- "$tmpd"; return 0
     fi
-    if ! cp "$tmpd/merged.toml" "$tmp_new"; then
-        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot write $(display_path "$tmp_new")"
-        rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+    # Exclusive random temp file (O_CREAT|O_EXCL, 0600) beside target prevents
+    # predictable-filename symlink clobber and keeps tmp_new writable even when
+    # an existing target is read-only.
+    if ! tmp_new=$(mktemp "${target}.aitools-tmp.XXXXXX" 2> "$tmpd/werr"); then
+        GROK_CONFIG_STATUS="error-write"
+        GROK_CONFIG_REASON="cannot create temp file for $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        rm -rf -- "$tmpd"; return 0
+    fi
+    if ! cp -- "$tmpd/merged.toml" "$tmp_new" 2> "$tmpd/werr"; then
+        GROK_CONFIG_STATUS="error-write"
+        GROK_CONFIG_REASON="cannot write $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
     fi
     if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "1" ]; then
         printf 'broken by AITOOLS_TEST_GROK_RENDER_BROKEN\n' >> "$tmp_new"
     fi
-    if ! mv -f "$tmp_new" "$target"; then
-        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot replace $(display_path "$target")"
-        rm -f "$tmp_new"; rm -rf "$tmpd"; return 0
+    if [ "$had_target" = true ]; then
+        if ! perl -e 'my ($s, $d) = @ARGV; my $m = (stat $s)[2]; die "stat failed: $!\n" unless defined $m; chmod($m & 07777, $d) or die "chmod failed: $!\n"' -- "$tmpd/orig" "$tmp_new" 2> "$tmpd/werr"; then
+            GROK_CONFIG_STATUS="error-write"
+            GROK_CONFIG_REASON="cannot preserve mode on $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+            rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
+        fi
+        backup_file "$target"
+    fi
+    if ! mv -f -- "$tmp_new" "$target" 2> "$tmpd/werr"; then
+        GROK_CONFIG_STATUS="error-write"
+        GROK_CONFIG_REASON="cannot replace $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
     fi
 
     # Validation: the written file must re-render unchanged. 2>file: the
@@ -5467,26 +5573,41 @@ grok_config_merge() {
     if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "crash" ]; then
         if vresult=$(perl -e 'print STDERR "simulated renderer crash\n"; exit 3' 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
     elif vresult=$(grok_config_render "$profile" "$target" "$tmpd/check.toml" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
-    vstatus=$(_grok_config_field "$vresult" STATUS)
+    vstatus=""
+    vreason=""
+    if [ "$rc" -eq 0 ]; then
+        vstatus=$(_grok_config_field "$vresult" STATUS)
+        vreason=$(_grok_config_field "$vresult" REASON)
+    fi
     if [ "$rc" -ne 0 ] || [ "$vstatus" != "unchanged" ]; then
         GROK_CONFIG_STATUS="error-validate"
         if [ "$rc" -ne 0 ] || [ -z "$vstatus" ]; then
-            GROK_CONFIG_REASON="the written file could not be re-rendered: $(error_reason "$(cat "$tmpd/verr")" "$rc")"
+            GROK_CONFIG_REASON="the written file could not be re-rendered: $(error_reason "$(cat -- "$tmpd/verr")" "$rc")"
         else
             GROK_CONFIG_REASON="the written file re-renders as $vstatus"
         fi
-        if [ -n "$(_grok_config_field "$vresult" REASON)" ]; then
-            GROK_CONFIG_REASON="$GROK_CONFIG_REASON ($(_grok_config_field "$vresult" REASON))"
+        if [ -n "$vreason" ]; then
+            GROK_CONFIG_REASON="$GROK_CONFIG_REASON ($vreason)"
         fi
         if [ "$had_target" = true ]; then
-            if ! cp "$tmpd/orig" "$target"; then
+            if tmp_restore=$(mktemp "${target}.aitools-tmp.XXXXXX" 2> "$tmpd/rerr") \
+                && cp -- "$tmpd/orig" "$tmp_restore" 2> "$tmpd/rerr" \
+                && perl -e 'my ($s, $d) = @ARGV; my $m = (stat $s)[2]; defined $m && chmod($m & 07777, $d) or exit 1' -- "$tmpd/orig" "$tmp_restore" 2> "$tmpd/rerr" \
+                && mv -f -- "$tmp_restore" "$target" 2> "$tmpd/rerr"; then
+                :
+            else
+                if [ -n "$tmp_restore" ]; then
+                    if ! rm -f -- "$tmp_restore" 2> "$tmpd/rerr"; then
+                        log_detail "grok config: cannot remove restore temp $(display_path "$tmp_restore"): $(cat -- "$tmpd/rerr")"
+                    fi
+                fi
                 GROK_CONFIG_REASON="$GROK_CONFIG_REASON; restore failed, see the .bak copy"
             fi
-        elif ! rm -f "$target"; then
+        elif ! rm -f -- "$target" 2> "$tmpd/rerr"; then
             GROK_CONFIG_REASON="$GROK_CONFIG_REASON; cannot remove the created file"
         fi
     fi
-    rm -rf "$tmpd"
+    rm -rf -- "$tmpd"
     return 0
 }
 

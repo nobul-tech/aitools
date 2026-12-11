@@ -135,24 +135,14 @@ function IsClean { ($null -eq $script:Thrown) -and ($script:Errs.Count -eq 0) -a
 function St { if ($script:R) { [string]$script:R.Status } else { "<no result>" } }
 function Rs { if ($script:R) { [string]$script:R.Reason } else { "<no result>" } }
 
-# Script cases run setup-user-cursor.ps1 in a child pwsh. Stubs: .cmd on
-# Windows (native pwsh does not run an extensionless bash stub), a chmod'd
-# shell stub on macOS and Linux. AITOOLS_PROFILE_PS1 points at the real
-# resolver so a scratch copy of the script, used only by the macOS runner,
-# still finds it.
-$script:CursorScript = if ($env:AITOOLS_TEST_CURSOR_PS1) { $env:AITOOLS_TEST_CURSOR_PS1 } else { Join-Path $root "scripts/setup-user-cursor.ps1" }
+# Script cases run setup-user-cursor.ps1 in a child pwsh with .cmd stubs on PATH.
+$script:CursorScript = Join-Path $root "scripts/setup-user-cursor.ps1"
 $script:RetiredStep3 = 'Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged'
 
-function Write-CursorStub([string]$Dir) {
+function Write-CursorStub([string]$Dir, [string]$AgentVer = "2026.05.21-stub") {
     MkDirs @($Dir)
-    if ($IsWindows) {
-        [IO.File]::WriteAllText((Join-Path $Dir "rg.cmd"), "@echo ripgrep 14.1.0`r`n", $Utf8)
-        [IO.File]::WriteAllText((Join-Path $Dir "agent.cmd"), "@echo 2026.05.21-stub`r`n", $Utf8)
-    } else {
-        [IO.File]::WriteAllText((Join-Path $Dir "rg"), "#!/bin/sh`necho ripgrep 14.1.0`n", $Utf8)
-        [IO.File]::WriteAllText((Join-Path $Dir "agent"), "#!/bin/sh`necho 2026.05.21-stub`n", $Utf8)
-        & chmod a+x (Join-Path $Dir "rg") (Join-Path $Dir "agent")
-    }
+    [IO.File]::WriteAllText((Join-Path $Dir "rg.cmd"), "@echo ripgrep 14.1.0`r`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $Dir "agent.cmd"), "@echo $AgentVer`r`n", $Utf8)
 }
 function Script-Home([string]$Name) {
     Setup-Case "script-$Name"
@@ -199,7 +189,7 @@ function Plant-CliConfig {
     [IO.File]::SetLastWriteTimeUtc($p, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
     $script:CliMtime = [IO.File]::GetLastWriteTimeUtc($p)
 }
-function Run-Setup([string]$Mode) {
+function Run-Setup([string]$Mode, [string]$Hook = "") {
     $caseHome = Join-Path $script:C "home"
     $envs = @{
         HOME = $caseHome
@@ -210,8 +200,8 @@ function Run-Setup([string]$Mode) {
         AITOOLS_USER_REPO_PATH = $null
         AITOOLS_FORCE = $null
         AITOOLS_DRY_RUN = $null
+        AITOOLS_TEST_GROK_RENDER_BROKEN = $(if ($Hook) { $Hook } else { $null })
         GROK_HOME = $null
-        AITOOLS_PROFILE_PS1 = $(if ($env:AITOOLS_TEST_PROFILE_PS1) { $env:AITOOLS_TEST_PROFILE_PS1 } else { Join-Path $root "scripts/aitools-profile.ps1" })
     }
     if ($Mode -eq "grok" -or $Mode -eq "dry") { $envs["GROK_HOME"] = (Join-Path $script:C "grok") }
     if ($Mode -eq "dry") { $envs["AITOOLS_DRY_RUN"] = "1" }
@@ -423,8 +413,7 @@ try {
     Check "hookoff: AITOOLS_TEST_GROK_RENDER_BROKEN=0 writes normally" { ((St) -ceq "created") -and (SameFile $T "$Fix/f01/expected.toml") }
 
     # --- script: setup-user-cursor.ps1 step 6 ------------------------------------
-    # The same cases as the .sh harness. On macOS the suite's guard refuses;
-    # the scratch runner comments the product script's guard in a copy.
+    # The same cases as the .sh harness.
     Script-Home fresh
     Use-Fixture f01
     Plant-CliConfig
@@ -471,7 +460,7 @@ try {
     Use-Fixture f16
     Run-Setup grok
     Check "script noconfig: exit 0" { $script:ScriptRc -eq 0 }
-    Check "script noconfig: OK n/a no grok.config" { Row-Has 'OK|grok config|n/a (no grok.config in profile)' }
+    Check "script noconfig: OK n/a no grok.config" { Row-Has 'OK|grok config|n/a (no grok.config)' }
     Check "script noconfig: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
 
     Script-Home nodp
@@ -514,6 +503,110 @@ try {
     Check "script nohome: OK grok config created" { Row-Has 'OK|grok config|created' }
     Check "script nohome: file is HOME/.grok/config.toml" { SameFile (Join-Path $script:C "home/.grok/config.toml") "$Fix/f01/expected.toml" }
     Check "script nohome: GROK_HOME path not used" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+
+    # --- B2 regression: symlink/file at predictable PID temp path ignored -------
+    Setup-Case b2-pid-tmp
+    $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"
+    $V = Join-Path $C "victim.txt"; $PidTmp = "$T.aitools-tmp.$PID"
+    MkDirs @($G)
+    [IO.File]::WriteAllText($V, "VICTIM_ORIGINAL`n", $Utf8)
+    Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination $T
+    $b2LinkOk = $true
+    try { [IO.File]::CreateSymbolicLink($PidTmp, $V) | Out-Null } catch { $b2LinkOk = $false }
+    if (-not $b2LinkOk) { [IO.File]::WriteAllText($PidTmp, "SENTINEL`n", $Utf8) }
+    Merge "$Fix/f02/profile.json" $T
+    Check "b2 pid tmp: status updated, target not a link, victim untouched" { ((St) -ceq "updated") -and (-not (IsLink $T)) -and (SameFile $T "$Fix/f02/expected.toml") -and (([IO.File]::ReadAllText($V)) -ceq "VICTIM_ORIGINAL`n") }
+
+    # --- B3 regression: [[array_of_tables]] with repeated [array.subtable] ------
+    Setup-Case b3-array-subtable
+    $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"; $P = Join-Path $C "profile.json"
+    MkDirs @($G)
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"models":{"default":"x"}}}}' + "`n", $Utf8)
+    [IO.File]::WriteAllText($T, "[[providers]]`nname = `"a`"`n[providers.headers]`nx = `"1`"`n`n[[providers]]`nname = `"b`"`n[providers.headers]`nx = `"2`"`n", $Utf8)
+    Merge $P $T
+    $b3Text = [IO.File]::ReadAllText($T)
+    Check "b3 array subtable: repeated [providers.headers] merges cleanly" { (IsClean) -and ((St) -ceq "updated") -and $b3Text.Contains('default = "x"') -and ([regex]::Matches($b3Text, '\[providers\.headers\]').Count -eq 2) }
+    Setup-Case b3-array-subtable-dup
+    $T = Join-Path $C "config.toml"; $P = Join-Path $C "profile.json"
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"models":{"default":"x"}}}}' + "`n", $Utf8)
+    [IO.File]::WriteAllText($T, "[[providers]]`nname = `"a`"`n[providers.headers]`nx = `"1`"`n[providers.headers]`ny = `"2`"`n", $Utf8)
+    Render $P $T
+    Check "b3 dup subtable in same element: rejected as error-corrupt" { (IsClean) -and ((St) -ceq "error-corrupt") }
+
+    # --- B4 regression: NUL-byte key delimiter isolation ------------------------
+    Setup-Case b4-nul-key
+    $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"; $P = Join-Path $C "profile.json"
+    MkDirs @($G)
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"a":{"b\u0000c":"NEW_VAL"}}}}' + "`n", $Utf8)
+    [IO.File]::WriteAllText($T, '["a\u0000b"]' + "`n" + 'c = "ORIGINAL_UNRELATED"' + "`n", $Utf8)
+    Merge $P $T
+    $b4Text = [IO.File]::ReadAllText($T)
+    Check "b4 nul key: unrelated [a\u0000b].c preserved and a.""b\u0000c"" added" { (IsClean) -and ((St) -ceq "updated") -and $b4Text.Contains('c = "ORIGINAL_UNRELATED"') -and $b4Text.Contains('"b\u0000c" = "NEW_VAL"') }
+    Setup-Case b4-nul-distinct
+    $P = Join-Path $C "profile.json"; $T = Join-Path $C "missing.toml"
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"a\u0000b":{"x":1},"a":{"b":{"y":2}}}}}' + "`n", $Utf8)
+    Render $P $T
+    Check "b4 nul new tables: distinct tables not collapsed" { (IsClean) -and ((St) -ceq "created") -and $R.Content.Contains('["a\u0000b"]') -and $R.Content.Contains('[a.b]') }
+    $P2 = Join-Path $C "profile2.json"; $E = Join-Path $C "existing.toml"
+    [IO.File]::WriteAllText($P2, '{"grok":{"config":{"z":3}}}' + "`n", $Utf8)
+    [IO.File]::WriteAllText($E, '"a\u0000b" = 1' + "`n" + 'a.b = 2' + "`n", $Utf8)
+    Render $P2 $E
+    Check "b4 nul existing keys: ""a\u0000b"" and a.b accepted as distinct" { (IsClean) -and ((St) -ceq "updated") }
+
+    # --- B5 regression: no false DETAIL rows on error-validate ------------------
+    Script-Home b5-nodetail
+    Use-Fixture f02
+    Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination (Join-Path $script:C "grok/config.toml")
+    Run-Setup grok -Hook "1"
+    $b5Sum = [IO.File]::ReadAllText((Join-Path $script:C "summary"))
+    Check "b5 error-validate: exit 1, ERROR row, zero DETAIL rows, original bytes kept" { ($script:ScriptRc -eq 1) -and ($b5Sum -cmatch '(?m)^ERROR\|grok config\|config\.toml not merged\|') -and ($b5Sum -cnotmatch '(?m)^DETAIL\|grok config\|') -and (SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f02/config.toml") }
+
+    # --- NB2 regression: long agent --version logged in full, OK row capped 30 --
+    Script-Home nb2-longver
+    $longVer = "2026.05.21-very-long-version-string-exceeding-thirty-chars"
+    Write-CursorStub (Join-Path $script:C "bin") $longVer
+    Use-Fixture f16
+    Run-Setup grok
+    Check "nb2 long version: full version in log, 30-char cap in OK row" { ($script:ScriptRc -eq 0) -and (Log-Has "Already installed: $longVer") -and (Row-Has ("OK|cursor cli|" + $longVer.Substring(0, 30))) }
+
+    # --- NB3 regression: ReadOnly target updates cleanly & preserves ReadOnly ---
+    Setup-Case nb3-readonly
+    $G = Join-Path $C "grok"; $T = Join-Path $G "config.toml"
+    MkDirs @($G)
+    Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination $T
+    [IO.File]::SetAttributes($T, ([IO.File]::GetAttributes($T) -bor [IO.FileAttributes]::ReadOnly))
+    try {
+        Merge "$Fix/f02/profile.json" $T
+        $isRoAfter = [bool]([IO.File]::GetAttributes($T) -band [IO.FileAttributes]::ReadOnly)
+        Check "nb3 readonly target: updated, bytes match, ReadOnly preserved, no temp files" { (IsClean) -and ((St) -ceq "updated") -and (SameFile $T "$Fix/f02/expected.toml") -and $isRoAfter -and ((Others $G) -eq 0) }
+    } finally {
+        if ([IO.File]::Exists($T)) { [IO.File]::SetAttributes($T, ([IO.File]::GetAttributes($T) -band (-bnot [IO.FileAttributes]::ReadOnly))) }
+    }
+
+    # --- NB4 & NB5 regression: invalid TOML 1.0 & Unicode escapes rejected ------
+    Setup-Case nb4-nb5-invalid
+    $P = Join-Path $C "profile.json"
+    [IO.File]::WriteAllText($P, '{"grok":{"config":{"models":{"default":"x"}}}}' + "`n", $Utf8)
+    $badCases = @(
+        @{ Name = "mismatched-arr"; Text = "a = [1, 2}`n" },
+        @{ Name = "mismatched-tbl"; Text = "a = {k = 1]`n" },
+        @{ Name = "garbage-arr"; Text = "a = [@@@ === broken]`n" },
+        @{ Name = "bad-bare"; Text = "a = 123garbage`n" },
+        @{ Name = "leading-zero"; Text = "a = 01`n" },
+        @{ Name = "bad-escape"; Text = 'a = "\q"' + "`n" },
+        @{ Name = "surrogate-key"; Text = '"\uD800" = "y"' + "`n" },
+        @{ Name = "surrogate-val"; Text = 'a = "\uD800"' + "`n" },
+        @{ Name = "unicode-overflow"; Text = '"\U00110000" = "y"' + "`n" },
+        @{ Name = "key-then-table"; Text = "a = 1`n[a]`nb = 2`n" },
+        @{ Name = "dotted-then-table"; Text = "[a]`nb.c = 1`n[a.b]`nd = 2`n" },
+        @{ Name = "table-then-array"; Text = "[a]`nx = 1`n[[a]]`ny = 2`n" }
+    )
+    foreach ($bc in $badCases) {
+        $bf = Join-Path $C "$($bc.Name).toml"
+        [IO.File]::WriteAllText($bf, $bc.Text, $Utf8)
+        Render $P $bf
+        Check "nb4/nb5 $($bc.Name): rejected as error-corrupt" { (IsClean) -and ((St) -ceq "error-corrupt") -and ($null -eq $R.Content) }
+    }
 } finally {
     Remove-TestTempRoot $tmpRoot
 }

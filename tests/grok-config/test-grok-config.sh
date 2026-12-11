@@ -352,7 +352,7 @@ script_home noconfig
 use_fixture f16
 run_setup grok
 check "script noconfig: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
-check "script noconfig: OK n/a no grok.config" "row_has 'OK|grok config|n/a (no grok.config in profile)'"
+check "script noconfig: OK n/a no grok.config" "row_has 'OK|grok config|n/a (no grok.config)'"
 check "script noconfig: no file written" "[ ! -e '$C/grok/config.toml' ]"
 
 # no dotprofile
@@ -401,6 +401,141 @@ check "script nohome: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script nohome: OK grok config created" "row_has 'OK|grok config|created'"
 check "script nohome: file is HOME/.grok/config.toml" "cmp -s '$C/home/.grok/config.toml' '$FIX/f01/expected.toml'"
 check "script nohome: GROK_HOME path not used" "[ ! -e '$C/grok/config.toml' ]"
+
+# --- B1 regression: Perl -- separator & pure-bash _grok_config_field ---------
+setup_case b1-perl-dash
+B1_MARK="$C/pwned"
+B1_ARG="-e system(\"touch\",\"$B1_MARK\")"
+lib_run grok_config_render "$B1_ARG" "$C/config.toml" "$C/merged.toml" > "$C/out" 2> "$C/err"
+check "b1 render: leading -e profile arg does not execute perl" "[ ! -e '$B1_MARK' ] && grep -qxF 'STATUS: error-profile' '$C/out'"
+mkdir -p "$C/sub"
+ln -s "$C/sub/real.toml" "$C/$B1_ARG"
+lib_run _grok_config_resolve "$C/$B1_ARG" > "$C/out" 2> "$C/err"
+check "b1 resolve: leading -e path does not execute perl" "[ ! -e '$B1_MARK' ]"
+env HOME="$C/home" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    "$TB" -c 'set -euo pipefail; . "$1"; _grok_config_field "STATUS: ok" "\\E/; system(\"touch\",\"$2\"); /" >/dev/null' _ "$LIB" "$B1_MARK"
+check "b1 field: metachar field arg does not execute perl" "[ ! -e '$B1_MARK' ]"
+
+# --- B2 regression: symlink planted at predictable PID temp path -------------
+setup_case b2-symlink-tmp
+mkdir -p "$C/grok"
+printf 'VICTIM_ORIGINAL\n' > "$C/victim"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+env HOME="$C/home" GROK_HOME="$C/grok" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    "$TB" -c '
+        set -euo pipefail
+        . "$1"; logging_init test-grok-config
+        ln -s "$2" "$3.aitools-tmp.$$"
+        grok_config_merge "$4" "$3" false
+        printf "STATUS=%s\nREASON=%s\n" "$GROK_CONFIG_STATUS" "$GROK_CONFIG_REASON" > "$5"
+    ' _ "$LIB" "$C/victim" "$C/grok/config.toml" "$FIX/f02/profile.json" "$C/vars" > "$C/out" 2>&1
+check "b2 symlink tmp: status updated, victim untouched, target not a symlink" "[ \"\$(var STATUS)\" = updated ] && [ \"\$(cat '$C/victim')\" = VICTIM_ORIGINAL ] && [ ! -L '$C/grok/config.toml' ] && cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml'"
+
+# --- B3 regression: [[array_of_tables]] with repeated [array.subtable] -------
+setup_case b3-array-subtable
+mkdir -p "$C/grok"
+printf '{"grok":{"config":{"models":{"default":"x"}}}}\n' > "$C/profile.json"
+printf '[[providers]]\nname = "a"\n[providers.headers]\nx = "1"\n\n[[providers]]\nname = "b"\n[providers.headers]\nx = "2"\n' > "$C/grok/config.toml"
+lib_run grok_config_merge "$C/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "b3 array subtable: valid repeated [providers.headers] merges cleanly" "[ \"\$(var STATUS)\" = updated ] && grep -qxF 'default = \"x\"' '$C/grok/config.toml' && [ \"\$(grep -c '^\[providers\.headers\]$' '$C/grok/config.toml')\" = 2 ]"
+setup_case b3-array-subtable-dup
+printf '{"grok":{"config":{"models":{"default":"x"}}}}\n' > "$C/profile.json"
+printf '[[providers]]\nname = "a"\n[providers.headers]\nx = "1"\n[providers.headers]\ny = "2"\n' > "$C/config.toml"
+lib_run grok_config_render "$C/profile.json" "$C/config.toml" "$C/merged.toml" > "$C/out" 2> "$C/err"
+check "b3 dup subtable in same element: rejected as error-corrupt" "grep -qxF 'STATUS: error-corrupt' '$C/out'"
+
+# --- B4 regression: NUL-byte key delimiter isolation -------------------------
+setup_case b4-nul-key
+mkdir -p "$C/grok"
+printf '{"grok":{"config":{"a":{"b\\u0000c":"NEW_VAL"}}}}\n' > "$C/profile.json"
+printf '["a\\u0000b"]\nc = "ORIGINAL_UNRELATED"\n' > "$C/grok/config.toml"
+lib_run grok_config_merge "$C/profile.json" "$C/grok/config.toml" false > "$C/out" 2>&1
+check "b4 nul key: unrelated [a\\u0000b].c preserved and a.\"b\\u0000c\" added" "[ \"\$(var STATUS)\" = updated ] && grep -qxF 'c = \"ORIGINAL_UNRELATED\"' '$C/grok/config.toml' && grep -qxF '\"b\\u0000c\" = \"NEW_VAL\"' '$C/grok/config.toml'"
+setup_case b4-nul-distinct
+printf '{"grok":{"config":{"a\\u0000b":{"x":1},"a":{"b":{"y":2}}}}}\n' > "$C/profile.json"
+printf '"a\\u0000b" = 1\na.b = 2\n' > "$C/existing.toml"
+lib_run grok_config_render "$C/profile.json" "$C/missing.toml" "$C/merged.toml" > "$C/out" 2> "$C/err"
+check "b4 nul new tables: distinct tables not collapsed" "grep -qxF 'STATUS: created' '$C/out' && grep -qxF '[\"a\\u0000b\"]' '$C/merged.toml' && grep -qxF '[a.b]' '$C/merged.toml'"
+printf '{"grok":{"config":{"z":3}}}\n' > "$C/profile2.json"
+lib_run grok_config_render "$C/profile2.json" "$C/existing.toml" "$C/merged2.toml" > "$C/out" 2> "$C/err"
+check "b4 nul existing keys: \"a\\u0000b\" and a.b accepted as distinct" "grep -qxF 'STATUS: updated' '$C/out'"
+
+# --- B5 regression: no false DETAIL rows on error-validate -------------------
+script_home b5-nodetail
+use_fixture f02
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+env -u AITOOLS_USER_REPO_PATH \
+    HOME="$C/home" GROK_HOME="$C/grok" PATH="$C/bin:$PATH" \
+    AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    AITOOLS_TEST_GROK_RENDER_BROKEN=1 \
+    "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "b5 error-validate: exit 1, ERROR row, zero DETAIL rows, original bytes kept" "[ \"\$(cat '$C/rc')\" = 1 ] && grep -q '^ERROR|grok config|config.toml not merged|' '$C/summary' && ! grep -q '^DETAIL|grok config|' '$C/summary' && cmp -s '$C/grok/config.toml' '$FIX/f02/config.toml'"
+
+# --- B6 regression: failing perl returns error-render without crash or leak --
+setup_case b6-perl-fail
+mkdir -p "$C/badbin" "$C/mytmp" "$C/grok"
+printf '#!/bin/sh\necho "perl broken" >&2\nexit 127\n' > "$C/badbin/perl"
+chmod +x "$C/badbin/perl"
+env HOME="$C/home" GROK_HOME="$C/grok" TMPDIR="$C/mytmp" PATH="$C/badbin:$PATH" \
+    AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    "$TB" -c '
+        set -euo pipefail
+        . "$1"; logging_init test-grok-config
+        grok_config_merge "$2" "$3" false
+        printf "STATUS=%s\nREASON=%s\n" "$GROK_CONFIG_STATUS" "$GROK_CONFIG_REASON" > "$4"
+    ' _ "$LIB" "$FIX/f01/profile.json" "$C/grok/config.toml" "$C/vars" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "b6 perl fail: exit 0, status error-render, reason non-empty, zero leaked tmpd" "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = error-render ] && [ -n \"\$(var REASON)\" ] && [ -z \"\$(ls -A '$C/mytmp')\" ]"
+
+# --- NB3 regression: read-only target succeeds & unwritable dir clean --------
+setup_case nb3-readonly
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+chmod 444 "$C/grok/config.toml"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2> "$C/err"
+check "nb3 readonly target: status updated, bytes match, no stderr, no temp files" "[ \"\$(var STATUS)\" = updated ] && cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml' && [ ! -s '$C/err' ] && [ \"\$(others '$C/grok')\" = 0 ]"
+chmod 644 "$C/grok/config.toml"
+setup_case nb3-unwritable-dir
+mkdir -p "$C/grok"
+cp "$FIX/f02/config.toml" "$C/grok/config.toml"
+chmod 555 "$C/grok"
+lib_run grok_config_merge "$FIX/f02/profile.json" "$C/grok/config.toml" false > "$C/out" 2> "$C/err"
+chmod 755 "$C/grok"
+check "nb3 unwritable dir: error-write, no raw stderr, no spurious .bak" "[ \"\$(var STATUS)\" = error-write ] && [ -n \"\$(var REASON)\" ] && [ ! -s '$C/err' ] && [ \"\$(baks '$C/grok')\" = 0 ]"
+
+# --- NB4 & NB5 regression: invalid TOML 1.0 & Unicode escapes rejected -------
+setup_case nb4-nb5-invalid
+printf '{"grok":{"config":{"models":{"default":"x"}}}}\n' > "$C/profile.json"
+for badcase in \
+    'mismatched-arr|a = [1, 2}' \
+    'mismatched-tbl|a = {k = 1]' \
+    'garbage-arr|a = [@@@ === broken]' \
+    'bad-bare|a = 123garbage' \
+    'leading-zero|a = 01' \
+    'bad-escape|a = "\q"' \
+    'surrogate-key|"\uD800" = "y"' \
+    'surrogate-val|a = "\uD800"' \
+    'unicode-overflow|"\U00110000" = "y"' \
+    'key-then-table|a = 1\n[a]\nb = 2' \
+    'dotted-then-table|[a]\nb.c = 1\n[a.b]\nd = 2' \
+    'table-then-array|[a]\nx = 1\n[[a]]\ny = 2'; do
+    bname="${badcase%%|*}"
+    btext="${badcase#*|}"
+    printf '%b\n' "$btext" > "$C/$bname.toml"
+    lib_run grok_config_render "$C/profile.json" "$C/$bname.toml" "$C/$bname.out.toml" > "$C/out" 2> "$C/err"
+    check "nb4/nb5 $bname: rejected as error-corrupt with no stderr" "grep -qxF 'STATUS: error-corrupt' '$C/out' && [ ! -s '$C/err' ] && [ ! -e '$C/$bname.out.toml' ]"
+done
+
+# --- NB6 regression: trailing slash in GROK_HOME has no double slash ---------
+script_home nb6-slash
+use_fixture f01
+env -u AITOOLS_USER_REPO_PATH \
+    HOME="$C/home" GROK_HOME="$C/grok/" PATH="$C/bin:$PATH" \
+    AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "nb6 trailing slash: exit 0 and no //config.toml in log" "[ \"\$(cat '$C/rc')\" = 0 ] && ! perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -F '//config.toml' >/dev/null"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -68,13 +68,16 @@ function Write-OutputDetail([string]$Label, [string]$Output) {
     foreach ($l in $Output.Split("`n")) { if ($l.Trim()) { LogDetail "${Label}: $($l.TrimEnd())" } }
 }
 
-# First line of agent --version, at most 30 characters (the cursor cli OK row).
-function Get-AgentVersionRow {
+# First line of agent --version (full line for logs; Get-AgentVersionRow caps
+# it at 30 characters for the cursor cli OK summary row, matching the .sh).
+function Get-AgentVersion {
     $lines = @(agent --version)
-    $line = ""
-    if ($lines.Count -gt 0 -and $null -ne $lines[0]) { $line = [string]$lines[0] }
-    if ($line.Length -gt 30) { return $line.Substring(0, 30) }
-    return $line
+    if ($lines.Count -gt 0 -and $null -ne $lines[0]) { return [string]$lines[0] }
+    return ""
+}
+function Get-AgentVersionRow([string]$Version) {
+    if ($Version.Length -gt 30) { return $Version.Substring(0, 30) }
+    return $Version
 }
 
 
@@ -139,10 +142,10 @@ Log "Step 2: Cursor CLI (agent)"
 if ($DryRun) {
     $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
     if ($agentCmd) {
-        $agentVersion = Get-AgentVersionRow
+        $agentVersion = Get-AgentVersion
         Log "[DRY RUN] Cursor CLI already installed: $agentVersion"
         $status.cursorCli = "already installed ($agentVersion)"
-        Write-Summary "OK" "cursor cli" $agentVersion
+        Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
     } else {
         Log "[DRY RUN] Would install Cursor CLI"
         $status.cursorCli = "would install"
@@ -151,10 +154,10 @@ if ($DryRun) {
 } else {
     $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
     if ($agentCmd) {
-        $agentVersion = Get-AgentVersionRow
+        $agentVersion = Get-AgentVersion
         LogOk "Already installed: $agentVersion"
         $status.cursorCli = "already installed ($agentVersion)"
-        Write-Summary "OK" "cursor cli" $agentVersion
+        Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
     } else {
         Log "Installing Cursor CLI..."
         # Installer output (all streams) goes to the log; a failed download or script is an ERROR.
@@ -173,10 +176,10 @@ if ($DryRun) {
             # Get-Command exempt: command-existence check with if/else fallback
             $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
             if ($agentCmd) {
-                $agentVersion = Get-AgentVersionRow
+                $agentVersion = Get-AgentVersion
                 LogOk "Installed: $agentVersion"
                 $status.cursorCli = "installed ($agentVersion)"
-                Write-Summary "OK" "cursor cli" $agentVersion
+                Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
             } else {
                 $status.cursorCli = "installed (restart terminal to verify)"
                 Write-AitAction "cursor cli" "Cursor CLI installed but 'agent' not on PATH -- restart the terminal" "Restart the terminal, then check: agent --version"
@@ -801,22 +804,23 @@ if ($urpRc -eq 1) {
     Log "No dotprofile: $grokTarget not merged"
     Write-Summary "OK" "grok config" "n/a (no dotprofile)"
 } elseif ($urpRc -ne 0) {
-    Log "Dotprofile unresolved (resolver error above) -- $grokTarget not merged, so defaults cannot replace the profile preferences"
+    Log "Dotprofile unresolved (resolver error above) -- $grokTarget not merged"
 }
 
 if ($urpRc -eq 0) {
     $merge = Invoke-GrokConfigMerge -ProfilePath (Join-Path $script:AitLibUserRepoPath "profile.json") -TargetPath $grokTarget -DryRun:([bool]$DryRun)
+    $grokStatus = [string]$merge.Status
+    $grokApplied = ($grokStatus -ceq "created" -or $grokStatus -ceq "updated")
     foreach ($grokLine in @($merge.Lines)) {
         if (-not $grokLine) { continue }
         if ($grokLine.StartsWith("WARN: ", [StringComparison]::Ordinal)) {
             Write-AitWarn "grok config" $grokLine.Substring(6)
-        } elseif ($grokLine.StartsWith("CHANGED: ", [StringComparison]::Ordinal)) {
+        } elseif ($grokApplied -and $grokLine.StartsWith("CHANGED: ", [StringComparison]::Ordinal)) {
             Write-Summary "DETAIL" "grok config" $grokLine.Substring(9)
-        } elseif ($grokLine.StartsWith("ADDED: ", [StringComparison]::Ordinal)) {
+        } elseif ($grokApplied -and $grokLine.StartsWith("ADDED: ", [StringComparison]::Ordinal)) {
             Write-Summary "DETAIL" "grok config" $grokLine.Substring(7)
         }
     }
-    $grokStatus = [string]$merge.Status
     if ($grokStatus -ceq "created") {
         if ($DryRun) {
             Log "[DRY RUN] Would create $grokTarget"
@@ -838,9 +842,11 @@ if ($urpRc -eq 0) {
         Write-Summary "OK" "grok config" "verified"
     } elseif ($grokStatus -ceq "n/a") {
         Log "No grok.config in profile: $grokTarget not merged"
-        Write-Summary "OK" "grok config" "n/a (no grok.config in profile)"
+        Write-Summary "OK" "grok config" "n/a (no grok.config)"
     } elseif ($grokStatus.StartsWith("error-", [StringComparison]::Ordinal)) {
-        Write-AitError "grok config" "config.toml not merged" ([string]$merge.Reason)
+        $grokReason = [string]$merge.Reason
+        if ([string]::IsNullOrEmpty($grokReason)) { $grokReason = "unknown error" }
+        Write-AitError "grok config" "config.toml not merged" $grokReason
     } else {
         $shown = $grokStatus
         if ([string]::IsNullOrEmpty($shown)) { $shown = "nothing" }

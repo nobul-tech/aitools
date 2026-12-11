@@ -122,8 +122,9 @@ check "skills $lang rc3: nothing deployed" "[ ! -e '$H/.claude/skills' ] && [ ! 
 rows > "$TMP_ROOT/skills-rc3.rows"
 check "skills rc3 parity: summary rows match golden (sh and ps1 share it)" "golden_match skills-rc3.rows '$TMP_ROOT/skills-rc3.rows'"
 
-# --- A-23: setup-user-cursor cli-config on a resolver error (rc 3) -------------
+# --- A-23: setup-user-cursor on a resolver error (rc 3) -----------------------
 # The dry run keeps steps 1-2 to version checks; the rc 3 branch comes first.
+# Step 6 logs the consequence against config.toml and writes no grok row.
 setup_case "cursor-rc3-$lang"
 CASE_ENV="$(nowhere)"
 run_script setup-user-cursor --dry-run
@@ -133,7 +134,7 @@ check "cursor $lang rc3: lib ERROR row dotprofile" "grep -q '^ERROR|dotprofile|'
 check "cursor $lang rc3: one ERROR record (the resolver's)" "[ \"\$(grep -c '^ERROR|' '$C/summary')\" = 1 ]"
 check "cursor $lang rc3: no ERROR row cursor cli" "! grep -q '^ERROR|cursor cli|' '$C/summary'"
 check "cursor $lang rc3: no 'skipped' detail" "! grep -qi 'skipped' '$C/summary'"
-check "cursor $lang rc3: consumer line logged at info" "perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -E '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config.toml not merged, so defaults cannot replace the profile preferences' >/dev/null"
+check "cursor $lang rc3: consumer line logged at info" "perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -E '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config\.toml not merged$' >/dev/null"
 check "cursor $lang rc3: error counted once (lib)" "in_log 'FAILED with 1 error(s)'"
 check "cursor $lang rc3: no cli-config written" "[ ! -e '$H/.cursor/cli-config.json' ]"
 rows > "$TMP_ROOT/cursor-rc3.rows"

@@ -27,6 +27,7 @@ Blind overwrites silently drop user data and non-managed fields.
 Scripts MUST back up targets before writing, regardless of ownership model or deployment type:
 - **Markdown files and shell scripts**: `deploy_managed_file` calls `backup_file` internally
 - **JSON config files**: caller MUST call `backup_file` / `Backup-File` before the merge write
+- **TOML config files**: `grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` calls `backup_file` / `Backup-File` internally before writing and restores the previous file (or removes a new one) on validation failure
 
 Retention: Single files `.bak.TIMESTAMP` (max 20), directories `.bak.TIMESTAMP/` (max 5). Skip if target doesn't exist. Backup failures are non-fatal. A merge or copy without backup is a bug.
 
@@ -50,15 +51,16 @@ Every config-writing script must validate output after writing:
 
 1. **JSON**: Check non-empty, valid JSON parse, required keys present, no double-slash paths
 2. **Markdown** (CLAUDE.md): Check non-empty, required sections present
-3. **Bash**: Use `validate_json_config` function or inline Node.js validation after `fs.writeFileSync`
-4. **PowerShell**: Use `ValidateJsonConfig` function or inline try/catch after write
+3. **TOML** (`config.toml`): `grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` validates immediately after writing by re-rendering the written file and requiring status `unchanged`; on failure it rolls back (restores the previous file or removes a newly created file) and returns `error-validate`.
+4. **Bash**: Use `validate_json_config` function or inline Node.js validation after `fs.writeFileSync`
+5. **PowerShell**: Use `ValidateJsonConfig` function or inline try/catch after write
 
 ### Reference examples
 
 Do not assume these are violation-free -- verify copied code against the rules.
 
 - Single config writer: `scripts/setup-user-config.sh` / `.ps1` (config.json; bootstrap + derived keys)
-- setup-user-cursor step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml` and does not write `~/.cursor/cli-config.json`. The user's cli-config.json is left unchanged.
+- TOML config merge: `@scripts/setup-user-cursor.sh` / `.ps1` step 6 via `grok_config_merge()` / `Invoke-GrokConfigMerge` (read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`; does not write `~/.cursor/cli-config.json`, leaving the user's file unchanged)
 - Settings sync (field-level review): `scripts/setup-user-settings.sh` / `.ps1` via `sync_managed_json` / `Sync-ManagedJson` (settings.json <-> profile.json)
 - Hook merge: `scripts/setup-user-hooks.sh` (settings.json hooks)
 - Bash `validate_json_config`: `scripts/aitools-install.sh`
