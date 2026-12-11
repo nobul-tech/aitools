@@ -3,6 +3,7 @@ paths:
   - scripts/**
   - deploy/**
   - shared/**
+  - shared/antigravity/**
   - reference/**
   - plans/**
   - rfcs/**
@@ -14,15 +15,16 @@ paths:
   - README.md
 ---
 
-## Tool Lifecycle (this repo)
+## Tool Lifecycle
 
 **Intent**: **Purpose**: Govern the lifecycle gates and onboarding
 requirements for managed tools — ensuring tools pass evaluation
 before integration, and all onboarding artifacts are completed.
 **Scope**: Phase 2 gate, Under Evaluation guard, onboarding
 checklist, bundled dependency graduation. NOT evaluation principles
-(`@.claude/rules/tool-evaluation.md`). NOT the evaluation process
-(`/tool-eval` skill). NOT registry data (`/tool-registry` skill).
+(user rule `tool-evaluation.md`, aitools `shared/rules/tool-evaluation.md`).
+NOT the evaluation process (`/tool-eval` skill). NOT registry data
+(`/tool-registry` skill).
 **Audience**: Every agent adding, modifying, or removing a managed
 tool.
 
@@ -58,7 +60,8 @@ managed tool via the standard lifecycle phases.
 
 When installed via a package manager, the binary may not be on
 PATH. Do not hardcode package manager paths. Ask the user to
-relaunch Claude Code, then verify.
+relaunch the active AI harness or terminal (Claude Code,
+Cursor / Grok Build, or Antigravity), then verify.
 
 ### Install cleanup
 
@@ -117,8 +120,9 @@ review ("Review after").
    copy of the dotprofile (`@.claude/rules/deploy-paths.md`); verify the new
    `setup-<tool>.sh/.ps1` pair is in the generated `deploy/`. The real
    dotprofile rebuild is the commander's (or a mission ordered to do it).
-2. Propagate CLAUDE.md with `aitools` (commander), never `setup-user-claude`
-   against the real HOME from an agent.
+2. Propagate user configs with `aitools` (commander); agents MUST NEVER
+   run any `setup-user-*` or `deploy-harness` script against the real
+   `HOME` (use an isolated `HOME` under scratch instead).
 3. Before each aitools push, the pre-push checklist
    (`@reference/pre-push-checklist.md`; macOS and Linux:
    `bash scripts/check-pre-push.sh`, Windows:
@@ -163,12 +167,20 @@ Disclose single-platform or limited support.
 
 - **Isolation**: stdio MCP servers that keep local state run isolated
   (chrome-devtools: `--isolated`, a throwaway profile, so concurrent Claude
-  Code and Cursor sessions never hit a profile lock).
-- **Disable scope**: `agent mcp disable` (Cursor CLI) is per project, not per
-  user. Always-available servers (chrome-devtools) belong in user config;
-  opt-in servers (vercel, webflow) in project config. Claude Code
-  `permissions.deny` in `~/.claude/settings.json` is user-scoped; record the
-  asymmetry in each MCP server's `/tool-registry` entry.
+  Code, Cursor / Grok Build, and Antigravity sessions never hit a profile
+  lock). In Antigravity, standalone stdio entries in
+  `~/.gemini/config/mcp_config.json` (managed via `setup-user-mcp.*`) MUST
+  include `--isolated` alongside Claude Code and Cursor configs.
+- **Disable scope**: `agent mcp disable` (Grok Build / Cursor CLI) is per
+  project, not per user. Always-available servers (chrome-devtools) belong
+  in user config; opt-in servers (vercel, webflow) in project config.
+  Claude Code `permissions.deny` in `~/.claude/settings.json` is
+  user-scoped. In Antigravity, global MCP servers live in
+  `~/.gemini/config/mcp_config.json` (supporting per-server `"disabled": true`
+  and `"serverUrl"` for HTTP servers), while plugin-bundled servers are
+  scoped to their plugin (`~/.gemini/config/plugins/<name>/mcp_config.json`,
+  enabled or disabled with the plugin). Record per-harness scope asymmetries
+  in each MCP server's `/tool-registry` entry.
 
 ### Deployment pattern updates
 
@@ -205,7 +217,7 @@ bypasses that process.
 
 ### Cross-references
 
-- Evaluation principles: `@.claude/rules/tool-evaluation.md`
+- Evaluation principles: user rule `tool-evaluation.md` (aitools `shared/rules/tool-evaluation.md`)
 - Evaluation process: `/tool-eval` skill
 - Registry access: `/tool-registry` skill
 - Onboarding and platform adoption: `/tool-adopt` skill

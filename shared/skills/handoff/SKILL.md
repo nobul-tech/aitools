@@ -8,7 +8,7 @@ description: "Write a handoff yourself, in the session that holds the
   will resume from, when ending a session, when context is getting
   large, or when switching machines. Tested on Claude Code. On Grok
   Build, compaction is measured and this procedure is not tested end to
-  end; other harnesses are not yet tested."
+  end; Antigravity and other harnesses are not yet tested."
 ---
 
 ## Intent
@@ -49,6 +49,14 @@ that Grok Build JSONL lacks a top-level `"type"` key so `read-session.py`
 and `read-session-full.py` currently return no exchanges; search with `jq`
 or a short Python/Perl script using the root-session form until a Grok
 Build reader ships.
+v2.4, 2026-12-11 (mission 1d6c-27-w2-2a-lifecycle-skills): "Harness
+support" gains an Antigravity row (`/compact` untested; follow the
+untested-harness protocol). Step 2 adds Antigravity delegate tracking
+(`conversationId`, `Role`, `manage_subagents` list). "After `/compact`"
+adds an Antigravity paragraph (`jq` transcript query and Option (b)
+read-list re-read). File-handoff `SessionEnd` and `scratch-init.sh`
+notes are qualified as Claude Code hooks; Cross-References adds aitools
+`reference/tool-ops-antigravity.md`.
 
 ## Harness support
 
@@ -56,6 +64,7 @@ Build reader ships.
 |---------|--------|
 | Claude Code | Tested: Claude Code 2.1.325, CLI, macOS, 2026-11-15, session a9074793-c. The handoff was printed as the last reply, the commander ran `/compact`, and the resumed session found it word for word after the compaction summary and confirmed it against the session transcript. Detail: aitools `reference/tool-ops-claude-code.md` item #36 |
 | Grok Build (the agent CLI; also called the Cursor CLI; `grok` and `agent`) | Compaction measured 2026-12-10, macOS, `grok` 2.0.15, on `claude-haiku-5-5`. The `/handoff` procedure is not tested end to end in Grok Build. Detail: aitools `reference/tool-ops-grok-build.md` "Compaction and pruning". A hosted model (served through the hosted backend, not a custom-endpoint model whose entry has `base_url`) ignores every threshold setting, including `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent` and `GROK_AUTO_COMPACT_THRESHOLD_PERCENT`, and compacts at a fixed 85% of the context window at the start of the next turn. No setting disables auto-compaction. The same fixed 85% for `claude-opus-5-5` is inferred from that hosted-model path (F-13). A 1M-context hosted model is expected to compact at about 850,000 tokens, inferred from that 85%, not measured; confirm when a real session reaches it (GB-23). Manual `/compact` kept the last user message verbatim. Auto-compaction kept nothing verbatim and lost the last assistant reply. Do not edit the live `~/.grok/config.toml`, and do not claim a threshold setting stops or delays compaction on a hosted model. A custom-endpoint model (`base_url`) honours its threshold and still cannot disable compaction; this skill does not edit the live file for that either. PreCompact and PostCompact hooks that would carry a handoff are [PR #205](https://github.com/nobul-tech/aitools/pull/205), open and not merged: do not treat them as landed ("Hooks in Grok Build"). Not verified on Windows or Linux. |
+| Antigravity (Antigravity 2.0, `agy`) | Not yet tested. Whether Antigravity `/compact` keeps the last reply word for word is unknown: follow the untested-harness protocol below (tell the commander before he compacts, verify the handoff against the session transcript after compaction, and report the result as a session RFI). Antigravity has no `SessionEnd` hook and does not auto-load `~/.claude/` rules or skills across compaction. Detail: aitools `reference/tool-ops-antigravity.md` "Known Gaps and Untested Areas". |
 | Other harnesses aitools supports (Cursor IDE, Cursor cloud agents) | Not yet tested. Whether their compaction or summarisation keeps the last reply word for word is unknown: do not assume it does. Grok Build, the agent CLI also called the Cursor CLI, is the row above. |
 
 Claude Code on Windows and Claude Code web run the same harness but were
@@ -171,8 +180,11 @@ does: then raise a session RFI with your suggested answer.
    session touched; commits and PRs made; delegates still running (mission
    name, how to find its agent id and how to reach it; in Claude Code, the
    `.meta.json` under the session's `subagents/` directory whose
-   `description` starts with the mission name); the session scratch
-   directory; open session RFIs; the next RFI and mission numbers.
+   `description` starts with the mission name; in Antigravity, the
+   subagent's `conversationId` and `Role` — list running subagents with
+   `manage_subagents` (`Action: "list"`) and reach them with
+   `send_message`); the session scratch directory; open session RFIs; the
+   next RFI and mission numbers.
 3. Walk the categories: **Forces** (committed and uncommitted work,
    decisions, investigation products), **Terrain** (who accepts: the same
    session after `/compact`, or a fresh session, on this machine or
@@ -297,6 +309,25 @@ PreCompact and PostCompact hooks that would carry a handoff are
 [PR #205](https://github.com/nobul-tech/aitools/pull/205), open and not
 merged. Do not treat them as landed ("Hooks in Grok Build").
 
+On Antigravity, `/compact` is untested (see "Harness support"). After
+compaction:
+
+1. Re-read your required Option (b) rules, `CLAUDE.md` files, and active
+   skills in full with `read_file` (continuing with `ByteOffset` /
+   `StartLine` on any `Partial read`), because Antigravity does not
+   auto-load `~/.claude/` files across compaction (aitools
+   `reference/tool-ops-antigravity.md` "Loading the Harness").
+2. Verify the handoff against the session transcript at
+   `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl`
+   (and specific lines of `transcript_full.jsonl` when `truncated_fields`
+   is present). `read-session.py` and `read-session-full.py` do not parse
+   Antigravity JSONL; search with `jq` instead (never loading the
+   transcript whole) — e.g. filter for `USER_INPUT` steps or a phrase
+   unique to the handoff.
+3. Report whether `/compact` preserved the handoff verbatim as a session
+   RFI so the "Harness support" table and
+   `reference/tool-ops-antigravity.md` can be updated.
+
 ## When the commander asks for a file or a delegate
 
 A delegate: only when the commander asks for one (for example an
@@ -314,11 +345,14 @@ machines, or to hand off to another session):
   as `plans/<briefing-name>/handoff-<date>_<prefix>.md` (e.g.,
   `plans/mission-command-briefing/handoff-2026-03-19_Z1IhGrcgGO.md`).
 - Never in scratch: `.scratch/` is gitignored and never leaves the
-  machine (the SessionEnd harvester copies a scratch file named
-  `handoff*` to `.aitools/channel/handoffs/`, renamed).
+  machine (in Claude Code, the `SessionEnd` harvester copies a scratch
+  file named `handoff*` to `.aitools/channel/handoffs/`, renamed;
+  Antigravity has no `SessionEnd` hook, so nothing auto-harvests on exit).
 - Cite tracked paths only.
-- At session start, aitools announces the newest file in
-  `.aitools/channel/handoffs/` (SessionStart hook `scratch-init.sh`).
+- In Claude Code, `SessionStart` hook `scratch-init.sh` announces the
+  newest file in `.aitools/channel/handoffs/`. On harnesses where that
+  hook does not run (such as Antigravity), check
+  `.aitools/channel/handoffs/` explicitly at session start.
 - Commit it, run the repo's checks, and push under the repo's rules
   (aitools: "Channel exception").
 - Print it in the terminal as well, unless he says otherwise.
@@ -398,6 +432,9 @@ Each assumption gets tracked with:
   PreCompact and PostCompact as a handoff channel: "Hooks in Grok
   Build". The aitools hook changes are
   [PR #205](https://github.com/nobul-tech/aitools/pull/205), not merged.
+- Compaction, transcripts, and delegate tracking in Antigravity: aitools
+  `reference/tool-ops-antigravity.md` "Loading the Harness", "Delegation
+  and Subagent Behavior", and "Known Gaps and Untested Areas".
 - Reading session transcripts: `/delegate` skill, "Reading the
   commander's sessions"
 - Delegation duty (a handoff uses no delegate unless the commander asks;
