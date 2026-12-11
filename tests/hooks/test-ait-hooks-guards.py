@@ -48,8 +48,20 @@ if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
 
 import dispatch
-from ait_hooks.hooks import glossary_skill_guard, sh_file_fixup, standing_order_guard
+from ait_hooks.hooks import (
+    blocked_subagent_guard,
+    delegation_duty_guard,
+    glossary_skill_guard,
+    sh_file_fixup,
+    standing_order_guard,
+)
 from ait_hooks.ir import CanonicalEvent
+from ait_hooks.lib.delegation_scorer import (
+    ALL_ELEMENTS,
+    DUTY_TOTAL,
+    DelegationScore,
+    score_delegation_prompt,
+)
 from ait_hooks.runtime import RuntimeContext, build_runtime_context
 
 
@@ -1195,6 +1207,644 @@ class ShFileFixupTests(unittest.TestCase):
         self.assertEqual(err_c, "")
         self.assertNotIn(b"\r", cur_sh.read_bytes())
         self.assertIn("sh-file-fixup: cur.sh", json.loads(out_c)["additional_context"])
+
+
+_DDG_ELEMENT_SENTENCES: dict[str, str] = {
+    "identity": "You are Alpha-Test, a delegate.",
+    "rules": "Read every CLAUDE.md and rule file in full.",
+    "skills": "Load /delegate first.",
+    "OL": "Operational learning: hooks must be smoke-tested.",
+    "conflict": "Conflict priority (D-DEL6): commander first.",
+    "WRITE_BLOCKED": "On a denial output WRITE_BLOCKED.",
+    "access": "Access: /Users/test/repo/file.txt",
+    "md-prefix": "D-DEL1: prefix every markdown file with your name.",
+}
+
+
+def _ddg_prompt_without(omit: str | None = None) -> str:
+    return " ".join(
+        sentence for name, sentence in _DDG_ELEMENT_SENTENCES.items() if name != omit
+    )
+
+
+class DelegationScorerTests(unittest.TestCase):
+    """Unit tests for ait_hooks.lib.delegation_scorer (8-element bash parity + truncation cap)."""
+
+    def test_full_eight_elements_and_each_single_missing_element(self) -> None:
+        full = score_delegation_prompt(_ddg_prompt_without(None))
+        self.assertIsInstance(full, DelegationScore)
+        self.assertEqual(full.score, 8)
+        self.assertEqual(full.total, 8)
+        self.assertEqual(DUTY_TOTAL, 8)
+        self.assertEqual(full.missing, [])
+        self.assertEqual(full.guidance, "")
+
+        for elem in ALL_ELEMENTS:
+            with self.subTest(missing=elem):
+                res = score_delegation_prompt(_ddg_prompt_without(elem))
+                self.assertEqual(res.score, 7)
+                self.assertEqual(res.total, 8)
+                self.assertEqual(res.missing, [elem])
+                self.assertTrue(len(res.guidance) > 0)
+
+        bare = score_delegation_prompt("Do the thing.")
+        self.assertEqual(bare.score, 0)
+        self.assertEqual(bare.total, 8)
+        self.assertEqual(bare.missing, list(ALL_ELEMENTS))
+
+    def test_lenient_and_strict_matching_parity(self) -> None:
+        # Rules requires BOTH CLAUDE.md and rule(s)
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("rules") + " Read the CLAUDE.md files.").missing,
+            ["rules"],
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("rules") + " Read every .claude/rules file.").missing,
+            ["rules"],
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("rules") + " Read CLAUDE.md and the\nrules in full.").score,
+            8,
+        )
+
+        # Skills accepts 'delegate skill' and 'skills/delegate' but not bare 'skills'
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("skills") + " Load the delegate skill, then scratch.").score,
+            8,
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("skills") + " Load the skills you need.").missing,
+            ["skills"],
+        )
+
+        # Access accepts Windows drive path and path right after newline
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("access") + " Repo: C:\\Users\\jose\\repos\\x").score,
+            8,
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("access") + "\n/Users/test/repo/file.txt").score,
+            8,
+        )
+
+        # md-prefix accepts wrapped 'Name every .md file ... prefix' but rejects bare 'date prefix'
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("md-prefix") + " Name every .md file you write with the prefix S2-Audit-.").score,
+            8,
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("md-prefix") + " Use a date prefix for log.md files.").missing,
+            ["md-prefix"],
+        )
+
+        # Identity rejects lowercase 's3'; accepts 'S3'
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("identity") + " Fix the s3 bucket config.").missing,
+            ["identity"],
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("identity") + " Mission S3-Audit.").score,
+            8,
+        )
+
+        # Conflict accepts 'CONFLICT:' and rejects 'merge conflict resolution'
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("conflict") + " Do the merge conflict resolution in git.").missing,
+            ["conflict"],
+        )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("conflict") + " Report each CONFLICT: line.").score,
+            8,
+        )
+
+    def test_max_chars_truncation_cap_and_adversarial_performance(self) -> None:
+        # Element placed past max_chars must not be matched
+        prompt = _ddg_prompt_without("WRITE_BLOCKED") + (" " * 50) + "WRITE_BLOCKED"
+        res_capped = score_delegation_prompt(prompt, max_chars=len(_ddg_prompt_without("WRITE_BLOCKED")) + 10)
+        self.assertEqual(res_capped.missing, ["WRITE_BLOCKED"])
+        res_full = score_delegation_prompt(prompt)
+        self.assertEqual(res_full.score, 8)
+
+        # Adversarial 300 KB 'name prefix ' repeats must stay well under 500ms
+        import time
+
+        adv = "name prefix " * 25000
+        t0 = time.monotonic()
+        res_adv = score_delegation_prompt(adv)
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        self.assertEqual(res_adv.score, 0)
+        self.assertLess(elapsed_ms, 500.0)
+
+
+class DelegationDutyGuardTests(unittest.TestCase):
+    """Unit & E2E tests for delegation_duty_guard across Claude, Grok, Antigravity, Cursor, Codex."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _write_ddg_manifest(self, mode: str | dict[str, str] = "observe") -> None:
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "delegation-duty-guard",
+                    "event": ["pre_tool_use", "subagent_start"],
+                    "group": "guards",
+                    "capabilities": ["subagent"],
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.delegation_duty_guard",
+                    "mode": mode,
+                }
+            ],
+        )
+
+    def test_claude_agent_task_and_grok_spawn_subagent_parity(self) -> None:
+        self._write_ddg_manifest("observe")
+        full_prompt = _ddg_prompt_without(None)
+
+        # Claude Agent & Task 8/8: exit 0, reminder only in additionalContext and stderr
+        for tool in ("Agent", "Task"):
+            with self.subTest(tool=tool):
+                rc, out, err = _run_dispatch(
+                    harness="claude-code",
+                    native_event="PreToolUse",
+                    payload={
+                        "session_id": "ddg-cc-1",
+                        "transcript_path": "/Users/x/.claude/projects/p/s.jsonl",
+                        "cwd": str(self.repo),
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": tool,
+                        "tool_input": {"description": "t", "prompt": full_prompt, "subagent_type": "general-purpose"},
+                    },
+                    hooks_root=self.hooks_root,
+                    home_dir=self.home,
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(err.strip(), delegation_duty_guard.REMINDER)
+                hso = json.loads(out)["hookSpecificOutput"]
+                self.assertEqual(hso["hookEventName"], "PreToolUse")
+                self.assertEqual(hso["additionalContext"], delegation_duty_guard.REMINDER)
+
+        # Real-shape payload absolute paths in cwd/transcript_path do NOT count as access
+        rc_gap, out_gap, err_gap = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "ddg-cc-gap",
+                "transcript_path": "/Users/x/.claude/projects/p/s.jsonl",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"description": "t", "prompt": _ddg_prompt_without("access")},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_gap, 0)
+        self.assertIn("[delegation-guard] Agent: 7/8 duty elements. Missing: access.", err_gap)
+        self.assertIn("See the /delegate skill.", err_gap)
+        self.assertEqual(json.loads(out_gap)["hookSpecificOutput"]["additionalContext"], err_gap.strip())
+
+        # Grok Build spawn_subagent (camelCase + snake_case compat payload) + telemetry tool name
+        rc_grok, out_grok, err_grok = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "sessionId": "ddg-grok-1",
+                "session_id": "ddg-grok-1",
+                "transcriptPath": "/Users/x/.grok/agent-host/t.jsonl",
+                "cwd": str(self.repo),
+                "hookEventName": "pre_tool_use",
+                "hook_event_name": "PreToolUse",
+                "toolName": "spawn_subagent",
+                "tool_name": "spawn_subagent",
+                "toolInput": {"description": "t", "prompt": _ddg_prompt_without("OL"), "background": False},
+                "tool_input": {"description": "t", "prompt": _ddg_prompt_without("OL"), "background": False},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_grok, 0)
+        self.assertIn("[delegation-guard] spawn_subagent: 7/8 duty elements. Missing: OL.", err_grok)
+        self.assertIn("See the /delegate skill.", json.loads(out_grok)["hookSpecificOutput"]["additionalContext"])
+
+        ev_file = self.repo / ".scratch" / "session-ddg-grok-1" / "events.jsonl"
+        ev_recs = [json.loads(line) for line in ev_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertTrue(
+            any(
+                r.get("type") == "delegation"
+                and r.get("src") == "ddg"
+                and r.get("d") == {
+                    "score": 7,
+                    "total": 8,
+                    "missing": "OL",
+                    "mode": "observe",
+                    "tool": "spawn_subagent",
+                    "checked": 1,
+                }
+                for r in ev_recs
+            ),
+            f"unexpected telemetry records: {ev_recs}",
+        )
+
+        # Agent without prompt: reminder + checked: 0
+        rc_np, out_np, err_np = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "ddg-cc-noprompt",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"description": "You are S3-X", "subagent_type": "general-purpose"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_np, 0)
+        self.assertIn("no prompt in the input; duty elements not checked.", err_np)
+        np_ev = self.repo / ".scratch" / "session-ddg-cc-noprompt" / "events.jsonl"
+        np_rec = json.loads(np_ev.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(np_rec["d"]["checked"], 0)
+        self.assertEqual(np_rec["d"]["tool"], "Agent")
+
+        # Non-subagent tools (Bash, Workflow, Execute) are silent
+        for other_tool in ("Bash", "Workflow", "Execute"):
+            rc_o, out_o, err_o = _run_dispatch(
+                harness="claude-code",
+                native_event="PreToolUse",
+                payload={
+                    "session_id": "ddg-cc-other",
+                    "cwd": str(self.repo),
+                    "tool_name": other_tool,
+                    "tool_input": {"command": "ls", "code": "host.agent(1)"},
+                },
+                hooks_root=self.hooks_root,
+                home_dir=self.home,
+            )
+            self.assertEqual((rc_o, out_o, err_o), (0, "", ""))
+
+    def test_antigravity_cursor_codex_and_enforce_mode(self) -> None:
+        self._write_ddg_manifest({"claude-code": "enforce", "antigravity": "observe", "cursor": "observe"})
+
+        # 1. Claude enforce mode: gap -> exit 2 + stderr, 8/8 -> exit 0
+        rc_enf, out_enf, err_enf = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "ddg-enf-1",
+                "cwd": str(self.repo),
+                "tool_name": "Agent",
+                "tool_input": {"prompt": _ddg_prompt_without("conflict")},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_enf, 2)
+        self.assertEqual(out_enf, "")
+        self.assertIn("Missing: conflict.", err_enf)
+
+        rc_ok, out_ok, _ = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "ddg-enf-2",
+                "cwd": str(self.repo),
+                "tool_name": "Agent",
+                "tool_input": {"prompt": _ddg_prompt_without(None)},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_ok, 0)
+        self.assertEqual(json.loads(out_ok)["hookSpecificOutput"]["additionalContext"], delegation_duty_guard.REMINDER)
+
+        # 2. Antigravity invoke_subagent: BOTH flat Prompt and Subagents[]
+        for variant, args_obj in (
+            ("flat", {"TypeName": "self", "Role": "Worker", "Prompt": _ddg_prompt_without("md-prefix")}),
+            ("list", {"Subagents": [{"TypeName": "self", "Role": "Worker", "Prompt": _ddg_prompt_without("md-prefix")}]}),
+        ):
+            with self.subTest(antigravity_variant=variant):
+                sid = f"ddg-agy-{variant}"
+                rc_a, out_a, err_a = _run_dispatch(
+                    harness="antigravity",
+                    native_event="PreToolUse",
+                    payload={
+                        "conversationId": sid,
+                        "workspacePaths": [str(self.repo)],
+                        "toolCall": {"id": "tc-1", "name": "invoke_subagent", "args": args_obj},
+                    },
+                    hooks_root=self.hooks_root,
+                    home_dir=self.home,
+                )
+                self.assertEqual(rc_a, 0)
+                self.assertEqual(err_a, "")
+                self.assertEqual(json.loads(out_a), {"decision": "allow"})
+
+                rc_pre, out_pre, _ = _run_dispatch(
+                    harness="antigravity",
+                    native_event="PreInvocation",
+                    payload={"conversationId": sid, "workspacePaths": [str(self.repo)], "invocationNum": 1},
+                    hooks_root=self.hooks_root,
+                    home_dir=self.home,
+                )
+                self.assertEqual(rc_pre, 0)
+                injected = json.loads(out_pre)["injectSteps"][0]["systemMessage"]["systemMessage"]
+                self.assertIn("invoke_subagent: 7/8 duty elements. Missing: md-prefix.", injected)
+
+        # 3. Cursor preToolUse(Task) and subagentStart
+        rc_ct, out_ct, _ = _run_dispatch(
+            harness="cursor",
+            native_event="preToolUse",
+            payload={
+                "conversation_id": "ddg-cur-1",
+                "cwd": str(self.repo),
+                "tool_name": "Task",
+                "tool_input": {"task": _ddg_prompt_without("skills")},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_ct, 0)
+        self.assertEqual(json.loads(out_ct), {"permission": "allow"})
+
+        rc_cs, out_cs, _ = _run_dispatch(
+            harness="cursor",
+            native_event="subagentStart",
+            payload={
+                "conversation_id": "ddg-cur-2",
+                "cwd": str(self.repo),
+                "task": _ddg_prompt_without("WRITE_BLOCKED"),
+                "subagent_type": "general-purpose",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cs, 0)
+        self.assertIn("Missing: WRITE_BLOCKED.", json.loads(out_cs)["additional_context"])
+
+        # 4. Codex spawn_agent unit check
+        ctx = build_runtime_context(
+            "codex",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        ev_codex = CanonicalEvent(
+            harness="codex",
+            event="pre_tool_use",
+            session_id="ddg-codex-1",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool="spawn_agent",
+            prompt=_ddg_prompt_without("identity"),
+        )
+        v_codex = delegation_duty_guard.evaluate(ev_codex, ctx, {"mode": "observe"})
+        self.assertEqual(v_codex.action, "allow")
+        self.assertEqual(v_codex.mode, "observe")
+        self.assertIn("spawn_agent: 7/8 duty elements. Missing: identity.", v_codex.context)
+        self.assertEqual(v_codex.telemetry[0]["d"]["tool"], "spawn_agent")
+        self.assertEqual(v_codex.telemetry[0]["d"]["score"], 7)
+
+
+class BlockedSubagentGuardTests(unittest.TestCase):
+    """Unit & E2E tests for declarative blocked_subagent_guard (bccg + bea parity)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "blocked-subagent-guard",
+                    "event": "pre_tool_use",
+                    "group": "guards",
+                    "capabilities": ["subagent"],
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.blocked_subagent_guard",
+                    "mode": "enforce",
+                }
+            ],
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_defaults_block_claude_code_guide_and_explore_and_allow_general_purpose(self) -> None:
+        ctx = build_runtime_context(
+            "claude-code",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+        # claude-code-guide -> deny + permission_decision + src: "bccg"
+        ev_ccg = CanonicalEvent(
+            harness="claude-code",
+            event="pre_tool_use",
+            capability="subagent",
+            native_tool="Agent",
+            subagent_type="claude-code-guide",
+        )
+        v_ccg = blocked_subagent_guard.evaluate(ev_ccg, ctx, {})
+        self.assertEqual(v_ccg.hook_id, "blocked-subagent-guard")
+        self.assertEqual(v_ccg.action, "deny")
+        self.assertEqual(v_ccg.mode, "enforce")
+        self.assertEqual(v_ccg.metadata.get("claude_style"), "permission_decision")
+        self.assertIn("claude-code-guide subagent is DENIED", v_ccg.reason)
+        self.assertIn("issue #34730", v_ccg.reason)
+        self.assertIn("code.claude.com/docs/en/hooks.md", v_ccg.reason)
+        self.assertEqual(
+            v_ccg.telemetry,
+            [{"type": "hook_block", "src": "bccg", "d": {"blocked": "claude-code-guide"}}],
+        )
+
+        # Explore -> deny + permission_decision + src: "bea"
+        ev_exp = CanonicalEvent(
+            harness="claude-code",
+            event="pre_tool_use",
+            capability="subagent",
+            native_tool="Agent",
+            subagent_type="Explore",
+        )
+        v_exp = blocked_subagent_guard.evaluate(ev_exp, ctx, {})
+        self.assertEqual(v_exp.action, "deny")
+        self.assertEqual(v_exp.metadata.get("claude_style"), "permission_decision")
+        self.assertEqual(
+            v_exp.reason,
+            "The 'Explore' subagent is DISABLED in this harness by operator policy. "
+            "Use subagent_type 'general-purpose' instead for read-only research, search, "
+            "and multi-file exploration. DO NOT retry this call with 'Explore'.",
+        )
+        self.assertEqual(
+            v_exp.telemetry,
+            [{"type": "hook_block", "src": "bea", "d": {"blocked": "Explore"}}],
+        )
+
+        # general-purpose and non-matching types allowed silently
+        for allowed_type in ("general-purpose", "Plan", "explore", ""):
+            with self.subTest(subagent_type=allowed_type):
+                ev_ok = CanonicalEvent(
+                    harness="claude-code",
+                    event="pre_tool_use",
+                    capability="subagent",
+                    native_tool="Agent",
+                    subagent_type=allowed_type,
+                )
+                v_ok = blocked_subagent_guard.evaluate(ev_ok, ctx, {})
+                self.assertEqual(v_ok.action, "allow")
+                self.assertEqual(v_ok.reason, "")
+                self.assertEqual(v_ok.telemetry, [])
+
+    def test_custom_blocked_types_config_extensibility(self) -> None:
+        ctx = build_runtime_context(
+            "claude-code",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        cfg = {
+            "blocked_types": {
+                "LegacyBot": {
+                    "reason": "LegacyBot is retired. Use general-purpose.",
+                    "src": "blb",
+                    "claude_style": "permission_decision",
+                }
+            }
+        }
+        v_custom = blocked_subagent_guard.evaluate(
+            CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                capability="subagent",
+                native_tool="Agent",
+                subagent_type="LegacyBot",
+            ),
+            ctx,
+            cfg,
+        )
+        self.assertEqual(v_custom.action, "deny")
+        self.assertEqual(v_custom.reason, "LegacyBot is retired. Use general-purpose.")
+        self.assertEqual(v_custom.telemetry, [{"type": "hook_block", "src": "blb", "d": {"blocked": "LegacyBot"}}])
+
+        # Explore not in custom map -> allowed
+        v_exp = blocked_subagent_guard.evaluate(
+            CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                capability="subagent",
+                native_tool="Agent",
+                subagent_type="Explore",
+            ),
+            ctx,
+            cfg,
+        )
+        self.assertEqual(v_exp.action, "allow")
+
+    def test_e2e_dispatch_claude_permission_decision_antigravity_and_cursor(self) -> None:
+        # 1. Claude Code: exit 0 + hookSpecificOutput.permissionDecision == "deny"
+        for sub_type, expected_src in (("claude-code-guide", "bccg"), ("Explore", "bea")):
+            with self.subTest(claude_blocked=sub_type):
+                sid = f"bsg-cc-{expected_src}"
+                rc, out, err = _run_dispatch(
+                    harness="claude-code",
+                    native_event="PreToolUse",
+                    payload={
+                        "session_id": sid,
+                        "cwd": str(self.repo),
+                        "hook_event_name": "PreToolUse",
+                        "tool_name": "Agent",
+                        "tool_input": {"prompt": "hi", "subagent_type": sub_type},
+                    },
+                    hooks_root=self.hooks_root,
+                    home_dir=self.home,
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(err, "")
+                hso = json.loads(out)["hookSpecificOutput"]
+                self.assertEqual(hso["hookEventName"], "PreToolUse")
+                self.assertEqual(hso["permissionDecision"], "deny")
+                self.assertIn(sub_type, hso["permissionDecisionReason"])
+
+                ev_file = self.repo / ".scratch" / f"session-{sid}" / "events.jsonl"
+                recs = [json.loads(line) for line in ev_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertTrue(
+                    any(r.get("type") == "hook_block" and r.get("src") == expected_src and r.get("d", {}).get("blocked") == sub_type for r in recs)
+                )
+
+        # Allowed type on Claude Code: exit 0, empty stdout/stderr
+        rc_ok, out_ok, err_ok = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "bsg-cc-ok",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": {"prompt": "hi", "subagent_type": "general-purpose"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual((rc_ok, out_ok, err_ok), (0, "", ""))
+
+        # 2. Antigravity invoke_subagent with TypeName Explore -> {"decision":"deny","reason":...}
+        rc_a, out_a, err_a = _run_dispatch(
+            harness="antigravity",
+            native_event="PreToolUse",
+            payload={
+                "conversationId": "bsg-agy-1",
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-bsg",
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "Explore", "Role": "Explorer", "Prompt": "find files"},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_a, 0)
+        self.assertEqual(err_a, "")
+        agy_json = json.loads(out_a)
+        self.assertEqual(agy_json["decision"], "deny")
+        self.assertIn("Explore", agy_json["reason"])
+
+        # 3. Cursor Task with subagent_type Explore -> {"permission":"deny",...}
+        rc_c, out_c, err_c = _run_dispatch(
+            harness="cursor",
+            native_event="preToolUse",
+            payload={
+                "conversation_id": "bsg-cur-1",
+                "cwd": str(self.repo),
+                "tool_name": "Task",
+                "tool_input": {"task": "find files", "subagent_type": "Explore"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_c, 0)
+        self.assertEqual(err_c, "")
+        cur_json = json.loads(out_c)
+        self.assertEqual(cur_json["permission"], "deny")
+        self.assertIn("Explore", cur_json["agent_message"])
 
 
 if __name__ == "__main__":

@@ -68,6 +68,7 @@ from ait_hooks.hooks import (
     session_archive,
     session_catchup,
     session_start_init,
+    subagent_skills_list,
 )
 from ait_hooks.ir import CanonicalEvent
 from ait_hooks.runtime import build_runtime_context
@@ -1828,6 +1829,552 @@ class HarnessDbSessionEndTests(unittest.TestCase):
         self.assertEqual(v_idle.context, "")
         calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
         self.assertEqual(calls, [{"argv": ["process-events", "--session", sid], "cwd": str(self.repo.resolve())}])
+
+
+def _mk_skill(skill_dir: Path, *frontmatter_lines: str, crlf: bool = False) -> Path:
+    """Create `<skill_dir>/SKILL.md` with given YAML frontmatter lines."""
+    skill_dir.mkdir(parents=True, exist_ok=True)
+    eol = "\r\n" if crlf else "\n"
+    content = eol.join(["---", *frontmatter_lines, "---", "", "# Body", ""])
+    target = skill_dir / "SKILL.md"
+    target.write_bytes(content.encode("utf-8"))
+    return target
+
+
+class SubagentSkillsListTests(unittest.TestCase):
+    """Tests for child-scoped subagent_skills_list.py (Review Focus #6 / PR #205 B-2 & B-4 + ~/.gemini/ roots)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.grok_home = self.tmp_path / "grok_home"
+        self.grok_home.mkdir()
+        self.state_tmp = self.tmp_path / "state_tmp"
+        self.state_tmp.mkdir()
+        self.nogit = self.tmp_path / "nogit"
+        self.nogit.mkdir()
+        self.proj = self.tmp_path / "proj"
+        _make_git_repo(self.proj)
+        self.hooks_root = self.tmp_path / "hooks"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code", cwd: Path | None = None, home: Path | None = None):
+        h = home if home is not None else self.home
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=cwd if cwd is not None else self.nogit,
+            env={"HOME": str(h), "USERPROFILE": str(h)},
+        )
+
+    def _cfg(self, extra_env: dict[str, str] | None = None, **extra: Any) -> dict[str, Any]:
+        env: dict[str, str] = {
+            "GROK_HOME": str(self.grok_home),
+            "CLAUDE_PROJECT_DIR": str(self.proj),
+            "GROK_SESSION_ID": "",
+        }
+        if extra_env:
+            env.update(extra_env)
+        cfg: dict[str, Any] = {"tmp_root": str(self.state_tmp), "env": env}
+        cfg.update(extra)
+        return cfg
+
+    def test_subagent_skills_list_child_scoped_and_gemini_roots(self) -> None:
+        """Review Focus #6: NEVER fires on parent PreToolUse(subagent); fires on Claude
+        subagent_start, Grok first child post_tool_use (once-only O_EXCL + 7d prune),
+        and gated Antigravity session_start/pre_model(0); scans all roots including
+        .agents/skills and ~/.gemini/ (3-state plugins + builtin), respects retired
+        manifest in user/harness dirs only, and preserves UTF-8 without mojibake (B-4)."""
+        cu = self.home / ".claude" / "skills"
+        au = self.home / ".aitools" / "skills"
+        curu = self.home / ".cursor" / "skills"
+        gem_cfg = self.home / ".gemini" / "config"
+        gem_skills = gem_cfg / "skills"
+        gem_plugins = gem_cfg / "plugins"
+        gem_builtin = self.home / ".gemini" / "antigravity" / "builtin" / "skills"
+
+        # Project roots (.claude, .grok, .cursor, .agents)
+        _mk_skill(self.proj / ".claude" / "skills" / "retiredskill", "name: retiredskill", "description: Retired but project.")
+        _mk_skill(self.proj / ".claude" / "skills" / "dup", "name: dup", "description: Dup from project.")
+        _mk_skill(self.proj / ".agents" / "skills" / "agentskill", "name: agentskill", "description: Project .agents skill.")
+
+        # Claude user frontmatter shapes, nesting, skips, CRLF
+        _mk_skill(cu / "plain", "name: plain", "description: Plain one-line description.")
+        _mk_skill(cu / "dq", "name: dq", 'description: "Double quoted over', '  several lines with \\"escaped\\" quotes."')
+        _mk_skill(cu / "sq", "name: sq", "description: 'Single quoted it''s", "  fine.'")
+        _mk_skill(cu / "folded", "name: folded", "description: >-", "  Folded block", "  over lines.")
+        _mk_skill(cu / "folded2", "name: folded2", "description: >", "  Folded with metadata", "  after.", "metadata:", '  short-description: "not this"')
+        _mk_skill(cu / "literal", "name: literal", "description: |-", "  Literal block", "  kept on one line.")
+        _mk_skill(cu / "noname", "description: No name key.")
+        _mk_skill(cu / "dirname-x", "name: other-name", "description: Name differs from dir.")
+        _mk_skill(cu / "synced" / "abc-123" / "nested-skill", "name: nested-skill", "description: Two levels down.")
+        _mk_skill(cu / "group" / "onelevel", "name: onelevel", "description: One level down.")
+        _mk_skill(cu / "crlf", "name: crlf", "description: CRLF file.", crlf=True)
+        (cu / "notaskill").mkdir(parents=True, exist_ok=True)
+        (cu / "notaskill" / "README.md").write_text("not a skill\n", encoding="utf-8")
+        _mk_skill(cu / ".hidden", "name: hidden", "description: Dot dir.")
+        _mk_skill(cu / "old.bak.2026-11-15T183001Z", "name: oldbak", "description: Backup dir.")
+        _mk_skill(cu / "retiredskill", "name: retiredskill", "description: Retired in user scope.")
+        _mk_skill(cu / "retiredonly", "name: retiredonly", "description: Retired, user scope only.")
+
+        # Aitools harness & manifest + Cursor user
+        au.mkdir(parents=True, exist_ok=True)
+        (au / ".aitools-skills-manifest").write_text(
+            "# aitools skills manifest v1\nplain\tshared\nretiredskill\tretired\nretiredonly\tretired\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        _mk_skill(au / "retiredskill", "name: retiredskill", "description: Retired in harness scope.")
+        _mk_skill(au / "harnessonly", "name: harnessonly", "description: Only in the harness copy.")
+        _mk_skill(curu / "cursoronly", "name: cursoronly", "description: Cursor user skill.")
+
+        # Grok user & bundled
+        _mk_skill(self.grok_home / "skills" / "dup", "name: dup", "description: Dup from grok.")
+        _mk_skill(self.grok_home / "skills" / "grokone", "name: grokone", "description: Grok user skill.")
+        _mk_skill(self.grok_home / "bundled" / "skills" / "bundledone", "name: bundledone", "description: Grok bundled skill.")
+        (self.grok_home / "bundled" / "skills" / "shared" / "lib").mkdir(parents=True, exist_ok=True)
+
+        # Antigravity ~/.gemini/ roots with 3-state plugin enablement
+        _mk_skill(gem_skills / "gemuser", "name: gemuser", "description: Antigravity user skill.")
+        _mk_skill(gem_skills / "retiredonly", "name: retiredonly", "description: Retired in gemini user scope.")
+        # Plugin A: enabled by default (not in config.json, no disabled flag)
+        _mk_skill(gem_plugins / "alpha-plugin" / "skills" / "plugalpha", "name: plugalpha", "description: Enabled plugin skill.")
+        # Plugin B: disabled via config.json.plugins["beta-plugin"].enabled = false
+        _mk_skill(gem_plugins / "beta-plugin" / "skills" / "plugbeta", "name: plugbeta", "description: Disabled by config.json.")
+        # Plugin C: disabled via plugin.json {"disabled": true}
+        _mk_skill(gem_plugins / "gamma-plugin" / "skills" / "pluggamma", "name: pluggamma", "description: Disabled by plugin.json.")
+        (gem_plugins / "gamma-plugin" / "plugin.json").write_text(json.dumps({"disabled": True}), encoding="utf-8")
+        # Plugin D: plugin.json disabled=true BUT overridden to enabled=true in config.json
+        _mk_skill(gem_plugins / "delta-plugin" / "skills" / "plugdelta", "name: plugdelta", "description: Re-enabled by config.json.")
+        (gem_plugins / "delta-plugin" / ".antigravity-plugin").mkdir(parents=True, exist_ok=True)
+        (gem_plugins / "delta-plugin" / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"disabled": True}), encoding="utf-8")
+        # Plugin E: .hidden plugin dir skipped
+        _mk_skill(gem_plugins / ".hidden-plugin" / "skills" / "plughid", "name: plughid", "description: Hidden plugin.")
+        gem_cfg.mkdir(parents=True, exist_ok=True)
+        (gem_cfg / "config.json").write_text(
+            json.dumps(
+                {
+                    "plugins": {
+                        "beta-plugin": {"enabled": False},
+                        "delta-plugin": {"enabled": True},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        _mk_skill(gem_builtin / "builtinone", "name: builtinone", "description: Antigravity builtin skill.")
+
+        # --- 1. NEVER fires on parent-scoped pre_tool_use(subagent) across ALL harnesses ---
+        for harness_id, tool_name in (
+            ("claude-code", "Agent"),
+            ("grok-tui", "spawn_subagent"),
+            ("antigravity", "invoke_subagent"),
+            ("cursor", "Task"),
+        ):
+            with self.subTest(parent_pre_tool_use=harness_id):
+                ev_pre = CanonicalEvent(
+                    harness=harness_id,
+                    event="pre_tool_use",
+                    session_id="parent-1",
+                    cwd=str(self.proj),
+                    capability="subagent",
+                    native_tool=tool_name,
+                    prompt="Do work",
+                    subagent_type="general-purpose",
+                )
+                v_pre = subagent_skills_list.evaluate(ev_pre, self._ctx(harness_id, cwd=self.proj), self._cfg())
+                self.assertEqual(v_pre.action, "allow")
+                self.assertEqual(v_pre.context, "")
+                self.assertEqual(v_pre.telemetry, [])
+
+        # --- 2. Claude Code SubagentStart: full fixture & precedence ---
+        ev_ss = CanonicalEvent(
+            harness="claude-code",
+            event="subagent_start",
+            session_id="s1",
+            cwd=str(self.nogit),
+            subagent_type="general-purpose",
+        )
+        v_ss = subagent_skills_list.evaluate(ev_ss, self._ctx("claude-code"), self._cfg())
+        self.assertEqual(v_ss.hook_id, "subagent-skills-list")
+        self.assertEqual(v_ss.action, "allow")
+        self.assertEqual(v_ss.log_lines, [])
+        ctx_text = v_ss.context
+        self.assertIn("[skills-list] Skills available to you, gathered when this subagent started", ctx_text)
+        self.assertIn("- plain: Plain one-line description.", ctx_text)
+        self.assertIn('- dq: Double quoted over several lines with "escaped" quotes.', ctx_text)
+        self.assertIn("- sq: Single quoted it's fine.", ctx_text)
+        self.assertIn("- folded: Folded block over lines.", ctx_text)
+        self.assertIn("- folded2: Folded with metadata after.", ctx_text)
+        self.assertNotIn("not this", ctx_text)
+        self.assertIn("- literal: Literal block kept on one line.", ctx_text)
+        self.assertIn("- crlf: CRLF file.", ctx_text)
+        self.assertIn("- noname: No name key.", ctx_text)
+        self.assertIn("- other-name [dirname-x]: Name differs from dir.", ctx_text)
+        self.assertIn("synced/abc-123 (claude user, nested;", ctx_text)
+        self.assertIn("- nested-skill: Two levels down.", ctx_text)
+        self.assertIn("- onelevel: One level down.", ctx_text)
+        self.assertNotIn("notaskill", ctx_text)
+        self.assertNotIn("Dot dir.", ctx_text)
+        self.assertNotIn("Backup dir.", ctx_text)
+        self.assertNotIn("Retired in user scope.", ctx_text)
+        self.assertNotIn("Retired in harness scope.", ctx_text)
+        self.assertNotIn("retiredonly", ctx_text)
+        self.assertIn("- retiredskill: Retired but project.", ctx_text)
+        self.assertIn("- agentskill: Project .agents skill.", ctx_text)
+        self.assertIn("- harnessonly: Only in the harness copy.", ctx_text)
+        self.assertIn("- cursoronly: Cursor user skill.", ctx_text)
+        self.assertIn("- dup: Dup from project.", ctx_text)
+        self.assertNotIn("Dup from grok.", ctx_text)
+        self.assertIn("- grokone: Grok user skill.", ctx_text)
+        self.assertIn("- bundledone: Grok bundled skill.", ctx_text)
+        self.assertNotIn("- shared", ctx_text)
+        # Antigravity ~/.gemini/ roots + 3-state plugin enablement
+        self.assertIn("- gemuser: Antigravity user skill.", ctx_text)
+        self.assertIn("- plugalpha: Enabled plugin skill.", ctx_text)
+        self.assertNotIn("plugbeta", ctx_text)
+        self.assertNotIn("pluggamma", ctx_text)
+        self.assertIn("- plugdelta: Re-enabled by config.json.", ctx_text)
+        self.assertNotIn("plughid", ctx_text)
+        self.assertIn("- builtinone: Antigravity builtin skill.", ctx_text)
+        # Precedence order: project before grok bundled before antigravity builtin
+        self.assertLess(ctx_text.index("(project;"), ctx_text.index("(grok bundled;"))
+        self.assertLess(ctx_text.index("(grok bundled;"), ctx_text.index("(antigravity builtin;"))
+        # Telemetry
+        self.assertEqual(len(v_ss.telemetry), 1)
+        self.assertEqual(v_ss.telemetry[0]["type"], "hook_fire")
+        self.assertEqual(v_ss.telemetry[0]["src"], "ssl")
+        self.assertEqual(v_ss.telemetry[0]["event"], "SubagentStart")
+        self.assertEqual(v_ss.telemetry[0]["d"]["truncated"], 0)
+        self.assertEqual(v_ss.telemetry[0]["d"]["chars"], len(ctx_text))
+
+        # --- 3. Grok Build PostToolUse child channel: once-only O_EXCL + 7d prune + main-session silent ---
+        md = state_dir_path("skills-list", tmp_root=self.state_tmp)
+        # Main session (subagent_context_type == "") -> silent, no marker dir created
+        ev_main = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="main-1",
+            cwd=str(self.nogit),
+            subagent_context_type="",
+        )
+        v_main = subagent_skills_list.evaluate(ev_main, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_main.context, "")
+        self.assertEqual(v_main.telemetry, [])
+        self.assertFalse(md.parent.exists())
+
+        # Child with empty / '.' / '..' id -> silent
+        for bad_cid in ("", ".", ".."):
+            ev_bad_c = CanonicalEvent(
+                harness="grok-tui",
+                event="post_tool_use",
+                session_id=bad_cid,
+                cwd=str(self.nogit),
+                subagent_context_type="general-purpose",
+            )
+            self.assertEqual(subagent_skills_list.evaluate(ev_bad_c, self._ctx("grok-tui"), self._cfg()).context, "")
+
+        # Child first PostToolUse -> fires once, creates marker, matches SubagentStart body
+        ev_child1 = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="child-1",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        v_c1 = subagent_skills_list.evaluate(ev_child1, self._ctx("grok-tui"), self._cfg())
+        self.assertIn("gathered at this subagent's first tool call", v_c1.context)
+        self.assertIn("Grok Build delivers no SubagentStart context", v_c1.context)
+        self.assertEqual(v_c1.context.splitlines()[1:], v_ss.context.splitlines()[1:])
+        self.assertTrue((md / "child-1").is_file())
+        self.assertEqual(v_c1.telemetry[0]["event"], "PostToolUse")
+
+        # Second PostToolUse for same child -> silent
+        v_c1_again = subagent_skills_list.evaluate(ev_child1, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_c1_again.context, "")
+        self.assertEqual(v_c1_again.telemetry, [])
+
+        # Sanitized child id with traversal stays inside marker dir
+        ev_trav = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="../evil/x",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        v_trav = subagent_skills_list.evaluate(ev_trav, self._ctx("grok-tui"), self._cfg())
+        self.assertIn("- plain: Plain one-line description.", v_trav.context)
+        self.assertTrue((md / ".._evil_x").is_file())
+        self.assertFalse((md.parent / "evil").exists())
+
+        # 7-day marker pruning removes old regular file and keeps fresh file
+        old_mark = md / "old-child"
+        fresh_mark = md / "fresh-child"
+        old_mark.write_text("x", encoding="utf-8")
+        fresh_mark.write_text("x", encoding="utf-8")
+        old_ts = time.time() - (8 * 86400)
+        os.utime(old_mark, (old_ts, old_ts))
+        ev_prune = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="child-prune",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        v_prune = subagent_skills_list.evaluate(ev_prune, self._ctx("grok-tui"), self._cfg())
+        self.assertIn("- plain:", v_prune.context)
+        self.assertFalse(old_mark.exists())
+        self.assertTrue(fresh_mark.is_file())
+        self.assertTrue((md / "child-prune").is_file())
+
+        # Parallel first tool calls via O_EXCL: strictly ONE delivers the list
+        ev_race = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="child-race",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(
+                pool.map(
+                    lambda _: subagent_skills_list.evaluate(ev_race, self._ctx("grok-tui"), self._cfg()),
+                    range(4),
+                )
+            )
+        delivered = [r for r in results if r.context]
+        self.assertEqual(len(delivered), 1)
+
+        # --- 4. Antigravity gating (default off; enabled via config["antigravity_enabled"]=True) ---
+        ev_agy_ss = CanonicalEvent(harness="antigravity", event="session_start", session_id="agy-1", cwd=str(self.proj))
+        ev_agy_pm0 = CanonicalEvent(harness="antigravity", event="pre_model", session_id="agy-1", cwd=str(self.proj), invocation_num=0)
+        ev_agy_pm1 = CanonicalEvent(harness="antigravity", event="pre_model", session_id="agy-1", cwd=str(self.proj), invocation_num=1)
+        # Default: silent
+        self.assertEqual(subagent_skills_list.evaluate(ev_agy_ss, self._ctx("antigravity"), self._cfg()).context, "")
+        self.assertEqual(subagent_skills_list.evaluate(ev_agy_pm0, self._ctx("antigravity"), self._cfg()).context, "")
+        # Enabled: fires on session_start and pre_model(0), silent on pre_model(1)
+        v_agy_ss = subagent_skills_list.evaluate(ev_agy_ss, self._ctx("antigravity"), self._cfg(antigravity_enabled=True))
+        self.assertIn("- plugalpha: Enabled plugin skill.", v_agy_ss.context)
+        v_agy_pm0 = subagent_skills_list.evaluate(ev_agy_pm0, self._ctx("antigravity"), self._cfg(antigravity_enabled=True))
+        self.assertIn("- builtinone: Antigravity builtin skill.", v_agy_pm0.context)
+        self.assertEqual(
+            subagent_skills_list.evaluate(ev_agy_pm1, self._ctx("antigravity"), self._cfg(antigravity_enabled=True)).context,
+            "",
+        )
+
+        # --- 5. B-4 UTF-8 path + em-dash without mojibake (unit + dispatch.py E2E) ---
+        u8_proj = self.tmp_path / "caf\u00e9"
+        _mk_skill(u8_proj / ".claude" / "skills" / "u8-skill", "name: u8-skill", "description: Test \u2014 em-dash description.")
+        empty_home = self.tmp_path / "emptyhome"
+        empty_home.mkdir()
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "subagent-skills-list",
+                    "event": "subagent_start",
+                    "group": "lifecycle",
+                    "harnesses": ["claude-code"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.subagent_skills_list",
+                }
+            ],
+        )
+        with mock.patch.dict(
+            os.environ,
+            {
+                "CLAUDE_PROJECT_DIR": str(u8_proj),
+                "GROK_HOME": str(self.tmp_path / "nogrok"),
+            },
+        ):
+            rc_u8, out_u8, err_u8 = _run_dispatch(
+                harness="claude-code",
+                native_event="SubagentStart",
+                payload={"session_id": "u8-1", "cwd": str(self.nogit), "hook_event_name": "SubagentStart"},
+                hooks_root=self.hooks_root,
+                home_dir=empty_home,
+            )
+        self.assertEqual(rc_u8, 0)
+        decoded_ctx = json.loads(out_u8)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("caf\u00e9/.claude/skills", decoded_ctx)
+        self.assertIn("- u8-skill: Test \u2014 em-dash description.", decoded_ctx)
+        self.assertNotIn("\u00c3\u00a9", decoded_ctx)
+        self.assertEqual(err_u8.strip(), decoded_ctx)
+
+        # Git toplevel discovery from nested subdirectory when CLAUDE_PROJECT_DIR is unset
+        nested_sub = self.proj / "deep" / "sub"
+        nested_sub.mkdir(parents=True)
+        ev_nested = CanonicalEvent(
+            harness="claude-code",
+            event="subagent_start",
+            session_id="git-top-1",
+            cwd=str(nested_sub),
+        )
+        v_nested = subagent_skills_list.evaluate(
+            ev_nested,
+            self._ctx("claude-code", cwd=nested_sub, home=empty_home),
+            {"tmp_root": str(self.state_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertIn("- dup: Dup from project.", v_nested.context)
+        self.assertIn("- agentskill: Project .agents skill.", v_nested.context)
+
+        # --- 6. NB-10 PROJECT == HOME honors retired manifest; unset home still lists project ---
+        ev_ph = CanonicalEvent(harness="claude-code", event="subagent_start", session_id="ph-1", cwd=str(self.home))
+        v_ph = subagent_skills_list.evaluate(
+            ev_ph,
+            self._ctx("claude-code", cwd=self.home),
+            self._cfg({"CLAUDE_PROJECT_DIR": str(self.home)}),
+        )
+        self.assertNotIn("Retired in user scope.", v_ph.context)
+
+        v_nohome = subagent_skills_list.evaluate(
+            ev_ss,
+            self._ctx("claude-code", cwd=self.nogit),
+            {"tmp_root": str(self.state_tmp), "home": "", "env": {"CLAUDE_PROJECT_DIR": str(self.proj), "GROK_HOME": ""}},
+        )
+        self.assertIn("- dup: Dup from project.", v_nohome.context)
+
+    def test_subagent_skills_list_budget_ladder_and_fallback(self) -> None:
+        """Verifies <= 9,000-char 160..60,0 description ladder, skill drop + count, empty roots, and scan fallback."""
+        long_desc = "Long description " + " ".join(f"word{i}" for i in range(28))
+
+        # 60 long skills -> descriptions trimmed below 160 with ..., all 60 still listed
+        home2 = self.tmp_path / "home2"
+        for i in range(60):
+            _mk_skill(home2 / ".claude" / "skills" / f"skill-{i}", f"name: skill-{i}", f"description: {long_desc}")
+        ev = CanonicalEvent(harness="claude-code", event="subagent_start", session_id="b1", cwd=str(self.nogit))
+        v60 = subagent_skills_list.evaluate(
+            ev,
+            self._ctx("claude-code", cwd=self.nogit, home=home2),
+            {"tmp_root": str(self.state_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertEqual(v60.action, "allow")
+        self.assertLessEqual(len(v60.context), 9000)
+        self.assertIn("- skill-59: Long", v60.context)
+        self.assertIn("...", v60.context)
+        self.assertNotIn("word18", v60.context)
+        self.assertIn("word14", v60.context)
+        self.assertNotIn("more skills not listed", v60.context)
+        self.assertEqual(v60.telemetry[0]["d"]["truncated"], 1)
+
+        # 320 long skills -> descriptions omitted + lowest-precedence dropped + closing count
+        home3 = self.tmp_path / "home3"
+        for i in range(320):
+            _mk_skill(
+                home3 / ".claude" / "skills" / f"a-rather-long-skill-name-{i}",
+                f"name: a-rather-long-skill-name-{i}",
+                f"description: {long_desc}",
+            )
+        v320 = subagent_skills_list.evaluate(
+            ev,
+            self._ctx("claude-code", cwd=self.nogit, home=home3),
+            {"tmp_root": str(self.state_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertEqual(v320.action, "allow")
+        self.assertLessEqual(len(v320.context), 9000)
+        self.assertNotIn("Long description", v320.context)
+        self.assertIn("more skills not listed: list the SKILL.md files under the directories above.)", v320.context)
+        self.assertIn("Skill directories scanned:", v320.context)
+        self.assertEqual(v320.telemetry[0]["d"]["truncated"], 1)
+
+        # No skill directories at all -> clean message
+        empty_home = self.tmp_path / "empty_home"
+        empty_home.mkdir()
+        v_empty = subagent_skills_list.evaluate(
+            ev,
+            self._ctx("claude-code", cwd=self.nogit, home=empty_home),
+            {"tmp_root": str(self.state_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertEqual(v_empty.action, "allow")
+        self.assertIn("found no skills when this subagent started", v_empty.context)
+
+        # Internal scan error -> fallback context naming existing dirs + fallback: 1 telemetry
+        with mock.patch.object(subagent_skills_list, "_collect_skills", side_effect=RuntimeError("boom")):
+            v_fb = subagent_skills_list.evaluate(
+                ev,
+                self._ctx("claude-code", cwd=self.nogit, home=home2),
+                {"tmp_root": str(self.state_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+            )
+        self.assertEqual(v_fb.action, "allow")
+        self.assertIn("could not build the skills list when this subagent started", v_fb.context)
+        self.assertIn("Skill directories that exist:", v_fb.context)
+        self.assertIn(".claude/skills", v_fb.context)
+        self.assertEqual(v_fb.telemetry[0]["d"].get("fallback"), 1)
+        self.assertTrue(any("boom" in line for line in v_fb.log_lines))
+
+    @unittest.skipIf(os.name == "nt", "POSIX-only symlink and 0700 mode security checks")
+    def test_subagent_skills_list_posix_b2_symlink_and_mode_refusal(self) -> None:
+        """PR #205 B-2: 0700 dirs, 0600 markers, symlink & loose-mode refusal without touching victim."""
+        _mk_skill(self.home / ".claude" / "skills" / "plain", "name: plain", "description: Plain skill.")
+
+        # Verify 0700 dir and 0600 marker modes
+        ev = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="mode-child",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        v_ok = subagent_skills_list.evaluate(ev, self._ctx("grok-tui"), self._cfg())
+        self.assertIn("- plain: Plain skill.", v_ok.context)
+        md = state_dir_path("skills-list", tmp_root=self.state_tmp)
+        self.assertEqual(stat.S_IMODE(md.parent.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(md.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((md / "mode-child").stat().st_mode), 0o600)
+
+        # Symlink parent dir refused: victim untouched, list still returned, warning logged
+        user_tok = os.environ.get("USER") or os.environ.get("USERNAME") or os.environ.get("LOGNAME") or "user"
+        parent_name = f"aitools-hooks-{user_tok}"
+        sym_tmp = self.tmp_path / "ssl_sym_tmp"
+        victim = self.tmp_path / "ssl_victim"
+        sym_tmp.mkdir()
+        (victim / "skills-list").mkdir(parents=True)
+        old_victim = victim / "skills-list" / "old-file"
+        old_victim.write_text("precious\n", encoding="utf-8")
+        old_ts = time.time() - (10 * 86400)
+        os.utime(old_victim, (old_ts, old_ts))
+        os.symlink(victim, sym_tmp / parent_name)
+
+        ev_sym = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="sym-child",
+            cwd=str(self.nogit),
+            subagent_context_type="general-purpose",
+        )
+        v_sym = subagent_skills_list.evaluate(
+            ev_sym,
+            self._ctx("grok-tui"),
+            {"tmp_root": str(sym_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertEqual(v_sym.action, "allow")
+        self.assertIn("- plain: Plain skill.", v_sym.context)
+        self.assertTrue(any("unsafe" in line.lower() or "symlink" in line.lower() for line in v_sym.log_lines))
+        self.assertTrue(old_victim.is_file())
+        self.assertFalse((victim / "skills-list" / "sym-child").exists())
+
+        # Loose 0755 skills-list subdir refused: victim untouched, list still returned
+        loose_tmp = self.tmp_path / "ssl_loose_tmp"
+        loose_md = loose_tmp / parent_name / "skills-list"
+        loose_md.mkdir(parents=True)
+        os.chmod(loose_tmp / parent_name, 0o700)
+        os.chmod(loose_md, 0o755)
+        old_loose = loose_md / "old-loose"
+        old_loose.write_text("precious2\n", encoding="utf-8")
+        os.utime(old_loose, (old_ts, old_ts))
+        v_loose = subagent_skills_list.evaluate(
+            ev_sym,
+            self._ctx("grok-tui"),
+            {"tmp_root": str(loose_tmp), "env": {"CLAUDE_PROJECT_DIR": "", "GROK_HOME": str(self.tmp_path / "nogrok")}},
+        )
+        self.assertIn("- plain: Plain skill.", v_loose.context)
+        self.assertTrue(any("unsafe" in line.lower() for line in v_loose.log_lines))
+        self.assertTrue(old_loose.is_file())
+        self.assertFalse((loose_md / "sym-child").exists())
 
 
 if __name__ == "__main__":
