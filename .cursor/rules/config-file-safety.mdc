@@ -6,15 +6,22 @@ alwaysApply: false
 
 ## Config File Write Safety (this repo)
 
-Scripts that write JSON config files must use read-then-merge by default.
+Scripts that write JSON config files (`~/.aitools/config.json`, `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`) must use read-then-merge by default.
 Blind overwrites silently drop user data and non-managed fields.
 
 ### Rules
 
 1. **Read-then-merge**: Read existing file, set only managed fields, write merged result
 2. **Document ownership**: Script header must list managed vs preserved fields
-3. **Overwrite only if sole owner**: Must be documented in header as `# Overwrites: yes (sole owner)`
+3. **Overwrite only if sole owner**: Must be documented in header as `# Overwrites: yes (sole owner)` (e.g., `CLAUDE.md`, `.deployed-harnesses.json`)
 4. **No empty `catch {}`**: Distinguish ENOENT (start fresh) from parse errors (warn user)
+
+### Read-only / never-modified configs
+
+- **`~/.gemini/config/config.json`**: **READ-ONLY** — inspected by the 3-state plugin guard (`antigravity_enabled_plugin_info()` / `Get-AntigravityEnabledPluginInfo`), **NEVER modified** by `setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks`, or `register-hooks.py` (local plugins auto-enable without editing `config.json`).
+- **`~/.gemini/config` directory**: **NEVER created** on non-Antigravity machines (presence-guarded across Antigravity-aware scripts).
+- **`~/.gemini/config/plugins/aitools/hooks.json`**: **NEVER written** (kept absent; `~/.gemini/config/hooks.json` is the single global Antigravity hooks target per RFI `1d6c-19`).
+- **`~/.cursor/cli-config.json`**: **retired / not written** (`setup-user-cursor` step 3 leaves existing files untouched; step 6 merges `~/.grok/config.toml`).
 
 ### Anti-patterns
 
@@ -25,7 +32,7 @@ Blind overwrites silently drop user data and non-managed fields.
 ### Backup before overwrite
 
 Scripts MUST back up targets before writing, regardless of ownership model or deployment type:
-- **Markdown files and shell scripts**: `deploy_managed_file` calls `backup_file` internally
+- **Markdown, hook engine, and script files**: `deploy_managed_file` calls `backup_file` internally
 - **JSON config files**: caller MUST call `backup_file` / `Backup-File` before the merge write
 - **TOML config files**: `grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` calls `backup_file` / `Backup-File` internally before writing and restores the previous file (or removes a new one) on validation failure
 
@@ -41,7 +48,7 @@ Compare old and new before overwriting. Identical: skip, log "unchanged". Differ
 
 Additive pattern for directory-level deploys:
 1. Declare managed scope in header
-2. Back up directory, compare+deploy (add/update/skip), preserve unmanaged files
+2. Back up directory, compare+deploy (add/update/skip), preserve unmanaged files (exceptions: retired items in `.aitools-{rules,skills,hooks}-manifest` and colliding skills owned by enabled Antigravity plugins are backed up and removed when they are the harness's own copy)
 3. Validate each deployed file, log counts
 4. If source empty/missing: log info, leave target untouched
 
@@ -50,10 +57,11 @@ Additive pattern for directory-level deploys:
 Every config-writing script must validate output after writing:
 
 1. **JSON**: Check non-empty, valid JSON parse, required keys present, no double-slash paths
-2. **Markdown** (CLAUDE.md): Check non-empty, required sections present
+2. **Markdown** (`CLAUDE.md`, `aitools-bootstrap.md`): Check non-empty, required sections present (`aitools-bootstrap.md` also validates `---` YAML frontmatter and `< 2048`-byte budget)
 3. **TOML** (`config.toml`): `grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` validates immediately after writing by re-rendering the written file and requiring status `unchanged`; on failure it rolls back (restores the previous file or removes a newly created file) and returns `error-validate`.
-4. **Bash**: Use `validate_json_config` function or inline Node.js validation after `fs.writeFileSync`
-5. **PowerShell**: Use `ValidateJsonConfig` function or inline try/catch after write
+4. **Python JSON**: Use atomic temp+replace write + re-read parse & required-key validation with backup restore (`_atomic_write_json()` in `@scripts/register-hooks.py`)
+5. **Bash**: Use `validate_json_config` function or inline Node.js validation after `fs.writeFileSync`
+6. **PowerShell**: Use `ValidateJsonConfig` function or inline try/catch after write
 
 ### Reference examples
 
@@ -62,7 +70,9 @@ Do not assume these are violation-free -- verify copied code against the rules.
 - Single config writer: `scripts/setup-user-config.sh` / `.ps1` (config.json; bootstrap + derived keys)
 - TOML config merge: `@scripts/setup-user-cursor.sh` / `.ps1` step 6 via `grok_config_merge()` / `Invoke-GrokConfigMerge` (read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`; does not write `~/.cursor/cli-config.json`, leaving the user's file unchanged)
 - Settings sync (field-level review): `scripts/setup-user-settings.sh` / `.ps1` via `sync_managed_json` / `Sync-ManagedJson` (settings.json <-> profile.json)
-- Hook merge: `scripts/setup-user-hooks.sh` (settings.json hooks)
+- Multi-harness hook merge (Python atomic write + validation): `@scripts/register-hooks.py`, invoked by `@scripts/setup-user-hooks.sh` / `.ps1` (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`)
+- Antigravity bootstrap plugin (presence-guarded, no-touch `config.json`): `@scripts/setup-user-antigravity.sh` / `.ps1` (`plugin.json`, `rules/aitools-bootstrap.md`, collision-guarded skills fan-out)
+- Antigravity MCP merge (3-state read-only `config.json.plugins` guard): `antigravity_reconcile_mcp()` in `@scripts/aitools-lib.sh` / `Invoke-AntigravityMcpReconcile` in `@scripts/aitools-lib.ps1`, invoked by `@scripts/setup-user-mcp.sh` / `.ps1` (`~/.gemini/config/mcp_config.json`)
 - Bash `validate_json_config`: `scripts/aitools-install.sh`
 - PS1 `ValidateJsonConfig`: `scripts/aitools-install.ps1`
-- Inline Node.js validation: `scripts/setup-user-hooks.sh`
+- Inline Node.js validation: `@scripts/setup-cursor-ide-mcp.sh` (`~/.cursor/mcp.json`)
