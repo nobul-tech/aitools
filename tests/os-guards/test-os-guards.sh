@@ -111,17 +111,19 @@ fi
 
 echo "== classifier supports ** multi-segment globs in exemption table"
 GLOB_ROOT="$WORK/glob-fixture"
-mkdir -p "$GLOB_ROOT/shared/hooks/sub" "$GLOB_ROOT/shared/hooks/a/b"
+mkdir -p "$GLOB_ROOT/shared/hooks/sub" "$GLOB_ROOT/shared/hooks/a/b" "$GLOB_ROOT/shared/other/sub" "$GLOB_ROOT/shared/hooks-extra"
 printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/top.sh"
 printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/sub/nested.sh"
 printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/a/b/deep.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/other/sub/foo.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks-extra/bar.sh"
 cat > "$WORK/glob-rules.md" <<'EOF'
 ### OS guard exemptions
 | Category | Scripts | Rationale |
 |----------|---------|-----------|
 | Hooks | `shared/hooks/**/*.sh` | Cross-platform hooks |
 EOF
-printf 'shared/hooks/top.sh\nshared/hooks/sub/nested.sh\nshared/hooks/a/b/deep.sh\n' > "$WORK/glob-files.txt"
+printf 'shared/hooks/top.sh\nshared/hooks/sub/nested.sh\nshared/hooks/a/b/deep.sh\nshared/other/sub/foo.sh\nshared/hooks-extra/bar.sh\n' > "$WORK/glob-files.txt"
 if perl "$ROOT/tests/os-guards/classify-guards.pl" "$GLOB_ROOT" "$WORK/glob-rules.md" "$WORK/glob-files.txt" > "$WORK/glob-classes.tsv"; then
     for rel in shared/hooks/top.sh shared/hooks/sub/nested.sh shared/hooks/a/b/deep.sh; do
         want_line="$(printf 'exempt\t%s\tshared/hooks/**/*.sh' "$rel")"
@@ -129,6 +131,14 @@ if perl "$ROOT/tests/os-guards/classify-guards.pl" "$GLOB_ROOT" "$WORK/glob-rule
             ok "** glob matches $rel"
         else
             bad "** glob did not exempt $rel (got: $(grep -F "$rel" "$WORK/glob-classes.tsv" || echo missing))"
+        fi
+    done
+    for rel in shared/other/sub/foo.sh shared/hooks-extra/bar.sh; do
+        want_line="$(printf 'unexempt\t%s' "$rel")"
+        if grep -qxF "$want_line" "$WORK/glob-classes.tsv"; then
+            ok "** glob does not match $rel"
+        else
+            bad "** glob unexpectedly matched $rel (got: $(grep -F "$rel" "$WORK/glob-classes.tsv" || echo missing))"
         fi
     done
 else

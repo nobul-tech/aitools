@@ -97,11 +97,13 @@ try {
 
     Write-Output "== classifier supports ** multi-segment globs in exemption table"
     $globRoot = Join-Path $work "glob-fixture"
-    foreach ($d in @((Join-Path $globRoot "shared\hooks\sub"), (Join-Path $globRoot "shared\hooks\a\b"))) {
+    foreach ($d in @((Join-Path $globRoot "shared\hooks\sub"), (Join-Path $globRoot "shared\hooks\a\b"), (Join-Path $globRoot "shared\other\sub"), (Join-Path $globRoot "shared\hooks-extra"))) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
     }
     $utf8NoBom = [Text.UTF8Encoding]::new($false)
-    $globRels = @("shared/hooks/top.sh", "shared/hooks/sub/nested.sh", "shared/hooks/a/b/deep.sh")
+    $globMatchRels = @("shared/hooks/top.sh", "shared/hooks/sub/nested.sh", "shared/hooks/a/b/deep.sh")
+    $globNonMatchRels = @("shared/other/sub/foo.sh", "shared/hooks-extra/bar.sh")
+    $globRels = $globMatchRels + $globNonMatchRels
     foreach ($rel in $globRels) {
         [IO.File]::WriteAllText((Join-Path $globRoot ($rel -replace '/', '\')), "#!/usr/bin/env bash`necho ok`n", $utf8NoBom)
     }
@@ -113,7 +115,7 @@ try {
     $rcGlob = Invoke-TestScript -FilePath $perl -ArgumentList @((Join-Path $root "tests/os-guards/classify-guards.pl"), $globRoot, $globRules, $globFiles) -OutFile $globClasses -Environment @{ PERLIO = ":perlio" }
     if ($rcGlob -eq 0) {
         $globLines = @([IO.File]::ReadAllText($globClasses) -replace "`r", "" -split "`n" | Where-Object { $_ })
-        foreach ($rel in $globRels) {
+        foreach ($rel in $globMatchRels) {
             $wantLine = "exempt`t$rel`tshared/hooks/**/*.sh"
             if ($globLines -ccontains $wantLine) {
                 Ok "** glob matches $rel"
@@ -121,6 +123,16 @@ try {
                 $gotLine = ($globLines | Where-Object { $_.Contains($rel) } | Select-Object -First 1)
                 if (-not $gotLine) { $gotLine = "missing" }
                 Bad "** glob did not exempt $rel (got: $gotLine)"
+            }
+        }
+        foreach ($rel in $globNonMatchRels) {
+            $wantLine = "unexempt`t$rel"
+            if ($globLines -ccontains $wantLine) {
+                Ok "** glob does not match $rel"
+            } else {
+                $gotLine = ($globLines | Where-Object { $_.Contains($rel) } | Select-Object -First 1)
+                if (-not $gotLine) { $gotLine = "missing" }
+                Bad "** glob unexpectedly matched $rel (got: $gotLine)"
             }
         }
     } else {
