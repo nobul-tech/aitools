@@ -83,19 +83,10 @@ Create a `plans/*.md` file when work:
 
 ### Skill placement
 
-Where a skill's source lives decides where it is deployed: only
-`shared/skills/` is deployed to user scope (`~/.claude/skills/`,
-`~/.cursor/skills/`) through `~/.aitools/skills` (commander, 2026-11-06,
-superseding the 2026-10-26 decision that deployed all three sources). The
-same holds for rules: only `shared/rules/` reaches `~/.claude/rules/` and
-`~/.cursor/rules/`.
+Where a skill's source lives decides where it is deployed: only `shared/skills/` is deployed to user scope (`~/.claude/skills/`, `~/.cursor/skills/`, and collision-guarded `~/.gemini/config/plugins/aitools/skills/`) through `~/.aitools/skills` (commander, 2026-11-06). Only `shared/rules/` reaches `~/.claude/rules/` and `~/.cursor/rules/`.
 
-- **Shared** (`shared/skills/`): user level. Managed tool patterns,
-  project-agnostic conventions, USO enablement, and the governance skills
-  useful in a session on any repo, even read-only (`tool-eval`,
-  `tool-ops`, `tool-registry`, `harvest`). Content must be factual
-  (patterns, gotchas, platform behavior), not project-specific opinions,
-  and must work in any repo (write aitools paths as "aitools `<path>`").
+- **Antigravity plugin (`shared/antigravity/`)**: holds only `plugin.json` and the `<2 KB` `rules/aitools-bootstrap.md` (`trigger: always_on`) — kept outside `shared/rules/` so Antigravity-only text never fans into `~/.claude/rules/` or `~/.cursor/rules/`. Never duplicate rules or skills here; shared skills fan into `~/.gemini/config/plugins/aitools/skills/` from `~/.aitools/skills/` with a dynamic enabled-plugin collision guard (`@reference/rules.md`, `@reference/skills.md`).
+- **Shared** (`shared/skills/`): user level — factual, project-agnostic patterns, USO enablement, and cross-repo governance skills (`tool-eval`, `tool-ops`, `tool-registry`, `harvest`); write aitools paths as "aitools `<path>`". Keep every `SKILL.md` under 20,000 bytes (`tests/skills/test-skill-size.sh`, splitting detail into `references/*.md`); never edit vendored upstream skills synced by `scripts/sync-vendored-skills.sh` (use companion skills like `chrome-devtools-aitools`).
 - **Project** (`.claude/skills/` in the aitools repo): skills meaningful
   solely inside the aitools working tree (they edit or audit aitools
   source). Not deployed: Claude Code loads them only in sessions inside
@@ -131,9 +122,7 @@ same holds for rules: only `shared/rules/` reaches `~/.claude/rules/` and
 - In `.claude/rules/*.md`: `@path/file.md` is NOT resolved — it remains
   plain text. Use `@` consistently for all cross-references to signal
   "this is a linked file" and enable grep-based link auditing
-- In `CLAUDE.md`: `@path/file.md` IS resolved at load time and pulls the
-  file into context. Only use `@` for files you want auto-loaded. Use
-  plain paths for references you want to keep lazy (most references)
+- In `CLAUDE.md`: `@path/file.md` IS resolved at load time by Claude Code only (not Cursor or Antigravity: `@reference/tool-ops-antigravity.md`, `@reference/cursor-practices.md`). Use `@` only for auto-loaded files; keep other references plain.
 - Standardize existing rules files to use `@` for all cross-refs (not yet
   done: several rules still cite `reference/` paths without `@`)
 

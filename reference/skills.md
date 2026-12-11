@@ -4,9 +4,10 @@
 skill is (the governed process, loaded on demand, the only access to
 governed data), the rule / skill / reference / registry layering as it
 applies to skills, the anatomy of a skill directory, scopes and how Claude
-Code and Cursor load skills, their deployment (deploy-harness copies
-aitools `shared/skills` only → `~/.aitools/skills` → setup-user-claude /
-setup-user-cursor fan-out), and the commander's decisions on which skills
+Code, Cursor / Grok Build, and Antigravity load skills, their deployment
+(deploy-harness copies aitools `shared/skills` only → `~/.aitools/skills` →
+`setup-user-claude` / `setup-user-cursor` / collision-guarded
+`setup-user-antigravity` fan-out), and the commander's decisions on which skills
 reach user scope (S-7: only `shared/skills`; aitools `.claude/skills` stays
 project scope and the dotprofile `claude/skills` is not deployed), with the
 superseded S-1 decision and its measured cost kept as record. **Scope**: Consolidate and cite what the repo,
@@ -42,6 +43,16 @@ is the agent CLI, GB-1); the cross-reference follows. Sections 5.2 and
 to the Cursor CLI before the switch; Grok Build reads it in the main
 session (F-3, F-10).
 
+v1.4 (2026-12-11, mission 1d6c-32-w4-1-antigravity-plugin-refs): records S-9
+(Antigravity plugin skills fan-out with dynamic 3-state enabled-plugin
+collision guard, verbatim `chrome-devtools-mcp` `v1.16.0` vendored skills via
+`scripts/sync-vendored-skills.sh` + non-colliding `chrome-devtools-aitools`
+companion, and the `<20,000`-byte `SKILL.md` progressive-disclosure cap
+enforced by `tests/skills/test-skill-size.sh`, citing `/delegate`'s `19,460` B
+split + 5 `references/*.md`); adds section 5.3 (Antigravity skill loading and
+`read_file` 800-line / 46,080-byte cap, renumbering placement to 5.4), section
+4.6 (vendored upstream skills), and interpreter-prefixed skill scripts.
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
 124, 123 and 125); section 6.2 names the PR that built each step. Where nothing says, this file says
@@ -59,6 +70,7 @@ Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 | S-6 | **Partly reversed by S-8** (`frameworks`, `glossary`, `incident` are project skills again). SD-8 (extended): 7 governance skills (`tool-ops`, `tool-eval`, `tool-registry`, `harvest`, `incident`, `glossary`, `frameworks`) move from `.claude/skills/` to `shared/skills/` | 2026-10-21 | commander | `SC-mission-packet.md` section 6; re-landed by MERGE-ALL as PR 128 (main `72c94c3`: the seven moved, `audit` and `governed-data` stay in `.claude/skills/`) and PR 129 (main `a63ad2d`: the `/aitool-ops` and `/aitool-eval` reference cards and their rules retired) |
 | S-7 | Roll back to `shared/` only: deploy-harness copies only `shared/skills` (and `shared/rules`, `@reference/rules.md` R-8) into `~/.aitools`. aitools `.claude/skills` is project scope (Claude Code loads it inside the aitools repo); the dotprofile `claude/skills` is not a harness source. Skills a previous run deployed from those sources (manifest `aitools` / `dotprofile`) are retired, and the fan-outs remove their copies | 2026-11-06 | commander | Session f500b663-7: "we need to roll that back so that only the skills/rules in the shared/ directory get copied over" |
 | S-8 | `frameworks`, `glossary` and `incident` move from `shared/skills/` to `.claude/skills/` (project scope); the next deploy-harness run retires them from user scope | 2026-11-13 | commander | commit 3cebd24 (the commander made the move; recorded in the S3-Clean mission prompt, Session Commander 90ea4d3e) |
+| S-9 | Antigravity skill fan-out (`setup-user-antigravity` -> `~/.gemini/config/plugins/aitools/skills/`) uses a dynamic 3-state enabled-plugin collision guard (`SKIP_SKILLS` / `-SkipSkills` on `fanout_harness_skills` / `Invoke-HarnessSkillsFanout`); the 7 upstream `chrome-devtools-mcp` `v1.16.0` MCP skills are vendored verbatim via `scripts/sync-vendored-skills.sh` alongside the non-colliding `chrome-devtools-aitools` companion skill; `SKILL.md` files enforce a `<20,000`-byte progressive-disclosure budget (`tests/skills/test-skill-size.sh`) | 2026-12-11 | commander | RFIs `1d6c-3`, `1d6c-9`, `1d6c-23`, `1d6c-24`, `1d6c-25`; PR #213 (`v0.84.0`), PR #216 (`v0.87.0`), PR #222 (`v0.92.0`) |
 
 S-1's measured cost (section 7) no longer applies under S-7.
 
@@ -108,17 +120,20 @@ convention for registry skills: write `/<singular>`, read `/<plural>`
 
 Built from the 22 skills on `origin/main` (20 in `shared/skills/`, 2 in
 `.claude/skills/`; `git ls-tree origin/main shared/skills/ .claude/skills/`,
-`40777f8`; the skill set is the same as at `add7a09`). Today (after
-3cebd24): 21 skills, 17 in `shared/skills/` and 4 in `.claude/skills/`
-(`frameworks`, `glossary`, `governed-data`, `incident`); `audit` was
-deleted.
+`40777f8`; the skill set is the same as at `add7a09`). After 3cebd24: 21
+skills (17 in `shared/skills/`, 4 in `.claude/skills/`; `audit` deleted).
+On post-PR-#222 `main`: **27 skills** — **23** in `shared/skills/` (15
+aitools-authored, 1 companion `chrome-devtools-aitools`, and 7 vendored
+upstream `chrome-devtools-mcp` `v1.16.0` skills) and **4** in `.claude/skills/`
+(`frameworks`, `glossary`, `governed-data`, `incident`).
 
 ### 4.1 Directory
 
 ```
 <name>/
-├── SKILL.md                    required
-└── tests/                      optional: expected-behaviors.md (6 of 21 have it today)
+├── SKILL.md                    required (<20,000 bytes; progressive disclosure)
+├── references/                 optional: harness-specific or deep detail (e.g. delegate/references/*.md)
+└── tests/                      optional: expected-behaviors.md
 ```
 
 - The directory name is the skill name. Every harness skill today has a
@@ -151,13 +166,13 @@ description: <what it does and when to use it, key use case first>
 ---
 ```
 
-| Field | Claude Code | Cursor | Harness use |
-|-------|-------------|--------|-------------|
-| `name` | optional (directory name otherwise) | required, = folder name | always set |
-| `description` | recommended; with `when_to_use` truncated at 1,536 characters in the listing | required | always set; the cost driver (section 7) |
-| `disable-model-invocation` | `true`: description not in context, user-invoked only | same | none today |
-| `paths` | globs | globs ("the skill is only surfaced when the agent" works on matching files) | none today |
-| `allowed-tools`, `context`, `model`, `effort`, `hooks`, ... | Claude Code extensions | not listed | none today |
+| Field | Claude Code | Cursor | Antigravity | Harness use |
+|-------|-------------|--------|-------------|-------------|
+| `name` | optional (directory name otherwise) | required, = folder name | required, matches folder name | always set |
+| `description` | recommended; with `when_to_use` truncated at 1,536 characters in the listing | required | required; surfaced in `<skills>` listing | always set; the cost driver (section 7) |
+| `disable-model-invocation` | `true`: description not in context, user-invoked only | same | not used | none today |
+| `paths` | globs | globs ("the skill is only surfaced when the agent" works on matching files) | not used | none today |
+| `allowed-tools`, `context`, `model`, `effort`, `hooks`, ... | Claude Code extensions | not listed | not used | none today |
 
 Sources: code.claude.com/docs/en/skills "Frontmatter reference" and the
 invocation table ("Description always in context, full skill loads when
@@ -185,6 +200,26 @@ paths as "aitools `<path>`" or say the skill works only inside aitools
 (section 7.3; same convention as shared rules, `@reference/rules.md`
 section 4).
 
+**Progressive-disclosure `<20,000`-byte `SKILL.md` budget.** Every
+`shared/skills/*/SKILL.md` is guarded to stay under **20,000 bytes** by
+`tests/skills/test-skill-size.sh` (CI-wired on macOS and Linux). Staying under
+20 KB avoids both Claude Code's 20,000-character post-compaction skill
+truncation and Antigravity's 46,080-byte / 800-line `read_file` partial-read
+cap. Heavy or harness-specific material splits into `references/*.md` beside
+`SKILL.md`: `shared/skills/delegate/SKILL.md` (`v3.0`, PR #216) dropped from
+51.6 KB to **19,460 bytes** with 5 progressive-disclosure references
+(`shared/skills/delegate/references/{aitools-repo,antigravity,claude-code,grok-build,prompt-skeleton}.md`).
+Two pre-split skills (`aitool-continue`, `handoff`) carry tight temporary
+grandfathered ceilings (27,500 B) in `tests/skills/test-skill-size.sh` until
+their splits land.
+
+**Interpreter-prefixed skill scripts.** Whenever a skill instructs an agent to
+run a bundled or repo script, invoke it through its explicit interpreter
+(`bash scripts/foo.sh`, `python3 scripts/foo.py`,
+`pwsh -NoProfile -File scripts/foo.ps1`), never bare `./foo.sh`. Packagers,
+Windows checkouts, and plugin installers can strip `+x`, so interpreter
+prefixes keep skills portable across every harness and platform.
+
 ### 4.4 Expected-behaviour tests (`<name>/tests/`)
 
 Six skills carry one: `incident` (project) and `tool-ops`, `delegate`,
@@ -203,6 +238,27 @@ level since PR 128 (`shared/skills/`) and each says where its repo paths
 resolve ("Where the files live"; `@.claude/rules/documentation-standards.md`
 "Skill placement", "Governed data"). No skill uses the pattern today.
 
+### 4.6 Vendored upstream skills (`scripts/sync-vendored-skills.sh`)
+
+Third-party upstream skills are pinned in `scripts/vendored-skills.json` and
+synced verbatim into `shared/skills/` by `scripts/sync-vendored-skills.sh`
+(PR #213, `v0.84.0`):
+
+- **Pinned source (`chrome-devtools-mcp` `v1.16.0`)**: tag
+  `chrome-devtools-mcp-v1.16.0` from `ChromeDevTools/chrome-devtools-mcp`
+  syncs all **7** MCP skills verbatim (`a11y-debugging`, `chrome-devtools`,
+  `cookie-debugging`, `debug-optimize-lcp`, `inspect-in-devtools`,
+  `memory-leak-debugging`, `troubleshooting`), excluding `chrome-devtools-cli`
+  (which requires a separate global CLI install; RFI `1d6c-24`).
+- **Non-colliding companion skill (`chrome-devtools-aitools`)**: Never edit
+  files inside vendored upstream skill directories — `sync-vendored-skills.sh`
+  overwrites manifest-listed directories verbatim and `--check` flags drift.
+  All `aitools`-specific overrides (`--isolated`, D-CHR2, `--pageIdRouting`
+  `pageId` discipline, accordion/FAQ expansion, raw `.md`/`llms.txt`
+  shortcuts, and Antigravity's `filePath` workspace-root constraint) live in
+  `shared/skills/chrome-devtools-aitools/SKILL.md`, which never collides with
+  upstream or Marketplace plugin skill names.
+
 ## 5. Scopes and loading
 
 Scope modifiers compose with the base artifact `skill` (`/glossary` skill;
@@ -211,9 +267,9 @@ Scope modifiers compose with the base artifact `skill` (`/glossary` skill;
 | Scope | Where | What belongs there | Reaches the tools how |
 |-------|-------|--------------------|-----------------------|
 | shared skill | aitools `shared/skills/<name>/` | Harness process for every agent in every repo | deploy-harness → `~/.aitools/skills` → fan-out (section 6) |
-| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `frameworks`, `glossary`, `governed-data`, `incident`) | Loaded by Claude Code from the repo; not deployed (S-7) |
+| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `frameworks`, `glossary`, `governed-data`, `incident`) | Loaded by Claude Code from the repo; read via `read_file` in Antigravity; not deployed (S-7) |
 | dotprofile skill | `<userRepoPath>/claude/skills/<name>/` | The user's own skills | Not deployed by the harness (S-7) |
-| user skill | `~/.claude/skills/<name>/`, `~/.cursor/skills/<name>/` | Deployed copies, plus the user's own and third-party skills | -- (the target) |
+| user skill | `~/.claude/skills/<name>/`, `~/.cursor/skills/<name>/`, `~/.gemini/config/plugins/aitools/skills/<name>/` | Deployed copies (collision-guarded in Antigravity), plus the user's own and third-party skills | -- (the target) |
 
 ### 5.1 Claude Code
 
@@ -287,7 +343,51 @@ From cursor.com/docs/skills (read with chrome-devtools, 2026-10-27):
 - **Cloud**: `~/.cursor/skills/` stays local unless "Sync Skills for Cloud
   Agents" is on; `~/.agents/skills/` never syncs.
 
-### 5.3 Where a skill goes (placement)
+### 5.3 Antigravity
+
+Verified on Antigravity 2.0 (macOS, session `1d6c`; `@reference/tool-ops-antigravity.md`):
+
+- **Locations**: Antigravity does **not** auto-load `~/.claude/skills/` or
+  `<repo>/.claude/skills/`. Native plugin skills live under
+  `~/.gemini/config/plugins/<plugin>/skills/<name>/SKILL.md` and appear in
+  `<skills>` (name + description only, at zero `<user_rules>` budget cost).
+  `scripts/setup-user-antigravity.sh` / `.ps1` fans out non-colliding
+  `shared/skills/*` into `~/.gemini/config/plugins/aitools/skills/`. For
+  skills outside the plugin (such as project `.claude/skills/` inside
+  `aitools`, or before plugin deploy), `aitools-bootstrap.md` (Option b)
+  instructs agents to read the needed `SKILL.md` via `read_file`.
+- **`read_file` 800-line / 46,080-byte cap**: Each `read_file` call in
+  Antigravity returns at most **800 lines or 46,080 bytes** (`Partial read`).
+  Whenever a file exceeds either limit, the agent MUST continue with
+  `ByteOffset` / `StartLine` until EOF — never treat a partial read as
+  complete. Keeping every `SKILL.md` under **20,000 bytes**
+  (`tests/skills/test-skill-size.sh`, section 4.3) guarantees single-call full
+  reads in Antigravity and avoids Claude Code's 20 KB post-compaction cut.
+- **Dynamic 3-state enabled-plugin skill collision guard (S-9, PR #222)**:
+  Antigravity Marketplace plugins (such as `chrome-devtools-plugin`) can ship
+  skills with the same directory names as aitools' 7 vendored
+  `chrome-devtools-mcp` skills. Before fanning out, `setup-user-antigravity`
+  calls `antigravity_enabled_plugin_info()` in `@scripts/aitools-lib.sh` /
+  `Get-AntigravityEnabledPluginInfo` in `@scripts/aitools-lib.ps1` (read-only
+  inspection of `~/.gemini/config/config.json` and installed plugin manifests,
+  excluding `aitools` itself; 3-state: enabled, explicitly disabled, or
+  absent) and passes overlapping skill names as `SKIP_SKILLS` / `-SkipSkills`
+  to `fanout_harness_skills()` / `Invoke-HarnessSkillsFanout`:
+  - **Enabled** (e.g. `chrome-devtools-plugin` enabled): the 7 colliding
+    upstream skill names are skipped (and any stale unmodified harness copies
+    previously deployed in `~/.gemini/config/plugins/aitools/skills/` are
+    backed up beside the skills dir and removed, while user-modified copies
+    are preserved); `chrome-devtools-aitools` and all non-colliding skills
+    always deploy.
+  - **Explicitly disabled or absent**: all 7 vendored `v1.16.0` skills deploy
+    into `~/.gemini/config/plugins/aitools/skills/` alongside
+    `chrome-devtools-aitools`.
+  - **Version-lag notice**: `antigravity_check_plugin_version_lag()` /
+    `Test-AntigravityPluginVersionLag` logs an informational notice if an
+    enabled `chrome-devtools-plugin` is behind `scripts/vendored-skills.json`
+    (read-only, never edits `config.json`).
+
+### 5.4 Where a skill goes (placement)
 
 `@.claude/rules/documentation-standards.md` "Skill placement": the source
 directory decides whether the skill is deployed (S-7: only `shared/skills`
@@ -303,9 +403,11 @@ Names unique across the sources (pre-commit step 21).
 ### 6.1 The pipeline
 
 ```
-aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/<name>/** ─┬─ setup-user-claude ─▶ ~/.claude/skills/<name>/**
-                                  (S-7: only source) + .aitools-skills-manifest  └─ setup-user-cursor ─▶ ~/.cursor/skills/<name>/**
-                                                                                     (fallback without ~/.aitools/skills: setup-user-skills, SKILL.md only)
+aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/<name>/** ─┬─ setup-user-claude ──────▶ ~/.claude/skills/<name>/**
+                                  (S-7: only source) + .aitools-skills-manifest  ├─ setup-user-cursor ──────▶ ~/.cursor/skills/<name>/**
+                                                                                 └─ setup-user-antigravity ─▶ ~/.gemini/config/plugins/aitools/skills/<name>/**
+                                                                                                              (collision-guarded, S-9)
+                                  (fallback without ~/.aitools/skills: setup-user-skills, SKILL.md only -> Claude/Cursor)
 ```
 
 ### 6.2 Built
@@ -314,12 +416,14 @@ aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/
 |------|-------|-------|
 | deploy-harness fills `~/.aitools/skills` | `shared/skills` only (S-7; until 2026-11-06 also `.claude/skills` and the dotprofile `claude/skills`) → `~/.aitools/skills/<name>/**`, git-tracked files only; skill directories named `.*` or `*.bak.*` not deployed; manifest `~/.aitools/skills/.aitools-skills-manifest` (`# aitools skills manifest v1`, `<name><TAB>shared\|retired` written; `aitools` and `dotprofile` read from an older manifest and retired); retired skill directories copied by deploy-harness itself (`cp -R` to `<name>.bak.<UTC>/`, `diff -r -q`, then `rm -rf`; the newest 5 backups kept; an unremovable half copy renamed `<name>.bak.incomplete.<UTC>`; not `backup_dir`) and removed (`@reference/harness.md` "Skills manifest and retired skills") | `shared` and `.claude` sources: #88 (main); the rest: PR 119 (FO-2, main `fac2dbc`) |
 | something runs deploy-harness | Installer Step 8b and first in `deploy_configs` | #106 (main) |
-| lib helpers | `skill_name_kind`, `read_harness_manifest` (rules and skills), `fanout_text_equal`, `fanout_dir_matches`, `backup_dir` result flags (a half-made backup discarded or renamed `<dir>.bak.incomplete.<UTC>`), tracker `removed` and `n/a (nothing to deploy)` when nothing was counted (sh and ps1) | PR 118 (FO-1, main `b5a881a`) |
-| lib fan-out | `fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE` / `Invoke-HarnessSkillsFanout -ToolName -DestDir -AitoolsRepo -Dotprofile` in `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1` | PR 124 (FO-4, main `ba8ec2c`) |
+| lib helpers | `skill_name_kind`, `read_harness_manifest` (rules and skills), `fanout_text_equal`, `fanout_dir_matches`, `backup_dir` result flags (a half-made backup discarded or renamed `<dir>.bak.incomplete.<UTC>`), tracker `removed` and `n/a (nothing to deploy)` when nothing was counted (sh and ps1); `antigravity_enabled_plugin_info` / `Get-AntigravityEnabledPluginInfo` and `antigravity_check_plugin_version_lag` / `Test-AntigravityPluginVersionLag` | PR 118 (FO-1, main `b5a881a`), PR #213, PR #222 |
+| lib fan-out | `fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE [SKIP_SKILLS]` / `Invoke-HarnessSkillsFanout -ToolName -DestDir -AitoolsRepo -Dotprofile [-SkipSkills]` in `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1` | PR 124 (FO-4, main `ba8ec2c`); `SKIP_SKILLS` collision guard: PR #222 |
 | Claude Code skills | `setup-user-claude` calls the lib fan-out in its `skills fan-out` span (extracted by build-deploy, so MDM runs it too): summary tool `claude skills`; adopt target from the manifest source (`shared` → `<aitools>/shared/skills/...`, `aitools` → `<aitools>/.claude/skills/...`, `dotprofile` → `<dotprofile>/claude/skills/...`) when the file exists and the script runs from a git checkout | PR 124 (FO-4, main `ba8ec2c`) |
 | Cursor skills | `setup-user-cursor` step 5: `fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""`, no adopt | PR 123 (FO-5, main `207f1a6`; step 5 is commit c5d1bd8) |
+| Antigravity skills | `setup-user-antigravity` step 3: presence-guarded on `~/.gemini/config` (`%USERPROFILE%\.gemini\config` `# UNVERIFIED` on Windows); queries enabled plugins (`EXCLUDE_PLUGIN=aitools`) and calls `fanout_harness_skills "antigravity skills" "$PLUGIN_DIR/skills" "$ADOPT_REPO" "" "$AITLIB_AGY_PLUGIN_SKILLS"` (pure-extract in `build-deploy.sh`) | PR #222 (`v0.92.0`) |
+| Vendored upstream sync | `scripts/sync-vendored-skills.sh` + `scripts/vendored-skills.json` sync pinned `chrome-devtools-mcp` `v1.16.0` (7 MCP skills) verbatim without touching `chrome-devtools-aitools` | PR #213 (`v0.84.0`) |
 | setup-user-skills | when `~/.aitools/skills` exists: `OK skills n/a (fanned out)`, no `claude skills` / `cursor skills` rows; reverse discovery kept, every name in `~/.aitools/skills` or its manifest (and every `*.bak.*` or hidden name) not user-created; otherwise the old behaviour (fallback). the retired `aitool-ops` / `aitool-eval` names are never offered for adoption (44cdcb2, section 10). MDM: the generated `deploy/setup-user-skills.*` carry the check | PR 125 (FO-6, main `40777f8`) |
-| CI | every `tests/<dir>/test-*.sh` in CI, checked by a CI step; `tests/fanout-lib`, `tests/skills-fanout`, `tests/skills-legacy` | PR 117 (FO-0), PR 118, PR 124, PR 125 (all on main) |
+| CI | every `tests/<dir>/test-*.sh` in CI, checked by a CI step; `tests/fanout-lib`, `tests/skills-fanout`, `tests/skills-legacy`, `tests/antigravity/test-antigravity-plugin.sh/.ps1`, `tests/skills/test-skill-size.sh` | PR 117 (FO-0), PR 118, PR 124, PR 125, PR #222 (all on main) |
 
 ### 6.3 Rules for deploying skills (`fanout_harness_skills`; contract `@plans/skills-and-rules-fanout.md` 3.4 as shipped in #124)
 
@@ -378,6 +482,13 @@ aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/
   says the copy may be partly removed and where the backup is; a retired
   directory that is kept, or whose removal failed, is not also counted as
   preserved.
+- **Collision skip-list (`SKIP_SKILLS` / `-SkipSkills`, PR #222)**: when a
+  caller passes a newline-delimited list of skill names owned by another
+  enabled plugin (used by `setup-user-antigravity`), matching harness skills
+  are not deployed; if a previous unmodified harness copy exists at
+  `DEST/<name>` (verified by `fanout_dir_matches`), it is backed up to
+  `<DEST>.bak.<UTC>/<name>/` beside DEST and removed (tracker `removed`),
+  while any user-modified copy is preserved.
 - **Return and abort**: the function returns 0; failures are `log_error` +
   an ERROR row counted by the caller's exit footer. `[x]abort` exits 2 from
   the library (no tool row); the runner's handling is
@@ -477,9 +588,11 @@ so they run only inside aitools and read the checkout.
 
 1. Check whether a skill, rule or framework already covers it (`/frameworks`
    skill; `@.claude/rules/frameworks.md` "Governing principle").
-2. Pick the source (section 5.3): shared or project (aitools). Only shared
+2. Pick the source (section 5.4): shared or project (aitools). Only shared
    skills are deployed to user scope (S-7); the dotprofile `claude/skills`
-   is not a harness source.
+   is not a harness source. Never edit vendored upstream skill directories
+   listed in `scripts/vendored-skills.json` — place `aitools` addenda in a
+   non-colliding companion skill (such as `chrome-devtools-aitools`, section 4.6).
 3. Pick the name: lowercase letters, digits, hyphens; equal to the
    directory; unique across the three sources, case-insensitive; not
    `synced`, not `anthropic-skills*`, no leading dot, no `.bak.`; not
@@ -489,7 +602,11 @@ so they run only inside aitools and read the checkout.
    is always in context, section 7.2). Use `disable-model-invocation: true`
    for a skill only the user should start (no harness skill does today).
 5. Write the `## Intent` (`/intent-writing`), then the process. Put
-   rationale in `reference/`. If the skill cites aitools paths, say it works
+   rationale in `reference/` and keep `SKILL.md` under **20,000 bytes**
+   (`tests/skills/test-skill-size.sh`; split heavy or per-harness tables into
+   `references/*.md`). Invoke bundled or repo scripts through their explicit
+   interpreter (`bash ...`, `python3 ...`, `pwsh -NoProfile -File ...`), never
+   bare `./script.sh`. If the skill cites aitools paths, say it works
    inside aitools only, or cite `~/.aitools/<path>` for read-only lookups.
 6. Add the trigger directive to the governing rule
    (`@reference/framework-three-layer-governance.md` "Rule-skill
@@ -587,4 +704,6 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
 - Plan: `@plans/skills-and-rules-fanout.md`
 - Claude Code skill loading: `@reference/tool-ops-claude-code.md` item #29
 - Cursor: `@reference/cursor-practices.md`, `@reference/tool-ops-grok-build.md` (Grok Build, the agent CLI, and the Cursor IDE sections)
+- Antigravity: `@reference/tool-ops-antigravity.md`, `scripts/setup-user-antigravity.sh` / `.ps1`
+- Vendored upstream sync and size budget: `scripts/sync-vendored-skills.sh`, `scripts/vendored-skills.json`, `shared/skills/chrome-devtools-aitools/SKILL.md`, `tests/skills/test-skill-size.sh`
 - Vocabulary: `/glossary` skill

@@ -40,12 +40,13 @@ Spans multiple sessions, has phased gates, or needs detailed design beyond a roa
 
 ### Skill placement
 
-Folder decides level: `shared/skills/` = user level (deployed to `~/.claude/skills/` and `~/.cursor/skills/`, every repo); `.claude/skills/` = project level (aitools sessions only, never deployed); dotprofile `claude/skills/` = not a harness source, not deployed (commander, 2026-11-06). User level if useful in a session on any repo; project level only if meaningful solely inside the aitools tree. Shared governance skills: `tool-eval`, `tool-ops`, `tool-registry`, `harvest`; `frameworks`, `glossary` and `incident` are project skills since 2026-11-13 (S-8 in `reference/skills.md`). One name, one place (pre-commit step 21). No `aitool-`/`aitools-` level prefixes in new names.
+Folder decides level: `shared/skills/` = user level (deployed to `~/.claude/skills/`, `~/.cursor/skills/`, and collision-guarded `~/.gemini/config/plugins/aitools/skills/`, every repo); `.claude/skills/` = project level (aitools sessions only, never deployed); dotprofile `claude/skills/` = not a harness source, not deployed (commander, 2026-11-06). `shared/antigravity/` holds only `plugin.json` and the `<2 KB` `rules/aitools-bootstrap.md` (`trigger: always_on`) with no duplicated rules or skills, kept separate from `shared/rules/` so Antigravity-only text never fans into `~/.claude/rules/` or `~/.cursor/rules/`. Keep `shared/skills/*/SKILL.md` under 20,000 bytes (`tests/skills/test-skill-size.sh`, splitting heavy detail into `references/*.md`), and never edit vendored upstream skills synced by `scripts/sync-vendored-skills.sh` (use companion skills like `chrome-devtools-aitools`). User level if useful in a session on any repo; project level only if meaningful solely inside the aitools tree. Shared governance skills: `tool-eval`, `tool-ops`, `tool-registry`, `harvest`; `frameworks`, `glossary` and `incident` are project skills since 2026-11-13 (S-8 in `reference/skills.md`). One name, one place (pre-commit step 21). No `aitool-`/`aitools-` level prefixes in new names.
 
 ### `@` link convention
 
 - `@` can reference ANY repo file: `@reference/`, `@.claude/rules/`, `@shared/`, `@scripts/`, `@plans/`
 - Use `@` consistently for all cross-references to signal "this is a linked file" and enable grep-based link auditing
+- `@path` is auto-resolved only in Claude Code `CLAUDE.md` (not in `.claude/rules/`, Cursor, or Antigravity)
 
 ### Function and library attribution
 
