@@ -331,6 +331,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-setup-antigravity.sh
 
+      - name: Antigravity bootstrap plugin + dynamic skill collision guard tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-antigravity-plugin.sh
+
+      - name: Antigravity bootstrap plugin + dynamic skill collision guard tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-antigravity-plugin.sh
+
+      - name: Shared skill size budget tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/skills/test-skill-size.sh
+
+      - name: Shared skill size budget tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: /bin/bash tests/skills/test-skill-size.sh
+
       - name: check-pre-push step 7 tests (.sh twin, bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/check-pre-push/test-pre-push-step7.sh
@@ -745,6 +761,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/antigravity/test-setup-antigravity.sh
 
+      - name: Antigravity bootstrap plugin + dynamic skill collision guard tests
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-antigravity-plugin.sh
+
+      - name: Shared skill size budget tests
+        if: ${{ !cancelled() }}
+        run: bash tests/skills/test-skill-size.sh
+
       - name: check-pre-push step 7 tests
         if: ${{ !cancelled() }}
         run: bash tests/check-pre-push/test-pre-push-step7.sh
@@ -1079,6 +1103,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/antigravity/test-setup-antigravity.ps1
+
+      - name: Antigravity bootstrap plugin + dynamic skill collision guard tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/antigravity/test-antigravity-plugin.ps1
 
       - name: check-pre-push step 7 tests (check-pre-push.ps1, PowerShell, native)
         if: ${{ !cancelled() }}

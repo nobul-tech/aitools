@@ -246,9 +246,10 @@ install_tool() {
         setup-perl)            printf 'perl' ;;
         setup-bash)            printf 'bash' ;;
         setup-google-chrome)   printf 'google chrome' ;;
-        setup-user-claude)     printf 'claude.md' ;;
-        setup-user-cursor)     printf 'cursor cli' ;;
-        setup-user-mcp)        printf 'claude mcp' ;;
+        setup-user-claude)      printf 'claude.md' ;;
+        setup-user-cursor)      printf 'cursor cli' ;;
+        setup-user-antigravity) printf 'antigravity plugin' ;;
+        setup-user-mcp)         printf 'claude mcp' ;;
         setup-user-skills)     printf 'skills' ;;
         setup-cursor-ide-mcp)  printf 'cursor ide mcp' ;;
         setup-user-settings)   printf 'claude settings' ;;
@@ -933,7 +934,7 @@ fi
 # ============================================================
 log "Step 21: Deploy configurations"
 
-DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-cursor.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-settings.sh setup-user-hooks.sh"
+DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-settings.sh setup-user-hooks.sh"
 
 for script in $DEPLOY_SCRIPTS; do
     script_path="$SCRIPT_DIR/$script"

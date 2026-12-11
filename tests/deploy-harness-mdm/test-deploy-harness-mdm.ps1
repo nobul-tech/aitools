@@ -313,11 +313,11 @@ try {
         }
         return , $map
     }
-    # SameTrees NAME -- the six directories identical (names and content). The .sh
+    # SameTrees NAME -- the seven directories identical (names and content). The .sh
     # also compares the executable files; NTFS has no executable bit (Git Bash
     # derived it from the content), so identical content already covers it.
     function SameTrees([string]$Name) {
-        foreach ($k in @("reference", "registries", "hooks", "rules", "skills", "bin")) {
+        foreach ($k in @("reference", "registries", "hooks", "rules", "skills", "antigravity", "bin")) {
             $a = TreeMap (Join-Path $tmpRoot "$Name-dev/.aitools/$k")
             $b = TreeMap (Join-Path $tmpRoot "$Name-mdm/.aitools/$k")
             if ($null -eq $a -or $null -eq $b -or $a.Count -ne $b.Count) { return $false }
@@ -490,7 +490,7 @@ try {
     Check "markers: no marker line copied into the MDM scripts" ((Test-Path -LiteralPath $GSh -PathType Leaf) -and (Test-Path -LiteralPath $GPs -PathType Leaf) -and -not (GrepQ $GSh $markerRe) -and -not (GrepQ $GPs $markerRe))
     $sectionsOk = $true
     foreach ($f in @($GSh, $GPs)) {
-        if (-not ((GrepQ $f '^# 1\. config.json') -and (GrepQ $f '^# 3\. The six directories') -and (GrepQ $f '^# 5b\. Rules manifest') -and (GrepQ $f '^# 2\. \(MDM\) Embedded sources') -and -not (GrepQ $f '^# 2\. Sources') -and (GrepQ $f '^# Managed \('))) { $sectionsOk = $false }
+        if (-not ((GrepQ $f '^# 1\. config.json') -and (GrepQ $f '^# 3\. The seven directories') -and (GrepQ $f '^# 5b\. Rules manifest') -and (GrepQ $f '^# 2\. \(MDM\) Embedded sources') -and -not (GrepQ $f '^# 2\. Sources') -and (GrepQ $f '^# Managed \('))) { $sectionsOk = $false }
     }
     Check "markers: sections 1, 3 and 5b extracted, section 2 replaced, scope in the header" $sectionsOk
     Check "markers: MDM bootstrap check replaced the dev comment" ((GrepQ $GSh 'SKIP_CONFIG="no bootstrap"' -Fixed) -and (GrepQ $GPs '$configSkip = "no bootstrap"' -Fixed) -and -not (GrepQ $GSh 'Dev path: aitools-install writes the bootstrap keys'))
@@ -501,7 +501,7 @@ try {
     Run-Case dev eq
     Run-Case mdm eq
     Check "first run: dev exit 0, MDM same exit code" ($script:RC["eq-dev"] -eq 0 -and (SameRc eq))
-    Check "first run: same six directories and exec bits" (SameTrees eq)
+    Check "first run: same seven directories and exec bits" (SameTrees eq)
     Check "first run: same summary rows" (SameSummary eq)
     Rows-Golden (Join-Path $tmpRoot "eq-mdm.summary") (Join-Path $tmpRoot "eq-first.rows")
     Check "first run parity: MDM summary rows (numbers as N) match golden (sh and ps1 share it)" (Test-GoldenMatch "eq-first.rows" (Join-Path $tmpRoot "eq-first.rows"))

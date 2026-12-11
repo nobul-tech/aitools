@@ -1178,7 +1178,7 @@ deploy_configs() {
     if $force; then export AITOOLS_FORCE=1; fi
     # deploy-harness first: it fills ~/.aitools and runs the config writer
     # (setup-user-config) itself, so the writer is not in this list (once per run)
-    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-cursor.sh setup-user-settings.sh setup-user-hooks.sh"
+    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-settings.sh setup-user-hooks.sh"
     for script in $deploy_scripts; do
         local script_path="$script_dir/$script" tool
         # The tool name the script records under (the tool name table,
@@ -1191,8 +1191,9 @@ deploy_configs() {
             setup-user-mcp)       tool="claude mcp" ;;
             setup-user-skills)    tool="skills" ;;
             setup-cursor-ide-mcp) tool="cursor ide mcp" ;;
-            setup-user-cursor)    tool="cursor cli" ;;
-            setup-user-settings)  tool="claude settings" ;;
+            setup-user-cursor)      tool="cursor cli" ;;
+            setup-user-antigravity) tool="antigravity plugin" ;;
+            setup-user-settings)    tool="claude settings" ;;
             setup-user-hooks)     tool="claude hooks" ;;
             *)                    tool="${script%.sh}" ;;
         esac

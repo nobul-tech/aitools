@@ -178,9 +178,10 @@ function Get-InstallTool([string]$Script) {
         "setup-perl"           { return "perl" }
         "setup-bash"           { return "bash" }
         "setup-google-chrome"  { return "google chrome" }
-        "setup-user-claude"    { return "claude.md" }
-        "setup-user-cursor"    { return "cursor cli" }
-        "setup-user-mcp"       { return "claude mcp" }
+        "setup-user-claude"      { return "claude.md" }
+        "setup-user-cursor"      { return "cursor cli" }
+        "setup-user-antigravity" { return "antigravity plugin" }
+        "setup-user-mcp"         { return "claude mcp" }
         "setup-user-skills"    { return "skills" }
         "setup-cursor-ide-mcp" { return "cursor ide mcp" }
         "setup-user-settings"  { return "claude settings" }
@@ -811,6 +812,7 @@ Log "Step 21: Deploy configurations"
 $deployScripts = @(
     "setup-user-claude.ps1",
     "setup-user-cursor.ps1",
+    "setup-user-antigravity.ps1",
     "setup-user-mcp.ps1",
     "setup-user-skills.ps1",
     "setup-cursor-ide-mcp.ps1",

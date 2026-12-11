@@ -206,7 +206,7 @@ function Deploy-Configs {
     param([string]$ScriptDir)
     # deploy-harness first: it fills .aitools and runs the config writer
     # (setup-user-config) itself, so the writer is not in this list (once per run)
-    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-mcp.ps1", "setup-user-skills.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-cursor.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
+    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-mcp.ps1", "setup-user-skills.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
     $errors = 0
     $script:deployAborted = $false   # the caller reads it (Invoke-DeployAbort sets it)
     $env:AITOOLS_DEPLOY = "1"
@@ -224,8 +224,9 @@ function Deploy-Configs {
             "setup-user-mcp"       { "claude mcp"; break }
             "setup-user-skills"    { "skills"; break }
             "setup-cursor-ide-mcp" { "cursor ide mcp"; break }
-            "setup-user-cursor"    { "cursor cli"; break }
-            "setup-user-settings"  { "claude settings"; break }
+            "setup-user-cursor"      { "cursor cli"; break }
+            "setup-user-antigravity" { "antigravity plugin"; break }
+            "setup-user-settings"    { "claude settings"; break }
             "setup-user-hooks"     { "claude hooks"; break }
             default                { $script -replace '\.ps1$', '' }
         }

@@ -12,7 +12,7 @@
 # Remove-OrphanedPythonDirs, Normalize-JsonForComparison,
 # Get-McpProfileChromeDevtoolsArgs, Get-AntigravityConfigDir,
 # Test-AntigravityInstalled, Get-AntigravityEnabledPluginInfo,
-# Invoke-AntigravityMcpReconcile.
+# Test-AntigravityPluginVersionLag, Invoke-AntigravityMcpReconcile.
 #
 # Usage:
 #   . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "aitools-lib.ps1")
@@ -4025,7 +4025,13 @@ function Remove-FanoutOldDestBackups([string]$DestDir, [int]$Keep) {
 # name with [ ] * ? works). Parity: fanout_harness_skills in aitools-lib.sh.
 # ---------------------------------------------------------------------------
 function Invoke-HarnessSkillsFanout {
-    param([string]$ToolName, [string]$DestDir, [string]$AitoolsRepo = "", [string]$Dotprofile = "")
+    param(
+        [string]$ToolName,
+        [string]$DestDir,
+        [string]$AitoolsRepo = "",
+        [string]$Dotprofile = "",
+        [hashtable]$SkipSkills = $null
+    )
     $reparse = [System.IO.FileAttributes]::ReparsePoint
     $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
     $fsSrc = Join-Path (Join-Path $homeDir ".aitools") "skills"
@@ -4037,9 +4043,10 @@ function Invoke-HarnessSkillsFanout {
     }
     if ($DestDir.Length -gt 1) { $DestDir = $DestDir.TrimEnd('/', '\') }
     $who = switch -CaseSensitive ($ToolName) {
-        "claude skills" { "Claude Code" }
-        "cursor skills" { "Cursor" }
-        default { $ToolName }
+        "claude skills"      { "Claude Code" }
+        "cursor skills"      { "Cursor" }
+        "antigravity skills" { "Antigravity" }
+        default              { $ToolName }
     }
     # DestDir as the ACTION rows show it: ~/... under the home directory, forward slashes
     $shown = $DestDir
@@ -4094,13 +4101,36 @@ function Invoke-HarnessSkillsFanout {
         }
     }
 
-    # Skill directories: every entry whose kind is "skill", not retired
+    # Optional caller-supplied skip map (e.g. skills owned by another enabled
+    # Antigravity plugin, RFI 1d6c-23): skillName -> ownerPlugin
+    $skipMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $SkipSkills) {
+        foreach ($skKey in @($SkipSkills.Keys)) {
+            if ($skKey) { $skipMap[[string]$skKey] = [string]$SkipSkills[$skKey] }
+        }
+    }
+
+    # Skill directories: every entry whose kind is "skill", not retired, not skipped
     $skills = New-Object System.Collections.Generic.List[string]
     $broken = New-Object System.Collections.Generic.List[string]
+    $collisionRm = New-Object System.Collections.Generic.List[string]
+    $collisionDetails = New-Object System.Collections.Generic.List[string]
     foreach ($ent in $entries) {
         if ((Get-SkillNameKind $ent) -ne "skill") { continue }   # hidden (the manifest), *.bak.* (deploy-harness backups)
         if ($retiredSet.Contains($ent)) {
             Log "Not fanned out: $ent (retired in the skills manifest)"
+            continue
+        }
+        if ($skipMap.ContainsKey($ent)) {
+            $skOwner = $skipMap[$ent]
+            if ($skOwner) {
+                Log "Not fanned out: $ent (owned by enabled plugin '$skOwner')"
+                $collisionDetails.Add("${ent}: owned by plugin $skOwner")
+            } else {
+                Log "Not fanned out: $ent (skipped by collision guard)"
+                $collisionDetails.Add("${ent}: skipped (collision guard)")
+            }
+            $collisionRm.Add($ent)
             continue
         }
         $entPath = Join-Path $fsSrc $ent
@@ -4118,7 +4148,7 @@ function Invoke-HarnessSkillsFanout {
         $skills.Add($ent)
     }
 
-    if ($skills.Count -eq 0 -and $broken.Count -eq 0 -and $retired.Count -eq 0) {
+    if ($skills.Count -eq 0 -and $broken.Count -eq 0 -and $retired.Count -eq 0 -and $collisionRm.Count -eq 0) {
         Log "No skills in $fsSrc -- skipping"
         # An unreadable manifest already recorded this tool's error
         if (-not $mFailed) { Write-Summary "OK" $ToolName "n/a (no harness skills)" }
@@ -4444,6 +4474,121 @@ function Invoke-HarnessSkillsFanout {
     }
     if ($rmKept.Count -gt 0) {
         Write-Summary "ACTION" "" "$who still loads retired skills in ${shown}: $($rmKept -join ', ') -- delete them unless you wrote them"
+    }
+
+    # Collision-guard cleanup: if a skill skipped by -SkipSkills was previously
+    # fanned out by us into DestDir (matches .aitools\skills\<name> or a .bak.*
+    # backup), back it up and remove our stale copy so it cannot shadow the
+    # enabled plugin. Any user-modified directory of that name is kept with a warning.
+    if ($collisionRm.Count -gt 0 -and (Test-Path -LiteralPath $DestDir -PathType Container)) {
+        if ($dList.Count -eq 0 -and -not $unlisted) {
+            try {
+                $dList = Get-FanoutSortedNames $DestDir
+            } catch {
+                Write-AitWarn $ToolName "Cannot list $DestDir for colliding skills -- $($_.Exception.Message) -- check its permissions"
+                $dList = @()
+                $unlisted = $true
+            }
+        }
+        foreach ($cm in $collisionRm) {
+            if ($owned.Contains($cm)) { continue }
+            if (Test-FanoutSkillReserved $cm) { continue }
+            $rmPath = ""
+            foreach ($n in $dList) {
+                if (-not [string]::Equals($n, $cm, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                $cand = Join-Path $DestDir $n
+                if ([System.IO.Directory]::Exists($cand) -and $null -eq ([System.IO.FileInfo]::new($cand)).LinkTarget) { $rmPath = $cand; break }
+            }
+            if (-not $rmPath) { continue }
+            $rmDir = [System.IO.Path]::GetFileName($rmPath)
+            [void]$rmSeen.Add($rmDir)
+            $cands = New-Object System.Collections.Generic.List[string]
+            $cands.Add((Join-Path $fsSrc $cm))
+            try {
+                foreach ($n in (Get-FanoutSortedNames $fsSrc)) {
+                    if ($n.StartsWith("$cm.bak.", [StringComparison]::Ordinal)) { $cands.Add((Join-Path $fsSrc $n)) }
+                }
+            } catch {
+                Write-AitWarn $ToolName "Cannot list the backups of $cm in ${fsSrc}: $($_.Exception.Message)"
+            }
+            $why = ""
+            foreach ($cand in $cands) {
+                if (-not (Test-Path -LiteralPath $cand -PathType Container)) { continue }
+                $rc = Test-FanoutDirMatchesIgnoringJunk $rmPath $cand
+                if ($rc -eq 0) {
+                    $why = "same files as $([System.IO.Path]::GetFileName($cand))"
+                    break
+                }
+                if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $rmPath with $cand" }
+            }
+            if (-not $why) {
+                Write-AitWarn $ToolName "Kept ${rmDir}: collides with an enabled plugin, but this directory matches no harness copy (it may be your own) -- $who still loads it; delete it if it is an old fan-out copy"
+                continue
+            }
+            if ($DryRun) {
+                Log "[DRY RUN] Would back up and remove $rmDir (collides with enabled plugin; $why)"
+                continue
+            }
+            if (-not $bakRoot) {
+                $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
+                $bakRoot = "${DestDir}.bak.${ts}"
+                $bn = 0
+                while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
+                $bakMade = $false
+                try {
+                    [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
+                    $bakMade = $true
+                } catch {
+                    Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
+                }
+                if ($bakMade) { Remove-FanoutOldDestBackups $DestDir 5 }
+            }
+            $bakDir = Join-Path $bakRoot $rmDir
+            $backed = $false
+            $bakWhy = "no backup directory"
+            if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
+                try {
+                    Copy-DirectoryTree -Source $rmPath -Dest $bakDir
+                    if (-not $IsWindows) {
+                        $rootFull = [System.IO.Path]::GetFullPath($rmPath)
+                        foreach ($d in @($rootFull) + @([System.IO.Directory]::EnumerateDirectories($rootFull, "*", [System.IO.SearchOption]::AllDirectories))) {
+                            $to = Join-Path $bakDir ([System.IO.Path]::GetRelativePath($rootFull, $d))
+                            if ([System.IO.Directory]::Exists($to) -and $null -eq ([System.IO.FileInfo]::new($to)).LinkTarget) {
+                                [System.IO.File]::SetUnixFileMode($to, [System.IO.File]::GetUnixFileMode($d))
+                            }
+                        }
+                    }
+                    $bakWhy = "the copy differs"
+                    $backed = ((Test-FanoutDirMatches $rmPath $bakDir) -eq 0)
+                } catch {
+                    $bakWhy = $_.Exception.Message
+                    $backed = $false
+                }
+            }
+            if (-not $backed) {
+                Write-AitError $ToolName "Not removed: $rmDir (collides with enabled plugin)" "backup to $bakRoot failed: $bakWhy"
+                Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
+                continue
+            }
+            $rmWhy = ""
+            try {
+                [System.IO.Directory]::Delete($rmPath, $true)
+            } catch {
+                $rmWhy = $_.Exception.Message
+            }
+            if ($rmWhy -or (Test-Path -LiteralPath $rmPath)) {
+                if (-not $rmWhy) { $rmWhy = "still present" }
+                Write-AitError $ToolName "Cannot remove $rmPath (collides with enabled plugin; backup in $bakDir)" "$rmWhy"
+                Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
+                continue
+            }
+            Log "Removed $rmDir (collides with enabled plugin; $why; backup in $bakRoot)"
+            Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $rmDir
+        }
+    }
+
+    foreach ($cd in $collisionDetails) {
+        Write-Summary "DETAIL" $ToolName $cd
     }
 
     if ($DryRun) {
@@ -6510,11 +6655,13 @@ function Test-AitLibJsonObject {
 
 function Get-AntigravityConfigDir {
     # Global Antigravity config directory (~/.gemini/config).
+    # Windows path %USERPROFILE%\.gemini\config is # UNVERIFIED (pending Windows 11 workstation check).
     # Honors AITOOLS_ANTIGRAVITY_CONFIG_DIR override (tests).
     if ($env:AITOOLS_ANTIGRAVITY_CONFIG_DIR) {
         return $env:AITOOLS_ANTIGRAVITY_CONFIG_DIR
     }
     $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    # UNVERIFIED on Windows 11
     return (Join-Path $homeDir ".gemini\config")
 }
 
@@ -6602,10 +6749,14 @@ function Get-AntigravityEnabledPluginInfo {
     #   2. config.json.plugins[<dir>].enabled === true  -> enabled
     #   3. enabled omitted (or dir absent from config.json.plugins) -> enabled unless
     #      <dir>/plugin.json (or <dir>/.antigravity-plugin/plugin.json) sets disabled === true
+    # Optional -ExcludePlugin skips a plugin directory name (case-insensitively, e.g.
+    # "aitools") so setup-user-antigravity never counts its own previously deployed
+    # skills as colliding with itself.
     # NEVER writes config.json.
     # Returns [PSCustomObject]@{ Plugins = [string[]]; McpServers = @{ server -> plugin }; Skills = @{ skill -> plugin } }.
     param(
-        [string]$GeminiConfigDir = ""
+        [string]$GeminiConfigDir = "",
+        [string]$ExcludePlugin = ""
     )
     if (-not $GeminiConfigDir) { $GeminiConfigDir = Get-AntigravityConfigDir }
 
@@ -6617,7 +6768,7 @@ function Get-AntigravityEnabledPluginInfo {
         try {
             $rawCfg = [System.IO.File]::ReadAllText($configPath, [System.Text.UTF8Encoding]::new($false))
             $rawCfg = $rawCfg -replace '^\uFEFF', ''
-            $parsedCfg = $rawCfg | ConvertFrom-Json
+            $parsedCfg = $rawCfg | ConvertFrom-Json -NoEnumerate
             if ((Test-AitLibJsonObject $parsedCfg) -and ($parsedCfg.PSObject.Properties.Name -contains "plugins") -and (Test-AitLibJsonObject $parsedCfg.plugins)) {
                 $configPlugins = ConvertPSObjectToHashtable $parsedCfg.plugins
             }
@@ -6636,6 +6787,7 @@ function Get-AntigravityEnabledPluginInfo {
 
         foreach ($dirName in $dirs) {
             if (-not $dirName -or $dirName.StartsWith(".")) { continue }
+            if ($ExcludePlugin -and [string]::Equals($dirName, $ExcludePlugin, [StringComparison]::OrdinalIgnoreCase)) { continue }
             $pDir = Join-Path $pluginsRoot $dirName
 
             # 3-state resolution: explicit config.json boolean wins; else plugin.json disabled !== true
@@ -6713,6 +6865,110 @@ function Get-AntigravityEnabledPluginInfo {
     }
 }
 
+function Test-AntigravityPluginVersionLag {
+    # Read-only informational check: if chrome-devtools-plugin is enabled and its
+    # installed_version.json (or plugin.json) version is older than the vendored
+    # chrome-devtools-mcp version in scripts/vendored-skills.json, logs an info
+    # notice. Never warns, never errors, never modifies any file.
+    # Parity: antigravity_check_plugin_version_lag in scripts/aitools-lib.sh.
+    param(
+        [string]$GeminiConfigDir = "",
+        [string]$VendoredManifest = ""
+    )
+    if (-not $GeminiConfigDir) { $GeminiConfigDir = Get-AntigravityConfigDir }
+    if (-not $VendoredManifest -or -not (Test-Path -LiteralPath $VendoredManifest -PathType Leaf)) { return }
+    $pluginDir = Join-Path (Join-Path $GeminiConfigDir "plugins") "chrome-devtools-plugin"
+    if (-not (Test-Path -LiteralPath $pluginDir -PathType Container)) { return }
+
+    # Respect 3-state enablement: skip notice if chrome-devtools-plugin is disabled
+    $isEnabled = $true
+    $hasExplicitBool = $false
+    $cfgPath = Join-Path $GeminiConfigDir "config.json"
+    if (Test-Path -LiteralPath $cfgPath -PathType Leaf) {
+        try {
+            $rawCfg = ([System.IO.File]::ReadAllText($cfgPath, [System.Text.UTF8Encoding]::new($false))) -replace '^\uFEFF', ''
+            $cfgObj = $rawCfg | ConvertFrom-Json -NoEnumerate
+            if ((Test-AitLibJsonObject $cfgObj) -and ($cfgObj.PSObject.Properties.Name -contains "plugins") -and (Test-AitLibJsonObject $cfgObj.plugins)) {
+                $pProp = $cfgObj.plugins.PSObject.Properties["chrome-devtools-plugin"]
+                if ($null -ne $pProp -and (Test-AitLibJsonObject $pProp.Value)) {
+                    $enProp = $pProp.Value.PSObject.Properties["enabled"]
+                    if ($null -ne $enProp -and $enProp.Value -is [bool]) {
+                        $isEnabled = [bool]$enProp.Value
+                        $hasExplicitBool = $true
+                    }
+                }
+            }
+        } catch {
+            LogDetail "Test-AntigravityPluginVersionLag: could not parse ${cfgPath}: $($_.Exception.Message)"
+        }
+    }
+    $pmObj = $null
+    $pmPath = Join-Path $pluginDir "plugin.json"
+    if (Test-Path -LiteralPath $pmPath -PathType Leaf) {
+        try {
+            $rawPm = ([System.IO.File]::ReadAllText($pmPath, [System.Text.UTF8Encoding]::new($false))) -replace '^\uFEFF', ''
+            $pmObj = $rawPm | ConvertFrom-Json -NoEnumerate
+        } catch {
+            LogDetail "Test-AntigravityPluginVersionLag: could not parse ${pmPath}: $($_.Exception.Message)"
+        }
+    }
+    if (-not $hasExplicitBool -and (Test-AitLibJsonObject $pmObj)) {
+        $disProp = $pmObj.PSObject.Properties["disabled"]
+        if ($null -ne $disProp -and $disProp.Value -is [bool] -and $disProp.Value -eq $true) {
+            $isEnabled = $false
+        }
+    }
+    if (-not $isEnabled) { return }
+
+    $instVer = ""
+    $ivPath = Join-Path $pluginDir "installed_version.json"
+    if (Test-Path -LiteralPath $ivPath -PathType Leaf) {
+        try {
+            $rawIv = ([System.IO.File]::ReadAllText($ivPath, [System.Text.UTF8Encoding]::new($false))) -replace '^\uFEFF', ''
+            $ivObj = $rawIv | ConvertFrom-Json -NoEnumerate
+            if ((Test-AitLibJsonObject $ivObj) -and ($ivObj.PSObject.Properties.Name -contains "version") -and $ivObj.version -is [string]) {
+                $instVer = $ivObj.version.Trim()
+            }
+        } catch {
+            LogDetail "Test-AntigravityPluginVersionLag: could not parse ${ivPath}: $($_.Exception.Message)"
+        }
+    }
+    if (-not $instVer -and (Test-AitLibJsonObject $pmObj) -and ($pmObj.PSObject.Properties.Name -contains "version") -and $pmObj.version -is [string]) {
+        $instVer = $pmObj.version.Trim()
+    }
+    if (-not $instVer) { return }
+
+    $vendVer = ""
+    try {
+        $rawVm = ([System.IO.File]::ReadAllText($VendoredManifest, [System.Text.UTF8Encoding]::new($false))) -replace '^\uFEFF', ''
+        $vmObj = $rawVm | ConvertFrom-Json -NoEnumerate
+        if ((Test-AitLibJsonObject $vmObj) -and ($vmObj.PSObject.Properties.Name -contains "sources")) {
+            foreach ($src in @($vmObj.sources)) {
+                if ((Test-AitLibJsonObject $src) -and $src.id -ceq "chrome-devtools-mcp" -and $src.version -is [string]) {
+                    $vendVer = $src.version.Trim()
+                    break
+                }
+            }
+        }
+    } catch {
+        LogDetail "Test-AntigravityPluginVersionLag: could not parse ${VendoredManifest}: $($_.Exception.Message)"
+        return
+    }
+    if (-not $vendVer) { return }
+
+    if ($instVer -notmatch '^v?(\d+)\.(\d+)\.(\d+)') { return }
+    $a = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+    if ($vendVer -notmatch '^v?(\d+)\.(\d+)\.(\d+)') { return }
+    $b = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+    for ($i = 0; $i -lt 3; $i++) {
+        if ($a[$i] -lt $b[$i]) {
+            Log "Antigravity plugin 'chrome-devtools-plugin' is at v$instVer (aitools vendored skills are at v$vendVer) -- update chrome-devtools-plugin in Antigravity Marketplace when available"
+            return
+        }
+        if ($a[$i] -gt $b[$i]) { return }
+    }
+}
+
 function Invoke-AntigravityMcpReconcile {
     # Read-then-merge managed MCP servers (chrome-devtools-mcp, vercel, webflow) into
     # <GeminiConfigDir>/mcp_config.json (Windows: cmd /c npx -y chrome-devtools-mcp@latest --isolated).
@@ -6747,7 +7003,7 @@ function Invoke-AntigravityMcpReconcile {
         try {
             $raw = [System.IO.File]::ReadAllText($mcpConfig, [System.Text.UTF8Encoding]::new($false))
             $rawClean = $raw -replace '^\uFEFF', ''
-            $parsed = $rawClean | ConvertFrom-Json
+            $parsed = $rawClean | ConvertFrom-Json -NoEnumerate
             if (-not (Test-AitLibJsonObject $parsed)) {
                 $corrupt = $true
                 $corruptReason = "top-level value must be a JSON object"

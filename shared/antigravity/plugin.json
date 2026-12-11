@@ -1,0 +1,12 @@
+{
+  "name": "aitools",
+  "displayName": "aitools Harness",
+  "version": "0.92.0",
+  "description": "Bootstraps the aitools harness in Antigravity sessions with always-on rule loading and non-colliding shared skills.",
+  "author": {
+    "name": "nobul-tech",
+    "url": "https://github.com/nobul-tech"
+  },
+  "repository": "https://github.com/nobul-tech/aitools",
+  "license": "MIT"
+}

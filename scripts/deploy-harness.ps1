@@ -1,6 +1,6 @@
 # deploy-harness.ps1 -- populate %USERPROFILE%\.aitools, the deployed harness, from the repos (Windows)
 #
-# Creates %USERPROFILE%\.aitools\{reference,registries,hooks,rules,skills,bin},
+# Creates %USERPROFILE%\.aitools\{reference,registries,hooks,rules,skills,antigravity,bin},
 # deploys every source file into it through Deploy-ManagedFile (summary tool
 # "harness files", adopt target = the repo file), and generates
 # %USERPROFILE%\.aitools\config.json from profile.json by calling the only
@@ -20,6 +20,7 @@
 #   .aitools\hooks\<file>        <- <aitools>\shared\hooks, then <aitools>\.claude\hooks (flat)
 #   .aitools\skills\<name>\**    <- <aitools>\shared\skills only (one directory per skill)
 #   .aitools\rules\<file>.md     <- <aitools>\shared\rules only (one flat directory)
+#   .aitools\antigravity\**      <- <aitools>\shared\antigravity\** (local Antigravity plugin)
 #     (commander, 2026-11-06: aitools .claude\rules and .claude\skills are project
 #     scope, loaded by Claude Code inside the aitools repo; they and the dotprofile
 #     claude\rules and claude\skills are not harness sources)
@@ -153,9 +154,9 @@ if ($configSkip) {
 
 # --- END source setup (replaced by build-deploy) ---
 # =========================================================================
-# 3. The six directories
+# 3. The seven directories
 # =========================================================================
-$kinds = @("reference", "registries", "hooks", "rules", "skills", "bin")
+$kinds = @("reference", "registries", "hooks", "rules", "skills", "antigravity", "bin")
 foreach ($kind in $kinds) {
     $d = Join-Path $harnessDir $kind
     if (Test-Path -LiteralPath $d -PathType Container) { continue }
@@ -285,8 +286,9 @@ Add-Source -Kind "registries" -Label "registries"     -SrcDir (Join-Path $repoDi
 Add-Source -Kind "hooks"      -Label "shared/hooks"   -SrcDir (Join-Path (Join-Path $repoDir "shared") "hooks")   -DestDir (Join-Path $harnessDir "hooks")      -Layout "flat"
 Add-Source -Kind "hooks"      -Label ".claude/hooks"  -SrcDir (Join-Path (Join-Path $repoDir ".claude") "hooks")  -DestDir (Join-Path $harnessDir "hooks")      -Layout "flat"
 # Rules and skills: shared\ only (header "Managed"; section 5b retires the rest)
-Add-Source -Kind "skills"     -Label "shared/skills"  -SrcDir (Join-Path (Join-Path $repoDir "shared") "skills")  -DestDir (Join-Path $harnessDir "skills")     -Layout "units"
-Add-Source -Kind "rules"      -Label "shared/rules"   -SrcDir (Join-Path (Join-Path $repoDir "shared") "rules")   -DestDir (Join-Path $harnessDir "rules")      -Layout "flat-md"
+Add-Source -Kind "skills"      -Label "shared/skills"      -SrcDir (Join-Path (Join-Path $repoDir "shared") "skills")      -DestDir (Join-Path $harnessDir "skills")      -Layout "units"
+Add-Source -Kind "rules"       -Label "shared/rules"       -SrcDir (Join-Path (Join-Path $repoDir "shared") "rules")       -DestDir (Join-Path $harnessDir "rules")       -Layout "flat-md"
+Add-Source -Kind "antigravity" -Label "shared/antigravity" -SrcDir (Join-Path (Join-Path $repoDir "shared") "antigravity") -DestDir (Join-Path $harnessDir "antigravity") -Layout "tree"
 # bin: the harness Python CLIs (the list aitools-install's ~/.aitools/bin step deploys)
 foreach ($cli in @("harness-db.py", "read-session.py", "read-session-full.py")) {
     $cliSrc = Join-Path $scriptDir $cli
@@ -751,7 +753,7 @@ Write-HarnessManifest "rules"
 Write-HarnessManifest "skills"
 
 # =========================================================================
-# 6. Preserved: files under the six directories with no source (logged, kept)
+# 6. Preserved: files under the seven directories with no source (logged, kept)
 # =========================================================================
 $nPreserved = 0
 $planned = @{}

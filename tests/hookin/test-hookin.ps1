@@ -94,7 +94,7 @@ function LocalEdit([string]$Path) {
     try { WriteLf $Path "local edit`n" } catch { Write-Output "      | local edit not written: $($_.Exception.Message)" }
 }
 
-$deployStubs = @("setup-user-claude", "setup-user-cursor", "setup-user-mcp", "setup-user-skills", "setup-cursor-ide-mcp", "setup-user-settings", "setup-user-hooks")
+$deployStubs = @("setup-user-claude", "setup-user-cursor", "setup-user-antigravity", "setup-user-mcp", "setup-user-skills", "setup-cursor-ide-mcp", "setup-user-settings", "setup-user-hooks")
 
 # Setup-Case NAME: fixture repo ($R), HOME ($H), stub bin ($B)
 function Setup-Case([string]$Name) {
@@ -189,7 +189,7 @@ function CountLines([string]$Path) { ([regex]::Matches((ReadText $Path), "`n")).
 function CountMatch([string]$Regex, [string]$Path) { @(Lines $Path | Where-Object { $_ -cmatch $Regex }).Count }
 function IsEmpty([string]$Path) { -not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -eq 0 }
 
-$loopStubs = "setup-user-claude setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-cursor setup-user-settings setup-user-hooks "
+$loopStubs = "setup-user-claude setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-cursor setup-user-antigravity setup-user-settings setup-user-hooks "
 
 try {
     $havePty =[bool](Get-Command python3 -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $PTY -PathType Leaf)

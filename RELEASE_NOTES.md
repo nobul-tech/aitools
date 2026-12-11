@@ -12,6 +12,35 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.92.0 -- Antigravity bootstrap plugin, dynamic 3-state skill collision guard & lifecycle wiring (2026-12-11)
+
+Not tagged. Wave 2 `PR-W2-3` from branch `feature/1d6c-29-w2-3-antigravity-plugin` (mission `1d6c-29-w2-3-antigravity-plugin`, Antigravity session `83f8be3d`). Commander RFIs `1d6c-3`, `1d6c-9`, `1d6c-12`, `1d6c-19`, `1d6c-23`.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Added `<2 KB` local Antigravity bootstrap plugin payload under `shared/antigravity/` (`plugin.json` passing `agy plugin validate --strict`, omitting `skills`/`mcpServers`, and `rules/aitools-bootstrap.md` at 1,957 B with `trigger: always_on`, `~/.aitools/reference/tool-ops-antigravity.md` pointer, and explicit instructions to read Option (b) files in full into context and follow every loaded instruction). |
+| 2 | Extended `scripts/aitools-lib.sh` and `scripts/aitools-lib.ps1` with optional `-ExcludePlugin` / `EXCLUDE_PLUGIN` support on 3-state `antigravity_enabled_plugin_info` / `Get-AntigravityEnabledPluginInfo` (returning `AITLIB_AGY_PLUGIN_SKILLS`), optional collision skip-list parameter (`SKIP_SKILLS` / `-SkipSkills`) on `fanout_harness_skills` / `Invoke-HarnessSkillsFanout` (including safe verified backup + cleanup of stale previously deployed copies while preserving user-modified skill dirs), and read-only informational `antigravity_check_plugin_version_lag` / `Test-AntigravityPluginVersionLag` (plus `-NoEnumerate` hardening in `Invoke-AntigravityMcpReconcile`). |
+| 3 | Created cross-platform `scripts/setup-user-antigravity.sh` (POSIX-guarded, Bash 3.2 compatible) and `scripts/setup-user-antigravity.ps1` (Windows-guarded, `%USERPROFILE%\.gemini\config` marked `# UNVERIFIED`): presence-guarded on `~/.gemini/config` (never creates it when absent, reporting `OK antigravity n/a (not installed)`), deploys `plugin.json` and `rules/aitools-bootstrap.md` via `deploy_managed_file` / `Deploy-ManagedFile`, fans out `shared/skills/*` into `~/.gemini/config/plugins/aitools/skills/` with the dynamic 3-state enabled-plugin collision guard (never shadowing enabled `chrome-devtools-plugin`, always deploying `chrome-devtools-aitools`, and deploying all 7 `v1.16.0` Chrome DevTools skills when the Marketplace plugin is absent or disabled), never edits `config.json`, never touches `mcp_config.json`, and keeps plugin `hooks.json` absent. |
+| 4 | Wired `shared/antigravity/` -> `~/.aitools/antigravity/` staging into `scripts/deploy-harness.{sh,ps1}`, invoked `setup-user-antigravity.{sh,ps1}` right after `setup-user-cursor.{sh,ps1}` in `scripts/aitools-install.{sh,ps1}` and `scripts/aitools` / `scripts/aitools.ps1`, and added pure-extract MDM generation in `scripts/build-deploy.sh` (zero duplicated logic). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/antigravity/plugin.json` | Local Antigravity plugin manifest (`name: "aitools"`, `version: "0.92.0"`, validated by `agy plugin validate --strict`) |
+| `shared/antigravity/rules/aitools-bootstrap.md` | `<2 KB` `trigger: always_on` Antigravity bootstrap rule enforcing Option (b) full reads, binding adherence, and recursive subagent pass-down |
+| `scripts/setup-user-antigravity.sh` | POSIX user-scope Antigravity plugin & collision-guarded skills deployer |
+| `scripts/setup-user-antigravity.ps1` | Windows PowerShell twin of `setup-user-antigravity.sh` (`%USERPROFILE%\.gemini\config` `# UNVERIFIED`) |
+| `tests/antigravity/test-antigravity-plugin.sh` | CI-wired isolated-`HOME` Bash 3.2/5 test suite covering schema, absence guard, presence deploy, 3-state collision guard, stale cleanup, version-lag notice, `--dry-run`, and MDM `build-deploy.sh` end-to-end |
+| `tests/antigravity/test-antigravity-plugin.ps1` | CI-wired native Windows PowerShell twin of `test-antigravity-plugin.sh` |
+| `tests/skills/test-skill-size.sh` | CI-wired `<20,000`-byte `shared/skills/*/SKILL.md` size budget guard with explicit temporary ceilings for grandfathered pre-split skills |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x, `agy` 1.5.28): `agy plugin validate --strict`, `test-antigravity-plugin.sh` (Bash 5 & `/bin/bash` 3.2), `test-skill-size.sh` (Bash 5 & `/bin/bash` 3.2), `test-deploy-harness.sh`, `test-deploy-harness-mdm.sh`, `test-hookin.sh`, `test-skills-fanout.sh`, `test-setup-user-mcp-antigravity.sh`, `test-os-guards.sh`, `check-script-compliance.sh`, `check-path-refs.py`, `check-ci-suites.pl`, byte-level `.ps1` BOM+CRLF audit, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified via GitHub Actions CI.
+
+---
+
 ## v0.84.0 -- Chrome DevTools v1.16.0 vendor refresh + unified Antigravity/Claude MCP config (2026-12-11)
 
 Not tagged. Wave 1 `PR-W1-5` from branch `feature/1d6c-21-mcp-chrome-devtools` (mission `1d6c-21-mcp-and-chrome-devtools`, Antigravity session `83f8be3d`). Commander RFIs `1d6c-21`, `1d6c-23`, `1d6c-24`, `1d6c-25`.
