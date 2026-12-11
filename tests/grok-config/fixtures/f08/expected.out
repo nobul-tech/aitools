@@ -1,0 +1,2 @@
+CHANGED: models.default: "x" -> "claude-opus-5-5[fast=false,context=1m]"
+STATUS: updated

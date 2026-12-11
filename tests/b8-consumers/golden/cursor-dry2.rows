@@ -1,2 +1,3 @@
-OK|cursor cli|verified
+OK|cursor cli|2026.05.21-stub
 OK|cursor rules|n/a (no harness rules)
+OK|grok config|n/a (no dotprofile)

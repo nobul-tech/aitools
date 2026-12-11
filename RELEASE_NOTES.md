@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.81.0 -- Grok Build documentation: ops reference, skills, glossary and registry (2026-12-10)
 
-Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.79.0 (PR #205), and v0.80.0 is claimed by the profile-deploy mission (PR #211, baf2-7 / baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
+Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.80.0 (PR #211). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
 
 ### Improvements
 
@@ -38,6 +38,34 @@ Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is
 | 11 | Task 11. Incident #183, severity medium: the installed Grok Build 2.0.15 user-guide tells readers to tune `auto_compact_threshold_percent` and lists pruning and `features.compaction_*` keys that have no effect on the hosted daemon route. This branch records that in the reference and does not change the installed guide. A follow-up commit corrects the impact text: the 85% was measured on claude-haiku-5-5, and the same figure for claude-opus-5-5 is inferred (F-13) |
 
 **Verified on:** macOS. This entry records the commits on `docs/baf2-8-grok-build-docs`. Row 2 changes the `TOOL_CMDS` key in `scripts/check-post-push.sh` and `.ps1`; the command stays `agent --version`, and those scripts were not run in this mission. The task commits record their own checks. Not tagged.
+
+---
+
+## v0.80.0 -- profile.json grok.config deploys to ~/.grok/config.toml (2026-12-10)
+
+Not tagged. PR #211 from branch `feature/baf2-7-grok-config`.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `setup-user-cursor` step 6 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set), preserving unmanaged keys, comments, formatting, and array-of-tables subtables, with atomic exclusive temp-file creation, backup, and post-write re-render validation. A file that does not parse is left unchanged. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 2 | Step 3 no longer writes `~/.cursor/cli-config.json`. An existing file is left unchanged. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `tests/grok-config/test-grok-config.sh` | Bash regression and fixture test suite for `grok_config_render`, `grok_config_merge`, and `setup-user-cursor.sh` step 6 |
+| `tests/grok-config/test-grok-config.ps1` | PowerShell regression and fixture test suite for `Get-GrokConfigMerge`, `Invoke-GrokConfigMerge`, and `setup-user-cursor.ps1` step 6 |
+| `tests/grok-config/fixtures/` | Shared TOML/JSON fixtures (`f01`–`f31`) verifying byte-for-byte `.sh`/`.ps1` parity |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.6.3, `perl` 5.34.1): `test-grok-config.sh` 240/240 PASS, `.sh`/`.ps1` differential parity 53/53 PASS, `check-pre-commit.sh` and `check-pre-push.sh` PASS; Windows and Linux verified by GitHub Actions CI (`macos`, `linux`, `windows`, `CodeQL`).
 
 ---
 

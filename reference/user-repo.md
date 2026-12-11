@@ -84,7 +84,7 @@ code.
     "schemaRevision": "2.2",
     "intent": {
       "purpose": "Source of truth for one user's identity, tool preferences and machine profiles, shared across the user's machines through git",
-      "scope": "identity, claude.settings, cursor.cli, overrides, and one machine profile per machine, keyed by its machine id (environment:<name> for a hosted environment), with its alias, machine facts, per-machine name/company overrides and toolExceptions. NOT per-machine bootstrap pointers (~/.aitools/config.json). NOT secrets or credentials. NOT session transcripts (sessions/)",
+      "scope": "identity, claude.settings, cursor.cli, grok.config, overrides, and one machine profile per machine, keyed by its machine id (environment:<name> for a hosted environment), with its alias, machine facts, per-machine name/company overrides and toolExceptions. NOT per-machine bootstrap pointers (~/.aitools/config.json). NOT secrets or credentials. NOT session transcripts (sessions/)",
       "audience": "aitools-profile.sh/.ps1 (the resolver; the only writer of machine profiles and toolExceptions: register, migrate, exception-set), aitools user init, setup-user-config, setup-user-settings, setup-user-claude, setup-user-cursor, build-deploy.sh, and the tool setup scripts through the tool exception helpers"
     }
   },
@@ -96,6 +96,14 @@ code.
     "git": { "name": "<git-name>", "email": "<git-email>" }
   },
   "cursor": { "cli": { "vimMode": true, "model": "auto" } },
+  "grok": {
+    "config": {
+      "compat": { "cursor": { "rules": false } },
+      "session": { "auto_compact_threshold_percent": 100 },
+      "compaction": { "pruning": { "enabled": false } },
+      "models": { "default": "claude-opus-5-5[fast=false,context=1m]" }
+    }
+  },
   "claude": { "settings": { "...": "verbatim settings.json keys except hooks" } },
   "profiles": {
     "<machine id, lower-cased>": {
@@ -137,7 +145,8 @@ code.
 - **`identity`** -- shared across all machines. `name` and `company` (2.1) are the
   defaults for every profile; a profile's own `name`/`company` overrides them. Without
   `identity.name` the resolver uses `identity.git.name`.
-- **`cursor`** -- Cursor CLI preferences. Read by `setup-user-cursor`.
+- **`cursor`** -- Cursor CLI preferences (`vimMode`, `model`). `build-deploy.sh` still substitutes them as build-time defaults. `setup-user-cursor` does not write them to `cli-config.json`.
+- **`grok.config`** -- the `config` object under top-level `grok`. It mirrors Grok Build `config.toml` (GB-18). Nested objects are TOML tables. Example leaves: `compat.cursor.rules` false, `session.auto_compact_threshold_percent` 100, `compaction.pruning.enabled` false, `models.default` `"claude-opus-5-5[fast=false,context=1m]"`. `setup-user-cursor` step 6 read-then-merges every leaf into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set and non-empty). It does not write `~/.cursor/cli-config.json`. An existing file is left unchanged. Absent `grok.config` is `n/a`, not an error. `schemaRevision` stays `2.2`.
 - **`claude.settings`** -- the source of truth for `~/.claude/settings.json` (verbatim
   keys, EXCEPT `hooks`, which the manifest owns via `setup-user-hooks`). Synced by
   `setup-user-settings` via `sync_managed_json` (`@reference/managed-file-deployment.md`).
@@ -434,7 +443,9 @@ point `AITOOLS_PROFILE_SH` / `AITOOLS_PROFILE_PS1` at it. `setup-user-claude` al
 embeds the build-time template and a snapshot of `profile.json` (`aitools-json.pl
 snapshot`: version, identity, cursor, profiles; no `claude.settings`) and uses the live
 dotprofile when it exists on the machine and the embedded copies otherwise;
-`setup-user-cursor` falls back to the build-time `cursor.cli` values;
+`build-deploy.sh` still substitutes `setup-user-cursor`'s build-time
+`cursor.cli` defaults into a profile-preferences span that is not executed;
+step 6 reads `grok.config` and does not write `cli-config.json`;
 `setup-user-settings` skips the sync without a dotprofile. So one deploy/, built on any
 machine, is correct for every machine. (The dotprofile gitignores `deploy/` since
 2026-11-13, commander: it is build output, rebuilt locally, not committed.)

@@ -20,12 +20,16 @@ draft (D-DEL5). Describes `main` at `ab3bc22`. Paths: `~` is `$HOME` on
 macOS/Linux and `%USERPROFILE%` on Windows; section 8 lists both forms.
 v1.1, 2026-11-15: warnings and errors named by the `aitools-lib` helpers of
 `@reference/logging.md` section 8 (legend below).
-v1.2, 2026-12-10 (mission baf2-8-grok-build-docs): the Cursor ops
-reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
-is the agent CLI, GB-1).
-v1.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): Section 6.3 notes that
-Grok Build ignores `~/.cursor/cli-config.json` in favor of
-`$GROK_HOME/config.toml` (F-12, GB-19).
+v1.2, 2026-12-10 (mission 22c4-8-schema): `setup-user-cursor` step 6
+read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`.
+Step 3 does not write `~/.cursor/cli-config.json`; the user's file is
+left unchanged (GB-19).
+v1.3, 2026-12-10 (mission baf2-8-grok-build-docs; merged and remediated by
+1d6c-17-fix-pr210): the Cursor ops reference is now
+`@reference/tool-ops-grok-build.md` (renamed; Grok Build is the agent CLI,
+GB-1), and Section 6.3 notes that Grok Build ignores
+`~/.cursor/cli-config.json` in favor of `$GROK_HOME/config.toml` (F-12,
+GB-19).
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -45,8 +49,10 @@ Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
     "hooks" key                                             hooks-manifest.json
   ~/.claude.json                 setup-user-mcp, through    hardcoded in the script      compare, then
     user-scope MCP servers       `claude mcp add/remove`                                 remove + add
-  ~/.cursor/cli-config.json      setup-user-cursor step 3   profile.json cursor.cli      merge owned keys,
-                                                            (defaults without one)       preserve the rest
+  ~/.grok/config.toml            setup-user-cursor step 6   profile.json grok.config     read-then-merge
+    or $GROK_HOME/config.toml                               (mirror of config.toml)      every leaf; rest kept
+  ~/.cursor/cli-config.json      not written (step 3        the user's existing file     left unchanged
+                                 retired, GB-19)
   ~/.cursor/mcp.json             setup-cursor-ide-mcp       hardcoded in the script      merge owned servers,
                                                                                          preserve the rest
   login profile PATH block       setup-user-shell           the script                   marked block,
@@ -59,7 +65,7 @@ Three kinds of source of truth:
 
 ```
   dotprofile profile.json  ----> config.json (derived keys), settings.json (all but hooks),
-  (aitools-<user>, git)          cli-config.json (cursor.cli)
+  (aitools-<user>, git)          config.toml (grok.config); cli-config.json not written
   aitools repo (git)       ----> settings.json hooks (hooks manifest), aliases
   the setup script itself  ----> MCP servers (Claude Code, Cursor), PATH block
 ```
@@ -81,7 +87,7 @@ Three kinds of source of truth:
      3  setup-user-mcp ..................... ~/.claude.json (via the claude CLI)
      4  setup-user-skills
      5  setup-cursor-ide-mcp ............... ~/.cursor/mcp.json
-     6  setup-user-cursor .................. ~/.cursor/cli-config.json (step 3)
+     6  setup-user-cursor .................. ~/.grok/config.toml (step 6; cli-config.json unchanged)
      7  setup-user-settings ................ settings.json, all but "hooks"
      8  setup-user-hooks ................... settings.json "hooks"
 ```
@@ -266,28 +272,36 @@ What `agent mcp remove` changes on disk, and whether the next run re-adds
 the two servers to `mcp.json`, is not recorded in the script or in
 `@reference/tool-ops-grok-build.md`; verify before relying on either.
 
-### 6.3 Cursor CLI: ~/.cursor/cli-config.json (setup-user-cursor step 3)
+### 6.3 Grok Build: ~/.grok/config.toml (setup-user-cursor step 6)
+
+Step 3 does not write `~/.cursor/cli-config.json`. An existing file is
+left unchanged (GB-19).
 
 ```
-  profile.json cursor.cli  (dotprofile via the resolver)
-     vimMode (bool, default false), model (default "auto")
-     resolver error -> merge SKIPPED (ERROR "not merged: dotprofile error",
-                       REASON the resolver's error line); never defaults
-                       written over the user's choices
-     no dotprofile  -> defaults
+  profile.json grok.config  (dotprofile via the resolver; a mirror of config.toml)
+     no grok.config -> not merged (OK "n/a (no grok.config)")
+     no dotprofile  -> not merged (OK "n/a (no dotprofile)")
+     resolver error -> not merged (the resolver's error is already recorded;
+                       this step writes no summary row)
         |
         v
-  owned:      version (= 1), editor.vimMode, permissions (allow/deny arrays
-              ensured), model (only when "auto"), hasChangedDefaultModel
-  preserved:  authInfo, privacyCache, network, statsigBootstrap, maxMode, and
-              every other key
-  rows:       OK "cursor cli" created | updated | verified | "dry-run: would update"
+  target:     ~/.grok/config.toml, or $GROK_HOME/config.toml when GROK_HOME
+              is set and non-empty
+              (Windows, GROK_HOME unset: %USERPROFILE%\.grok\config.toml)
+  managed:    every leaf of grok.config
+  preserved:  every other byte (other keys, tables, comments, spacing)
+  rows:       OK "grok config" created | updated | verified
+              | "dry-run: would create" | "dry-run: would update"
 ```
 
 Grok Build (the agent CLI since 2026-12-10) ignores
 `~/.cursor/cli-config.json` and reads `$GROK_HOME/config.toml` instead
-(`@reference/tool-ops-grok-build.md` "Settings file", F-12; GB-19 stops
-writing `cli-config.json` in a pending PR).
+(`@reference/tool-ops-grok-build.md` "Settings file", F-12; step 3 stopped
+writing `cli-config.json` under GB-19 in PR #211).
+
+`build-deploy.sh` still substitutes `profile.json` `cursor.cli` into the
+generated scripts' profile-preferences span. That span is not executed,
+and it does not write `cli-config.json`.
 
 ## 7. Delivery paths
 
@@ -299,8 +313,9 @@ writing `cli-config.json` in a pending PR).
                                                   embedded at build time
   config.json        writer in scripts/           writer copied into deploy/; skipped  writer in the payload;
                                                   without the bootstrap keys           repoPath = the payload
-  cli-config.json    live profile.json            live profile.json, else the          live dotprofile, else
-                                                  build-time cursor.cli values         defaults
+  config.toml        live profile.json            live profile.json grok.config;       live dotprofile grok.config;
+  (step 6)           grok.config                  no dotprofile -> not merged          else not merged
+  cli-config.json    not written                  not written                          not written
   MCP                scripts                      extracted, same code                 same code
   shell blocks       installer                    setup-user-shell copied as is;       installer
                                                   aliases not wired (no shared/)
@@ -318,6 +333,8 @@ No machine's values are interpolated at build time
   Claude settings             ~/.claude/settings.json        ~/.claude/settings.json        %USERPROFILE%\.claude\settings.json
   Claude MCP (CLI-owned)      ~/.claude.json                 ~/.claude.json                 %USERPROFILE%\.claude.json
   Cursor CLI config           ~/.cursor/cli-config.json      ~/.cursor/cli-config.json      %USERPROFILE%\.cursor\cli-config.json
+    (retired, not written)
+  Grok Build config           ~/.grok/config.toml            ~/.grok/config.toml            %USERPROFILE%\.grok\config.toml
   Cursor IDE MCP              ~/.cursor/mcp.json             ~/.cursor/mcp.json             %USERPROFILE%\.cursor\mcp.json
   PATH block                  ~/.bash_profile                ~/.bash_profile                $PROFILE (PowerShell 7 profile)
   aliases line                ~/.bashrc, ~/.zshrc            ~/.bashrc, ~/.zshrc            $PROFILE

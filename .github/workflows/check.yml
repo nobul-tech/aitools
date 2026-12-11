@@ -267,6 +267,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/rules-fanout-cursor/test-rules-fanout-cursor.sh --bash-only
 
+      - name: Grok Build config.toml merge tests (.sh, bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/grok-config/test-grok-config.sh
+
+      - name: Grok Build config.toml merge tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/grok-config/test-grok-config.sh --bash-only
+
       - name: build-package CLI tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/build-package/test-cli.sh
@@ -684,6 +692,10 @@ jobs:
       - name: Cursor rules fan-out tests (.sh)
         if: ${{ !cancelled() }}
         run: bash tests/rules-fanout-cursor/test-rules-fanout-cursor.sh
+
+      - name: Grok Build config.toml merge tests (.sh)
+        if: ${{ !cancelled() }}
+        run: bash tests/grok-config/test-grok-config.sh
 
       - name: build-package CLI tests (bash)
         if: ${{ !cancelled() }}
@@ -1104,6 +1116,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/rules-fanout-cursor/test-rules-fanout-cursor.ps1
+
+      - name: Grok Build config.toml merge tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/grok-config/test-grok-config.ps1
 
       - name: Claude skills fan-out tests (PowerShell, native)
         if: ${{ !cancelled() }}
