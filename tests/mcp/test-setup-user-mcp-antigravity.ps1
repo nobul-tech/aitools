@@ -139,7 +139,11 @@ function Write-ClaudeStub([string]$BinDir) {
 @echo off
 if "%1"=="mcp" if "%2"=="list" exit /b 0
 if "%1"=="mcp" if "%2"=="remove" exit /b 0
-if "%1"=="mcp" if "%2"=="add" exit /b 0
+if "%1"=="mcp" if "%2"=="add" (
+    if not exist "%USERPROFILE%\.claude-stub" mkdir "%USERPROFILE%\.claude-stub"
+    echo %*>> "%USERPROFILE%\.claude-stub\add.log"
+    exit /b 0
+)
 exit /b 0
 "@
     Write-Utf8 (Join-Path $BinDir "claude.cmd") ($cmd -replace "`r?`n", "`r`n")
@@ -482,6 +486,25 @@ try {
     Run-Mcp
     Check "corrupt-array: exits non-zero without -Force" { $script:CaseRc -ne 0 }
 
+    Write-Utf8 $mcpFile "`"hello`"`n"
+    Run-Mcp
+    Check "corrupt-scalar: exits non-zero without -Force" { ($script:CaseRc -ne 0) -and (Summary-Contains "ERROR|antigravity mcp|config corrupt|") }
+
+    Write-Utf8 $mcpFile "{`"mcpServers`": null}`n"
+    Run-Mcp
+    Check "corrupt-null-servers: exits non-zero without -Force" { ($script:CaseRc -ne 0) -and (Summary-Contains "ERROR|antigravity mcp|config corrupt|") }
+
+    $badProf = Join-Path $script:C "bad-profile.json"
+    Write-Utf8 $badProf "{`"version`":2,`"mcp`":{`"chromeDevtoolsArgs`":123}}`n"
+    Write-Utf8 $mcpFile "{}`n"
+    $script:CaseProfile = $badProf
+    Run-Mcp
+    Check "bad-profile-scalar: warns and succeeds with default args" {
+        $outTxt = [System.IO.File]::ReadAllText((Join-Path $script:C "out"), $Utf8)
+        ($script:CaseRc -eq 0) -and $outTxt.Contains("must be an array of strings -- ignored")
+    }
+    $script:CaseProfile = ""
+
     Write-Utf8 $mcpFile "{ not valid json`n"
     Run-Mcp -ScriptArgs @("-Force")
     Check "corrupt-force: exits 0" { $script:CaseRc -eq 0 }
@@ -512,11 +535,19 @@ try {
     # -----------------------------------------------------------------------
     Setup-Case "claude-only"
     Write-ClaudeStub (Join-Path $script:C "bin")
+    $claudeProf = Join-Path $script:C "profile.json"
+    Write-Utf8 $claudeProf "{`"version`":2,`"mcp`":{`"chromeDevtoolsArgs`":[`"--categoryExtensions`"]}}`n"
+    $script:CaseProfile = $claudeProf
     Run-Mcp -ExtraPath (Join-Path $script:C "bin")
     Check "claude-only: exits 0" { $script:CaseRc -eq 0 }
     Check "claude-only: claude mcp configured" { Summary-Contains "OK|claude mcp|configured" }
+    Check "claude-only: profile.json mcp.chromeDevtoolsArgs passed to claude mcp add" {
+        $addLog = Join-Path $script:C "home\.claude-stub\add.log"
+        (Test-Path -LiteralPath $addLog -PathType Leaf) -and ([System.IO.File]::ReadAllText($addLog, $Utf8).Contains("--categoryExtensions"))
+    }
     Check "claude-only: antigravity mcp n/a" { Summary-Contains "OK|antigravity mcp|n/a (not installed)" }
     Check "claude-only: ~/.gemini/config not spuriously created" { -not (Test-Path -LiteralPath (Join-Path $script:C "home\.gemini\config")) }
+    $script:CaseProfile = ""
 
     Setup-Case "neither-installed"
     Run-Mcp

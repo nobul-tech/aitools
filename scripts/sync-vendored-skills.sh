@@ -187,6 +187,10 @@ for (const src of matched) {
         console.error("Invalid source entry in manifest: " + JSON.stringify(src.id || "<unnamed>"));
         process.exit(1);
     }
+    if (typeof src.skillsPath !== "string" || src.skillsPath.startsWith("/") || src.skillsPath.split("/").includes("..")) {
+        console.error("Invalid skillsPath in manifest: " + String(src.skillsPath));
+        process.exit(1);
+    }
     for (const sk of src.skills) {
         if (typeof sk !== "string" || !sk || sk.includes("/") || sk.includes("..")) {
             console.error("Invalid skill name in manifest: " + String(sk));
@@ -219,6 +223,9 @@ for src in matched:
     skills = src.get("skills")
     if not (sid and repo and tag and spath and isinstance(skills, list) and skills):
         sys.stderr.write("Invalid source entry in manifest: " + str(sid) + "\n")
+        sys.exit(1)
+    if not isinstance(spath, str) or spath.startswith("/") or ".." in spath.split("/"):
+        sys.stderr.write("Invalid skillsPath in manifest: " + str(spath) + "\n")
         sys.exit(1)
     for sk in skills:
         if not isinstance(sk, str) or not sk or "/" in sk or ".." in sk:
@@ -406,12 +413,35 @@ sync_one_skill() {
         return 1
     fi
 
-    # Replace ONLY this manifest-listed skill directory (prunes stale files inside it)
-    if [ -d "$dst_dir" ]; then
-        rm -rf "$dst_dir"
+    # Replace ONLY this manifest-listed skill directory safely (stage beside target,
+    # swap old -> backup, new -> target, restore backup on failure, prune stale files)
+    local tmp_dst="${dst_dir}.sync-tmp.$$"
+    local old_bak="${dst_dir}.sync-old.$$"
+    rm -rf "$tmp_dst" "$old_bak"
+    mkdir -p "$tmp_dst"
+    if ! cp -R "$stage_dir/." "$tmp_dst/"; then
+        rm -rf "$tmp_dst"
+        log_error "Failed to stage replacement directory for $skill"
+        return 1
     fi
-    mkdir -p "$dst_dir"
-    cp -R "$stage_dir/." "$dst_dir/"
+    if [ -d "$dst_dir" ]; then
+        if ! mv "$dst_dir" "$old_bak"; then
+            rm -rf "$tmp_dst"
+            log_error "Failed to move existing $skill aside before swap"
+            return 1
+        fi
+    fi
+    if ! mv "$tmp_dst" "$dst_dir"; then
+        if [ -d "$old_bak" ]; then
+            mv "$old_bak" "$dst_dir" || log_warn "Could not restore previous $skill from $old_bak"
+        fi
+        rm -rf "$tmp_dst"
+        log_error "Failed to move staged $skill into place"
+        return 1
+    fi
+    if [ -d "$old_bak" ]; then
+        rm -rf "$old_bak"
+    fi
 
     # Post-write verification
     local verify_out=""

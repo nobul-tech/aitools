@@ -98,11 +98,13 @@ if [ "$HAS_CLAUDE" = "true" ]; then
     if [ "$AITLIB_MCP_PROFILE_ARGS_JSON" != "[]" ]; then
         _prof_lines=""
         _prof_rc=0
-        _prof_lines=$(node -e 'const a = JSON.parse(process.argv[1]); for (const x of a) console.log(x);' "$AITLIB_MCP_PROFILE_ARGS_JSON" 2>/dev/null) || _prof_rc=$?
+        _prof_lines=$(node -e 'const a = JSON.parse(process.argv[1]); for (const x of a) console.log(x);' "$AITLIB_MCP_PROFILE_ARGS_JSON" 2>&1) || _prof_rc=$?
         if [ "$_prof_rc" -eq 0 ] && [ -n "$_prof_lines" ]; then
             while IFS= read -r _parg; do
                 [ -n "$_parg" ] && CHROME_PROFILE_ARGS+=("$_parg")
             done <<< "$_prof_lines"
+        elif [ "$_prof_rc" -ne 0 ]; then
+            write_warn "claude mcp" "could not parse profile.json mcp.chromeDevtoolsArgs -- using default args: $(error_reason "$_prof_lines" "$_prof_rc")"
         fi
     fi
 

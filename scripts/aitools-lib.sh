@@ -5985,6 +5985,7 @@ mcp_profile_chrome_devtools_args() {
         if [ -n "${AITOOLS_USER_REPO_PATH:-}" ]; then
             urp="$AITOOLS_USER_REPO_PATH"
         elif [ -f "$HOME/.aitools/config.json" ]; then
+            # 2>/dev/null: key may be absent in shared-only mode; result checked via -n "$raw" below
             raw=$(read_config_key "$HOME/.aitools/config.json" "userRepoPath" 2>/dev/null) || raw=""
             if [ -n "$raw" ]; then
                 case "$raw" in
@@ -6006,7 +6007,11 @@ mcp_profile_chrome_devtools_args() {
         return 0
     fi
     local errf="" rc=0 out="" line=""
+    # 2>/dev/null: mktemp failure checked on the next line; logs detail fallback if unavailable
     if ! errf=$(mktemp 2>/dev/null); then errf=""; fi
+    if [ -z "$errf" ]; then
+        log_detail "mcp_profile_chrome_devtools_args: mktemp failed -- node warnings not captured"
+    fi
     out=$(node -e '
 const fs = require("fs");
 const pf = process.argv[1];
@@ -6075,7 +6080,11 @@ antigravity_enabled_plugin_info() {
         return 1
     fi
     local errf="" rc=0 out="" line=""
+    # 2>/dev/null: mktemp failure checked on the next line; logs detail fallback if unavailable
     if ! errf=$(mktemp 2>/dev/null); then errf=""; fi
+    if [ -z "$errf" ]; then
+        log_detail "antigravity_enabled_plugin_info: mktemp failed -- node warnings not captured"
+    fi
     out=$(node -e '
 const fs = require("fs");
 const path = require("path");
@@ -6259,9 +6268,9 @@ antigravity_reconcile_mcp() {
     local profile_args_json="$AITLIB_MCP_PROFILE_ARGS_JSON"
 
     # 3. Canonical required args for chrome-devtools-mcp on this environment
-    local required_args_json='["-y","chrome-devtools-mcp@latest","--isolated"]'
+    local required_args_json="[\"-y\",\"${MCP_CHROME_DEVTOOLS_PKG}\",\"--isolated\"]"
     if is_claude_code_web; then
-        required_args_json='["-y","chrome-devtools-mcp@latest","--isolated","--headless","--chromeArg=--no-sandbox"]'
+        required_args_json="[\"-y\",\"${MCP_CHROME_DEVTOOLS_PKG}\",\"--isolated\",\"--headless\",\"--chromeArg=--no-sandbox\"]"
         log "Environment: claude-code-web -- Antigravity chrome-devtools-mcp runs headless with Chrome's sandbox off (D-CHR2)"
     fi
 

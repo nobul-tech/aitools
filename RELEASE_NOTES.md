@@ -43,7 +43,7 @@ Not tagged. Wave 1 `PR-W1-5` from branch `feature/1d6c-21-mcp-chrome-devtools` (
 | `tests/mcp/test-setup-user-mcp-antigravity.sh` | Isolated-`HOME` Bash 3.2/5 test suite for unified Claude/Antigravity MCP reconciliation, 3-state plugin guard, and offline `sync-vendored-skills.sh` |
 | `tests/mcp/test-setup-user-mcp-antigravity.ps1` | Isolated-`HOME` native Windows PowerShell test suite for `aitools-lib.ps1` and `setup-user-mcp.ps1` |
 
-**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x): `test-setup-user-mcp-antigravity.sh` 62/62 PASS on both Bash 5 and Bash 3.2, `aitools-lib.ps1` runtime smoke tests PASS under `pwsh`, `test-os-guards.sh`, `check-script-compliance.sh` 14/14 PASS, `check-path-refs.py` 0 dead refs, `check-ci-suites.pl`, isolated-`HOME` `build-deploy.sh`, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified by GitHub Actions CI.
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x): `test-setup-user-mcp-antigravity.sh` 66/66 PASS on both Bash 5 and Bash 3.2, `aitools-lib.ps1` runtime smoke tests PASS under `pwsh`, `test-os-guards.sh`, `check-script-compliance.sh` 14/14 PASS, `check-path-refs.py` 0 dead refs, `check-ci-suites.pl`, isolated-`HOME` `build-deploy.sh`, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified by GitHub Actions CI.
 
 ---
 

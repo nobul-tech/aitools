@@ -1143,8 +1143,8 @@
         "pinnedTag": "chrome-devtools-mcp-v1.16.0",
         "pinnedVersion": "1.16.0",
         "pinnedReleaseDate": "2026-12-09",
-        "deployedTo": ["~/.aitools/skills/", "~/.claude/skills/", "~/.cursor/skills/", "~/.gemini/config/skills/"],
-        "deployScript": "deploy-harness.sh/.ps1 + setup-user-claude/cursor/antigravity fan-out",
+        "deployedTo": ["~/.aitools/skills/", "~/.claude/skills/", "~/.cursor/skills/", "~/.gemini/config/skills/ (planned: Wave 2 PR-W2-3)"],
+        "deployScript": "deploy-harness.sh/.ps1 + setup-user-claude/cursor fan-out (Antigravity fan-out planned in Wave 2 PR-W2-3)",
         "companionSkill": {
           "name": "chrome-devtools-aitools",
           "description": "aitools harness addenda (--isolated, D-CHR2, shared-browser pageId discipline, accordion/FAQ expansion, raw .md/llms.txt doc shortcuts, Antigravity filePath roots)",

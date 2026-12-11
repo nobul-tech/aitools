@@ -6499,6 +6499,15 @@ $script:McpChromeDevtoolsPkg = "chrome-devtools-mcp@latest"
 $script:McpUrlVercel = "https://mcp.vercel.com"
 $script:McpUrlWebflow = "https://mcp.webflow.com/mcp"
 
+function Test-AitLibJsonObject {
+    # True iff $Value is a JSON object deserialized by ConvertFrom-Json.
+    # PowerShell's [PSCustomObject] is an alias for [PSObject], which matches
+    # strings/numbers/booleans/arrays under `-is [PSCustomObject]`; checking the
+    # concrete CLR type name rejects scalar primitives and arrays accurately.
+    param($Value)
+    return ($null -ne $Value -and $Value.GetType().FullName -ceq 'System.Management.Automation.PSCustomObject')
+}
+
 function Get-AntigravityConfigDir {
     # Global Antigravity config directory (~/.gemini/config).
     # Honors AITOOLS_ANTIGRAVITY_CONFIG_DIR override (tests).
@@ -6564,13 +6573,13 @@ function Get-McpProfileChromeDevtoolsArgs {
         LogWarn "profile.json could not be parsed for mcp.chromeDevtoolsArgs ($($_.Exception.Message))"
         return ,@()
     }
-    if ($null -eq $data -or $data -isnot [PSCustomObject]) { return ,@() }
+    if (-not (Test-AitLibJsonObject $data)) { return ,@() }
     if (-not ($data.PSObject.Properties.Name -contains "mcp")) { return ,@() }
     $mcpObj = $data.mcp
-    if ($null -eq $mcpObj -or $mcpObj -isnot [PSCustomObject]) { return ,@() }
+    if (-not (Test-AitLibJsonObject $mcpObj)) { return ,@() }
     if (-not ($mcpObj.PSObject.Properties.Name -contains "chromeDevtoolsArgs")) { return ,@() }
     $rawArgs = $mcpObj.chromeDevtoolsArgs
-    if ($null -eq $rawArgs -or $rawArgs -is [string] -or $rawArgs -is [PSCustomObject] -or $rawArgs -is [System.Collections.IDictionary]) {
+    if ($null -eq $rawArgs -or $rawArgs -isnot [System.Collections.IList]) {
         LogWarn "profile.json mcp.chromeDevtoolsArgs must be an array of strings -- ignored"
         return ,@()
     }
@@ -6609,7 +6618,7 @@ function Get-AntigravityEnabledPluginInfo {
             $rawCfg = [System.IO.File]::ReadAllText($configPath, [System.Text.UTF8Encoding]::new($false))
             $rawCfg = $rawCfg -replace '^\uFEFF', ''
             $parsedCfg = $rawCfg | ConvertFrom-Json
-            if ($parsedCfg -is [PSCustomObject] -and ($parsedCfg.PSObject.Properties.Name -contains "plugins") -and $parsedCfg.plugins -is [PSCustomObject]) {
+            if ((Test-AitLibJsonObject $parsedCfg) -and ($parsedCfg.PSObject.Properties.Name -contains "plugins") -and (Test-AitLibJsonObject $parsedCfg.plugins)) {
                 $configPlugins = ConvertPSObjectToHashtable $parsedCfg.plugins
             }
         } catch {
@@ -6649,7 +6658,7 @@ function Get-AntigravityEnabledPluginInfo {
                         $rawMan = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
                         $rawMan = $rawMan -replace '^\uFEFF', ''
                         $manObj = $rawMan | ConvertFrom-Json
-                        if ($manObj -is [PSCustomObject] -and ($manObj.PSObject.Properties.Name -contains "disabled") -and $manObj.disabled -is [bool] -and $manObj.disabled -eq $true) {
+                        if ((Test-AitLibJsonObject $manObj) -and ($manObj.PSObject.Properties.Name -contains "disabled") -and $manObj.disabled -is [bool] -and $manObj.disabled -eq $true) {
                             $isEnabled = $false
                         }
                     } catch {
@@ -6668,7 +6677,7 @@ function Get-AntigravityEnabledPluginInfo {
                     $rawMcp = [System.IO.File]::ReadAllText($mcpPath, [System.Text.UTF8Encoding]::new($false))
                     $rawMcp = $rawMcp -replace '^\uFEFF', ''
                     $mcpObj = $rawMcp | ConvertFrom-Json
-                    if ($mcpObj -is [PSCustomObject] -and ($mcpObj.PSObject.Properties.Name -contains "mcpServers") -and $mcpObj.mcpServers -is [PSCustomObject]) {
+                    if ((Test-AitLibJsonObject $mcpObj) -and ($mcpObj.PSObject.Properties.Name -contains "mcpServers") -and (Test-AitLibJsonObject $mcpObj.mcpServers)) {
                         $srvNames = @($mcpObj.mcpServers.PSObject.Properties.Name)
                         [Array]::Sort($srvNames, [StringComparer]::Ordinal)
                         foreach ($key in $srvNames) {
@@ -6739,17 +6748,19 @@ function Invoke-AntigravityMcpReconcile {
             $raw = [System.IO.File]::ReadAllText($mcpConfig, [System.Text.UTF8Encoding]::new($false))
             $rawClean = $raw -replace '^\uFEFF', ''
             $parsed = $rawClean | ConvertFrom-Json
-            if ($null -eq $parsed -or $parsed -isnot [PSCustomObject]) {
+            if (-not (Test-AitLibJsonObject $parsed)) {
                 $corrupt = $true
                 $corruptReason = "top-level value must be a JSON object"
                 LogDetail "$mcpConfig is not a JSON object"
             } else {
-                $config = ConvertPSObjectToHashtable $parsed
-                if ($config.ContainsKey("mcpServers") -and ($null -eq $config["mcpServers"] -or $config["mcpServers"] -isnot [System.Collections.IDictionary])) {
+                # Validate mcpServers BEFORE ConvertPSObjectToHashtable, which maps $null -> @{}.
+                $mcpProp = $parsed.PSObject.Properties["mcpServers"]
+                if ($null -ne $mcpProp -and -not (Test-AitLibJsonObject $mcpProp.Value)) {
                     $corrupt = $true
                     $corruptReason = "mcpServers field must be a JSON object"
                     LogDetail "$mcpConfig has non-object mcpServers"
                 } else {
+                    $config = ConvertPSObjectToHashtable $parsed
                     $existingNorm = Normalize-JsonForComparison $config -Depth 10
                 }
             }
@@ -6954,7 +6965,7 @@ function Invoke-AntigravityMcpReconcile {
         $vContent = [System.IO.File]::ReadAllText($resolvedPath, [System.Text.UTF8Encoding]::new($false))
         if (-not $vContent.Trim()) { throw "written file is empty" }
         $vParsed = $vContent | ConvertFrom-Json
-        if ($vParsed -isnot [PSCustomObject] -or -not ($vParsed.PSObject.Properties.Name -contains "mcpServers") -or $vParsed.mcpServers -isnot [PSCustomObject]) {
+        if (-not (Test-AitLibJsonObject $vParsed) -or -not ($vParsed.PSObject.Properties.Name -contains "mcpServers") -or -not (Test-AitLibJsonObject $vParsed.mcpServers)) {
             throw "$mcpConfig has no 'mcpServers' object"
         }
     } catch {

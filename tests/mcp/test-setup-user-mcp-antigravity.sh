@@ -398,10 +398,26 @@ check "corrupt-refuse: records config corrupt error" "grep -F 'ERROR|antigravity
 check "corrupt-refuse: corrupt file untouched" "cmp -s '$C/corrupt-orig' '$C/home/.gemini/config/mcp_config.json'"
 check "corrupt-refuse: zero backups created" "[ \"\$(baks_count '$C/home/.gemini/config')\" = '0' ]"
 
-# Non-object JSON array also refused
+# Non-object JSON array, scalar string, and {"mcpServers": null} also refused
 printf '[1, 2, 3]\n' > "$C/home/.gemini/config/mcp_config.json"
 run_mcp ""
 check "corrupt-array: exits non-zero without --force" "[ $CASE_RC -ne 0 ]"
+
+printf '"hello"\n' > "$C/home/.gemini/config/mcp_config.json"
+run_mcp ""
+check "corrupt-scalar: exits non-zero without --force" "[ $CASE_RC -ne 0 ] && grep -F 'ERROR|antigravity mcp|config corrupt|' '$C/summary' >/dev/null"
+
+printf '{"mcpServers": null}\n' > "$C/home/.gemini/config/mcp_config.json"
+run_mcp ""
+check "corrupt-null-servers: exits non-zero without --force" "[ $CASE_RC -ne 0 ] && grep -F 'ERROR|antigravity mcp|config corrupt|' '$C/summary' >/dev/null"
+
+# Non-array chromeDevtoolsArgs scalar warns and falls back cleanly
+printf '{"version":2,"mcp":{"chromeDevtoolsArgs":123}}\n' > "$C/bad-profile.json"
+printf '{}\n' > "$C/home/.gemini/config/mcp_config.json"
+CASE_PROFILE_FILE="$C/bad-profile.json"
+run_mcp ""
+check "bad-profile-scalar: warns and succeeds with default args" "[ $CASE_RC -eq 0 ] && grep -F 'must be an array of strings -- ignored' '$C/out' >/dev/null"
+CASE_PROFILE_FILE=""
 
 # --force recovers corrupt file with backup + warning
 printf '{ not valid json\n' > "$C/home/.gemini/config/mcp_config.json"
@@ -429,11 +445,22 @@ check "dry-run-corrupt: exits 0 with warning" "[ $CASE_RC -eq 0 ] && grep -F 'WA
 # ---------------------------------------------------------------------------
 setup_case claude-only
 write_claude_stub "$C/bin"
+cat > "$C/profile.json" <<'JSON'
+{
+  "version": 2,
+  "mcp": {
+    "chromeDevtoolsArgs": ["--categoryExtensions"]
+  }
+}
+JSON
+CASE_PROFILE_FILE="$C/profile.json"
 run_mcp "$C/bin"
 check "claude-only: exits 0" "[ $CASE_RC -eq 0 ]"
 check "claude-only: claude mcp configured" "grep -F 'OK|claude mcp|configured' '$C/summary' >/dev/null"
+check "claude-only: profile.json mcp.chromeDevtoolsArgs passed to claude mcp add" "grep -F -- '--categoryExtensions' '$C/home/.claude-stub/add.log' >/dev/null"
 check "claude-only: antigravity mcp n/a" "grep -F 'OK|antigravity mcp|n/a (not installed)' '$C/summary' >/dev/null"
 check "claude-only: ~/.gemini/config not spuriously created" "[ ! -e '$C/home/.gemini/config' ]"
+CASE_PROFILE_FILE=""
 
 setup_case neither-installed
 run_mcp ""
