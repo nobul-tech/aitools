@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # glossary-skill-guard.sh — Detection layer for governed data access
 # Fires on Read/Grep of glossary files, reminds agent to use /glossary skill
+# (Claude Code Read and Grep; Grok Build read_file and grep).
 # Part of the governed data access framework.
 # See reference/framework-governed-data-access.md
 #
 # Hook contract:
-#   - PreToolUse hook, matcher: Read|Grep
+#   - PreToolUse hook, matcher: Read|Grep (Grok Build matches it to its
+#     read_file and grep tools through its tool-name aliases)
+#   - Target: tool_input.file_path (Claude Code Read), else
+#     tool_input.target_file (Grok Build read_file), else tool_input.path
+#     (Grep in both). Grok Build keys measured by b2eb-1-gbprobe,
+#     2026-12-10, grok 2.0.15, daemon route. The top-level transcript_path
+#     is never read as a target (each key is matched with its quotes).
 #   - Never blocks: exit 0 always
 #   - Glossary target: stdout {"hookSpecificOutput":{"hookEventName":
 #     "PreToolUse","additionalContext":"..."}} (reaches Claude next to the
@@ -32,9 +39,10 @@ emit_hook_event() {
 
 INPUT=$(cat)
 FILE_PATH=$(echo "$INPUT" | perl -ne 'print $1 if /"file_path"\s*:\s*"([^"]*)"/')
+TARGET_FILE=$(echo "$INPUT" | perl -ne 'print $1 if /"target_file"\s*:\s*"([^"]*)"/')
 PATTERN_PATH=$(echo "$INPUT" | perl -ne 'print $1 if /"path"\s*:\s*"([^"]*)"/')
 
-TARGET="${FILE_PATH:-$PATTERN_PATH}"
+TARGET="${FILE_PATH:-${TARGET_FILE:-$PATTERN_PATH}}"
 
 case "$TARGET" in
     *glossary.json|*glossary.md)
