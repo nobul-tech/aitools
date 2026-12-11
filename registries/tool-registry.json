@@ -1311,6 +1311,321 @@
       ],
       "pathIssues": null,
       "platformGotchas": "aitools Step 15 (setup-python.ps1, uv python install --default) makes python/python3 the uv-managed CPython (shim %USERPROFILE%\\.local\\bin\\python3.exe -> %APPDATA%\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe, 3.14.10), which carries EXTERNALLY-MANAGED: 'python3 -m pip install --dry-run --user --only-binary=:all: --require-hashes -r scripts/requirements-pywinpty.txt' exits 1 with 'error: externally-managed-environment ... This Python installation is managed by uv and should not be modified.' Its user site (%APPDATA%\\Python\\Python314\\site-packages, ENABLE_USER_SITE True) is shared with any non-managed CPython 3.14, so a --user install made by a python.org/PyManager interpreter is importable by the uv python3 (M4-Winpty, read-only, 2026-11-14). Resolution (commander, 2026-11-14, RFI fa81-9): for such an interpreter setup-pywinpty.ps1 runs pip --target <its user site> --upgrade; pip skips the PEP 668 check for --target (pip/_internal/commands/install.py: check_externally_managed() runs only when target_dir, prefix_path and root_path are None). A Windows venv has python.exe but no python3.exe, so a venv install is invisible to the suites (they call python3)."
+    },
+    "antigravity-cli": {
+      "displayName": "Antigravity CLI",
+      "source": "https://antigravity.google/docs/getting-started.md",
+      "purpose": "Google's agentic coding CLI (agy). Runs interactive and headless (-p / --output-format json) agent sessions across local workstations and cloud containers, sharing OAuth auth and ~/.gemini/config/ customizations with Antigravity App and Antigravity IDE. Adopted per commander directive (2026-12-10), ordered adjacent to Claude Code in aitools-install.",
+      "install": {
+        "macos": [
+          { "method": "native", "command": "curl -fsSL https://antigravity.google/cli/install.sh | bash", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Sole officially endorsed Unix installer on antigravity.google and github.com/google-antigravity/antigravity-cli. Verifies SHA-512 against Google's Cloud Run manifest; installs to ~/.local/bin/agy. Re-running install.sh exits 0 without updating when already installed -- use `agy update`. Rejects --skip-path/--skip-aliases." },
+          { "method": "homebrew-cask", "command": "brew install --cask antigravity-cli", "preferred": false, "autoUpdates": false, "ccCompatible": true, "notes": "Homebrew-maintained wrapper (Homebrew/homebrew-cask); sets AGY_CLI_DISABLE_AUTO_UPDATE=true which disables native auto-update. Not officially endorsed on antigravity.google." }
+        ],
+        "windows": [
+          { "method": "native-powershell", "command": "irm https://antigravity.google/cli/install.ps1 | iex", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Sole officially endorsed PowerShell installer. No Administrator needed; installs to %LOCALAPPDATA%\\agy\\bin\\agy.exe (# UNVERIFIED on live Windows). Re-running exits 0 without updating -- use `agy update`." },
+          { "method": "native-cmd", "command": "curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd", "preferred": false, "autoUpdates": true, "ccCompatible": true, "notes": "Official CMD alternative." },
+          { "method": "winget", "command": "winget install --exact --id Google.AntigravityCLI --source winget", "preferred": false, "autoUpdates": false, "ccCompatible": true, "notes": "Community-bot manifest (spectobot/spectopo); lags latest native release (1.5.27 vs 1.5.28 on 2026-12-10)." }
+        ],
+        "linux": [
+          { "method": "native", "command": "curl -fsSL https://antigravity.google/cli/install.sh | bash", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Works in local Ubuntu 24.04/22.04 and cloud containers (claude-code-web, cursor-cloud) with zero elevation; installs to ~/.local/bin/agy (# UNVERIFIED on live Linux)." }
+        ]
+      },
+      "update": {
+        "native": "Background self-updater + manual `agy update`",
+        "native-powershell": "Background self-updater + manual `agy update`",
+        "homebrew-cask": "brew upgrade --cask antigravity-cli",
+        "winget": "winget upgrade --exact --id Google.AntigravityCLI"
+      },
+      "versionCheck": "agy --version",
+      "systemRequirements": "macOS (arm64/x64), Windows 10/11 (x64/arm64), Linux (x64/arm64, glibc). Internet connection and Google Account, Gemini API key, or gcloud ADC.",
+      "notes": "Shared unified auth layer across CLI, Agents UI, and IDE extensions via OS keyring. Proprietary license (Google ToS + Antigravity Additional Terms); ToS explicitly permits invoking unmodified `agy -p` / `agy acp` from another harness. Note: antigravity.google/api/releases.json lags GitHub/Cloud Run manifests (1.5.16 vs 1.5.28 on 2026-12-10).",
+      "delivery": {
+        "macos": { "packageMaintainer": "Google LLC", "upstreamSource": "https://antigravity.google/cli/install.sh -> https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/darwin_<arch>.json -> GCS archive", "officialEndorsement": "antigravity.google/docs/getting-started.md and github.com/google-antigravity/antigravity-cli: sole official Unix installer", "provenanceVerified": "2026-12-10 (local ~/.local/bin/agy 1.5.28 SHA-256 c3d7830a...5eebac2; ~/.gemini/bin/agy.version.json SHA-512 matches live Cloud Run darwin_arm64.json bit-for-bit; codesign valid Developer ID Application: Google LLC (EQHXZ8M8AV); 0 GitHub advisories)" },
+        "windows": { "packageMaintainer": "Google LLC", "upstreamSource": "https://antigravity.google/cli/install.ps1 -> https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_<arch>.json -> GCS archive", "officialEndorsement": "antigravity.google/docs/getting-started.md: official PowerShell installer", "provenanceVerified": null },
+        "linux": { "packageMaintainer": "Google LLC", "upstreamSource": "https://antigravity.google/cli/install.sh -> https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_<arch>.json -> GCS archive", "officialEndorsement": "antigravity.google/docs/getting-started.md: sole official Unix installer", "provenanceVerified": null }
+      },
+      "health": {
+        "macos": { "flag": "green", "reasons": ["Latest stable (1.5.28) verified 2026-12-10 via official endorsed native installer; SHA-512 and Google LLC Developer ID codesign verified; 0 advisories"] },
+        "windows": { "flag": "yellow", "reasons": ["Version unverified (lastVerifiedVersion null) and %LOCALAPPDATA%\\agy\\bin\\agy.exe path # UNVERIFIED on live Windows 11", "Proprietary license (Google ToS + Antigravity Additional Terms)"] },
+        "linux": { "flag": "yellow", "reasons": ["Version unverified (lastVerifiedVersion null) and headless keyring / `agy login --status` behavior # UNVERIFIED on Ubuntu and cloud containers", "Proprietary license (Google ToS + Antigravity Additional Terms)"] }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/antigravity-multiplatform-2026-12-10.md",
+        "pendingChanges": "Phase 2 trial waived and adoption approved by commander (2026-12-10). Pending: live Windows 11 and Ubuntu/cloud-container verification trials. Yellow-flag review due 2027-03-10."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b, immediately after Step 9 Claude Code CLI)",
+        "environments": { "local": "Installs via native install.sh / install.ps1 or upgrades via agy update; runs agy login --status auth check", "claude-code-web": "Installs via native install.sh or upgrades via agy update; checks auth with headless alternatives noted", "cursor-cloud": "Installs via native install.sh or upgrades via agy update; checks auth with headless alternatives noted" }
+      },
+      "lifecycle": {
+        "setupScript": "setup-antigravity",
+        "platformStatus": { "macos": "supported", "windows": "supported", "linux": "supported" },
+        "environments": {
+          "claude-code-web": { "status": "approved", "decision": "Commander 2026-12-10: native install.sh", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" },
+          "cursor-cloud": { "status": "approved", "decision": "Commander 2026-12-10: native install.sh", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" }
+        },
+        "concurrency": "Yes -- independent CLI sessions per directory",
+        "postInstallConfig": "Authenticate via `agy login` (interactive), `agy login --no-browser` (SSH/headless), `GEMINI_API_KEY` + modelProvider: gemini in ~/.gemini/antigravity-cli/settings.json, or `AGY_ADC_AUTH=true`",
+        "dependencies": ["curl (macOS/Linux)"],
+        "invocation": { "command": "agy", "antiPatterns": ["Legacy 1.x symlink ~/.antigravity/antigravity/bin/agy", "Homebrew cask wrapper (disables native auto-update)"] }
+      },
+      "versions": {
+        "macos": { "lastVerifiedVersion": "1.5.28", "lastVerified": "2026-12-10" },
+        "windows": { "lastVerifiedVersion": null, "lastVerified": null },
+        "linux": { "lastVerifiedVersion": null, "lastVerified": null },
+        "minVersion": null,
+        "blocked": [],
+        "notes": "macOS verified 2026-12-10 on nobul-mac (Darwin arm64): ~/.local/bin/agy --version -> 1.5.28."
+      },
+      "maintenance": {
+        "harness": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b); check-post-push Step 21 TOOL_CMDS",
+        "lastRun": { "macos": null, "windows": null, "linux": null },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Proprietary license (Google ToS + Antigravity Additional Terms); interactions used to improve Google products unless opted out",
+          "antigravity.google/api/releases.json lags GitHub/Cloud Run CLI version feeds",
+          "install.sh rejects --skip-path/--skip-aliases despite /docs/install.md documenting them, and appends PATH lines to 4 shell dotfiles on fresh install"
+        ]
+      },
+      "authentication": {
+        "method": "Unified Google OAuth across Antigravity CLI, App, and IDE extensions (or Gemini API key / gcloud ADC for headless)",
+        "setupCommand": "agy login (interactive) or agy login --no-browser (SSH/headless)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "Verified 2026-12-10 on macOS (1.5.28): exit 0 prints 'Signed in as <email> (Google OAuth).'; exit 1 when signed out. Headless Linux without D-Bus keyring # UNVERIFIED.",
+        "refreshCommand": "agy login",
+        "logoutCommand": "agy logout",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus); shared across CLI, App, and IDE extensions",
+        "envOverride": "GEMINI_API_KEY (with modelProvider: 'gemini' in ~/.gemini/antigravity-cli/settings.json), GOOGLE_GEMINI_BASE_URL, AGY_ADC_AUTH=true (gcloud ADC), GOOGLE_CLOUD_QUOTA_PROJECT, GOOGLE_CLOUD_LOCATION",
+        "auth0MigrationPhase": null
+      },
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          { "tool": "antigravity-cli", "installMethod": "native", "standardPath": "~/.local/bin/agy", "verified": "2026-12-10 (v1.5.28)", "notes": "Native Mach-O binary; byte-identical worker copy at ~/.gemini/bin/agy" }
+        ],
+        "windows": [
+          { "tool": "antigravity-cli", "installMethod": "native-powershell", "standardPath": "%LOCALAPPDATA%\\agy\\bin\\agy.exe", "verified": null, "notes": "# UNVERIFIED on live Windows; derived from official install.ps1" }
+        ],
+        "linux": [
+          { "tool": "antigravity-cli", "installMethod": "native", "standardPath": "~/.local/bin/agy", "verified": null, "notes": "# UNVERIFIED on live Linux; derived from official install.sh" }
+        ]
+      },
+      "nonPreferredMethods": [
+        { "method": "homebrew-cask", "detection": "brew list --cask antigravity-cli or AGY_CLI_DISABLE_AUTO_UPDATE wrapper on PATH", "reason": "Disables native auto-update via AGY_CLI_DISABLE_AUTO_UPDATE=true; not officially endorsed on antigravity.google" },
+        { "method": "winget", "detection": "winget list --exact --id Google.AntigravityCLI", "reason": "Community-bot manifest (spectobot/spectopo); lags official native release" },
+        { "method": "legacy-v1-symlink", "detection": "Dangling symlink at ~/.antigravity/antigravity/bin/{agy,antigravity}", "reason": "Broken remnant of Antigravity 1.x; setup-antigravity.sh warns when detected" }
+      ],
+      "pathIssues": "On macOS, setup-user-shell.sh places ~/.local/bin ahead of /opt/homebrew/bin; native install.sh also appends ~/.local/bin to .zprofile/.bashrc/.bash_profile/.profile.",
+      "platformGotchas": "Both install.sh and install.ps1 exit 0 without upgrading when agy already exists, so setup-antigravity must invoke `agy update` for existing installs."
+    },
+    "antigravity": {
+      "displayName": "Antigravity (Agents UI)",
+      "source": "https://antigravity.google/download/",
+      "purpose": "Google Antigravity desktop Agents UI application (Antigravity 2.0 / Agent Manager, internal key 'hub'). Provides the multi-agent desktop UI, sidecars, and browser/terminal automation pane. Adopted per commander directive (2026-12-10), managed alongside CLI and IDE by setup-antigravity.",
+      "install": {
+        "macos": [
+          { "method": "homebrew-cask", "command": "brew install --cask antigravity", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Official Homebrew/homebrew-cask (BrewTestBot autobumped); fetches exact official GCS DMG with verified SHA-256 and sets auto_updates true. setup-antigravity.sh checks pre-existing /Applications/Antigravity.app first so direct-DMG installs do not collide with brew install --cask." },
+          { "method": "direct-dmg", "command": "Download Antigravity.dmg from https://antigravity.google/download/?os=mac and drag to /Applications", "preferred": false, "autoUpdates": true, "ccCompatible": true, "notes": "Official manual download; detected and accepted as valid vendor-auto install by setup-antigravity.sh." }
+        ],
+        "windows": [
+          { "method": "winget", "command": "winget install --exact --id Google.Antigravity --source winget --accept-package-agreements --accept-source-agreements", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Wraps exact official per-user Nullsoft NSIS .exe (Scope: user, no Administrator needed); SHA-256 verified by WinGet CI; community-bot submitted (spectobot/spectopo). Paths # UNVERIFIED on live Windows." },
+          { "method": "direct-exe", "command": "Download Antigravity-<arch>.exe from https://antigravity.google/download/?os=windows", "preferred": false, "autoUpdates": true, "ccCompatible": true, "notes": "Official manual download." }
+        ],
+        "linux": [
+          { "method": "tarball", "command": "Download Antigravity.tar.gz from https://antigravity.google/download/?os=linux", "preferred": true, "autoUpdates": false, "ccCompatible": false, "notes": "Local Linux Desktop only (evaluating): setup-antigravity.sh emits ACTION pointing to antigravity.google/download/?os=linux until an Ubuntu Desktop trial verifies .tar.gz vs .deb. Headless Linux, claude-code-web, and cursor-cloud emit OK n/a." }
+        ],
+        "deprecated": [
+          { "method": "apt-legacy", "command": "us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/", "autoUpdates": false, "notes": "Explicitly deprecated/frozen at legacy Antigravity 1.x per antigravity.google/releases/. Never use." }
+        ]
+      },
+      "update": {
+        "homebrew-cask": "Built-in vendor auto-updater (Squirrel/ShipIt; cask auto_updates true)",
+        "winget": "Built-in vendor auto-updater (or `winget upgrade --exact --id Google.Antigravity`)",
+        "tarball": "Manual re-download from https://antigravity.google/download/?os=linux"
+      },
+      "versionCheck": "/usr/libexec/PlistBuddy -c \"Print :CFBundleShortVersionString\" \"/Applications/Antigravity.app/Contents/Info.plist\" (macOS); winget list --exact --id Google.Antigravity (Windows, # UNVERIFIED)",
+      "systemRequirements": "macOS 13+ (Ventura, arm64/x64), Windows 10/11 (x64/arm64), Linux Desktop (glibc >= 2.28). Not applicable in headless/cloud environments.",
+      "notes": "Distinct distribution from Antigravity CLI (agy) and Antigravity IDE. Does not bundle the `agy` CLI binary on PATH (its internal worker copy at ~/.gemini/bin/agy is managed separately).",
+      "delivery": {
+        "macos": { "packageMaintainer": "Homebrew/homebrew-cask (BrewTestBot, bevanjkay)", "upstreamSource": "https://storage.googleapis.com/antigravity-public/antigravity-hub/<ver>-<build>/darwin-<arch>/Antigravity.dmg", "officialEndorsement": "Wraps official antigravity.google DMG; not listed on antigravity.google download page (82,489 installs/365d on formulae.brew.sh)", "provenanceVerified": "2026-12-10 (local /Applications/Antigravity.app 2.39.0, com.google.antigravity, codesign valid and Apple notarized Developer ID Application: Google LLC (EQHXZ8M8AV); cask URL and SHA-256 verified against Homebrew/homebrew-cask)" },
+        "windows": { "packageMaintainer": "Community bot spectobot (GitHub spectopo via Dumplings) in microsoft/winget-pkgs", "upstreamSource": "https://storage.googleapis.com/antigravity-public/antigravity-hub/<ver>-<build>/windows-<arch>/Antigravity-<arch>.exe", "officialEndorsement": "Wraps official antigravity.google NSIS .exe (Scope: user); not listed on antigravity.google download page", "provenanceVerified": null },
+        "linux": { "packageMaintainer": "Google LLC", "upstreamSource": "https://storage.googleapis.com/antigravity-public/antigravity-hub/<ver>-<build>/linux-<arch>/Antigravity.tar.gz", "officialEndorsement": "antigravity.google/download/?os=linux", "provenanceVerified": null }
+      },
+      "health": {
+        "macos": { "flag": "yellow", "reasons": ["Package maintainer (Homebrew/homebrew-cask) differs from vendor and is not officially endorsed on antigravity.google", "Direct-DMG coexistence check required in setup-antigravity.sh", "Proprietary license (Google ToS + Antigravity Additional Terms)"] },
+        "windows": { "flag": "yellow", "reasons": ["Community-bot WinGet package (Google.Antigravity, spectobot/spectopo) not officially endorsed on antigravity.google", "Version (lastVerifiedVersion null) and install paths # UNVERIFIED on live Windows 11", "Proprietary license (Google ToS + Antigravity Additional Terms)"] },
+        "linux": { "flag": "yellow", "reasons": ["Ubuntu Desktop install method (.tar.gz vs .deb) # UNVERIFIED (evaluating; n/a in headless/cloud environments)", "Proprietary license (Google ToS + Antigravity Additional Terms)"] }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/antigravity-multiplatform-2026-12-10.md",
+        "pendingChanges": "Phase 2 trial waived and adoption approved by commander (2026-12-10). Pending: live Windows 11 and Ubuntu Desktop verification trials. Yellow-flag review due 2027-03-10."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b, Sub-step 2)",
+        "environments": { "local": "macOS: checks /Applications/Antigravity.app first else brew install --cask antigravity; Windows: winget Google.Antigravity; Linux Desktop: ACTION (evaluating); Linux headless: OK n/a (headless)", "claude-code-web": "OK n/a (claude-code-web) via write_environment_skip", "cursor-cloud": "OK n/a (headless)" }
+      },
+      "lifecycle": {
+        "setupScript": "setup-antigravity",
+        "platformStatus": { "macos": "supported", "windows": "supported", "linux": "evaluating" },
+        "environments": {
+          "claude-code-web": { "status": "n/a", "decision": "Desktop GUI app not applicable in headless cloud container", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" },
+          "cursor-cloud": { "status": "n/a", "decision": "Desktop GUI app not applicable in headless cloud container", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" }
+        },
+        "concurrency": "Single desktop app instance managing multiple agent conversations/workspaces",
+        "postInstallConfig": "Sign in via in-app OAuth (shared with agy CLI via OS keyring)",
+        "dependencies": ["Homebrew (macOS, for fresh automated install)", "WinGet (Windows 11)"],
+        "invocation": { "command": "open -a Antigravity (macOS GUI app)", "antiPatterns": ["Running brew install --cask antigravity without checking /Applications/Antigravity.app first", "Legacy v1.x APT/RPM repo"] }
+      },
+      "versions": {
+        "macos": { "lastVerifiedVersion": "2.39.0", "lastVerified": "2026-12-10" },
+        "windows": { "lastVerifiedVersion": null, "lastVerified": null },
+        "linux": { "lastVerifiedVersion": null, "lastVerified": null },
+        "minVersion": null,
+        "blocked": [],
+        "notes": "macOS verified 2026-12-10 on nobul-mac: /Applications/Antigravity.app CFBundleShortVersionString -> 2.39.0."
+      },
+      "maintenance": {
+        "harness": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b); check-post-push Step 21 (macOS PlistBuddy when .app installed)",
+        "lastRun": { "macos": null, "windows": null, "linux": null },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Homebrew cask and WinGet manifest are third-party/community-maintained wrappers around official Google URLs",
+          "Proprietary license (Google ToS + Antigravity Additional Terms)"
+        ]
+      },
+      "authentication": {
+        "method": "In-app Google OAuth (supports personal Google Account and Gemini Enterprise); unified OS keyring shared with agy CLI",
+        "setupCommand": "In-app sign-in (or agy login for shared keyring)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "No separate GUI auth CLI; shares the unified OS keyring checked by `agy login --status`.",
+        "refreshCommand": "In-app sign-in",
+        "logoutCommand": "In-app sign-out",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus)",
+        "envOverride": "AGY_ADC_AUTH=true (or enableAdc: true in ~/.gemini/config/config.json)",
+        "auth0MigrationPhase": null
+      },
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          { "tool": "antigravity", "installMethod": "direct-dmg / homebrew-cask", "standardPath": "/Applications/Antigravity.app", "verified": "2026-12-10 (v2.39.0)", "notes": "Notarized Google LLC bundle (com.google.antigravity)" }
+        ],
+        "windows": [
+          { "tool": "antigravity", "installMethod": "winget", "standardPath": "%LOCALAPPDATA%\\Programs\\Antigravity\\", "verified": null, "notes": "# UNVERIFIED on live Windows (per-user NSIS Scope: user)" }
+        ]
+      },
+      "nonPreferredMethods": [
+        { "method": "apt-legacy", "detection": "/etc/apt/sources.list.d/*antigravity*", "reason": "Deprecated/frozen v1.x repository per antigravity.google/releases/" }
+      ],
+      "pathIssues": null,
+      "platformGotchas": "Direct-DMG macOS installs are not tracked by Homebrew; setup-antigravity.sh checks /Applications/Antigravity.app first to avoid brew cask collision errors."
+    },
+    "antigravity-ide": {
+      "displayName": "Antigravity IDE",
+      "source": "https://antigravity.google/download/",
+      "purpose": "Google's standalone Antigravity IDE (VS Code 1.107.0 fork, internal key 'ide'). Provides full code editor UI with integrated Antigravity agent tooling. Adopted per commander directive (2026-12-10), managed alongside CLI and Agents UI by setup-antigravity.",
+      "install": {
+        "macos": [
+          { "method": "homebrew-cask", "command": "brew install --cask antigravity-ide", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Official Homebrew/homebrew-cask (BrewTestBot autobumped); fetches exact official edgedl.me.gvt1.com DMG with verified SHA-256, sets auto_updates true, and links agy-ide and antigravity-ide into $HOMEBREW_PREFIX/bin/. setup-antigravity.sh checks pre-existing /Applications/Antigravity IDE.app first." },
+          { "method": "direct-dmg", "command": "Download Antigravity IDE.dmg from https://antigravity.google/download/?os=mac and drag to /Applications", "preferred": false, "autoUpdates": true, "ccCompatible": true, "notes": "Official manual download; detected and accepted as valid vendor-auto install by setup-antigravity.sh." }
+        ],
+        "windows": [
+          { "method": "winget", "command": "winget install --exact --id Google.AntigravityIDE --source winget --accept-package-agreements --accept-source-agreements", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Wraps exact official per-user Inno Setup .exe (Scope: user, Custom: /mergetasks=!runcode, no Administrator needed); SHA-256 verified by WinGet CI; community-bot submitted (spectobot/spectopo). Paths # UNVERIFIED on live Windows." },
+          { "method": "direct-exe", "command": "Download Antigravity IDE.exe from https://antigravity.google/download/?os=windows", "preferred": false, "autoUpdates": true, "ccCompatible": true, "notes": "Official manual download." }
+        ],
+        "linux": [
+          { "method": "tarball", "command": "Download Antigravity IDE.tar.gz from https://antigravity.google/download/?os=linux", "preferred": true, "autoUpdates": false, "ccCompatible": false, "notes": "Local Linux Desktop only (evaluating): setup-antigravity.sh emits ACTION pointing to antigravity.google/download/?os=linux until an Ubuntu Desktop trial verifies tarball install. Headless Linux, claude-code-web, and cursor-cloud emit OK n/a." }
+        ],
+        "deprecated": [
+          { "method": "apt-legacy", "command": "us-central1-apt.pkg.dev/projects/antigravity-auto-updater-dev/", "autoUpdates": false, "notes": "Explicitly deprecated/frozen at legacy Antigravity 1.x per antigravity.google/releases/. Never use." }
+        ]
+      },
+      "update": {
+        "homebrew-cask": "Built-in vendor auto-updater (background download + Restart to Update; cask auto_updates true)",
+        "winget": "Built-in vendor auto-updater (or `winget upgrade --exact --id Google.AntigravityIDE`)",
+        "tarball": "Manual re-download from https://antigravity.google/download/?os=linux"
+      },
+      "versionCheck": "/usr/libexec/PlistBuddy -c \"Print :CFBundleShortVersionString\" \"/Applications/Antigravity IDE.app/Contents/Info.plist\" (macOS -- NOT `antigravity-ide --version` which prints VS Code 1.107.0); winget list --exact --id Google.AntigravityIDE (Windows, # UNVERIFIED)",
+      "systemRequirements": "macOS 12+ (Monterey, arm64/x64), Windows 10/11 (x64/arm64), Linux Desktop (glibc >= 2.28). Not applicable in headless/cloud environments.",
+      "notes": "Standalone IDE does NOT support Gemini Enterprise sign-in (personal Google Account only per antigravity.google/docs/faq.md and /docs/enterprise.md). Use `Info.plist` CFBundleShortVersionString or `product.json` ideVersion for version checks -- `antigravity-ide --version` prints the upstream VS Code base version (1.107.0).",
+      "delivery": {
+        "macos": { "packageMaintainer": "Homebrew/homebrew-cask (BrewTestBot, bevanjkay)", "upstreamSource": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/<ver>-<build>/darwin-<arch>/Antigravity%20IDE.dmg", "officialEndorsement": "Wraps official antigravity.google DMG; not listed on antigravity.google download page (14,430 installs/365d on formulae.brew.sh)", "provenanceVerified": "2026-12-10 (local /Applications/Antigravity IDE.app 2.10.0, com.google.antigravity-ide, codesign valid and Apple notarized Developer ID Application: Google LLC (EQHXZ8M8AV); cask URL and SHA-256 verified against Homebrew/homebrew-cask)" },
+        "windows": { "packageMaintainer": "Community bot spectobot (GitHub spectopo via Dumplings) in microsoft/winget-pkgs", "upstreamSource": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/<ver>-<build>/windows-<arch>/Antigravity%20IDE.exe", "officialEndorsement": "Wraps official antigravity.google Inno .exe (Scope: user, /mergetasks=!runcode); not listed on antigravity.google download page", "provenanceVerified": null },
+        "linux": { "packageMaintainer": "Google LLC", "upstreamSource": "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/api/update/linux-x64/stable/latest -> Antigravity IDE.tar.gz", "officialEndorsement": "antigravity.google/download/?os=linux", "provenanceVerified": null }
+      },
+      "health": {
+        "macos": { "flag": "yellow", "reasons": ["Package maintainer (Homebrew/homebrew-cask) differs from vendor and is not officially endorsed on antigravity.google", "Standalone IDE does not support Gemini Enterprise sign-in (personal Google Account only)", "`antigravity-ide --version` prints VS Code base 1.107.0 instead of IDE version 2.10.0 (Info.plist required)", "Proprietary license (Google ToS + Antigravity Additional Terms)"] },
+        "windows": { "flag": "yellow", "reasons": ["Community-bot WinGet package (Google.AntigravityIDE, spectobot/spectopo) not officially endorsed on antigravity.google", "Standalone IDE does not support Gemini Enterprise sign-in", "Version (lastVerifiedVersion null) and install paths # UNVERIFIED on live Windows 11", "Proprietary license (Google ToS + Antigravity Additional Terms)"] },
+        "linux": { "flag": "yellow", "reasons": ["Ubuntu Desktop tarball install # UNVERIFIED (evaluating; n/a in headless/cloud environments)", "Standalone IDE does not support Gemini Enterprise sign-in", "Proprietary license (Google ToS + Antigravity Additional Terms)"] }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/antigravity-multiplatform-2026-12-10.md",
+        "pendingChanges": "Phase 2 trial waived and adoption approved by commander (2026-12-10). Pending: live Windows 11 and Ubuntu Desktop verification trials. Yellow-flag review due 2027-03-10."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b, Sub-step 3)",
+        "environments": { "local": "macOS: checks /Applications/Antigravity IDE.app first else brew install --cask antigravity-ide; Windows: winget Google.AntigravityIDE; Linux Desktop: ACTION (evaluating); Linux headless: OK n/a (headless)", "claude-code-web": "OK n/a (claude-code-web) via write_environment_skip", "cursor-cloud": "OK n/a (headless)" }
+      },
+      "lifecycle": {
+        "setupScript": "setup-antigravity",
+        "platformStatus": { "macos": "supported", "windows": "supported", "linux": "evaluating" },
+        "environments": {
+          "claude-code-web": { "status": "n/a", "decision": "Desktop GUI IDE not applicable in headless cloud container", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" },
+          "cursor-cloud": { "status": "n/a", "decision": "Desktop GUI IDE not applicable in headless cloud container", "reference": "reference/evaluations/antigravity-multiplatform-2026-12-10.md" }
+        },
+        "concurrency": "Yes -- multiple IDE windows per workspace",
+        "postInstallConfig": "Sign in with personal Google Account (standalone IDE does not support Gemini Enterprise)",
+        "dependencies": ["Homebrew (macOS, for fresh automated install)", "WinGet (Windows 11)"],
+        "invocation": { "command": "antigravity-ide / agy-ide (when linked by Homebrew cask) or open -a 'Antigravity IDE'", "antiPatterns": ["Checking version via `antigravity-ide --version` (prints VS Code 1.107.0, not IDE version)", "Running brew install --cask antigravity-ide without checking /Applications/Antigravity IDE.app first", "Legacy v1.x APT/RPM repo"] }
+      },
+      "versions": {
+        "macos": { "lastVerifiedVersion": "2.10.0", "lastVerified": "2026-12-10" },
+        "windows": { "lastVerifiedVersion": null, "lastVerified": null },
+        "linux": { "lastVerifiedVersion": null, "lastVerified": null },
+        "minVersion": null,
+        "blocked": [],
+        "notes": "macOS verified 2026-12-10 on nobul-mac: /Applications/Antigravity IDE.app CFBundleShortVersionString and product.json ideVersion -> 2.10.0 (VS Code base 1.107.0)."
+      },
+      "maintenance": {
+        "harness": "scripts/setup-antigravity.sh + .ps1 (aitools-install Step 9b); check-post-push Step 21 (macOS PlistBuddy when .app installed)",
+        "lastRun": { "macos": null, "windows": null, "linux": null },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Standalone IDE does not support Gemini Enterprise authentication",
+          "Homebrew cask and WinGet manifest are third-party/community-maintained wrappers around official Google URLs",
+          "Proprietary license (Google ToS + Antigravity Additional Terms)"
+        ]
+      },
+      "authentication": {
+        "method": "In-app personal Google Account OAuth (Gemini Enterprise sign-in is NOT supported in standalone Antigravity IDE)",
+        "setupCommand": "In-app sign-in (personal Google Account)",
+        "checkCommand": "agy login --status",
+        "checkType": "exit-code",
+        "checkNotes": "No separate GUI auth CLI; personal account shares OS keyring with `agy login --status`. Enterprise sign-in unsupported.",
+        "refreshCommand": "In-app sign-in",
+        "logoutCommand": "In-app sign-out",
+        "tokenStorage": "OS native keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service / D-Bus)",
+        "envOverride": null,
+        "auth0MigrationPhase": null
+      },
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          { "tool": "antigravity-ide", "installMethod": "direct-dmg / homebrew-cask", "standardPath": "/Applications/Antigravity IDE.app", "verified": "2026-12-10 (v2.10.0)", "notes": "Notarized Google LLC bundle (com.google.antigravity-ide); bundled CLI at Contents/Resources/app/bin/antigravity-ide" }
+        ],
+        "windows": [
+          { "tool": "antigravity-ide", "installMethod": "winget", "standardPath": "%LOCALAPPDATA%\\Programs\\Antigravity IDE\\", "verified": null, "notes": "# UNVERIFIED on live Windows (per-user Inno Scope: user)" }
+        ]
+      },
+      "nonPreferredMethods": [
+        { "method": "apt-legacy", "detection": "/etc/apt/sources.list.d/*antigravity*", "reason": "Deprecated/frozen v1.x repository per antigravity.google/releases/" }
+      ],
+      "pathIssues": "Direct-DMG install on macOS does not add `antigravity-ide` to PATH automatically; Homebrew cask links `antigravity-ide` and `agy-ide` into $HOMEBREW_PREFIX/bin/.",
+      "platformGotchas": "`antigravity-ide --version` prints upstream VS Code version (1.107.0), NOT Antigravity IDE's release version (2.10.0). Always read Info.plist CFBundleShortVersionString (macOS) or product.json ideVersion."
     }
   },
   "mcpServers": {

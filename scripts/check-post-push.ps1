@@ -527,6 +527,7 @@ if (-not (Test-Path $versionsJson)) {
     $platformKey = 'windows'
     $toolCmds = @{
         'vercel-cli'       = @('vercel', '--version')
+        'antigravity-cli'  = @('agy', '--version')
         'grok-build'       = @('agent', '--version')
         'node'             = @('node', '--version')
         'pandoc'           = @('pandoc', '--version')
