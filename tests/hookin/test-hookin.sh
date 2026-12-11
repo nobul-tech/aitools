@@ -107,7 +107,7 @@ setup_case() {
     for s in $DEPLOY_STUBS; do
         printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" >> "$HOME/calls"\nexit 0\n' "$s" > "$R/scripts/$s.sh"
     done
-    for f in harness-db.py read-session.py read-session-full.py ait-harvest.py; do
+    for f in harness-db.py read-session.py read-session-full.py ait-harvest.py register-hooks.py; do
         printf '#!/usr/bin/env python3\nprint("%s")\n' "$f" > "$R/scripts/$f"
         chmod +x "$R/scripts/$f"
     done
@@ -226,9 +226,9 @@ run_install
 check "install: exit 0" "[ \"\$(rc)\" = 0 ]"
 check "install: Step 8b runs once, after Step 8 and before Step 9" \
     "perl -ne '\$n++ if /\] Step 8b: Deployed harness\$/; \$a=\$. if /Step 8: Node/ && !\$a; \$b=\$. if /Step 8b: Deployed/ && !\$b; \$c=\$. if /Step 9: Claude/ && !\$c; END { exit((\$n == 1 && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$C/out'"
-check "install: deploy-harness ran once (one summary row)" "[ \"\$(count '|harness files|' '$C/summary')\" = 1 ] && row 'OK|harness files|8 added'"
+check "install: deploy-harness ran once (one summary row)" "[ \"\$(count '|harness files|' '$C/summary')\" = 1 ] && row 'OK|harness files|9 added'"
 check "install: bin deployed by deploy-harness, executable" \
-    "[ -x '$H/.aitools/bin/harness-db.py' ] && [ -x '$H/.aitools/bin/read-session.py' ] && [ -x '$H/.aitools/bin/read-session-full.py' ] && [ -x '$H/.aitools/bin/ait-harvest.py' ]"
+    "[ -x '$H/.aitools/bin/harness-db.py' ] && [ -x '$H/.aitools/bin/read-session.py' ] && [ -x '$H/.aitools/bin/read-session-full.py' ] && [ -x '$H/.aitools/bin/ait-harvest.py' ] && [ -x '$H/.aitools/bin/register-hooks.py' ]"
 check "install: no harness bin row" "! grep -q 'harness bin' '$C/summary'"
 check "install: writer runs once, at Step 5 (flags); not inside Step 8b" \
     "[ \"\$(count '^called --repos-path' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
@@ -238,7 +238,7 @@ check "install: one run id in deploy.jsonl" \
     "perl -ne '\$r{\$1}=1 if /\"run_id\":\"([^\"]*)\"/; END { exit(keys(%r) == 1 ? 0 : 1) }' '$C/logs/deploy.jsonl'"
 check "install: Step 21 scripts ran" "[ \"\$(calls)\" = '$ALL_STUBS' ]"
 run_install
-check "install rerun: verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|8 verified'"
+check "install rerun: verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|9 verified'"
 
 setup_case install-nostep5
 printf 'not a directory\n' > "$C/blocker"
@@ -246,7 +246,7 @@ run_install "" "$C/blocker/repos"
 check "install no Step 5: writer not run at Step 5, run once bare inside Step 8b" \
     "grep -q 'Step 5: skipped' '$C/out' && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
 check "install no Step 5: no n/a config row, deploy-harness ran" \
-    "! grep -q '^OK|config.json|n/a' '$C/summary' && row 'OK|harness files|8 added'"
+    "! grep -q '^OK|config.json|n/a' '$C/summary' && row 'OK|harness files|9 added'"
 
 # The manifest-is-a-directory error is deploy-harness's own error, recorded at
 # the source; the relay counts the failed child (exit 1) but records no second
@@ -282,7 +282,7 @@ check "loop ($LANG_RUN list): rc 0, not aborted" "grep -qx 'LOOP rc=0 aborted=fa
 check "loop ($LANG_RUN list): writer runs once (inside deploy-harness)" \
     "[ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ] && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ]"
 check "loop ($LANG_RUN list): deploy-harness first, then the 7 scripts" \
-    "[ \"\$(calls)\" = '$LOOP_STUBS' ] && row 'OK|harness files|8 added'"
+    "[ \"\$(calls)\" = '$LOOP_STUBS' ] && row 'OK|harness files|9 added'"
 check "loop: deploy-harness lines relayed to deploy.jsonl" "grep -q '\"script\":\"deploy-harness\"' '$C/logs/deploy.jsonl'"
 
 setup_case loop-err

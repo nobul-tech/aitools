@@ -1,39 +1,450 @@
 {
   "meta": {
-    "schemaVersion": "1.0",
-    "purpose": "Single source of truth for Claude Code hook registration. Consumed by setup-user-hooks.sh (node block), setup-user-hooks.ps1 (MergeHookEntry loop), build-deploy.sh (required-file check + embed list), and check-post-push step 32 (parity audit). Each entry registers one hook script under one event with an optional matcher. The 'deploy' list names extra files that must be copied to ~/.claude/hooks/ but are not directly registered (helper scripts / Python siblings).",
-    "reference": "plans/harvest-archive-resilience.md §5",
-    "lastUpdated": "2026-12-10"
+    "schemaVersion": "2.0",
+    "purpose": "Single source of truth for cross-harness aitools hook registration, capability mapping, per-harness rollout modes, and legacy retirement. Consumed by shared/hooks/dispatch.py (ait_hooks/registry.py), scripts/register-hooks.py, scripts/setup-user-hooks.{sh,ps1}, and scripts/check-hook-parity.py.",
+    "reference": "plans/harness-agnostic-hooks/design.md §4 (HAK-8)",
+    "lastUpdated": "2026-12-11"
+  },
+  "harnesses": {
+    "claude-code": {
+      "tier": 1,
+      "configPath": {
+        "posix": "~/.claude/settings.json",
+        "windows": "%USERPROFILE%\\.claude\\settings.json"
+      },
+      "detectPath": {
+        "posix": "~/.claude",
+        "windows": "%USERPROFILE%\\.claude"
+      },
+      "timeoutUnit": "seconds",
+      "supportsSessionEnd": true
+    },
+    "antigravity": {
+      "tier": 1,
+      "configPath": {
+        "posix": "~/.gemini/config/hooks.json",
+        "windows": "%USERPROFILE%\\.gemini\\config\\hooks.json"
+      },
+      "detectPath": {
+        "posix": "~/.gemini/config",
+        "windows": "%USERPROFILE%\\.gemini\\config"
+      },
+      "timeoutUnit": "seconds",
+      "supportsSessionEnd": false
+    },
+    "cursor": {
+      "tier": 1,
+      "configPath": {
+        "posix": "~/.cursor/hooks.json",
+        "windows": "%USERPROFILE%\\.cursor\\hooks.json"
+      },
+      "detectPath": {
+        "posix": "~/.cursor",
+        "windows": "%USERPROFILE%\\.cursor"
+      },
+      "timeoutUnit": "seconds",
+      "supportsSessionEnd": true
+    },
+    "grok-tui": {
+      "tier": 2,
+      "configPath": {
+        "posix": "~/.grok/hooks/aitools.json",
+        "windows": "%USERPROFILE%\\.grok\\hooks\\aitools.json"
+      },
+      "detectPath": {
+        "posix": "~/.grok",
+        "windows": "%USERPROFILE%\\.grok"
+      },
+      "timeoutUnit": "seconds",
+      "supportsSessionEnd": true
+    },
+    "codex": {
+      "tier": 2,
+      "configPath": {
+        "posix": "~/.codex/hooks.json",
+        "windows": "%USERPROFILE%\\.codex\\hooks.json"
+      },
+      "detectPath": {
+        "posix": "~/.codex",
+        "windows": "%USERPROFILE%\\.codex"
+      },
+      "timeoutUnit": "seconds",
+      "supportsSessionEnd": true
+    },
+    "gemini-cli": {
+      "tier": 2,
+      "configPath": {
+        "posix": "~/.gemini/settings.json",
+        "windows": "%USERPROFILE%\\.gemini\\settings.json"
+      },
+      "detectPath": {
+        "posix": "~/.gemini",
+        "windows": "%USERPROFILE%\\.gemini"
+      },
+      "timeoutUnit": "milliseconds",
+      "supportsSessionEnd": true
+    }
+  },
+  "capabilities": {
+    "shell": {
+      "claude-code": "Bash|PowerShell",
+      "antigravity": "run_command",
+      "cursor": "Shell",
+      "grok-tui": "Bash",
+      "codex": "Bash",
+      "gemini-cli": "run_shell_command"
+    },
+    "file_read": {
+      "claude-code": "Read",
+      "antigravity": "read_file",
+      "cursor": "Read",
+      "grok-tui": "read_file",
+      "codex": "",
+      "gemini-cli": "read_file"
+    },
+    "file_write": {
+      "claude-code": "Write|Edit",
+      "antigravity": "write_file|edit_file",
+      "cursor": "Write",
+      "grok-tui": "write|search_replace",
+      "codex": "Edit|Write",
+      "gemini-cli": "write_file|replace"
+    },
+    "file_search": {
+      "claude-code": "Grep|Glob",
+      "antigravity": "",
+      "cursor": "Grep",
+      "grok-tui": "grep",
+      "codex": "",
+      "gemini-cli": "grep_search|glob"
+    },
+    "subagent": {
+      "claude-code": "Agent|Task",
+      "antigravity": "invoke_subagent",
+      "cursor": "Task",
+      "grok-tui": "spawn_subagent",
+      "codex": "Agent",
+      "gemini-cli": ""
+    },
+    "workflow": {
+      "claude-code": "Workflow|Execute",
+      "antigravity": "run_workflow",
+      "cursor": "",
+      "grok-tui": "Execute",
+      "codex": "",
+      "gemini-cli": ""
+    },
+    "mcp": {
+      "claude-code": "mcp__.*",
+      "antigravity": "call_mcp_tool|mcp_.*",
+      "cursor": "MCP:.*",
+      "grok-tui": "",
+      "codex": "mcp__.*",
+      "gemini-cli": "mcp_.*"
+    }
   },
   "hooks": [
-    { "file": "session-archive.sh",            "event": "SessionEnd",   "matcher": "" },
-    { "file": "harvest-session.sh",            "event": "SessionEnd",   "matcher": "" },
-    { "file": "tool-ops-session-audit.sh",     "event": "SessionEnd",   "matcher": "" },
-    { "file": "harness-db-sessionend.sh",      "event": "SessionEnd",   "matcher": "" },
-    { "file": "scratch-init.sh",               "event": "SessionStart", "matcher": "" },
-    { "file": "session-catchup.sh",            "event": "SessionStart", "matcher": "" },
-    { "file": "dashboard-serve.sh",            "event": "SessionStart", "matcher": "" },
-    { "file": "harness-db-sessionstart.sh",    "event": "SessionStart", "matcher": "" },
-    { "file": "compaction-handoff.sh",         "event": "SessionStart", "matcher": "compact" },
-    { "file": "compaction-handoff.sh",         "event": "PreCompact",   "matcher": "" },
-    { "file": "compaction-handoff.sh",         "event": "PostCompact",  "matcher": "" },
-    { "file": "subagent-skills-list.sh",       "event": "SubagentStart", "matcher": "" },
-    { "file": "standing-order-guard.sh",       "event": "PreToolUse",   "matcher": "Bash" },
-    { "file": "glossary-skill-guard.sh",       "event": "PreToolUse",   "matcher": "Read|Grep" },
-    { "file": "block-claude-code-guide.sh",    "event": "PreToolUse",   "matcher": "Agent" },
-    { "file": "block-explore-agent.sh",        "event": "PreToolUse",   "matcher": "Agent" },
-    { "file": "delegation-duty-guard.sh",      "event": "PreToolUse",   "matcher": "Agent" },
-    { "file": "workflow-delegation-guard.sh",  "event": "PreToolUse",   "matcher": "Workflow|Execute" },
-    { "file": "sh-file-fixup.sh",              "event": "PostToolUse",  "matcher": "Write|Edit" },
-    { "file": "subagent-skills-list.sh",       "event": "PostToolUse",  "matcher": "" },
-    { "file": "compaction-handoff.sh",         "event": "PostToolUse",  "matcher": "" },
-    { "file": "command-channel-stop.sh",       "event": "Stop",         "matcher": "" },
-    { "file": "compaction-handoff.sh",         "event": "Stop",         "matcher": "" },
-    { "file": "failure-mode-identity-stop.sh", "event": "Stop",         "matcher": "" },
-    { "file": "failure-mode-verify-stop.sh",   "event": "Stop",         "matcher": "" },
-    { "file": "intelligence-stop.sh",          "event": "Stop",         "matcher": "" }
+    {
+      "id": "session-start-init",
+      "module": "ait_hooks.hooks.session_start_init",
+      "event": "session_start",
+      "group": "session_start",
+      "capabilities": [],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "session-catchup",
+      "module": "ait_hooks.hooks.session_catchup",
+      "event": "session_start",
+      "group": "session_start",
+      "capabilities": [],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "dashboard-serve",
+      "module": "ait_hooks.hooks.dashboard_serve",
+      "event": "session_start",
+      "group": "session_start",
+      "capabilities": [],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "compaction-handoff-session-start",
+      "module": "ait_hooks.hooks.compaction_handoff",
+      "event": "session_start",
+      "session_source": "compact",
+      "group": "compaction",
+      "capabilities": [],
+      "harnesses": ["claude-code"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "compaction-handoff-compact",
+      "module": "ait_hooks.hooks.compaction_handoff",
+      "event": ["pre_compact", "post_compact"],
+      "group": "compaction",
+      "capabilities": [],
+      "harnesses": ["claude-code", "grok-tui"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "compaction-handoff-post-tool",
+      "module": "ait_hooks.hooks.compaction_handoff",
+      "event": "post_tool_use",
+      "group": "compaction",
+      "capabilities": [],
+      "harnesses": ["grok-tui", "cursor"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "compaction-handoff-stop",
+      "module": "ait_hooks.hooks.compaction_handoff",
+      "event": "stop",
+      "group": "stop",
+      "capabilities": [],
+      "harnesses": ["claude-code", "grok-tui"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "subagent-skills-list",
+      "module": "ait_hooks.hooks.subagent_skills_list",
+      "event": "subagent_start",
+      "group": "subagent_start",
+      "capabilities": [],
+      "harnesses": ["claude-code"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "subagent-skills-list-grok",
+      "module": "ait_hooks.hooks.subagent_skills_list",
+      "event": "post_tool_use",
+      "group": "subagent_skills",
+      "capabilities": [],
+      "harnesses": ["grok-tui"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "subagent-skills-list-antigravity",
+      "module": "ait_hooks.hooks.subagent_skills_list",
+      "event": "pre_model",
+      "group": "pre_model",
+      "capabilities": [],
+      "harnesses": ["antigravity"],
+      "timeout_sec": 15,
+      "fail_mode": "open",
+      "config": {
+        "antigravity_enabled": false
+      }
+    },
+    {
+      "id": "standing-order-guard",
+      "module": "ait_hooks.hooks.standing_order_guard",
+      "event": "pre_tool_use",
+      "group": "shell",
+      "capabilities": ["shell"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "mode": {
+        "claude-code": "enforce",
+        "antigravity": "observe",
+        "cursor": "observe",
+        "grok-tui": "observe",
+        "codex": "observe",
+        "gemini-cli": "observe",
+        "default": "observe"
+      },
+      "timeout_sec": 10,
+      "fail_mode": "open"
+    },
+    {
+      "id": "glossary-skill-guard",
+      "module": "ait_hooks.hooks.glossary_skill_guard",
+      "event": "pre_tool_use",
+      "group": "files",
+      "capabilities": ["file_read", "file_search"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "gemini-cli"],
+      "mode": {
+        "claude-code": "observe",
+        "antigravity": "observe",
+        "cursor": "observe",
+        "grok-tui": "observe",
+        "gemini-cli": "observe",
+        "default": "observe"
+      },
+      "timeout_sec": 10,
+      "fail_mode": "open"
+    },
+    {
+      "id": "delegation-duty-guard",
+      "module": "ait_hooks.hooks.delegation_duty_guard",
+      "event": "pre_tool_use",
+      "group": "subagent",
+      "capabilities": ["subagent"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex"],
+      "mode": {
+        "claude-code": "observe",
+        "antigravity": "observe",
+        "cursor": "observe",
+        "grok-tui": "observe",
+        "codex": "observe",
+        "default": "observe"
+      },
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "blocked-subagent-guard",
+      "module": "ait_hooks.hooks.blocked_subagent_guard",
+      "event": "pre_tool_use",
+      "group": "subagent",
+      "capabilities": ["subagent"],
+      "harnesses": ["claude-code"],
+      "mode": {
+        "claude-code": "enforce",
+        "default": "observe"
+      },
+      "timeout_sec": 10,
+      "fail_mode": "open"
+    },
+    {
+      "id": "workflow-delegation-guard",
+      "runner": "subprocess",
+      "script": "legacy/workflow-delegation-guard.sh",
+      "event": "pre_tool_use",
+      "group": "workflow",
+      "capabilities": ["workflow"],
+      "matcher": {
+        "claude-code": "Workflow|Execute",
+        "grok-tui": "Workflow|Execute"
+      },
+      "harnesses": ["claude-code", "grok-tui"],
+      "mode": {
+        "claude-code": "observe",
+        "grok-tui": "observe",
+        "default": "observe"
+      },
+      "timeout_sec": 20,
+      "fail_mode": "open"
+    },
+    {
+      "id": "sh-file-fixup",
+      "module": "ait_hooks.hooks.sh_file_fixup",
+      "event": "post_tool_use",
+      "group": "file_write",
+      "capabilities": ["file_write"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "session-archive",
+      "module": "ait_hooks.hooks.session_archive",
+      "event": "session_end",
+      "group": "session_end",
+      "capabilities": [],
+      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "harvest-session",
+      "module": "ait_hooks.hooks.harvest_session",
+      "event": "session_end",
+      "group": "session_end",
+      "capabilities": [],
+      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "tool-ops-session-audit",
+      "module": "ait_hooks.hooks.tool_ops_session_audit",
+      "event": "session_end",
+      "group": "session_end",
+      "capabilities": [],
+      "harnesses": ["claude-code", "cursor", "grok-tui"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "harness-db-sessionend",
+      "module": "ait_hooks.hooks.harness_db_sessionend",
+      "event": "session_end",
+      "group": "session_end",
+      "capabilities": [],
+      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 30,
+      "fail_mode": "open"
+    },
+    {
+      "id": "harness-db-stop-checkpoint",
+      "module": "ait_hooks.hooks.harness_db_sessionend",
+      "event": "stop",
+      "group": "stop",
+      "capabilities": [],
+      "harnesses": ["antigravity"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "command-channel-stop",
+      "module": "ait_hooks.hooks.command_channel_stop",
+      "event": "stop",
+      "group": "stop",
+      "capabilities": [],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "intelligence-stop",
+      "module": "ait_hooks.hooks.intelligence_stop",
+      "event": "stop",
+      "group": "stop",
+      "capabilities": [],
+      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui"],
+      "timeout_sec": 15,
+      "fail_mode": "open"
+    }
   ],
-  "deploy": [
+  "retired": [
+    "failure-mode-identity-stop.sh",
+    "failure-mode-verify-stop.sh",
+    "surfacing-duty-stop.sh",
+    "estimate-refresh-stop.sh",
+    "intent-sentinel-stop.sh"
+  ],
+  "migrated_legacy": [
+    "block-claude-code-guide.sh",
+    "block-explore-agent.sh",
+    "command-channel-stop.sh",
+    "compaction-handoff.sh",
+    "dashboard-serve.sh",
+    "delegation-duty-guard.sh",
+    "glossary-skill-guard.sh",
+    "harness-db-sessionend.sh",
+    "harness-db-sessionstart.sh",
+    "harvest-session.sh",
+    "intelligence-stop.sh",
+    "scratch-init.sh",
+    "session-archive.sh",
+    "session-catchup.sh",
+    "sh-file-fixup.sh",
+    "standing-order-guard.sh",
+    "subagent-skills-list.sh",
+    "tool-ops-session-audit.sh",
+    "workflow-delegation-guard.sh",
     "intelligence-stop.py",
     "ait-harvest.py"
   ]

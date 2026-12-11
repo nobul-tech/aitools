@@ -1,5 +1,5 @@
 == pbdeploy rc=0
-OK|harness files|1 added, 17 verified
+OK|harness files|1 added, 18 verified
 -- manifest
 # aitools skills manifest v1
 pb	shared
@@ -42,7 +42,7 @@ s3	shared
 ./zz
 == pbfail rc=1
 ERROR|harness files|retire failed: pb|backup failed: <OS error> -- <TMP>/skills/home/.aitools/skills/pb not removed
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -86,7 +86,7 @@ s3	shared
 ./zz
 == pbretry rc=0
 DETAIL|harness files|retired: skills/pb
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -129,7 +129,7 @@ s3	shared
 ./s3/SKILL.md
 ./zz
 == rsdeploy rc=0
-OK|harness files|2 added, 17 verified
+OK|harness files|2 added, 18 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -178,7 +178,7 @@ s3	shared
 ./zz
 == rsfail rc=1
 ERROR|harness files|retire failed: rs|backup failed: <OS error> -- <TMP>/skills/home/.aitools/skills/rs not removed
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -228,7 +228,7 @@ s3	shared
 ./zz
 == rsretry rc=0
 DETAIL|harness files|retired: skills/rs
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -279,7 +279,7 @@ s3	shared
 == bakfail rc=1
 ERROR|harness files|retire failed: s1|backup failed: <OS error> -- <TMP>/skills/home/.aitools/skills/s1 not removed
 ERROR|harness files|skills manifest not written|<OS error>
-OK|harness files|15 verified
+OK|harness files|16 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired
@@ -329,7 +329,7 @@ s3	shared
 ./zz
 == bakretry rc=0
 DETAIL|harness files|retired: skills/s1
-OK|harness files|15 verified
+OK|harness files|16 verified
 -- manifest
 # aitools skills manifest v1
 pb	retired

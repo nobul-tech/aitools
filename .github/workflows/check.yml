@@ -149,6 +149,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: register-hooks.py & manifest v2.0 tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-register-hooks.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -698,6 +702,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: register-hooks.py & manifest v2.0 tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-register-hooks.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -1085,6 +1093,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/hooks/test-ait-hooks-lifecycle.py
+
+      - name: register-hooks.py & manifest v2.0 tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-register-hooks.py
 
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}
