@@ -1,18 +1,21 @@
 # Managed configuration
 
 **Intent**: **Purpose**: Show, with ASCII diagrams, every user-scope
-configuration file aitools writes (JSON configs, MCP registrations and
-shell profile blocks): its writer, its source of truth, which fields it
-owns and preserves, how a difference is detected, shown and resolved, and
-where it lives on macOS, Linux and Windows. **Scope**: Configuration only.
-NOT context files such as the user `CLAUDE.md` or `AGENTS.md`
-(`@reference/managed-context.md`). NOT rules, skills, hooks, reference or
-registry files (`@reference/artifact-manifests.md`). NOT the
-`profile.json` schema or machine-profile resolution (`@reference/user-repo.md`).
-NOT tool installation (`/tool-registry` skill). **Audience**: Agents and
-maintainers changing a `setup-user-*` / `setup-cursor-*` script, the
-settings sync in `scripts/aitools-lib.sh` / `.ps1` or `profile.json`, and
-anyone asking why a setting changed, came back, or was adopted into the
+configuration file aitools writes (JSON configs, TOML config, MCP
+registrations, Antigravity plugin/hook configs, Cursor hook config, and
+shell profile blocks) — plus the Antigravity configs explicitly left
+untouched: its writer, its source of truth, which fields it owns and
+preserves, how a difference is detected, shown and resolved, and where it
+lives on macOS, Linux and Windows. **Scope**: Configuration only.
+NOT context files such as the user `CLAUDE.md`, `AGENTS.md`, or
+`aitools-bootstrap.md` (`@reference/managed-context.md`). NOT rules, skills,
+hooks, reference or registry files (`@reference/artifact-manifests.md`). NOT
+the `profile.json` schema or machine-profile resolution
+(`@reference/user-repo.md`). NOT tool installation (`/tool-registry` skill).
+**Audience**: Agents and maintainers changing a `setup-user-*` /
+`setup-cursor-*` script, `scripts/register-hooks.py`, the settings sync or
+Antigravity helpers in `scripts/aitools-lib.sh` / `.ps1`, or `profile.json`,
+and anyone asking why a setting changed, came back, or was adopted into the
 dotprofile.
 
 Version 1.0, 2026-11-07, Session Commander f500b663-7. A version, not a
@@ -30,6 +33,16 @@ v1.3, 2026-12-10 (mission baf2-8-grok-build-docs; merged and remediated by
 GB-1), and Section 6.3 notes that Grok Build ignores
 `~/.cursor/cli-config.json` in favor of `$GROK_HOME/config.toml` (F-12,
 GB-19).
+v1.4, 2026-12-11 (mission `1d6c-37-w4-2a-deploy-config-refs`): updated for
+post-PR-#227 multi-harness reality — unified Python hook registration
+(`setup-user-hooks` -> `~/.aitools/bin/register-hooks.py` reading
+`hooks-manifest.json` v2.0, `Q-HAK-2`, `Q-HAK-4`, `.deployed-harnesses.json`
+/ `dedup.py`), Antigravity plugin (`~/.gemini/config/plugins/aitools/plugin.json`),
+Antigravity MCP (`~/.gemini/config/mcp_config.json` with 3-state read-only
+`config.json.plugins` guard), single global `~/.gemini/config/hooks.json`
+(RFI `1d6c-19`), no-touch `~/.gemini/config/config.json` & plugin-root
+`hooks.json`, Cursor `~/.cursor/hooks.json`, pure-extract MDM scripts, and
+`setup-cursor-ide-mcp` `agent mcp disable` accuracy fix.
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -39,35 +52,55 @@ Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 ## 1. At a glance
 
 ```
-  FILE (user scope)              WRITER                     SOURCE OF TRUTH              STRATEGY
-  -----------------              ------                     ---------------              --------
-  ~/.aitools/config.json         setup-user-config          installer flags +            merge owned keys,
-                                 (the only writer)          profile.json (derived)       preserve the rest
-  ~/.claude/settings.json        setup-user-settings        profile.json                 per-leaf sync with
-    every key except "hooks"     (sync_managed_json)        claude.settings              review; auto-adopt
-  ~/.claude/settings.json        setup-user-hooks           shared/hooks/                merge, silent
-    "hooks" key                                             hooks-manifest.json
-  ~/.claude.json                 setup-user-mcp, through    hardcoded in the script      compare, then
-    user-scope MCP servers       `claude mcp add/remove`                                 remove + add
-  ~/.grok/config.toml            setup-user-cursor step 6   profile.json grok.config     read-then-merge
-    or $GROK_HOME/config.toml                               (mirror of config.toml)      every leaf; rest kept
-  ~/.cursor/cli-config.json      not written (step 3        the user's existing file     left unchanged
-                                 retired, GB-19)
-  ~/.cursor/mcp.json             setup-cursor-ide-mcp       hardcoded in the script      merge owned servers,
-                                                                                         preserve the rest
-  login profile PATH block       setup-user-shell           the script                   marked block,
-    ~/.bash_profile | $PROFILE   (installer only)                                        replaced in place
-  shell rc aliases line          aitools-install            shared/shell/aliases.sh|ps1  marker line,
-    ~/.bashrc ~/.zshrc | $PROFILE (installer only)                                       added once
+  FILE (user scope)                  WRITER                      SOURCE OF TRUTH              STRATEGY
+  -----------------                  ------                      ---------------              --------
+  ~/.aitools/config.json             setup-user-config           installer flags +            merge owned keys,
+                                     (the only writer)           profile.json (derived)       preserve the rest
+  ~/.claude/settings.json            setup-user-settings         profile.json                 per-leaf sync with
+    every key except "hooks"         (sync_managed_json)         claude.settings              review; auto-adopt
+  ~/.claude/settings.json            setup-user-hooks ->         ~/.aitools/hooks/            read-then-merge,
+    "hooks" key                      register-hooks.py           hooks-manifest.json (v2.0)   silent (aitools only)
+  ~/.gemini/config/hooks.json        setup-user-hooks ->         ~/.aitools/hooks/            read-then-merge
+    (single global target,           register-hooks.py           hooks-manifest.json (v2.0)   aitools-* groups;
+     RFI 1d6c-19)                                                                             presence-guarded
+  ~/.cursor/hooks.json               setup-user-hooks ->         ~/.aitools/hooks/            read-then-merge
+                                     register-hooks.py           hooks-manifest.json (v2.0)   version + hooks.*;
+                                                                                              presence-guarded
+  ~/.aitools/hooks/                  register-hooks.py           registered harnesses         atomic overwrite
+    .deployed-harnesses.json         (sole owner)                                             (read by dedup.py)
+  ~/.claude.json                     setup-user-mcp, through     hardcoded + profile.json     compare, then
+    user-scope MCP servers           `claude mcp add/remove`     mcp.chromeDevtoolsArgs       remove + add
+  ~/.gemini/config/mcp_config.json   setup-user-mcp              hardcoded + profile.json     read-then-merge,
+                                     (antigravity_reconcile_mcp) mcp.chromeDevtoolsArgs       3-state plugin guard
+  ~/.gemini/config/plugins/          setup-user-antigravity      ~/.aitools/antigravity/      deploy_managed_file
+    aitools/plugin.json              (deploy_managed_file)       plugin.json (shared/)        (field review);
+                                                                                              presence-guarded
+  ~/.gemini/config/config.json       NOT WRITTEN (read-only)     Antigravity-owned            inspected read-only
+                                                                                              by 3-state guard
+  ~/.gemini/config/plugins/          NOT WRITTEN (kept absent)   n/a                          hooks live only in
+    aitools/hooks.json                                                                        global hooks.json
+  ~/.grok/config.toml                setup-user-cursor step 6    profile.json grok.config     read-then-merge
+    or $GROK_HOME/config.toml                                    (mirror of config.toml)      every leaf; rest kept
+  ~/.cursor/cli-config.json          NOT WRITTEN (step 3         the user's existing file     left unchanged
+                                     retired, GB-19)
+  ~/.cursor/mcp.json                 setup-cursor-ide-mcp        hardcoded in the script      merge owned servers,
+                                                                                              preserve the rest
+  login profile PATH block           setup-user-shell            the script                   marked block,
+    ~/.bash_profile | $PROFILE       (installer only)                                         replaced in place
+  shell rc aliases line              aitools-install             shared/shell/aliases.sh|ps1  marker line,
+    ~/.bashrc ~/.zshrc | $PROFILE    (installer only)                                         added once
 ```
 
 Three kinds of source of truth:
 
 ```
   dotprofile profile.json  ----> config.json (derived keys), settings.json (all but hooks),
-  (aitools-<user>, git)          config.toml (grok.config); cli-config.json not written
-  aitools repo (git)       ----> settings.json hooks (hooks manifest), aliases
-  the setup script itself  ----> MCP servers (Claude Code, Cursor), PATH block
+  (aitools-<user>, git)          config.toml (grok.config), optional mcp.chromeDevtoolsArgs;
+                                 cli-config.json not written
+  aitools repo (git)       ----> hooks (hooks-manifest.json v2.0 -> settings.json,
+                                 ~/.gemini/config/hooks.json, ~/.cursor/hooks.json),
+                                 Antigravity plugin.json, shell aliases
+  the setup script / lib   ----> MCP servers (Claude Code, Antigravity, Cursor), PATH block
 ```
 
 ## 2. Where each runs
@@ -76,25 +109,44 @@ Three kinds of source of truth:
   aitools install  (scripts/aitools-install.sh | .ps1)
      Step 5   setup-user-config ............ config.json (bootstrap: reposPath, repoPath,
                                              googleDrives; plus the derived keys)
-     ...      setup-user-shell ............. PATH block in the login profile
+     Step 7   setup-user-shell ............. PATH block in the login profile
      ...      aliases source line .......... ~/.bashrc, ~/.zshrc  |  $PROFILE
-     Step 8b  deploy-harness --skip-config . (config.json already written in Step 5)
-     then     the same deploy scripts as `aitools` (below)
+     Step 8b  deploy-harness --skip-config . populates ~/.aitools/{reference,registries,
+                                             hooks,rules,skills,antigravity,bin}
+     Step 9b  setup-antigravity ............ Antigravity install/status (beside Step 9)
+     Step 21  DEPLOY_SCRIPTS (in this order):
+              1  setup-user-claude ......... CLAUDE.md + claude rules/skills fan-out
+              2  setup-user-cursor ......... ~/.grok/config.toml + cursor rules/skills
+              3  setup-user-antigravity .... ~/.gemini/config/plugins/aitools/
+              4  setup-user-mcp ............ ~/.claude.json + ~/.gemini/config/mcp_config.json
+              5  setup-user-skills ......... fallback / reverse discovery
+              6  setup-cursor-ide-mcp ...... ~/.cursor/mcp.json
+              7  setup-user-settings ....... ~/.claude/settings.json (all but "hooks")
+              8  setup-user-hooks .......... settings.json, ~/.gemini/config/hooks.json,
+                                             ~/.cursor/hooks.json (via register-hooks.py)
+     Step 22  sync-relay-to-cursor-agents.py
 
-  aitools  (daily sync: deploy_configs in scripts/aitools | aitools.ps1)
-     1  deploy-harness ..................... calls setup-user-config (config.json)
+  aitools  (daily sync: deploy_configs in scripts/aitools | Deploy-Configs in aitools.ps1)
+     1  deploy-harness ..................... calls setup-user-config (config.json) +
+                                             stages ~/.aitools/** (MUST run first)
      2  setup-user-claude
-     3  setup-user-mcp ..................... ~/.claude.json (via the claude CLI)
-     4  setup-user-skills
+     3  setup-user-mcp ..................... ~/.claude.json + ~/.gemini/config/mcp_config.json
+     4  setup-user-skills .................. fallback / reverse discovery
      5  setup-cursor-ide-mcp ............... ~/.cursor/mcp.json
      6  setup-user-cursor .................. ~/.grok/config.toml (step 6; cli-config.json unchanged)
-     7  setup-user-settings ................ settings.json, all but "hooks"
-     8  setup-user-hooks ................... settings.json "hooks"
+     7  setup-user-antigravity ............. ~/.gemini/config/plugins/aitools/
+     8  setup-user-settings ................ ~/.claude/settings.json, all but "hooks"
+     9  setup-user-hooks ................... ~/.claude/settings.json "hooks",
+                                             ~/.gemini/config/hooks.json, ~/.cursor/hooks.json
 ```
 
-`--dry-run` and `--force` (`-DryRun`, `-Force`; `AITOOLS_DRY_RUN=1`,
-`AITOOLS_FORCE=1`) reach every script. MDM runs the generated
-`<dotprofile>/deploy/` copies (section 7).
+`deploy-harness` MUST run before `setup-user-hooks` (`Q-HAK-4`): if
+`~/.aitools/hooks/`, `~/.aitools/hooks/hooks-manifest.json`, or
+`~/.aitools/bin/register-hooks.py` is absent, `setup-user-hooks` records an
+`ERROR` and exits `1` without touching any harness config file. `--dry-run`
+and `--force` (`-DryRun`, `-Force`; `AITOOLS_DRY_RUN=1`, `AITOOLS_FORCE=1`)
+reach every script. MDM runs the generated `<dotprofile>/deploy/` copies
+(section 7).
 
 ## 3. Shared write discipline
 
@@ -179,22 +231,69 @@ a mirror of `settings.json`; the two are compared leaf by leaf.
 - No dotprofile, or no `profile.json`: nothing synced, WARN
   `not synced: no dotprofile` / `profile.json missing`.
 
-### 4.2 hooks (setup-user-hooks)
+### 4.2 hooks (`setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`)
 
-Generated from the hooks manifest: for each `{file, event, matcher}` one
-entry `bash "<home>/.claude/hooks/<file>"` under `hooks.<event>`, updated in
-place, added when missing, duplicates removed; stale hooks removed by a
-hand-maintained list. No review menu: harness-managed keys reconcile
-silently. After the write: every manifest hook registered exactly once,
-command/prompt schema valid. Detail: `@reference/artifact-manifests.md`
-section 5.
-
-The hook command is an absolute path, so it differs per platform:
+`setup-user-hooks.sh/.ps1` is a unified `aitools-lib` wrapper (`Q-HAK-2`,
+zero Node.js dependency) over `~/.aitools/bin/register-hooks.py`.
 
 ```
-  macOS   bash "/Users/<you>/.claude/hooks/standing-order-guard.sh"
-  Linux   bash "/home/<you>/.claude/hooks/standing-order-guard.sh"   (/root/... as root)
-  Windows bash "C:/Users/<you>/.claude/hooks/standing-order-guard.sh"
+  deploy-harness (Stage 1) -> ~/.aitools/hooks/ (tree + hooks-manifest.json v2.0)
+                           -> ~/.aitools/bin/register-hooks.py
+        |
+        v
+  setup-user-hooks (Stage 2)
+     1. Q-HAK-4 fail-fast: ~/.aitools/hooks/, hooks-manifest.json, or
+        register-hooks.py missing -> ERROR "claude hooks", exit 1 (nothing touched)
+     2. resolve & validate absolute, non-shim Python 3.10+ executable
+        (rejects WindowsApps, System32, Sysnative on raw path and realpath)
+     3. invoke register-hooks.py --hooks-root ~/.aitools/hooks --python <py>
+        --harnesses auto|<csv> --summary-file <tmp> [--dry-run] [--force]
+           |
+           +-- auto-detect Tier-1 harnesses (3 adapters in ait_hooks/adapters/):
+           |     claude-code  -> ~/.claude/settings.json (always)
+           |     antigravity  -> ~/.gemini/config/hooks.json (ONLY if ~/.gemini/config
+           |                     exists; never creates it; single global target, RFI 1d6c-19)
+           |     cursor       -> ~/.cursor/hooks.json (ONLY if ~/.cursor exists)
+           |
+           +-- per target: read-then-merge (replaces only aitools-managed entries;
+           |     preserves user hooks & all non-hook keys) -> equal: "verified"
+           |     (no backup, no write); corrupt JSON refused without --force ->
+           |     backup (<file>.bak.<UTC>, max 20) -> atomic temp+replace ->
+           |     post-write JSON + required-key validation (restores backup on failure)
+           |
+           +-- write ~/.aitools/hooks/.deployed-harnesses.json (read by dedup.py to
+           |     suppress Claude-compat duplicate runs under Cursor/Grok env)
+           |
+           +-- when claude-code targeted: back up + remove manifest retired[] (5)
+                 and migrated_legacy[] (21) files from ~/.claude/hooks/
+     4. emit per-harness summary rows: "claude hooks", "antigravity hooks", "cursor hooks"
+     5. reverse discovery (non-dry-run, userRepoPath set): unmanaged ~/.claude/hooks/*.sh
+        -> interactive [a]dopt to dotprofile / [s]kip (non-interactive skips)
+```
+
+No review menu: harness-managed hook entries reconcile silently. Detail:
+`@reference/artifact-manifests.md` section 5.
+
+Every registered hook command embeds the resolved Python 3.10+ binary and
+`~/.aitools/hooks/dispatch.py`, formatted per harness and platform by the
+harness adapters in `shared/hooks/ait_hooks/adapters/`:
+
+```
+  Claude Code (~/.claude/settings.json; forward slashes on all OSes — Git Bash on Windows):
+    macOS   /opt/homebrew/bin/python3 "/Users/<you>/.aitools/hooks/dispatch.py" --harness claude-code --event PreToolUse --group shell
+    Linux   /usr/bin/python3 "/home/<you>/.aitools/hooks/dispatch.py" --harness claude-code --event PreToolUse --group shell
+    Windows C:/Python312/python.exe "C:/Users/<you>/.aitools/hooks/dispatch.py" --harness claude-code --event PreToolUse --group shell
+
+  Antigravity (~/.gemini/config/hooks.json; top-level aitools-* groups; cmd /c on Windows):
+    macOS   /opt/homebrew/bin/python3 "/Users/<you>/.aitools/hooks/dispatch.py" --harness antigravity --event PreToolUse --group shell
+    Linux   /usr/bin/python3 "/home/<you>/.aitools/hooks/dispatch.py" --harness antigravity --event PreToolUse --group shell
+    Windows call "C:\Program Files\Python312\python.exe" "C:\Users\<you>\.aitools\hooks\dispatch.py" --harness antigravity --event PreToolUse --group shell
+            (without spaces in python path: C:\Python312\python.exe "C:\Users\<you>\..." ; Windows path # UNVERIFIED)
+
+  Cursor (~/.cursor/hooks.json; version: 1; PowerShell & operator on Windows):
+    macOS   /opt/homebrew/bin/python3 "/Users/<you>/.aitools/hooks/dispatch.py" --harness cursor --event preToolUse --group shell
+    Linux   /usr/bin/python3 "/home/<you>/.aitools/hooks/dispatch.py" --harness cursor --event preToolUse --group shell
+    Windows & "C:/Python312/python.exe" "C:/Users/<you>/.aitools/hooks/dispatch.py" --harness cursor --event preToolUse --group shell
 ```
 
 ## 5. ~/.aitools/config.json (setup-user-config)
@@ -224,12 +323,17 @@ Called by `aitools install` Step 5, `aitools user init`, and
 with OK `config.json` `n/a (no bootstrap)` when `reposPath` / `repoPath` are
 absent.
 
-## 6. MCP servers and Cursor CLI
+## 6. MCP servers, Grok Build, and Antigravity
 
-### 6.1 Claude Code MCP: ~/.claude.json (setup-user-mcp)
+### 6.1 Claude Code and Antigravity MCP (`setup-user-mcp`)
 
-aitools never edits `~/.claude.json`; it drives the `claude` CLI, which owns
-the file.
+`setup-user-mcp.sh/.ps1` detects Claude Code (`claude` CLI on PATH) and
+Antigravity (`~/.gemini/config` exists OR `agy` CLI on PATH) independently
+and reconciles all three managed servers (`chrome-devtools` /
+`chrome-devtools-mcp`, `vercel`, `webflow`) for each installed harness.
+
+**Part 1 — Claude Code (`~/.claude.json`):** aitools never edits
+`~/.claude.json`; it drives the `claude` CLI, which owns the file.
 
 ```
   claude mcp list   (CLAUDECODE unset, so it works inside a session)
@@ -242,7 +346,7 @@ the file.
                                        claude mcp add ... --scope user
                                        (row OK "configured"; a failed add: ERROR)
 
-  expected:
+  expected (optional profile.json mcp.chromeDevtoolsArgs appended to chrome-devtools):
     chrome-devtools   local:            npx chrome-devtools-mcp@latest --isolated
                       claude-code-web:  npx -y chrome-devtools-mcp@latest --isolated
                                         --headless --chromeArg=--no-sandbox   (Linux only, D-CHR2)
@@ -254,6 +358,34 @@ the file.
 Permission rules for these servers are not written here: they are
 `settings.json` leaves, owned by the profile mirror (4.1).
 
+**Part 2 — Antigravity (`~/.gemini/config/mcp_config.json`):** delegates to
+`antigravity_reconcile_mcp()` in `@scripts/aitools-lib.sh` /
+`Invoke-AntigravityMcpReconcile` in `@scripts/aitools-lib.ps1`.
+
+```
+  1. 3-state plugin guard (antigravity_enabled_plugin_info; READS ~/.gemini/config/config.json
+     read-only -- NEVER modifies config.json):
+       plugins.<dir>.enabled === false  -> disabled
+       plugins.<dir>.enabled === true   -> enabled
+       omitted                          -> enabled unless plugin.json has disabled === true
+     For each enabled plugin, collects mcpServers keys from <plugin>/mcp_config.json.
+     Any managed server owned by an enabled plugin is SKIPPED
+     (DETAIL "antigravity mcp" "<server>: owned by plugin <plugin>").
+  2. read ~/.gemini/config/mcp_config.json -> merge non-colliding managed servers:
+       chrome-devtools-mcp  stdio: npx -y chrome-devtools-mcp@latest --isolated
+                            (+ profile.json mcp.chromeDevtoolsArgs + user extra flags;
+                             Windows: cmd /c npx ...; claude-code-web adds D-CHR2 args).
+                            Migrates & deletes legacy mcpServers.chrome-devtools key.
+       vercel               {"serverUrl": "https://mcp.vercel.com", "disabled": true} on create;
+                            preserves user disabled toggle & extra fields on existing entry
+       webflow              {"serverUrl": "https://mcp.webflow.com/mcp", "disabled": true} on create;
+                            preserves user disabled toggle & extra fields on existing entry
+     (all unmanaged servers, extra flags, and other top-level keys preserved)
+  3. section 3 discipline: backup_file, clobber check, corrupt-JSON refusal without --force,
+     post-write JSON validation (non-empty object with mcpServers object)
+     rows: OK "antigravity mcp" created | updated | verified | n/a (not installed)
+```
+
 ### 6.2 Cursor IDE MCP: ~/.cursor/mcp.json (setup-cursor-ide-mcp)
 
 ```
@@ -261,16 +393,12 @@ Permission rules for these servers are not written here: they are
   (other servers and top-level keys preserved) -> section 3 discipline
      CHANGED: <server>: old -> new  (logged)       rows: OK "cursor ide mcp"
                                                    "updated" | "verified"
-  then, best-effort:  agent mcp remove vercel ; agent mcp remove webflow
-     (Cursor's CLI no longer has disable/enable; "removed" stands in for the
-      former default-off; a failure is a WARN; no `agent` CLI -> manual steps
-      logged)
+  then, best-effort:  agent mcp disable vercel ; agent mcp disable webflow
+     (project-scoped disable; Cursor's CLI has no `remove` verb; `aitools --addmcp`
+      re-enables a server per project via `agent mcp enable`; a failure is a WARN;
+      no `agent` CLI -> manual steps logged)
   changed -> ACTION "Restart Cursor IDE to apply MCP changes"
 ```
-
-What `agent mcp remove` changes on disk, and whether the next run re-adds
-the two servers to `mcp.json`, is not recorded in the script or in
-`@reference/tool-ops-grok-build.md`; verify before relying on either.
 
 ### 6.3 Grok Build: ~/.grok/config.toml (setup-user-cursor step 6)
 
@@ -297,28 +425,65 @@ left unchanged (GB-19).
 Grok Build (the agent CLI since 2026-12-10) ignores
 `~/.cursor/cli-config.json` and reads `$GROK_HOME/config.toml` instead
 (`@reference/tool-ops-grok-build.md` "Settings file", F-12; step 3 stopped
-writing `cli-config.json` under GB-19 in PR #211).
+writing `cli-config.json` under GB-19 in PR `#211`). `build-deploy.sh`
+pure-extracts `setup-user-cursor` verbatim with the profile resolver embedded
+(the old `cursor.cli` build-time substitution was retired in PR `#211`).
 
-`build-deploy.sh` still substitutes `profile.json` `cursor.cli` into the
-generated scripts' profile-preferences span. That span is not executed,
-and it does not write `cli-config.json`.
+### 6.4 Antigravity bootstrap plugin and no-touch configs (`setup-user-antigravity`)
+
+```
+  presence guard: antigravity_config_dir() (~/.gemini/config; Windows # UNVERIFIED)
+     absent -> OK "antigravity" "n/a (not installed)", exit 0
+               (NEVER creates ~/.gemini/config on non-Antigravity machines)
+     exists ->
+       Step 1  deploy plugin.json + rules/aitools-bootstrap.md from
+               ~/.aitools/antigravity/ (fallback: <repo>/shared/antigravity/)
+               into ~/.gemini/config/plugins/aitools/ via deploy_managed_file:
+                 plugin.json: JSON field review; post-write validates JSON object
+                              with non-empty string "name" (no hooks/mcpServers keys)
+                 rules/aitools-bootstrap.md: Markdown review; post-write validates
+                              YAML "---" frontmatter (trigger: always_on) and < 2048 B
+               rows: OK "antigravity plugin" <tracker counts | dry run>
+       Step 2  read-only informational version-lag notice if enabled
+               chrome-devtools-plugin is behind scripts/vendored-skills.json
+       Step 3  3-state plugin guard (antigravity_enabled_plugin_info, excluding "aitools")
+               -> fanout_harness_skills "antigravity skills" into
+                  ~/.gemini/config/plugins/aitools/skills/ (skips skills owned by
+                  enabled Marketplace plugins; backs up & removes stale colliding copies)
+```
+
+**No-touch invariants**:
+- `~/.gemini/config/config.json` is **NEVER modified** (read-only inspection
+  only — local plugins under `~/.gemini/config/plugins/` auto-enable without
+  editing `config.json`).
+- `~/.gemini/config/plugins/aitools/hooks.json` is **kept absent** (all
+  Antigravity hooks register in single global `~/.gemini/config/hooks.json`
+  per RFI `1d6c-19`).
+- `~/.gemini/config/mcp_config.json` is **not touched** by
+  `setup-user-antigravity` or `setup-user-hooks` (owned by `setup-user-mcp`,
+  section 6.1).
 
 ## 7. Delivery paths
 
 ```
-                     DEV                          MDM (<dotprofile>/deploy/)           PACKAGE
-  settings.json      live profile.json            live profile.json (resolver at       live dotprofile, else
-  (profile mirror)                                run time); none -> not synced        n/a (no dotprofile)
-  settings hooks     repo manifest                manifest + registration list         repo manifest (payload)
-                                                  embedded at build time
-  config.json        writer in scripts/           writer copied into deploy/; skipped  writer in the payload;
-                                                  without the bootstrap keys           repoPath = the payload
-  config.toml        live profile.json            live profile.json grok.config;       live dotprofile grok.config;
-  (step 6)           grok.config                  no dotprofile -> not merged          else not merged
-  cli-config.json    not written                  not written                          not written
-  MCP                scripts                      extracted, same code                 same code
-  shell blocks       installer                    setup-user-shell copied as is;       installer
-                                                  aliases not wired (no shared/)
+                        DEV                          MDM (<dotprofile>/deploy/)            PACKAGE
+  settings.json         live profile.json            live profile.json (resolver at        live dotprofile, else
+  (profile mirror)                                   run time); none -> not synced         n/a (no dotprofile)
+  hooks (all harnesses) ~/.aitools/hooks/ +          pure-extract setup-user-hooks.*;      same dev-path scripts
+                        ~/.aitools/bin/              reads ~/.aitools/hooks/ unpacked by   from payload
+                        register-hooks.py            deploy/deploy-harness.* (Q-HAK-4
+                                                     fail-fast; zero embedded hooks)
+  Antigravity plugin    ~/.aitools/antigravity/      pure-extract setup-user-antigravity.* same code
+                        (fallback shared/antigravity) reads ~/.aitools/antigravity/
+  config.json           writer in scripts/           writer copied into deploy/; skipped   writer in the payload;
+                                                     without the bootstrap keys            repoPath = the payload
+  config.toml           live profile.json            live profile.json grok.config;        live dotprofile grok.config;
+  (step 6)              grok.config                  no dotprofile -> not merged           else not merged
+  cli-config.json       not written                  not written                           not written
+  MCP (Claude, Agy,     scripts / aitools-lib        pure-extract / copy as-is,            same code
+       Cursor)                                       same code
+  shell blocks          installer                    setup-user-shell copied as is;        installer
+                                                     aliases not wired (no shared/)
 ```
 
 No machine's values are interpolated at build time
@@ -327,32 +492,44 @@ No machine's values are interpolated at build time
 ## 8. Paths
 
 ```
-  WHAT                        macOS                          Linux                          Windows
-  ----                        -----                          -----                          -------
-  aitools config              ~/.aitools/config.json         ~/.aitools/config.json         %USERPROFILE%\.aitools\config.json
-  Claude settings             ~/.claude/settings.json        ~/.claude/settings.json        %USERPROFILE%\.claude\settings.json
-  Claude MCP (CLI-owned)      ~/.claude.json                 ~/.claude.json                 %USERPROFILE%\.claude.json
-  Cursor CLI config           ~/.cursor/cli-config.json      ~/.cursor/cli-config.json      %USERPROFILE%\.cursor\cli-config.json
+  WHAT                        macOS                                       Linux                                       Windows
+  ----                        -----                                       -----                                       -------
+  aitools config              ~/.aitools/config.json                      ~/.aitools/config.json                      %USERPROFILE%\.aitools\config.json
+  hooks runtime & manifest    ~/.aitools/hooks/hooks-manifest.json        ~/.aitools/hooks/hooks-manifest.json        %USERPROFILE%\.aitools\hooks\hooks-manifest.json
+  deployed harnesses marker   ~/.aitools/hooks/.deployed-harnesses.json   ~/.aitools/hooks/.deployed-harnesses.json   %USERPROFILE%\.aitools\hooks\.deployed-harnesses.json
+  hook registration engine    ~/.aitools/bin/register-hooks.py            ~/.aitools/bin/register-hooks.py            %USERPROFILE%\.aitools\bin\register-hooks.py
+  Claude settings             ~/.claude/settings.json                     ~/.claude/settings.json                     %USERPROFILE%\.claude\settings.json
+  Claude MCP (CLI-owned)      ~/.claude.json                              ~/.claude.json                              %USERPROFILE%\.claude.json
+  Antigravity plugin manifest ~/.gemini/config/plugins/aitools/           ~/.gemini/config/plugins/aitools/           %USERPROFILE%\.gemini\config\plugins\aitools\
+                              plugin.json                                 plugin.json                                 plugin.json (# UNVERIFIED)
+  Antigravity MCP             ~/.gemini/config/mcp_config.json            ~/.gemini/config/mcp_config.json            %USERPROFILE%\.gemini\config\mcp_config.json (# UNVERIFIED)
+  Antigravity hooks (global)  ~/.gemini/config/hooks.json                 ~/.gemini/config/hooks.json                 %USERPROFILE%\.gemini\config\hooks.json (# UNVERIFIED)
+  Antigravity config (RO)     ~/.gemini/config/config.json (never edited) ~/.gemini/config/config.json (never edited) %USERPROFILE%\.gemini\config\config.json (# UNVERIFIED)
+  Cursor hooks                ~/.cursor/hooks.json                        ~/.cursor/hooks.json                        %USERPROFILE%\.cursor\hooks.json
+  Cursor CLI config           ~/.cursor/cli-config.json                   ~/.cursor/cli-config.json                   %USERPROFILE%\.cursor\cli-config.json
     (retired, not written)
-  Grok Build config           ~/.grok/config.toml            ~/.grok/config.toml            %USERPROFILE%\.grok\config.toml
-  Cursor IDE MCP              ~/.cursor/mcp.json             ~/.cursor/mcp.json             %USERPROFILE%\.cursor\mcp.json
-  PATH block                  ~/.bash_profile                ~/.bash_profile                $PROFILE (PowerShell 7 profile)
-  aliases line                ~/.bashrc, ~/.zshrc            ~/.bashrc, ~/.zshrc            $PROFILE
-  aliases source              shared/shell/aliases.sh        shared/shell/aliases.sh        shared\shell\aliases.ps1
-  profile.json                ~/repos/aitools-<user>/        ~/repos/aitools-<user>/        %USERPROFILE%\repos\aitools-<user>\
-                              profile.json                   profile.json                   profile.json
-  backups                     <file>.bak.<TS> beside it      <file>.bak.<TS> beside it      <file>.bak.<TS> beside it
-  log                         ~/.aitools/logs/deploy.log     ~/.aitools/logs/deploy.log     %USERPROFILE%\.aitools\logs\deploy.log
-  writers                     scripts/<name>.sh (bash)       scripts/<name>.sh (bash)       scripts/<name>.ps1 (pwsh 7)
+  Grok Build config           ~/.grok/config.toml                         ~/.grok/config.toml                         %USERPROFILE%\.grok\config.toml
+  Cursor IDE MCP              ~/.cursor/mcp.json                          ~/.cursor/mcp.json                          %USERPROFILE%\.cursor\mcp.json
+  PATH block                  ~/.bash_profile                             ~/.bash_profile                             $PROFILE (PowerShell 7 profile)
+  aliases line                ~/.bashrc, ~/.zshrc                         ~/.bashrc, ~/.zshrc                         $PROFILE
+  aliases source              shared/shell/aliases.sh                     shared/shell/aliases.sh                     shared\shell\aliases.ps1
+  profile.json                ~/repos/aitools-<user>/                     ~/repos/aitools-<user>/                     %USERPROFILE%\repos\aitools-<user>\
+                              profile.json                                profile.json                                profile.json
+  backups                     <file>.bak.<TS> beside it                   <file>.bak.<TS> beside it                   <file>.bak.<TS> beside it
+  log                         ~/.aitools/logs/deploy.log                  ~/.aitools/logs/deploy.log                  %USERPROFILE%\.aitools\logs\deploy.log
+  writers                     scripts/<name>.sh (bash)                    scripts/<name>.sh (bash)                    scripts/<name>.ps1 (pwsh 7)
 ```
 
 - **Linux = macOS** for every script: one `.sh` per tool (D-ENV0). The
   only branches are by capability (Homebrew present for the PATH block)
   and by environment (`claude-code-web`, Linux only, for the chrome-devtools
-  arguments in 6.1).
+  arguments in 6.1 and 6.2).
 - **Windows**: the `.ps1` twins write the same files under `%USERPROFILE%`.
-  Paths inside JSON values use forward slashes where the consumer is bash
-  (hook commands, 4.2).
+  Hook command paths inside JSON values match each harness's Windows shell:
+  forward slashes for Claude Code (Git Bash) and Cursor (PowerShell `&`),
+  backslashes (with `call` when the Python path contains spaces) for
+  Antigravity (`cmd /c`, section 4.2). Windows `%USERPROFILE%\.gemini\config`
+  paths remain `# UNVERIFIED` pending a Windows 11 Antigravity trial.
 - **PATH block precedence** (macOS/Linux): `~/.local/bin`, then Homebrew
   (`brew shellenv`), then any earlier installer prepends, then the system.
   Windows: `$HOME\.local\bin` prepended in `$PROFILE`.
@@ -365,9 +542,14 @@ No machine's values are interpolated at build time
 - Platform-specific config values: `.claude/rules/managed-file-deployment.md`
   "Platform-specific config values"
 - profile.json, config.json schema, resolution: `@reference/user-repo.md`
-- Hooks manifest and settings registration: `@reference/artifact-manifests.md`
-- User CLAUDE.md and AGENTS.md: `@reference/managed-context.md`
+- Hooks manifest, `.aitools-hooks-manifest`, and registration: `@reference/artifact-manifests.md`
+- User CLAUDE.md, AGENTS.md, and Antigravity bootstrap rule: `@reference/managed-context.md`
+- Tool operations: `@reference/tool-ops-claude-code.md`,
+  `@reference/tool-ops-antigravity.md`, `@reference/tool-ops-grok-build.md`
 - Code: `scripts/setup-user-config`, `setup-user-settings`, `setup-user-hooks`,
-  `setup-user-mcp`, `setup-cursor-ide-mcp`, `setup-user-cursor`,
-  `setup-user-shell` (`.sh` / `.ps1`); `sync_managed_json` in
-  `scripts/aitools-lib.sh` (`Sync-ManagedJson` in `.ps1`)
+  `setup-user-mcp`, `setup-user-antigravity`, `setup-cursor-ide-mcp`,
+  `setup-user-cursor`, `setup-user-shell` (`.sh` / `.ps1`);
+  `scripts/register-hooks.py`; `sync_managed_json`,
+  `antigravity_enabled_plugin_info`, `antigravity_reconcile_mcp` in
+  `scripts/aitools-lib.sh` (`Sync-ManagedJson`,
+  `Get-AntigravityEnabledPluginInfo`, `Invoke-AntigravityMcpReconcile` in `.ps1`)

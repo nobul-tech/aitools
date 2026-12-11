@@ -1,24 +1,26 @@
 # Artifact manifests
 
 **Intent**: **Purpose**: Show, in ASCII diagrams, how each harness artifact
-kind reaches a machine: how the three manifests (rules, skills, hooks) are
-created, reconciled with the previous run and acted upon, and how the two
-artifact kinds that have no manifest (reference files and registries) are
-deployed and read, so an agent can predict what a run of `aitools` adds,
-keeps and removes. **Scope**: Deployment life cycle and the consumers'
-decisions only. NOT the managed-file review menu or its outcomes
-(`@reference/managed-file-deployment.md`). NOT conflict rules and
-file-level assumptions in full (`@reference/harness.md` "Deployed
-harness"). NOT which rules and skills are written for which scope
+kind reaches a machine: how the three generated state manifests (rules,
+skills, hooks) are created, reconciled with the previous run and acted upon,
+how the committed v2.0 hooks spec manifest drives multi-harness registration,
+and how the three artifact trees that have no manifest (reference files,
+registries, and the Antigravity bootstrap plugin) are deployed and read, so
+an agent can predict what a run of `aitools` adds, keeps and removes.
+**Scope**: Deployment life cycle and the consumers' decisions only. NOT the
+managed-file review menu or its outcomes (`@reference/managed-file-deployment.md`).
+NOT conflict rules and file-level assumptions in full (`@reference/harness.md`
+"Deployed harness"). NOT which rules and skills are written for which scope
 (`@reference/rules.md`, `@reference/skills.md`). NOT a hook's behaviour or
-its rollout (`.claude/rules/hook-rollout.md`). NOT registry contents or
-how to change them (each registry's skill; `/frameworks` lists them).
+its rollout (`.claude/rules/hook-rollout.md`). NOT registry contents or how
+to change them (each registry's skill; `/frameworks` lists them).
 **Audience**: Agents and maintainers changing `deploy-harness`, a fan-out
-consumer (`setup-user-claude`, `setup-user-cursor`, `setup-user-skills`),
-`setup-user-hooks`, a registry skill's "Where the files live" section or
-`build-deploy.sh`, and anyone asking why a rule, skill, hook, reference
-file or registry copy appeared in, stayed in or vanished from `~/.aitools`,
-`~/.claude` or `~/.cursor`.
+consumer (`setup-user-claude`, `setup-user-cursor`, `setup-user-antigravity`,
+`setup-user-skills`), `setup-user-hooks`, `scripts/register-hooks.py`, a
+registry skill's "Where the files live" section, or `build-deploy.sh`, and
+anyone asking why a rule, skill, hook, Antigravity plugin file, reference
+file, or registry copy appeared in, stayed in, or vanished from `~/.aitools`,
+`~/.claude`, `~/.cursor`, or `~/.gemini/config`.
 
 Version 1.1, 2026-11-07, Session Commander f500b663-7. A version, not a
 draft (D-DEL5). Describes `main` at `ab3bc22` (PR #141: rules and skills
@@ -27,6 +29,15 @@ added (sections 1, 2, 6, 7, 8); commander order 2026-11-07 "update the md file
 you just created to also include reference and registry artifacts".
 v1.2, 2026-11-15: warnings and errors named by the `aitools-lib` helpers of
 `@reference/logging.md` section 8 (legend below).
+v1.3, 2026-12-11 (mission `1d6c-37-w4-2a-deploy-config-refs`): updated for
+post-PR-#227 multi-harness deployment — `deploy-harness` `tree` hooks staging
+from `shared/hooks/` only + `.aitools-hooks-manifest`, `shared/antigravity/`
+-> `~/.aitools/antigravity/` -> `~/.gemini/config/plugins/aitools/` (with
+collision-guarded skills fan-out), v2.0 `hooks-manifest.json` +
+`scripts/register-hooks.py` (`Q-HAK-2`, `Q-HAK-4`, `.deployed-harnesses.json`,
+single global `~/.gemini/config/hooks.json` per RFI `1d6c-19`), pure-extract
+MDM `setup-user-hooks`, and removal of stale protected-file / review-menu text
+for `reference/` and `registries/` (`MANAGED_NO_REVIEW=true`).
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -34,52 +45,61 @@ Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 `write_action` (one warning and one ACTION). `OK`, `DETAIL` and `ACTION`
 rows are `write_summary` records.
 
-## 1. The three manifests at a glance
+## 1. The manifests at a glance
+
+There are **three generated state manifests** under `~/.aitools/` (written by
+`deploy-harness` every run) and **one committed spec manifest**
+(`hooks-manifest.json` v2.0, deployed into `~/.aitools/hooks/`):
 
 ```
-                 RULES MANIFEST            SKILLS MANIFEST           HOOKS MANIFEST
-                 --------------            ---------------           --------------
- file            ~/.aitools/rules/         ~/.aitools/skills/        <aitools>/shared/hooks/
-                 .aitools-rules-manifest   .aitools-skills-manifest  hooks-manifest.json
- written by      deploy-harness            deploy-harness            a person (git commit)
-                 (generated, every run)    (generated, every run)    (hand-authored)
- format          text, LF, v1 header,      text, LF, v1 header,      JSON: hooks[] = {file,
-                 "<name><TAB><source>"     "<name><TAB><source>"     event, matcher},
-                                                                     deploy[] = helper files
- records         which rules exist and     which skills exist and    which hooks exist and
-                 where each came from;     where each came from;     how each is registered
-                 which are retired         which are retired         in settings.json
- retirement      automatic (a "retired"    automatic (a "retired"    manual: STALE_HOOKS /
-                 line)                     line)                     removeHookEntry lists
- read by         setup-user-claude,        fanout_harness_skills     setup-user-hooks,
-                 setup-user-cursor         (claude + cursor),        build-deploy.sh,
-                                           setup-user-skills         check-post-push (parity)
+                 RULES STATE               SKILLS STATE              HOOKS STATE               HOOKS SPEC (v2.0)
+                 -----------               ------------              -----------               -----------------
+ file            ~/.aitools/rules/         ~/.aitools/skills/        ~/.aitools/hooks/         <aitools>/shared/hooks/
+                 .aitools-rules-manifest   .aitools-skills-manifest  .aitools-hooks-manifest   hooks-manifest.json
+                                                                                               (staged -> ~/.aitools/hooks/)
+ written by      deploy-harness            deploy-harness            deploy-harness            a person (git commit)
+                 (generated, every run)    (generated, every run)    (generated, every run)    (hand-authored)
+ format          text, LF, v1 header,      text, LF, v1 header,      text, LF, v1 header,      JSON (schemaVersion 2.0):
+                 "<name><TAB><source>"     "<name><TAB><source>"     "<rel-path><TAB><source>" harnesses, capabilities,
+                                                                                               hooks[], retired[],
+                                                                                               migrated_legacy[]
+ records         which rules exist and     which skills exist and    which hook files exist    which hooks exist, how each
+                 where each came from;     where each came from;     in ~/.aitools/hooks/;     maps to each harness, and
+                 which are retired         which are retired         which are retired         which legacy files to clean
+ retirement      automatic (a "retired"    automatic (a "retired"    automatic in ~/.aitools/  manifest-driven: retired[]
+                 line)                     line)                     hooks/ (a "retired" line) + migrated_legacy[] (zero
+                                                                                               hardcoded STALE_HOOKS)
+ read by         setup-user-claude,        fanout_harness_skills     deploy-harness (next run) dispatch.py, register-hooks.py,
+                 setup-user-cursor         (claude, cursor,          reconciliation            setup-user-hooks, build-deploy,
+                                           antigravity),                                       check-hook-parity.py
+                                           setup-user-skills
 ```
 
-The rules and skills manifests are **state**: generated from what the
-sources hold plus what the previous run recorded. The hooks manifest is
-**spec**: a committed list, never written by a script.
+The three `.aitools-*-manifest` files are **state**: generated from what the
+sources hold plus what the previous run recorded. `hooks-manifest.json` is
+**spec**: a committed list, never written by a script. (`register-hooks.py`
+also writes a companion state marker, `~/.aitools/hooks/.deployed-harnesses.json`,
+read by `shared/hooks/ait_hooks/dedup.py`.)
 
-Two more artifact kinds go through deploy-harness **with no manifest at
+Three more artifact trees go through `deploy-harness` **with no manifest at
 all**:
 
 ```
-                 REFERENCE                            REGISTRIES
-                 ---------                            ----------
- source          <aitools>/reference/**               <aitools>/registries/**
-                 (Markdown, the detail behind         (the five governed JSON registries:
-                  the rules)                           /tool-registry, /tool-ops,
-                                                       /incident, /glossary, /frameworks)
- deployed to     ~/.aitools/reference/**              ~/.aitools/registries/**
-                 (tree: relative paths kept)          (tree: relative paths kept)
- manifest        none                                 none (each registry describes itself
-                                                       in its own "meta" section:
-                                                       intent, governance, lastUpdated)
- retirement      none: a file removed from the        none: same as reference
-                 repo stays as a "preserved" file
- read by         agents and skills, when there is     the registry skills, when there is
-                 no aitools clone on the machine      no aitools clone on the machine
-                 (section 6)                          (section 6); never edited there
+                 REFERENCE                     REGISTRIES                          ANTIGRAVITY PLUGIN
+                 ---------                     ----------                          ------------------
+ source          <aitools>/reference/**        <aitools>/registries/**             <aitools>/shared/antigravity/**
+                 (Markdown, the detail         (the five governed JSON registries: (plugin.json + <2 KB
+                  behind the rules)             /tool-registry, /tool-ops,          rules/aitools-bootstrap.md)
+                                                /incident, /glossary, /frameworks)
+ deployed to     ~/.aitools/reference/**       ~/.aitools/registries/**            ~/.aitools/antigravity/**
+                 (tree, MANAGED_NO_REVIEW)     (tree, MANAGED_NO_REVIEW)           (tree, with review menu)
+ manifest        none                          none (each registry describes       none
+                                                itself in its own "meta" section)
+ retirement      none: a file removed from     none: same as reference             none: same as reference
+                 the repo stays "Preserved"
+ read by         agents and skills, when       the registry skills, when there     setup-user-antigravity ->
+                 there is no aitools clone     is no aitools clone on the machine  ~/.gemini/config/plugins/aitools/
+                 on the machine (section 6)    (section 6); never edited there     (presence-guarded on ~/.gemini/config)
 ```
 
 ## 2. Where they sit in an `aitools` run
@@ -87,70 +107,95 @@ all**:
 ```
  aitools  (deploy_configs, in this order; scripts/aitools, scripts/aitools.ps1)
    |
-   |  1. deploy-harness ............ COPIES reference/ and registries/ (no manifest)
-   |                                 WRITES rules manifest + skills manifest
-   |                                  (also copies shared/hooks/* incl. the hooks
-   |                                   manifest to ~/.aitools/hooks/ -- nothing
-   |                                   reads that copy)
+   |  1. deploy-harness ............ COPIES reference/ & registries/ (MANAGED_NO_REVIEW,
+   |                                  no manifest), antigravity/ (tree, no manifest),
+   |                                  bin/ (5 Python CLIs incl. ait-harvest.py,
+   |                                  register-hooks.py)
+   |                                 STAGES hooks/ (tree from shared/hooks/ only),
+   |                                  rules/, skills/
+   |                                 WRITES all 3 state manifests: rules, skills, hooks
    |  2. setup-user-claude ......... READS rules manifest   -> ~/.claude/rules
    |                                 READS skills manifest  -> ~/.claude/skills
-   |  3. setup-user-mcp
-   |  4. setup-user-skills ......... READS skills manifest  (reverse discovery
-   |                                  only; deploys nothing while
-   |                                  ~/.aitools/skills exists)
-   |  5. setup-cursor-ide-mcp
+   |  3. setup-user-mcp ............ ~/.claude.json + ~/.gemini/config/mcp_config.json
+   |                                  (3-state read-only config.json.plugins guard)
+   |  4. setup-user-skills ......... READS skills manifest  (reverse discovery only;
+   |                                  deploys nothing while ~/.aitools/skills exists)
+   |  5. setup-cursor-ide-mcp ...... ~/.cursor/mcp.json
    |  6. setup-user-cursor ......... READS rules manifest   -> ~/.cursor/rules/*.mdc
    |                                 READS skills manifest  -> ~/.cursor/skills
-   |  7. setup-user-settings
-   |  8. setup-user-hooks .......... READS <aitools>/shared/hooks/hooks-manifest.json
-   |                                  -> ~/.claude/hooks/ + settings.json "hooks"
+   |                                 ~/.grok/config.toml (step 6)
+   |  7. setup-user-antigravity .... READS ~/.aitools/antigravity/ ->
+   |                                  ~/.gemini/config/plugins/aitools/{plugin.json,
+   |                                  rules/aitools-bootstrap.md}
+   |                                 READS skills manifest  ->
+   |                                  ~/.gemini/config/plugins/aitools/skills/
+   |                                  (3-state enabled-plugin collision guard;
+   |                                   no rules fan-out: uses <2 KB bootstrap rule)
+   |  8. setup-user-settings ....... ~/.claude/settings.json (non-hook keys)
+   |  9. setup-user-hooks .......... Q-HAK-4 fail-fast on ~/.aitools/hooks/,
+   |                                  hooks-manifest.json, ~/.aitools/bin/register-hooks.py
+   |                                 INVOKES register-hooks.py ->
+   |                                  ~/.claude/settings.json "hooks",
+   |                                  ~/.gemini/config/hooks.json (RFI 1d6c-19),
+   |                                  ~/.cursor/hooks.json, .deployed-harnesses.json,
+   |                                  legacy ~/.claude/hooks/ cleanup + reverse discovery
    v
 ```
 
-deploy-harness must run first: the consumers act on what it just wrote.
-Run in another order, the rules fan-outs report `n/a (no harness rules)`
-and the skills fan-outs leave the rows to `setup-user-skills` (the
-fallback). MDM runs the generated `deploy/` copies in the same order
+`deploy-harness` must run first: the consumers act on what it just wrote.
+Run out of order:
+- the rules fan-outs report `n/a (no harness rules)`,
+- the skills fan-outs leave the rows to `setup-user-skills` (the fallback),
+- `setup-user-antigravity` falls back to `<repo>/shared/antigravity/` on the
+  dev path (errors on MDM without `~/.aitools/antigravity/`), and
+- `setup-user-hooks` fails fast (`Q-HAK-4`) with `ERROR` and exit `1` without
+  touching any harness config.
+
+MDM runs the generated `deploy/` copies in the same order
 (`.claude/rules/deploy-paths.md` "MDM run order").
 
-## 3. Rules and skills manifests: creation (deploy-harness)
+## 3. Rules, skills, and hooks state manifests: creation (`deploy-harness`)
 
-One planner and one writer serve both kinds: `harness_manifest_plan` and
-`write_harness_manifest` in `scripts/deploy-harness.sh`
-(`Get-HarnessManifestPlan` / `Write-HarnessManifest` in the `.ps1`).
+One planner and one writer serve all three kinds (`rules`, `skills`, `hooks`):
+`harness_manifest_plan` and `write_harness_manifest` in
+`scripts/deploy-harness.sh` (`Get-HarnessManifestPlan` /
+`Write-HarnessManifest` in the `.ps1`).
 
 ### 3.1 From sources to winners
 
 ```
-  SOURCES (git-tracked files only)            PLAN (section 4)
-  --------------------------------            ----------------
-  <aitools>/shared/rules/*.md   --add_source--+
-                                              |   unit = file name (rules)
-  <aitools>/shared/skills/<n>/** --add_source-+-> unit = directory name (skills)
-                                              |   *.bak.*, hidden, nested-in-flat:
-  (hooks: shared/hooks, then .claude/hooks;   |   skipped
-   not part of either manifest)               |   same unit twice (case-insensitive):
-                                              |   first source wins, one ERROR each
-                                              v
-                                      SEEN = winners   LISTED = sources that
-                                      (kind, name,     were actually read this
-                                       source label)   run (dir found, git work
-                                                       tree, ls-files ok)
-                                              |
-                     each winner is deployed  |  deploy_managed_file per file
-                     into ~/.aitools/<kind>/  |  (section 5)
-                                              v
-                                      manifest planning (3.2)
+  SOURCES (git-tracked files only)             PLAN (section 4)
+  --------------------------------             ----------------
+  <aitools>/shared/rules/*.md    --add_source--+
+  <aitools>/shared/skills/<n>/** --add_source--+-> unit = file name (rules, flat-md)
+  <aitools>/shared/hooks/**      --add_source--+   unit = directory name (skills, units)
+                                               |   unit = rel POSIX path (hooks, tree)
+  (shared/ only; .claude/hooks/ removed)       |   *.bak.*, hidden segments, nested-in-flat:
+                                               |   skipped
+                                               |   same unit twice (case-insensitive):
+                                               |   first source wins, one ERROR each
+                                               v
+                                       SEEN = winners   LISTED = sources that
+                                       (kind, name,     were actually read this
+                                        source label)   run (dir found, git work
+                                                        tree, ls-files ok)
+                                               |
+                      each winner is deployed  |  deploy_managed_file per file
+                      into ~/.aitools/<kind>/  |  (section 5)
+                                               v
+                                       manifest planning (3.2)
 ```
 
-Since R-8 / S-7 (2026-11-06) the only rules source is `shared/rules` and
-the only skills source is `shared/skills`. Source labels map to manifest
-sources: `shared/rules`, `shared/skills` -> `shared`.
+Since R-8 / S-7 (2026-11-06) and PR `#227`, the sole sources are `shared/rules`,
+`shared/skills`, and `shared/hooks`. Source labels map to manifest sources:
+`shared/rules` -> `shared`, `shared/skills` -> `shared`, and `shared/hooks` ->
+`shared/hooks`.
 
 ### 3.2 Reconciling with the previous manifest
 
 ```
-  NEW MANIFEST starts as:  every winner  ->  "<name><TAB>shared"
+  NEW MANIFEST starts as:  every winner  ->  "<name><TAB><source>"
+                           (rules/skills: shared; hooks: shared/hooks)
 
   PREVIOUS MANIFEST (~/.aitools/<kind>/.aitools-<kind>-manifest)
      |
@@ -162,7 +207,7 @@ sources: `shared/rules`, `shared/skills` -> `shared`.
      |
      +-- for each line "<name><TAB><source>":
             |
-            +-- invalid (bad name, *.bak.*, / or \, unknown source)
+            +-- invalid (bad name/path, *.bak.*, bad separator, unknown source)
             |       ............................... WARN "line ignored", dropped
             |
             +-- a winner has this name (case-insensitive)
@@ -173,10 +218,11 @@ sources: `shared/rules`, `shared/skills` -> `shared`.
             |                                       (a file of that name found
             |                                        again is removed again)
             |
-            +-- source = aitools | dotprofile  (WITHDRAWN, R-8 / S-7)
+            +-- source = aitools | dotprofile (WITHDRAWN, R-8 / S-7)
+            |   or (kind == hooks and source == shared)
             |       ............................... becomes "retired" [retire]
             |
-            +-- source listed this run (e.g. shared/rules was read)
+            +-- source listed this run (e.g. shared/rules or shared/hooks was read)
             |       ............................... becomes "retired" [retire]
             |
             +-- source NOT listed this run (dir missing, not git, ls-files failed)
@@ -188,25 +234,27 @@ sources: `shared/rules`, `shared/skills` -> `shared`.
 Then, per action:
 
 ```
-  [retire] / [stale]            RULES                          SKILLS
-  ------------------            -----                          ------
+  [retire] / [stale]            RULES / HOOKS                  SKILLS
+  ------------------            -------------                  ------
   ~/.aitools/<kind>/<name>      backup_file -> <name>.bak.TS   cp -R -> <name>.bak.<UTC>/
   exists?                       then rm                        diff -r -q (verified)
-                                                               then rm -rf; keep newest 5
+                                (retire_rule_file /            then rm -rf; keep newest 5
+                                 retire_hook_file)
                                 failure: ERROR, file kept      failure: ERROR, dir kept,
                                 (next run retries)             half copy removed (or renamed
                                                                <name>.bak.incomplete.<UTC>)
-  [retire] only                 DETAIL row "retired: rules/<name>" / "retired: skills/<name>"
+  [retire] only                 DETAIL "retired: rules/<n>"    DETAIL "retired: skills/<n>"
+                                or "retired: hooks/<rel>"
 
   finally   new manifest  ->  <manifest>.tmp  ->  mv  ->  <manifest>
             (dry run: logged, nothing written; a directory at the path: ERROR)
 ```
 
-The backups matter downstream: after a retirement the harness copy is gone,
-and the consumers recognise their own copy by comparing it with the
-backup (section 4).
+For rules and skills, the backups matter downstream: after a retirement the
+harness copy is gone, and the fan-out consumers recognise their own copy by
+comparing it with the backup (section 4).
 
-### 3.3 Format (v1, both kinds)
+### 3.3 Format (v1, all three kinds)
 
 ```
   # aitools rules manifest v1          # aitools skills manifest v1
@@ -214,13 +262,24 @@ backup (section 4).
   sources-of-truth.md<TAB>retired      governed-data<TAB>retired
   web-sources.md<TAB>shared            tool-eval<TAB>shared
 
+  # aitools hooks manifest v1
+  ait_hooks/hooks/standing_order_guard.py<TAB>shared/hooks
+  dispatch.py<TAB>shared/hooks
+  hooks-manifest.json<TAB>shared/hooks
+  old-hook.sh<TAB>retired
+
   UTF-8, LF, no BOM; sorted by name (byte order)
-  written:  shared | retired
+  written:  rules/skills -> shared | retired
+            hooks        -> shared/hooks | retired
   accepted when read: shared | aitools | dotprofile | retired
-           (aitools / dotprofile only appear in manifests from before 2026-11-06)
+            (plus shared/hooks for hooks; aitools / dotprofile / hook "shared"
+             are retired on the next run)
   rules names: *.md (any case), no / or \, no .bak.
   skill names: no leading ".", no / or \, no .bak.
-  no .md extension on the rules manifest, so consumers that copy *.md skip it
+  hook names:  POSIX /-separated relative path, no leading/trailing /, no //,
+               no \, no leading "." or .bak. path segment
+  no .md extension on the rules manifest, so consumers that copy *.md skip it;
+  section 6's preserved-file scan skips all three manifests and .deployed-harnesses.json
 ```
 
 ## 4. Rules and skills manifests: acted upon (the fan-outs)
@@ -250,30 +309,42 @@ line, or `header-bad`.
 ### 4.2 Fan out, then prune
 
 ```
-            ~/.aitools/rules/*.md                     ~/.aitools/skills/<name>/**
-                    |                                           |
-     +--------------+---------------+            +--------------+---------------+
-     |                              |            |                              |
- setup-user-claude          setup-user-cursor   fanout_harness_skills   fanout_harness_skills
- "claude rules"             "cursor rules"      "claude skills"          "cursor skills"
-     |                              |            |                              |
-     v                              v            v                              v
- ~/.claude/rules/<name>.md  ~/.cursor/rules/    ~/.claude/skills/<name>/  ~/.cursor/skills/<name>/
-                            <name>.mdc
-                            (converted, with
-                             fan-out marker)
+            ~/.aitools/rules/*.md                      ~/.aitools/skills/<name>/**
+                    |                                              |
+     +--------------+---------------+           +------------------+------------------+
+     |                              |           |                  |                  |
+ setup-user-claude          setup-user-cursor  setup-user-claude  setup-user-cursor  setup-user-antigravity
+ "claude rules"             "cursor rules"     "claude skills"    "cursor skills"    "antigravity skills"
+     |                              |           |                  |                  |
+     v                              v           v                  v                  v
+ ~/.claude/rules/<name>.md  ~/.cursor/rules/   ~/.claude/skills/  ~/.cursor/skills/  ~/.gemini/config/plugins/
+                            <name>.mdc         <name>/            <name>/            aitools/skills/<name>/
+                            (converted, with                                         (presence-guarded +
+                             fan-out marker)                                          3-state plugin guard)
 
  FAN OUT: every entry NOT retired, through deploy_managed_file (review menu
           when the deployed copy differs; non-interactive / --force: overwrite)
           adopt target from the manifest source:
-             shared -> <aitools checkout>/shared/<kind>/<name>  (Claude only, and only
-                       when run from a git checkout; Cursor never offers adopt)
+             shared -> <aitools checkout>/shared/<kind>/<name>  (Claude & Antigravity,
+                       only when run from a git checkout; Cursor never offers adopt)
           skills: a DEST/<name> that is a symlink or a plain file is never written
-                  (WARN + ACTION); directories the fan-out did not deploy are preserved
+                  (WARN + ACTION); directories the fan-out did not deploy are preserved.
+                  Antigravity passes SKIP_SKILLS from antigravity_enabled_plugin_info
+                  (excluding "aitools"): any skill owned by another enabled plugin
+                  (e.g. chrome-devtools-plugin) is skipped and any previously deployed
+                  harness copy of it is backed up and removed.
 
  PRUNE:   every RETIRED name whose copy is found in the tool's directory
           (names compared case-insensitively)
 ```
+
+**Why Antigravity does not fan out `~/.aitools/rules/*.md`:** Antigravity
+enforces a 24,000-byte per-file rule cap and a 20,000-token
+`defaultRulesBudget` (`@reference/rules.md`, `@reference/tool-ops-antigravity.md`).
+Instead of copying every rule into `~/.gemini/config/`, `setup-user-antigravity`
+deploys the `< 2 KB` `trigger: always_on` bootstrap pointer rule
+`rules/aitools-bootstrap.md` (section 6), which instructs Antigravity agents
+to read user and project rules via `read_file` on turn 1 and after `/compact`.
 
 ### 4.3 The prune decision: is this copy ours?
 
@@ -318,71 +389,86 @@ line, or `header-bad`.
                  "claude skills" / "cursor skills" rows
 ```
 
-## 5. Hooks manifest: spec, not state
+## 5. Hooks spec manifest (`hooks-manifest.json` v2.0) and registration
 
 ```
-  <aitools>/shared/hooks/hooks-manifest.json   (committed by a person)
-     |   hooks[]:  { file, event, matcher }   one registration each
-     |   deploy[]: helper files copied but not registered
-     |             (intelligence-stop.py, ait-harvest.py)
+  <aitools>/shared/hooks/hooks-manifest.json   (committed by a person; schemaVersion "2.0")
+     |   harnesses{}:      6 harness specs (Tier-1: claude-code, antigravity, cursor;
+     |                     Tier-2 metadata: grok-tui, codex, gemini-cli)
+     |   capabilities{}:   7 cross-harness tool capability matchers
+     |   hooks[]:          23 entries (22 Python modules under ait_hooks/hooks/ +
+     |                     1 subprocess: legacy/workflow-delegation-guard.sh)
+     |                     with per-harness mode maps (enforce | observe)
+     |   retired[]:        5 retired legacy filenames to remove from ~/.claude/hooks/
+     |   migrated_legacy[]: 21 migrated legacy filenames to remove from ~/.claude/hooks/
      |
-     +--> setup-user-hooks.sh / .ps1   (dev path; reads the REPO copy)
-     |       1. file list = hooks[].file + deploy[]
-     |          source: shared/hooks/<file>, else scripts/<file>
-     |          every file must exist before any is deployed (else ERROR, exit 1)
-     |       2. deploy_managed_file each -> ~/.claude/hooks/<file>   (chmod +x)
-     |          adopt target: the shared/hooks (or scripts/) file, never the dotprofile
-     |          a dotprofile copy of a manifest hook: ignored, WARN
-     |       3. stale cleanup (HAND-MAINTAINED list STALE_HOOKS / $staleHooks):
-     |          delete those files and their backups from ~/.claude/hooks
-     |       4. settings.json merge (node; only the "hooks" key is managed):
-     |            removeHookEntry(...) for each stale hook   (hand-maintained)
-     |            mergeHookEntry(event, file, matcher, 'bash "~/.claude/hooks/<file>"')
-     |              for every hooks[] entry: update in place, add if missing, dedupe
-     |          validate after write: every manifest hook registered exactly once,
-     |          command/prompt schema; corrupt file or lost keys need --force
-     |       5. reverse discovery: a *.sh in ~/.claude/hooks in neither shared/hooks
-     |          nor the dotprofile claude/hooks -> [a]dopt to dotprofile / [s]kip
+     +--> deploy-harness.sh / .ps1   (Stage 1: dev & MDM)
+     |       1. stages shared/hooks/** (tree) -> ~/.aitools/hooks/**
+     |          (dispatch.py, hooks-manifest.json, ait_hooks/**, legacy/*)
+     |          and writes ~/.aitools/hooks/.aitools-hooks-manifest (section 3)
+     |       2. stages scripts/register-hooks.py & scripts/ait-harvest.py -> ~/.aitools/bin/
+     |
+     +--> setup-user-hooks.sh / .ps1 -> ~/.aitools/bin/register-hooks.py   (Stage 2: Q-HAK-2)
+     |       1. Q-HAK-4 fail-fast: ~/.aitools/hooks/, hooks-manifest.json, or
+     |          ~/.aitools/bin/register-hooks.py missing -> ERROR "claude hooks", exit 1
+     |       2. validates absolute non-shim Python 3.10+ executable (rejects
+     |          WindowsApps / System32 / Sysnative shims)
+     |       3. auto-detects Tier-1 harnesses (--harnesses auto|<csv>):
+     |            claude-code -> ~/.claude/settings.json (always)
+     |            antigravity -> ~/.gemini/config/hooks.json (single global target,
+     |                           RFI 1d6c-19; ONLY if ~/.gemini/config exists)
+     |            cursor      -> ~/.cursor/hooks.json (ONLY if ~/.cursor exists)
+     |       4. read-then-merge (backup max 20, atomic temp+replace, post-write JSON
+     |          validation; corrupt JSON refused without --force): replaces only
+     |          aitools-managed commands (dispatch.py / manifest filenames), preserves
+     |          user hooks and all non-hook keys
+     |       5. writes ~/.aitools/hooks/.deployed-harnesses.json (read by dedup.py)
+     |       6. when claude-code targeted: backs up and removes ONLY retired[] and
+     |          migrated_legacy[] files from ~/.claude/hooks/ (refuses if backup fails)
+     |       7. reverse discovery (in setup-user-hooks.*): unmanaged ~/.claude/hooks/*.sh
+     |          (excluding .bak.*, retired[], migrated_legacy[], hooks[].script, and
+     |          dotprofile copies) -> interactive [a]dopt to dotprofile / [s]kip
      |
      +--> build-deploy.sh   (MDM path)
-     |       preflight: every manifest file exists; embeds the hook files and the
-     |       registration list statically into deploy/setup-user-hooks.*
+     |       preflight: validates v2.0 manifest, dispatch.py, register-hooks.py, and
+     |       every manifest module/script on disk; embeds shared/hooks/** and bin CLIs
+     |       into deploy/deploy-harness.payload; setup-user-hooks.* is PURE EXTRACT
+     |       (zero duplicated hook embedding or REGS_JSON injection)
      |
-     +--> check-post-push step 32 (scripts/check-hook-parity.py) + single-source
-     |       check: .sh, .ps1 and build-deploy all read the manifest
-     |
-     +--> deploy-harness: copies it with shared/hooks/* into ~/.aitools/hooks/
-             (inert: settings.json points at ~/.claude/hooks, nothing reads this copy)
+     +--> check-post-push step 32 (scripts/check-hook-parity.py):
+             validates v2.0 manifest parity across runtime, registration, and .sh/.ps1
 ```
 
-There is no automatic retirement for hooks. Removing a hook takes three
-hand edits (`.claude/rules/hook-lifecycle.md` "Retiring a hook"): drop its
-manifest entry and file, add it to `STALE_HOOKS` / `$staleHooks`, and add a
-`removeHookEntry` call in each merge block. The MDM path removes the
-registration but not the file.
+Retiring a hook is now manifest-driven (hardcoded `STALE_HOOKS` / `$staleHooks`
+and `removeHookEntry` lists were removed in PR `#227`): remove the hook's
+entry from `hooks[]` and delete its file from `shared/hooks/` (adding its
+legacy filename to `retired[]` if old `~/.claude/hooks/` copies need cleanup).
+`deploy-harness` backs up and removes the file from `~/.aitools/hooks/` via
+`.aitools-hooks-manifest`, and `register-hooks.py` removes its registrations
+from every harness config on both dev and MDM paths.
 
-## 6. Reference and registries: deployed without a manifest
+## 6. Reference, registries, and Antigravity plugin: deployed without a manifest
 
-### 6.1 Creation (deploy-harness, the same plan as rules and skills)
+### 6.1 Creation (`deploy-harness`, the same plan as rules, skills, and hooks)
 
 ```
-  <aitools>/reference/**    --add_source reference  "tree"--+
-  <aitools>/registries/**   --add_source registries "tree"--+
-                                                            |  git-tracked files only;
-                                                            |  *.bak.* never; one source
-                                                            |  each, so no conflicts
-                                                            v
+  <aitools>/reference/**          --add_source reference   "tree"--+
+  <aitools>/registries/**         --add_source registries  "tree"--+
+  <aitools>/shared/antigravity/** --add_source antigravity "tree"--+
+                                                                   |  git-tracked files only;
+                                                                   |  *.bak.* never; one source
+                                                                   |  each, so no conflicts
+                                                                   v
                          each file -> deploy_managed_file -> ~/.aitools/<kind>/<same rel path>
-                            .md (reference)   : text review menu (overwrite / accept & adopt /
-                                                merge & adopt / skip / abort)
-                            .json (registries): field-by-field review, SOURCE owns every
-                                                field, no merge (review_json_fields)
-                            adopt target      : the repo file it came from (an aitools
-                                                working-tree change; adopting into a
-                                                protected file logs a WARN naming it)
-                            MDM copy          : no adopt target (the source is the embed)
-                                                            |
-                                                            v
+                            reference/ & registries/ : READ-ONLY COPIES (MANAGED_NO_REVIEW=true /
+                                                       -NoReview): SOURCE overwrites silently
+                                                       (backup kept), no review menu, no adopt
+                            antigravity/             : interactive review menu (Markdown for
+                                                       rules/aitools-bootstrap.md, JSON field
+                                                       review for plugin.json); adopt target =
+                                                       <aitools>/shared/antigravity/<rel> (none in MDM)
+                                                                   |
+                                                                   v
                          PRESERVED scan (section 6 of deploy-harness):
                            every file under ~/.aitools/<kind> that no source planned
                            this run -> "Preserved: <path> (no source -- kept)", info log,
@@ -392,17 +478,22 @@ registration but not the file.
 ### 6.2 Reconciliation: there is none
 
 ```
-  file added to reference/ or registries/   -> deployed (created) next run
-  file changed                              -> verified (same) / review menu (differs);
+  file added to reference/, registries/,    -> deployed (created) next run
+  or shared/antigravity/
+  file changed in reference/ or registries/ -> verified (same) / silently overwritten
+                                               with backup (MANAGED_NO_REVIEW=true)
+  file changed in shared/antigravity/       -> verified (same) / review menu (differs);
                                                non-interactive or --force: overwrite
   file deleted or renamed in the repo       -> the old copy STAYS in ~/.aitools,
                                                logged "Preserved" on every run
                                                (no manifest records that it was ours)
-  edit made in ~/.aitools                   -> next run: review menu; [a]ccept & adopt
-                                               copies it back into the repo file
+  edit made in ~/.aitools/reference/ or     -> next run: backed up and overwritten by
+  ~/.aitools/registries/                       SOURCE (never adopted into the repo)
+  edit made in ~/.aitools/antigravity/      -> next run: review menu; [a]ccept & adopt
+                                               writes <aitools>/shared/antigravity/<rel>
 ```
 
-Unlike rules and skills, nothing tells deploy-harness that a stale
+Unlike rules, skills, and hooks, nothing tells `deploy-harness` that a stale
 `~/.aitools/reference/old.md` was once deployed rather than added by a
 person, so it is never removed. That is harmless for agents that read a
 named file, but `ls ~/.aitools/reference` can show files the repo no
@@ -410,8 +501,11 @@ longer has.
 
 ### 6.3 Acted upon: who reads the copies
 
-No setup script fans these out; they stay in `~/.aitools`. They are read
-in place, and only as a fallback:
+No setup script fans out `reference/` or `registries/`; they stay in
+`~/.aitools` and are read in place as a fallback. By contrast,
+`~/.aitools/antigravity/**` IS consumed by `setup-user-antigravity`, which
+deploys `plugin.json` and `rules/aitools-bootstrap.md` into
+`~/.gemini/config/plugins/aitools/` when `~/.gemini/config` exists.
 
 ```
   a registry skill (/tool-registry, /tool-ops, /incident, /glossary, /frameworks)
@@ -435,35 +529,38 @@ in place, and only as a fallback:
 
 Registries are governed data: an agent reads and writes them only through
 their skill (`.claude/rules/governed-data-access.md`), in the repo and in
-`~/.aitools` alike. An accept & adopt at the review menu for a
-`~/.aitools/registries/` file writes the repo registry outside its skill,
-so treat an edited registry copy as a mistake to overwrite, not to adopt.
+`~/.aitools` alike. Because `deploy-harness` deploys `~/.aitools/registries/`
+with `MANAGED_NO_REVIEW=true`, any accidental local edit there is backed up
+and overwritten by SOURCE on the next run and is never adopted into the repo.
 
 ## 7. Side by side
 
 ```
-                     RULES / SKILLS          HOOKS                  REFERENCE / REGISTRIES
-                     MANIFEST                MANIFEST               (no manifest)
-  what it is         generated state         committed spec         --
-  deployed to        ~/.aitools, then        ~/.claude/hooks +      ~/.aitools only
-                     fanned out to           settings.json          (read in place)
-                     ~/.claude, ~/.cursor
-  diffed against     the previous run's      nothing (settings      nothing
-                     manifest                .json is merged)
-  new item           appears in a source     entry added by hand    appears in the repo
-                     -> line added                                  -> copied
-  removed item       "retired": backed up,   STALE list +           stays in ~/.aitools,
-                     removed everywhere      removeHookEntry,       logged "Preserved"
-                                             by hand                every run
-  missing source     lines kept (never       hook file missing      nothing copied;
-                     deletes)                -> ERROR, exit 1       logged info
-  user's own copies  kept unless they match  reverse discovery      edits get the review
-                     a harness copy or       offers adoption to     menu; adopt writes the
-                     backup (ACTION row)     the dotprofile         repo file
-  MDM path           same code, sources =    embedded at build      same code, sources =
-                     build-time snapshot     time                   build-time snapshot
-                     (deploy-harness                                (deploy-harness
-                      .payload)                                      .payload)
+                     RULES / SKILLS / HOOKS  HOOKS SPEC               REFERENCE / REGISTRIES /
+                     STATE MANIFESTS         MANIFEST (v2.0)          ANTIGRAVITY (no manifest)
+  what it is         generated state         committed spec           --
+  deployed to        ~/.aitools/{rules,      ~/.aitools/hooks/ ->     ~/.aitools/{reference,
+                     skills,hooks}, then     native configs via       registries} (read in place);
+                     rules/skills fanned     register-hooks.py        ~/.aitools/antigravity ->
+                     out to ~/.claude,       (~/.claude/settings.json, ~/.gemini/config/plugins/
+                     ~/.cursor, &            ~/.gemini/config/hooks,   aitools/
+                     ~/.gemini (skills)      ~/.cursor/hooks.json)
+  diffed against     the previous run's      existing native config   nothing
+                     state manifest          (read-then-merge)
+  new item           appears in a source     entry added by hand      appears in the repo
+                     -> line added           in hooks-manifest.json   -> copied
+  removed item       "retired": backed up,   drop from hooks[] (+     stays in ~/.aitools,
+                     removed from ~/.aitools retired[] if legacy);    logged "Preserved"
+                     (and fan-out dirs)      cleaned automatically    every run
+  missing source     lines kept (never       Q-HAK-4: missing root/   nothing copied;
+                     deletes)                manifest/register ->     logged info
+                                             ERROR, exit 1
+  user's own copies  kept unless they match  user hooks preserved;    reference/registries:
+                     a harness copy or       reverse discovery for    overwritten (no review);
+                     backup (ACTION row)     ~/.claude/hooks/*.sh     antigravity: review menu
+  MDM path           same code, sources =    pure-extract wrapper;    same code, sources =
+                     build-time snapshot     hooks tree + register in build-time snapshot
+                     (deploy-harness.payload) deploy-harness.payload  (deploy-harness.payload)
 ```
 
 ## 8. Cross-references
@@ -475,8 +572,12 @@ so treat an edited registry copy as a mistake to overwrite, not to adopt.
   `@reference/skills.md`
 - Fan-out contracts: `@reference/skills.md` section 6.3;
   `scripts/setup-user-claude.sh` (rules fan-out span),
-  `scripts/setup-user-cursor.sh` step 4
+  `scripts/setup-user-cursor.sh` step 4,
+  `scripts/setup-user-antigravity.sh` steps 1-3
 - Managed files, review menu, outcomes: `@reference/managed-file-deployment.md`
+- Managed configuration (native JSON/TOML configs, MCP, hooks):
+  `@reference/managed-configuration.md`
+- Antigravity operational reference: `@reference/tool-ops-antigravity.md`
 - Hook life cycle and retirement: `.claude/rules/hook-lifecycle.md`
 - Run order and the MDM path: `.claude/rules/deploy-paths.md`
 - Registry access: `.claude/rules/governed-data-access.md`; the inventory of
@@ -486,4 +587,6 @@ so treat an edited registry copy as a mistake to overwrite, not to adopt.
 - Code: `scripts/deploy-harness.sh` (`add_source`, `harness_manifest_plan`,
   `write_harness_manifest`), `scripts/aitools-lib.sh`
   (`read_harness_manifest`, `fanout_text_equal`, `fanout_dir_matches`,
-  `fanout_harness_skills`), `scripts/setup-user-hooks.sh`; the `.ps1` twins
+  `fanout_harness_skills`, `antigravity_enabled_plugin_info`),
+  `scripts/setup-user-antigravity.sh`, `scripts/setup-user-hooks.sh`,
+  `scripts/register-hooks.py`; the `.ps1` twins

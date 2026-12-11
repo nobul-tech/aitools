@@ -40,9 +40,11 @@ MDM paths stay as they are; the package path is added beside them
 
 For the same git ref, platform, environment and profile, the package path runs
 the same setup scripts in the same order as `aitools install` (by construction),
-so it leaves the same files under `~/.aitools`, `~/.claude` and `~/.cursor` and
-the same managed-tool states, except for these differences. Each is reported as
-a summary row, never silent (`@plans/build-package/design.md` section 3(d)):
+so it leaves the same files under `~/.aitools`, `~/.claude`, `~/.cursor`,
+`~/.grok`, and `~/.gemini/config/plugins/aitools/` (plus Antigravity MCP and
+global `hooks.json` when `~/.gemini/config` exists) and the same managed-tool
+states, except for these differences. Each is reported as a summary row, never
+silent (`@plans/build-package/design.md` section 3(d)):
 
 1. `repoPath` in `~/.aitools/config.json` is the read-only payload, not a git
    checkout.
@@ -60,21 +62,33 @@ a summary row, never silent (`@plans/build-package/design.md` section 3(d)):
 ### MDM run order
 
 `deploy/deploy-harness.sh/.ps1` runs first: it fills `~/.aitools` (rules,
-reference, registries, hooks, skills, bin, config.json), and the fan-outs in
-`setup-user-claude` and `setup-user-cursor` read `~/.aitools/rules` and
-`~/.aitools/skills` (rules and skills come from aitools `shared/` only;
-commander, 2026-11-06). Run in the other order, the rules fan-outs report
-`n/a (no harness rules)` and deploy no rules; the skills fan-outs write no
-row, and `setup-user-skills` deploys skills (SKILL.md only) as the fallback
-and owns the `claude skills` / `cursor skills` rows (FD-9 of
-`@plans/skills-and-rules-fanout.md`).
+reference, registries, hooks, skills, antigravity, bin, config.json) and writes
+`.aitools-rules-manifest`, `.aitools-skills-manifest`, and
+`.aitools-hooks-manifest`. Downstream scripts depend on it:
+
+- `setup-user-claude` and `setup-user-cursor` read `~/.aitools/rules` and
+  `~/.aitools/skills` (rules and skills come from aitools `shared/` only;
+  commander, 2026-11-06). Run out of order, the rules fan-outs report
+  `n/a (no harness rules)` and deploy no rules; the skills fan-outs write no
+  row, and `setup-user-skills` deploys skills (`SKILL.md` only) as the fallback
+  and owns the `claude skills` / `cursor skills` rows (FD-9 of
+  `@plans/skills-and-rules-fanout.md`).
+- `setup-user-antigravity` reads `~/.aitools/antigravity` (for `plugin.json`
+  and `rules/aitools-bootstrap.md`) and `~/.aitools/skills` (for
+  collision-guarded skills fan-out into `~/.gemini/config/plugins/aitools/skills/`),
+  presence-guarded on `~/.gemini/config`.
+- `setup-user-hooks` enforces deterministic fail-fast order (`Q-HAK-4`): it
+  requires `~/.aitools/hooks/`, `~/.aitools/hooks/hooks-manifest.json`, and
+  `~/.aitools/bin/register-hooks.py`. If `deploy-harness` has not run,
+  `setup-user-hooks` records `ERROR` (`claude hooks`) and exits `1` without
+  touching any harness config.
 
 `deploy-harness` ships with its `deploy/` directory: its config.json writer
 (`setup-user-config`, `aitools-profile`, `aitools-json`) sits beside it. As on
 the dev path, the writer needs the installer's bootstrap keys (`reposPath`,
 `repoPath`) in `~/.aitools/config.json`; on an endpoint where `aitools-install`
-has not run, the harness files still deploy but the run reports
-`ERROR config.json not generated` and exits 1.
+has not run, the harness files still deploy and `deploy-harness` skips the
+config writer with `OK "config.json" "n/a (no bootstrap)"`.
 
 ### When changing `shared/` content
 
@@ -106,29 +120,25 @@ has not run, the harness files still deploy but the run reports
 When one changes, update the other. The user repo template takes priority at runtime
 (scripts/ path reads it first, falls back to shared/).
 
-### Scripts with deploy templates (duplication risk)
+### Scripts with deploy templates (zero duplicated templates)
 
-One script pair has **duplicated setup logic** between `scripts/` and
-`build-deploy.sh`. Fixing a bug in it requires manually porting to the other.
-Running `build-deploy.sh` does NOT auto-fix stale template logic — it faithfully
-reproduces whatever is hardcoded in the template.
+Since PR `#227` (`HAK-9`, deleting legacy `build-deploy.sh` hook embedding and
+`REGS_JSON` injection), **no script pair has duplicated setup logic** between
+`scripts/` and `scripts/build-deploy.sh`.
 
-| Script | What's duplicated |
-|--------|-------------------|
-| `setup-user-hooks.sh/.ps1` | Hook-script embedding + REGS_JSON injection (build-time self-containment; the settings.json hooks merge itself is extracted, not duplicated) |
-
-These pairs are **pure extract** (body markers + `inline_lib_*`) — no duplicated
-logic:
-- `setup-user-mcp.sh/.ps1` and `setup-user-settings.sh/.ps1`. The settings.json
-  merge formerly duplicated in `setup-user-mcp` was removed in the settings-sync
-  refactor (`sync_managed_json` now owns settings.json).
-- `setup-user-claude.sh/.ps1` (M3 B5): template interpolation, footer, managed-file
-  deploy and the rules and skills fan-outs are extracted from `scripts/` (the skills
-  fan-out is the library's `fanout_harness_skills` / `Invoke-HarnessSkillsFanout`,
-  inlined with the lib). `build-deploy.sh` adds only the profile/template source
-  block (the live dotprofile on the machine wins, else the embedded build-time
-  copies); no rules are embedded.
-- `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli` substitution retired with GB-19 / PR `#211`): the whole cursor body is pure-extracted verbatim with the profile resolver embedded.
+These pairs are **pure extract** (body/exit markers + `inline_lib_*`) — zero
+duplicated logic:
+- `setup-user-mcp.sh/.ps1`, `setup-user-antigravity.sh/.ps1`, and
+  `setup-user-hooks.sh/.ps1` (`HAK-9` / `Q-HAK-2`: `setup-user-hooks` invokes
+  `~/.aitools/bin/register-hooks.py` over `~/.aitools/hooks/` staged by
+  `deploy-harness`; `setup-user-mcp` no longer writes `settings.json`).
+- `setup-user-settings.sh/.ps1`, `setup-user-claude.sh/.ps1` (M3 B5: template
+  interpolation, footer, managed-file deploy and the rules and skills fan-outs
+  are extracted from `scripts/`; `build-deploy.sh` adds only the profile/template
+  source block so the live dotprofile wins over embedded fallbacks; no rules
+  are embedded), and `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli`
+  substitution retired with GB-19 / PR `#211`: pure-extracted verbatim with the
+  profile resolver embedded).
 
 Every resolver-consuming deploy script (`setup-user-claude`, `-settings`,
 `-cursor`) resolves the dotprofile (`setup-user-claude` also this machine's
@@ -136,24 +146,38 @@ profile) when it runs, never at build time: no machine's values are interpolated
 into `deploy/`.
 
 `deploy-harness.sh/.ps1` is **extract + embed**: `build-deploy.sh` extracts its
-code between its section headings (`extract_span`, each heading must match one
-line) and replaces only section 2 (source setup) with the embedded
-snapshot; the source directories and bin CLIs are parsed from its
-`add_source` / `for cli in` lines, not listed twice. Renaming a section
-heading or rewording those lines fails the build loudly.
-`setup-user-config`, `aitools-profile` and `aitools-json` are copied as-is
-(library inlined) so `deploy-harness` reaches its config.json writer.
+code between its marker spans (`# --- BEGIN/END <name> (...) ---`) and replaces
+only `config bootstrap check` and `source setup` with the embedded snapshot
+(`deploy-harness.payload`); the source directories and bin CLIs are parsed
+dynamically from its `add_source` / `Add-Source` and `bin` CLI lines in both
+`.sh` and `.ps1` (with cross-script parity checks), not listed twice. Renaming
+a marker or rewording those lines fails the build loudly. `setup-user-config`,
+`aitools-profile` and `aitools-json` are copied as-is (library inlined where
+applicable) so `deploy-harness` reaches its config.json writer.
+
+`setup-user-skills.sh/.ps1` is **extract + embed** (fallback deployer only:
+keeps the extracted `SKILLS_FANNED_OUT` check so it is a no-op when
+`~/.aitools/skills` exists, and embeds `shared/skills/*/SKILL.md` only for the
+skill-discovery fallback).
 
 `setup-pywinpty.ps1` is **copy + embed**: copied with the library inlined, plus only
 its pin data after the library (`$AitoolsEmbeddedPywinptyPin`); no setup logic is
 duplicated, and a missing or malformed pin fails the build.
 
 **What IS auto-embedded** (safe — single source of truth):
-- `shared/hooks/*.sh` → read via `cat` at build time
+- Every `scripts/deploy-harness.*` source (`reference/`, `registries/`,
+  `shared/hooks` [`tree`, incl. `hooks-manifest.json` v2.0, `dispatch.py`,
+  `ait_hooks/**`, `legacy/workflow-delegation-guard.sh`], `shared/skills`,
+  `shared/rules`, `shared/antigravity`, and the 5 bin CLIs: `harness-db.py`,
+  `read-session.py`, `read-session-full.py`, `ait-harvest.py`,
+  `register-hooks.py`) → its `git ls-files` list and contents, embedded as
+  base64 with per-record and whole-payload sha256 into `deploy-harness.payload`
+  at build time (preflight also verifies the v2.0 hook manifest and every
+  module/script on disk). Nothing from the dotprofile is in the harness snapshot
 - `shared/skills/*/SKILL.md` → read at build time into `deploy/setup-user-skills.*`,
   the fallback deployer that runs only when `~/.aitools/skills` does not exist
   (FD-9); on an endpoint the skills normally arrive through
-  `deploy/deploy-harness.*` (which embeds each skill's whole directory, below)
+  `deploy/deploy-harness.*` (which embeds each skill's whole directory)
   and the fan-outs
 - `<userRepoPath>/claude/CLAUDE.md` (else `@shared/claude-shared.md`) → read at
   build time, tokens left in place (the fallback template; resolved at runtime)
@@ -167,26 +191,14 @@ duplicated, and a missing or malformed pin fails the build.
   fails the build
 - `scripts/requirements-pywinpty.txt` → the pin, embedded in `deploy/setup-pywinpty.ps1`
   (used only when no pin file sits beside the script)
-- Every `scripts/deploy-harness.*` source (`reference/`, `registries/`,
-  `shared/hooks`, `shared/skills`, `shared/rules`, `shared/antigravity`, the bin
-  CLIs) → its `git ls-files` list and contents, embedded as base64 at build
-  time. Nothing from the dotprofile is in the harness snapshot
 
 `check-pre-push` step 7 rebuilds into a temp copy of the dotprofile and dry-runs
 the generated resolver consumers, so a deploy script that cannot find its resolver
 fails the push, not an endpoint.
 
-**When changing setup logic in the script above** (`setup-user-hooks`):
-
-1. Fix the bug in `scripts/setup-*.sh` and/or `.ps1`
-2. **Find and fix the same logic in `build-deploy.sh`** (search for the function
-   name, variable name, or pattern)
-3. Run `bash scripts/build-deploy.sh`
-4. Verify `deploy/` output contains the fix (not just the old template output)
-5. Pre-commit step 13 will warn if step 2 was missed
-
-The remaining duplication (hook-script embedding and REGS_JSON injection in
-`setup-user-hooks`) is known technical debt. The general extraction was done in
-v0.25.1 (ROADMAP.md Completed, "Eliminate deploy template duplication"); there is
-no open roadmap item or incident for the rest. File one via the `/incident` skill
-if it needs tracking.
+**Marker stability**: because every `setup-user-*` script is pure-extracted by
+`# --- BEGIN ... ---` / `# --- END ... ---` markers, keep those marker lines
+intact when editing `scripts/setup-user-*.sh/.ps1`. (`check-pre-commit` step 13
+still emits an informational warning when `setup-user-(claude|cursor|mcp|hooks).*`
+is staged without `build-deploy.sh`; no duplicate template edits are needed unless
+markers or embedding rules change.)
