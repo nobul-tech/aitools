@@ -12,6 +12,22 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.86.0 -- Governed registries hygiene for Antigravity (/glossary, /frameworks, /incident) (2026-12-11)
+
+Not tagged. PR #215 from branch `docs/1d6c-23-w1-4-registries` (mission `1d6c-23-w1-4-registries`, Wave 1 `PR-W1-4`).
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `/glossary`: added governed terms `Antigravity` (abbreviation `AGY`), `antigravity plugin` (standalone, mirroring `cursor rule`), and `bootstrap rule` (commander RFI `1d6c-22`) atomically to `.claude/rules/glossary.md` and the `/glossary` registry (no `.cursor/rules/glossary.mdc` twin exists). Broadened multi-harness facets (`config`, `rule`, `skill`) and terms (`environment`, `harness`, `rule`, `skill`, `cursor rule`, `delegate`, `aitools config`) and fixed pre-existing drift in `delegation duty`, `governed file`, and `registry`. Updated `reference/framework-governed-vocabulary.md` (`baseArtifacts` table and stale pre-2026-11-06 R-4 text on `project` scope modifier) |
+| 2 | `/frameworks`: refreshed the 4 stale `2026-03-14` framework entries (`Managed file deployment`, `Hook rollout`, `Incident investigation`, `Framework adoption`) to `2026-12-11`, verifying every listed artifact path exists on disk (0 stale entries, 0 missing paths). Updated `Tool operations` (added `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`, and `reference/tool-ops-google-chrome.md`; removed literal registry JSON filename per `/frameworks` skill) and `Tool lifecycle` (added `shared/skills/tool-adopt/SKILL.md`), updating `Governed vocabulary` (`lastUpdated`) and matching `reference/framework-*.md` implementing-artifacts sections (`framework-tool-lifecycle.md`, `framework-managed-file-deployment.md`, `framework-hook-rollout.md`) together |
+| 3 | `/incident`: Resolves Incident #93 (moved to `closed` array with full `correctiveAction`, `rootCause`, and `preventionLayer` covering PR #71 `6dc9c997` and this PR's `/frameworks` cleanup). Updated open incidents `#29` (multi-harness subagent context mitigations: PR `#205` `subagent-skills-list.sh`, PR `#209`, probe `1d6c-11`), `#51` (Antigravity lacks native `Grep`/`Glob`, linked to `plans/harness-agnostic-hooks/implementation-plan.md` Task 8 `standing_order_guard.py`), and `#126` (PR `#205` shipped `subagent-skills-list.sh` on `SubagentStart` + `PostToolUse`). Filed Incident `#184` (`medium`: `scripts/read-session.py` and `scripts/read-session-full.py` fail to parse Antigravity JSONL transcripts) with all 19 schema fields |
+
+**Verified on:** macOS (`Darwin arm64`): `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (Step 16: 0 raw registry paths; Step 20: 0 dead path refs), `bash scripts/check-pre-push.sh`, and Python JSON/schema/parity checks across `/glossary`, `/frameworks`, and `/incident`. Not tagged.
+
+---
+
 ## v0.85.0 -- Antigravity tool-ops v1.1, reference index, and /tool-ops schema reconciliation (2026-12-11)
 
 Not tagged. PR #214 from branch `docs/1d6c-22-w1-1-tool-ops` (Wave 1 `PR-W1-1`, mission `1d6c-22-w1-1-tool-ops`).
