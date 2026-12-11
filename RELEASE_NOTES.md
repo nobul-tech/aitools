@@ -14,19 +14,56 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.80.0 -- profile.json grok.config deploys to ~/.grok/config.toml (2026-12-10)
 
-v0.79.0 is PR #205 and is not in this file yet. v0.81.0 belongs to another branch.
+Not tagged. PR #211 from branch `feature/baf2-7-grok-config`.
 
 ### New features
 
 | # | Change |
 |---|--------|
-| 1 | `setup-user-cursor` step 6 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set). A file that does not parse is left unchanged. |
+| 1 | `setup-user-cursor` step 6 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set), preserving unmanaged keys, comments, formatting, and array-of-tables subtables, with atomic exclusive temp-file creation, backup, and post-write re-render validation. A file that does not parse is left unchanged. |
 
 ### Improvements
 
 | # | Change |
 |---|--------|
 | 2 | Step 3 no longer writes `~/.cursor/cli-config.json`. An existing file is left unchanged. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `tests/grok-config/test-grok-config.sh` | Bash regression and fixture test suite for `grok_config_render`, `grok_config_merge`, and `setup-user-cursor.sh` step 6 |
+| `tests/grok-config/test-grok-config.ps1` | PowerShell regression and fixture test suite for `Get-GrokConfigMerge`, `Invoke-GrokConfigMerge`, and `setup-user-cursor.ps1` step 6 |
+| `tests/grok-config/fixtures/` | Shared TOML/JSON fixtures (`f01`–`f31`) verifying byte-for-byte `.sh`/`.ps1` parity |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.6.3, `perl` 5.34.1); Windows and Linux verified by GitHub Actions CI (`macos`, `linux`, `windows`, `CodeQL`).
+
+---
+
+## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
+
+Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), `"4) leave off"` (no attribution line on Antigravity commits), and RFI `1d6c-15 (b)` (fold verified global rule auto-load and UI Queue/Send-now findings into PR #206).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `reference/tool-ops-antigravity.md` v1.0: permanent operational reference for running the aitools harness in Antigravity — rule and skill loading (no `~/.claude/*` auto-load, verified 7/9 global rule auto-load matrix with live reload and `trigger: always_on` requirement, local plugin auto-enable, `read_file` 800-line / 46,080-byte `ByteOffset` continuation, Option (b) delegate read depth, Superpowers precedence), Claude Code-to-Antigravity tool equivalents, subagent identity/transcripts/mandatory `send_message` hand-back, UI "Queue" vs "Send now" behavior while subagents run, scratch handling, native `hooks.json` contract and `jq`-adapter probe results, commit attribution exemption, doc access, known gaps, and verification procedures |
+| 2 | Tool-ops registry (`/tool-ops` skill): new `tools.antigravity` entry (all governance modes `"audit"`, `meta.lastUpdated` updated to `2026-12-10`) recording context injection, verified global rule auto-load, rules/skills loading, hooks contract, delegation/ops behavior (including UI "Queue"/"Send now"), doc access, and verification method |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | `shared/skills/delegate/SKILL.md` v2.8: new "Antigravity equivalents" subsection and quick-reference table under "Claude Code specifics (substitute your harness's equivalents)" referencing `reference/tool-ops-antigravity.md`, Option (b) read depth, mandatory `send_message` hand-back, `read_file` 800-line / 46,080-byte continuation, and no commit attribution line; fixes duplicate `3.` numbering (`4.` for Harness artifacts) in "Conflict priority" and syncs the Prompt skeleton's D-DEL6 block to all four tiers; updates "Shipping" step 2, "Environment limits", and "Cross-references" |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `reference/tool-ops-antigravity.md` | Verified operational reference for running the aitools harness in Antigravity |
+
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `83f8be3d`, probes `1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`, `probe-hooks.sh`); Windows and Linux Antigravity behavior untested. `check-pre-commit.sh`, `check-pre-push.sh`, JSON validation, GREEN retrieval/application test (`a6ce-1-green-retrieval-test`, 6/7 initial PASS -> 4 REFACTOR fixes applied), and independent review (`a6ce-2-review-pr206`, PR #206 comment; B1 and 4 non-blocking findings fixed).
 
 ---
 
