@@ -35,8 +35,13 @@ Knowledge management — specifically:
 - **Intent verification** → `/intent-audit` skill checks each
   section against the stated intent, classifies drift, and surfaces
   findings for the DTCC.
-- **Detection hook** (planned) → PreToolUse prompt hook on
-  Write/Edit reminds agents to check intent before writing.
+- **Detection hook** (planned) → capability-based `pre_tool_use`
+  (`file_write`) command hook via `@shared/hooks/dispatch.py` reminds
+  agents to check intent before writing across harnesses (Claude Code
+  `Write|Edit`, Antigravity `write_file|edit_file`, Cursor `Write`,
+  Grok Build `write|search_replace`, Gemini CLI `write_file|replace`;
+  Antigravity has no `prompt`-type hooks and queues `PreToolUse`
+  observe reminders for `PreInvocation` delivery).
 
 ## How It's Maintained
 
@@ -45,8 +50,8 @@ Knowledge management — specifically:
 - Intent changes are reviewed after the write: old -> new under
   "Review after" in the commit or PR body (D-DEL5, user rule
   `delegation.md`)
-- PreToolUse hook (planned, governance plan step 8) provides
-  real-time detection
+- PreToolUse `file_write` command hook (planned, governance plan step 8)
+  provides real-time detection via `@shared/hooks/dispatch.py`
 - Existing files are backfilled incrementally — new files must
   include intent at creation time
 

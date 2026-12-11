@@ -85,14 +85,17 @@ skill is the only documented entry point to governed data:
 - **Do**: "Definitions: `/glossary` skill"
 - **Don't**: reference governed data file paths in rules or docs
 
-The `@reference/` syntax resolves at load time and pulls file content
-into context — this gives agents the data without the process.
-Referencing the skill instead routes access through the governed
-process.
+In Claude Code `CLAUDE.md`, the `@reference/` syntax resolves at load time
+and pulls file content into context (Antigravity does not auto-resolve `@`
+links, and `.claude/rules/*.md` leaves them as plain pointers across
+harnesses) — this gives agents the data without the process. Referencing
+the skill instead routes access through the governed process.
 
-Files remain discoverable via filesystem tools (Glob, Grep). Controlled
-distribution changes the default path, not physical access. The
-detection layer (hooks) catches direct access that bypasses the skill.
+Files remain discoverable via filesystem and search tools (`Read`/`Glob`/`Grep`
+in Claude Code, `read_file` and shell search in Antigravity, `read_file`/`grep`
+in Grok Build). Controlled distribution changes the default path, not physical
+access. The detection layer (hooks) catches direct access that bypasses the
+skill.
 
 ### Three-layer enforcement
 
@@ -101,7 +104,7 @@ Every governed registry has three enforcement layers:
 | Layer | Mechanism | What it catches |
 |-------|-----------|----------------|
 | Prevention | Trigger directive in rule + governed-data-access rule | Agent reads rule, knows to invoke skill. Always in context. |
-| Detection | `glossary-skill-guard.sh` (PreToolUse `Read\|Grep`, glossary files only) + pre-commit step 16 (governed JSON paths in `.claude/rules/`, `.cursor/rules/`, `CLAUDE.md`; table rows exempt) | Direct access to the glossary; governed paths in rules. Other registries have no detection hook yet (gap). |
+| Detection | `glossary-skill-guard` (`@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` via `@shared/hooks/dispatch.py`; PreToolUse `file_read`/`file_search` capabilities across Claude Code `Read\|Grep\|Glob`, Antigravity `read_file`, Cursor `Read\|Grep`, Grok Build `read_file\|grep`, and Gemini CLI `read_file\|grep_search\|glob`, glossary files only; on Antigravity, observe reminders queue into `.pending-context.jsonl` for `PreInvocation` `injectSteps` delivery) + pre-commit step 16 (governed JSON paths in `.claude/rules/`, `.cursor/rules/`, `CLAUDE.md`; table rows exempt; `shared/antigravity/rules/` is also governed by the rule) | Direct access to the glossary; governed paths in rules. Other registries have no detection hook yet (gap). |
 | Telemetry | KPI: governed data access without skill invocation | Measures whether prevention and detection are working. |
 
 A governed registry without all three layers has gaps:
@@ -123,6 +126,7 @@ A governed registry without all three layers has gaps:
 - `@.claude/rules/frameworks.md` (the three-layer pattern; the inventory is in the `/frameworks` skill)
 - Trigger directives in governing rules (glossary.md, incident-governance.md,
   frameworks.md, tool-evaluation.md)
+- `@shared/hooks/dispatch.py` and `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` (capability-based PreToolUse detection hook for direct glossary access)
 - `scripts/check-pre-commit.sh/.ps1` step 16 (capability bypass audit)
 
 ## Cross-References

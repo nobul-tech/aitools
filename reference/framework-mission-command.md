@@ -20,6 +20,8 @@ v1.0 (2026-11-13)
 v1.1 (2026-11-16), session 86d6da03: the specified task adopted
 (commander, L518 of the session's transcript: "Specified task it is, thats
 a decisioin."), with its FM 1-02.1 citations.
+v1.2 (2026-12-11, mission 1d6c-39-w4-3a-frameworks-harvest-refs): added
+Antigravity `manage_task` / `TaskId` to the "task" disambiguation note.
 
 ## Source Discipline
 
@@ -144,7 +146,8 @@ mapped to a checklist item. The implied task and the essential task are
 recorded above as the doctrine around the specified task, and are not
 adopted as harness terms. The plain word "task" is not adopted either: in
 Claude Code it also names the todo-list and background-task tools
-(`TaskCreate`, `TaskList`, `TaskUpdate`, `TaskStop`).
+(`TaskCreate`, `TaskList`, `TaskUpdate`, `TaskStop`), and in Antigravity
+it names background-task management (`manage_task`, `TaskId`).
 
 ## How It's Maintained
 

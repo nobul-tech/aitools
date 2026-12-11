@@ -63,8 +63,8 @@ covers it but you didn't find it, or it's unclear). Check:
   this class of decision?
 - `/frameworks` skill — check existing frameworks
 - `/incident` skill — has this already been filed?
-- Rules that might address it — search `.claude/rules/` and
-  `~/.claude/rules/`
+- Rules that might address it — search `.claude/rules/`, `shared/rules/`,
+  `shared/antigravity/rules/`, `~/.aitools/rules/`, and `~/.claude/rules/`
 - Reference files and plan sections (`reference/`, `plans/`); CLAUDE.md has no design-principles section
 
 Record every artifact you checked and what it said (or didn't say).
@@ -158,7 +158,13 @@ together — never one without the others:
 
 1. **Skill** (SKILL.md) — the governed process
 2. **Trigger directive** in the governing rule — when to invoke
-3. **Detection hook spec** — what to detect when the process is bypassed
+3. **Detection hook spec** — what to detect when the process is bypassed,
+   targeting the multi-harness Python hook engine
+   (`@shared/hooks/hooks-manifest.json` v2.0 + `@shared/hooks/dispatch.py`
+   + capability-based modules in `@shared/hooks/ait_hooks/hooks/`) and
+   honoring per-harness constraints (for example, Antigravity lacks
+   `SessionEnd` and a `PreToolUse` context-injection channel, and requires
+   `exit 0` + protojson rather than `exit 2`)
 
 The hook may not be built immediately (hook infrastructure is
 incremental), but the spec must be designed at adoption time. Track
@@ -167,8 +173,12 @@ unbuilt hooks via `/incident` skill.
 ### 8. Integrate
 
 Wire the new artifacts into the three-layer governance:
-- **Prevention**: add rules, update skills, update project claude
-- **Detection**: add or update hooks
+- **Prevention**: add rules (keeping `.cursor/rules/*.mdc` twins and
+  `@shared/antigravity/rules/aitools-bootstrap.md` aligned when applicable),
+  update skills, update project claude
+- **Detection**: add or update capability-based hooks in
+  `@shared/hooks/ait_hooks/hooks/` and `@shared/hooks/hooks-manifest.json`
+  with per-harness observe-mode rollout
 - **Audit**: add to check scripts; on-demand audit scope for the new
   artifacts <!-- TODO(incident): no owner since /audit was removed -->
 
