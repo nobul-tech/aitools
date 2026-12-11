@@ -2264,7 +2264,7 @@ if ($doInstall) {
     $hookInstalled = $false
     if (Test-Path $settingsFile) {
         $settingsContent = Get-Content $settingsFile -Raw -ErrorAction SilentlyContinue
-        if ($settingsContent -and $settingsContent -match "session-archive\.sh") {
+        if ($settingsContent -and $settingsContent -match 'dispatch\.py|session-archive\.sh') {
             $hookInstalled = $true
         }
     }

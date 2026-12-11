@@ -284,7 +284,11 @@ def _run_subprocess_hook(
     script_path = _resolve_subprocess_script(script, ctx.hooks_root)
     cmd = _build_subprocess_command(script_path)
     raw_timeout = entry.get("timeout_sec", _DEFAULT_SUBPROCESS_TIMEOUT_SEC)
-    timeout_sec = float(raw_timeout) if isinstance(raw_timeout, (int, float)) and raw_timeout > 0 else _DEFAULT_SUBPROCESS_TIMEOUT_SEC
+    timeout_sec = (
+        float(raw_timeout)
+        if isinstance(raw_timeout, (int, float)) and not isinstance(raw_timeout, bool) and raw_timeout > 0
+        else _DEFAULT_SUBPROCESS_TIMEOUT_SEC
+    )
 
     cwd_str: str | None = None
     if event.cwd:
@@ -300,8 +304,8 @@ def _run_subprocess_hook(
         cwd=cwd_str,
         check=False,
     )
-    stdout_text = proc.stdout.decode("utf-8", errors="replace")
-    stderr_text = proc.stderr.decode("utf-8", errors="replace")
+    stdout_text = proc.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    stderr_text = proc.stderr.decode("utf-8", errors="replace").replace("\r\n", "\n")
     return _parse_subprocess_output(hook_id, proc.returncode, stdout_text, stderr_text, resolved_mode)
 
 

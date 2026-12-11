@@ -14,7 +14,8 @@
 # scripts (fallback to one whole-script score); no agent( (fallback); stdout
 # parses as JSON and equals stderr; the 4,000-character context cap;
 # telemetry (one event per prompt, fallback and none events); enforce mode;
-# perl absent; the element-block parity check against delegation-duty-guard.sh;
+# perl absent; scoring parity against ait_hooks/lib/delegation_scorer.py and
+# end-to-end dispatch via shared/hooks/dispatch.py;
 # the real fixtures of session 10cf255a-c with their per-agent counts; timing
 # (500 KB, best of 5, < 100 ms on macOS; advisory on Linux and Windows Git Bash).
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
@@ -40,13 +41,24 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$REPO/shared/hooks/legacy/workflow-delegation-guard.sh"
-DDG="$REPO/shared/hooks/delegation-duty-guard.sh"
+DISPATCH="$REPO/shared/hooks/dispatch.py"
+SCORER="$REPO/shared/hooks/ait_hooks/lib/delegation_scorer.py"
 FX="$REPO/tests/hooks/fixtures/workflow"
 WORK="$(mktemp -d)"
 cleanup() { cd /; rm -rf "$WORK"; }
 trap cleanup EXIT
+TEST_HOME="$WORK/home"
+TEST_TMP="$WORK/tmp"
+mkdir -p "$TEST_HOME" "$TEST_TMP"
 BASH_BIN="${AITOOLS_TEST_BASH:-bash}"
 BASH_ABS="$(command -v "$BASH_BIN")"
+native_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
 # Run every hook call from a directory outside any git repo, so no real
 # session's events.jsonl ever receives test telemetry.
 cd "$WORK"
@@ -113,18 +125,27 @@ run_js() {
 has() { case "$ERR" in *"$1"*) return 0 ;; esac; return 1; }
 summary() { printf '[workflow-guard] Workflow: %s agent() prompts, %s with all eight, %s unresolved.' "$1" "$2" "$3"; }
 
-# ctx_check <name>: stdout is one hookSpecificOutput JSON (python3 json.load)
+# ctx_check <name>: stdout is one hookSpecificOutput JSON (Python 3.10+ json.load)
 # whose additionalContext equals the stderr text and is at most 4,000
-# characters. Without python3 the check is a counted SKIP, never a pass.
+# characters. Without Python 3.10+ the check is a counted SKIP, never a pass.
+PYBIN=""
+for _py in python3 python; do
+    if command -v "$_py" >/dev/null 2>&1; then
+        if "$_py" -c "import json, sqlite3, sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >/dev/null 2>&1; then
+            PYBIN="$_py"
+            break
+        fi
+    fi
+done
 HAVE_PY=false
-if command -v python3 >/dev/null 2>&1; then HAVE_PY=true; fi
+if [ -n "$PYBIN" ]; then HAVE_PY=true; fi
 ctx_check() {
-    if ! $HAVE_PY; then skip "$1 (python3 not found)"; return 0; fi
+    if ! $HAVE_PY; then skip "$1 (Python 3.10+ not found)"; return 0; fi
     if ctx_matches; then ok "$1"; else bad "$1: stdout=[$OUT]"; fi
 }
 ctx_matches() {
-    printf '%s' "$OUT" | python3 -c 'import json,sys; json.load(sys.stdin)' || return 1
-    printf '%s' "$OUT" | python3 -c '
+    printf '%s' "$OUT" | "$PYBIN" -c 'import json,sys; json.load(sys.stdin)' || return 1
+    printf '%s' "$OUT" | "$PYBIN" -c '
 import json, sys
 h = json.load(sys.stdin)["hookSpecificOutput"]
 assert h["hookEventName"] == "PreToolUse"
@@ -438,9 +459,9 @@ sed -n '4p' "$EV" | grep '"score":1,.*"checked":1,"scope":"script","why":"unterm
 sed -n '5p' "$EV" | grep '"score":0,.*"checked":0,"scope":"script","why":"no script or scriptPath in the input"}' >/dev/null && ok "no-script event: checked 0, why" || bad "none event: $(sed -n '5p' "$EV")"
 sed -n '6p' "$EV" | grep '"checked":0,"scope":"script","why":"no agent() call in the script"}' >/dev/null && ok "no-agent( event: checked 0, why" || bad "no-agent event: $(sed -n '6p' "$EV")"
 if $HAVE_PY; then
-    python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$EV" && ok "events are valid JSON" || bad "events not valid JSON"
+    "$PYBIN" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$(native_path "$EV")" && ok "events are valid JSON" || bad "events not valid JSON"
 else
-    skip "events are valid JSON (python3 not found)"
+    skip "events are valid JSON (Python 3.10+ not found)"
 fi
 
 echo "== Enforce mode =="
@@ -495,25 +516,100 @@ case "$(uname -s)" in
         [ "$RC" -eq 0 ] && [ ! -s "$WORK/err.txt" ] && ok "no perl, Bash payload: silent" || bad "no perl Bash: rc=$RC" ;;
 esac
 
-echo "== Element-block parity with delegation-duty-guard.sh =="
+echo "== Marked delegation block and scoring parity with delegation_scorer.py =="
 # block_of <file>: the lines between the markers (empty when a marker or the
-# file is missing). A missing block in either hook FAILS: it is the drift
-# guarantee both hook headers promise (review N9, PR #135).
+# file is missing).
 block_of() {
     [ -f "$1" ] || return 0
     perl -ne 'print if /# --- BEGIN delegation elements block ---/ .. /# --- END delegation elements block ---/' "$1" \
         | perl -ne 'print unless /# --- (BEGIN|END) delegation elements block ---/'
 }
 block_of "$HOOK" > "$WORK/blk-wdg.txt"
-block_of "$DDG" > "$WORK/blk-ddg.txt"
 grep -q '"md-prefix"' "$WORK/blk-wdg.txt" && ok "workflow guard carries the marked block" || bad "workflow guard: marked block missing"
-grep -q '"md-prefix"' "$WORK/blk-ddg.txt" && ok "delegation-duty-guard carries the marked block" || bad "delegation-duty-guard ($DDG): file or marked block missing"
-if cmp -s "$WORK/blk-wdg.txt" "$WORK/blk-ddg.txt"; then
-    ok "marked blocks identical (shared/hooks/delegation-duty-guard.sh)"
+[ -f "$SCORER" ] && ok "Python delegation_scorer.py exists" || bad "Python delegation_scorer.py missing ($SCORER)"
+
+if $HAVE_PY; then
+    # Verify scoring parity between workflow-delegation-guard.sh and
+    # ait_hooks/lib/delegation_scorer.py (score_delegation_prompt) across
+    # full 8/8, empty 0/8, and all 8 single-element-missing prompts.
+    parity_case() {
+        local label="$1" prompt_text="$2" wdg_res py_res
+        run_js "agent('$prompt_text', { label: 'parity' })"
+        if [ "$RC" -ne 0 ]; then
+            bad "parity ($label): hook rc=$RC"
+            return 0
+        fi
+        if has "$(summary 1 1 0)"; then
+            wdg_res="8:"
+        else
+            wdg_res="$(printf '%s\n' "$ERR" | perl -ne 'if (/^\s*parity\s+(\d+)\/8\s+missing\s+(\S+)/) { $r = "$1:$2"; } END { print $r if defined $r }')"
+        fi
+        py_res="$("$PYBIN" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from ait_hooks.lib.delegation_scorer import score_delegation_prompt
+res = score_delegation_prompt(sys.argv[2])
+sys.stdout.buffer.write((f"{res.score}:" + ",".join(res.missing)).encode("utf-8"))
+' "$(native_path "$REPO/shared/hooks")" "$prompt_text")"
+        if [ -n "$wdg_res" ] && [ "$wdg_res" = "$py_res" ]; then
+            ok "parity ($label): workflow-guard == delegation_scorer ($py_res)"
+        else
+            bad "parity ($label): workflow-guard=[$wdg_res] vs delegation_scorer=[$py_res]"
+        fi
+    }
+    parity_case "full-8/8" "$FULL"
+    parity_case "empty-0/8" ""
+    for _el in $ELEMENTS; do
+        parity_case "missing-$_el" "$(prompt_without "$_el")"
+    done
 else
-    bad "element blocks differ:"
-    # diff exits 1 when the files differ (expected here); its output is the evidence.
-    diff "$WORK/blk-ddg.txt" "$WORK/blk-wdg.txt" || true
+    skip "scoring parity with delegation_scorer.py (Python 3.10+ not found)"
+fi
+
+echo "== End-to-end dispatch via shared/hooks/dispatch.py =="
+if $HAVE_PY; then
+    run_wdg_dispatch() {
+        local payload="$1"
+        RC=0
+        env \
+            HOME="$TEST_HOME" \
+            USERPROFILE="$(native_path "$TEST_HOME")" \
+            TMPDIR="$TEST_TMP" \
+            TEMP="$(native_path "$TEST_TMP")" \
+            TMP="$(native_path "$TEST_TMP")" \
+            CURSOR_PLUGIN_ROOT="" \
+            CURSOR_VERSION="" \
+            CURSOR_PROJECT_DIR="" \
+            GROK_HOOK_EVENT="" \
+            GROK_SESSION_ID="" \
+            CLAUDE_PROJECT_DIR="" \
+            AITOOLS_LOG_DIR="" \
+            AITOOLS_DEPLOY_IN_PROGRESS="" \
+            "$PYBIN" "$(native_path "$DISPATCH")" --harness claude-code --event PreToolUse --hook workflow-delegation-guard \
+            < "$payload" > "$WORK/out.txt" 2> "$WORK/err.txt" || RC=$?
+        OUT="$(tr -d '\r' < "$WORK/out.txt")"
+        ERR="$(tr -d '\r' < "$WORK/err.txt")"
+    }
+    printf "agent('%s', { label: 'full' })\n" "$FULL" > "$WORK/s.js"
+    wf_payload "$WORK/s.js" > "$WORK/p.json"
+    run_wdg_dispatch "$WORK/p.json"
+    [ "$RC" -eq 0 ] && has "$REMINDER" && has "$(summary 1 1 0)" \
+        && ok "dispatch.py E2E (8/8 Workflow): exit 0, reminder + summary" || bad "dispatch E2E full: rc=$RC [$ERR]"
+    ctx_check "dispatch.py E2E (8/8 Workflow): stdout JSON = stderr"
+
+    printf "agent('%s', { label: 'gap-wb' })\n" "$(prompt_without WRITE_BLOCKED)" > "$WORK/s.js"
+    wf_payload "$WORK/s.js" > "$WORK/p.json"
+    run_wdg_dispatch "$WORK/p.json"
+    [ "$RC" -eq 0 ] && has "$(summary 1 0 0)" && has "  gap-wb 7/8 missing WRITE_BLOCKED" && has "WRITE_BLOCKED: on a denied write" \
+        && ok "dispatch.py E2E (7/8 gap, observe): exit 0, gap + guidance" || bad "dispatch E2E gap: rc=$RC [$ERR]"
+    ctx_check "dispatch.py E2E (7/8 gap): stdout JSON = stderr"
+
+    printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' > "$WORK/p.json"
+    run_wdg_dispatch "$WORK/p.json"
+    [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ -z "$ERR" ] \
+        && ok "dispatch.py E2E (Bash payload): silent, exit 0" || bad "dispatch E2E Bash: rc=$RC [$ERR] [$OUT]"
+else
+    skip "dispatch.py E2E checks (Python 3.10+ not found)"
 fi
 
 echo "== Real fixtures (session 10cf255a-c) =="
@@ -582,9 +678,9 @@ ex_in_repo "host.agent(\`You are S3-X."
 sed -n '4p' "$EV" | grep '"tool":"Execute","checked":1,"scope":"script","why":"unterminated template"}' >/dev/null \
     && ok "Execute fallback event: tool Execute, scope script, why" || bad "execute fallback event: $(sed -n '4p' "$EV")"
 if $HAVE_PY; then
-    python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$EV" && ok "Execute events are valid JSON" || bad "execute events not valid JSON"
+    "$PYBIN" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$(native_path "$EV")" && ok "Execute events are valid JSON" || bad "execute events not valid JSON"
 else
-    skip "Execute events are valid JSON (python3 not found)"
+    skip "Execute events are valid JSON (Python 3.10+ not found)"
 fi
 run_ex "host.agent('$(prompt_without OL)')"
 run_hook "$WORK/p.json" "$WORK/enforce.sh"

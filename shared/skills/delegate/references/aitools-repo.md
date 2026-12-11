@@ -62,9 +62,10 @@ it; the `aitools` project rules (`.claude/rules/`) and project skills
   choosing an id. Governed JSON is read and written ONLY through its governing
   skill (`/tool-registry`, `/tool-ops`, `/frameworks`, `/glossary`,
   `/incident`).
-- **Scratch**: `<worktree>/.scratch/session-<NAME>`, `NAME` 10 characters or
-  fewer (longer names make the catch-up harvester hit a live session); never in
-  the main checkout.
+- **Scratch**: `<worktree>/.scratch/session-<id>/` (full `<id>` or mission name
+  verbatim — **no 10-character cap**; `scripts/ait-harvest.py` resolves full
+  session IDs verbatim and never consults `.current-session` when a session id
+  is known); never in the main checkout.
 - **Mission outputs**:
   `.aitools/channel/handoffs/<date>_<session>-missions/<NAME>/`.
 - **Pitfalls seen**: `.ps1` files check out with CRLF (line-anchored test

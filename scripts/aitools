@@ -2275,7 +2275,7 @@ else
     # Session archive hook (after the final status line, before the panel)
     settings_file="$HOME/.claude/settings.json"
     hook_installed=false
-    if [ -f "$settings_file" ] && grep -q "session-archive.sh" "$settings_file" 2>/dev/null; then
+    if [ -f "$settings_file" ] && grep -Eq 'dispatch\.py|session-archive\.sh' "$settings_file" 2>/dev/null; then
         hook_installed=true
     fi
     if [ "$hook_installed" = true ]; then

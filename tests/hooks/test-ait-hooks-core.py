@@ -1513,6 +1513,106 @@ class TestDispatcherAndDedup(unittest.TestCase):
             )
             self.assertEqual(calls, ["rm -rf *"])
 
+    def test_ensure_utf8_stream_and_utf8_em_dash_dispatch(self) -> None:
+        # 1) Direct unit checks for dispatch._ensure_utf8_stream() (including Windows CRLF -> LF)
+        raw_direct = io.BytesIO()
+        cp1252_stream = io.TextIOWrapper(raw_direct, encoding="cp1252", errors="strict", newline="\r\n")
+        try:
+            dispatch._ensure_utf8_stream(cp1252_stream)
+            self.assertEqual(cp1252_stream.encoding.lower(), "utf-8")
+            self.assertEqual(cp1252_stream.errors, "replace")
+            cp1252_stream.write("blocked \u2014 use Read\n")
+            cp1252_stream.flush()
+        finally:
+            cp1252_stream.detach()
+        self.assertEqual(raw_direct.getvalue().decode("utf-8"), "blocked \u2014 use Read\n")
+        self.assertIn(b"\xe2\x80\x94", raw_direct.getvalue())
+        self.assertNotIn(b"\r\n", raw_direct.getvalue())
+
+        # Stream without .reconfigure is a safe no-op
+        dispatch._ensure_utf8_stream(io.StringIO())
+
+        # Failing .reconfigure (OSError / ValueError / AttributeError) is absorbed
+        for exc_cls in (OSError, ValueError, AttributeError):
+            class _FailingReconfigStream:
+                def reconfigure(self, **_kwargs: Any) -> None:
+                    raise exc_cls("reconfigure unsupported")
+
+            dispatch._ensure_utf8_stream(_FailingReconfigStream())  # type: ignore[arg-type]
+
+        # 2) End-to-end UTF-8 JSON output (em-dash) through dispatch.main() on cp1252 sys.stdout
+        class _Utf8StubAdapter(_StubAdapter):
+            def format_output(
+                self,
+                verdict: HookVerdict,
+                event: CanonicalEvent,
+                ctx: RuntimeContext,
+            ) -> tuple[int, str, str]:
+                del event, ctx
+                payload: dict[str, Any] = {"action": verdict.action}
+                if verdict.reason:
+                    payload["reason"] = verdict.reason
+                return 0, json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n", ""
+
+        def em_dash_hook(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return HookVerdict(
+                hook_id="emdash",
+                action="deny",
+                mode="enforce",
+                reason="blocked \u2014 use Read",
+            )
+
+        self._register_temp_module("_ait_test_utf8_emdash", em_dash_hook)
+        adapter_id = "test-utf8-emdash"
+        register_adapter(_Utf8StubAdapter(adapter_id))
+        self.addCleanup(unregister_adapter, adapter_id)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            fake_home = root / "home"
+            hooks_root = fake_home / ".aitools" / "hooks"
+            hooks_root.mkdir(parents=True)
+            manifest = {
+                "schemaVersion": "2.0",
+                "hooks": [
+                    {
+                        "id": "emdash",
+                        "module": "_ait_test_utf8_emdash",
+                        "event": "pre_tool_use",
+                        "capabilities": ["shell"],
+                        "harnesses": [adapter_id],
+                    }
+                ],
+            }
+            (hooks_root / "hooks-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            out_raw = io.BytesIO()
+            err_raw = io.BytesIO()
+            out_wrap = io.TextIOWrapper(out_raw, encoding="cp1252", errors="strict")
+            err_wrap = io.TextIOWrapper(err_raw, encoding="cp1252", errors="strict")
+            try:
+                with mock.patch.object(sys, "stdout", out_wrap), mock.patch.object(sys, "stderr", err_wrap):
+                    rc = dispatch.main(
+                        ["--harness", adapter_id, "--event", "PreToolUse", "--hooks-root", str(hooks_root)],
+                        stdin=io.BytesIO(b'{"command":"cat file.txt"}'),
+                        env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+                    )
+                self.assertEqual(rc, 0)
+                self.assertEqual(out_wrap.encoding.lower(), "utf-8")
+                self.assertEqual(err_wrap.encoding.lower(), "utf-8")
+            finally:
+                out_wrap.detach()
+                err_wrap.detach()
+
+            raw_out_bytes = out_raw.getvalue()
+            self.assertIn(b"\xe2\x80\x94", raw_out_bytes)
+            self.assertEqual(
+                json.loads(raw_out_bytes.decode("utf-8")),
+                {"action": "deny", "reason": "blocked \u2014 use Read"},
+            )
+            self.assertEqual(err_raw.getvalue(), b"")
+
 
 if __name__ == "__main__":
     unittest.main()

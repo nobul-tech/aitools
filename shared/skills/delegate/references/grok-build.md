@@ -51,16 +51,19 @@ CallDynamicTool
   agent. A background launch (`run_in_background` true) completes as a
   notification after you end your turn. `Task` is not a bare tool name: the
   call is `CallDynamicTool`, namespace `cursor`, toolName `Task`. In Grok Build,
-  `delegation-duty-guard.sh` checks `Task` prompts and
-  `workflow-delegation-guard.sh` checks `Execute` `host.agent()` prompts (in
+  `delegation-duty-guard` (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`
+  via `shared/hooks/dispatch.py`) checks subagent launch prompts and
+  `workflow-delegation-guard` (`shared/hooks/legacy/workflow-delegation-guard.sh`
+  via `shared/hooks/dispatch.py`) checks `Execute` `host.agent()` prompts (in
   observe mode once deployed; verify whether hooks are active in your
   environment, heading "Hooks in Grok Build"), so the prompt always carries
   every element.
 - **Skills in the prompt.** The delegate gets no built-in skills list and no
   parent conversation (heading "Subagents"). On deployed setups,
-  `subagent-skills-list.sh` injects `[skills-list]` on the subagent's first
-  `PostToolUse` (a subagent that makes no tool call gets no block; user rule
-  `delegation.md` D-DEL15). The prompt still lists every skill the delegate
+  `subagent-skills-list-grok` (`shared/hooks/ait_hooks/hooks/subagent_skills_list.py`
+  via `shared/hooks/dispatch.py`) injects `[skills-list]` on the subagent's
+  first `PostToolUse` (a subagent that makes no tool call gets no block; user
+  rule `delegation.md` D-DEL15). The prompt still lists every skill the delegate
   loads, `/delegate` first, each as its name and the absolute path of its
   `SKILL.md`. The delegate `Read`s that file. There is no loader, so "if it
   will not load" is not a Grok Build line. Pass the same list, with paths, to

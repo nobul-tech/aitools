@@ -456,6 +456,36 @@ class TestGeminiCliAdapter(unittest.TestCase):
                     self.assertGreaterEqual(handler["timeout"], 10000)
                     self.assertEqual(handler["timeout"] % 1000, 0)
 
+    def test_generate_config_rejects_bool_timeout(self) -> None:
+        manifest: dict[str, Any] = {
+            "hooks": [
+                {
+                    "id": "bool-true",
+                    "module": "ait_hooks.hooks.session_start_init",
+                    "event": "session_start",
+                    "group": "g-true",
+                    "harnesses": ["gemini-cli"],
+                    "timeout_sec": True,
+                },
+                {
+                    "id": "bool-false",
+                    "module": "ait_hooks.hooks.session_end_cleanup",
+                    "event": "session_end",
+                    "group": "g-false",
+                    "harnesses": ["gemini-cli"],
+                    "timeout_sec": False,
+                },
+            ]
+        }
+        cfg = self.adapter.generate_config(
+            manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60000)
+        self.assertEqual(cfg["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 60000)
+
 
 class TestCodexAdapter(unittest.TestCase):
     """Unit tests for CodexAdapter (`codex`)."""
@@ -587,6 +617,26 @@ class TestCodexAdapter(unittest.TestCase):
                 "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: scripts/wrapped tool.sh\n@@\n+echo ok\n*** End Patch\nEOF\n",
                 "scripts/wrapped tool.sh",
             ),
+            (
+                "begin_patch_ignores_unified_plus_in_body",
+                "*** Begin Patch\n*** Update File: README.md\n@@\n+++ b/scripts/fake.sh\n*** End Patch\n",
+                "README.md",
+            ),
+            (
+                "begin_patch_delete_ignores_unified_plus_in_body",
+                "*** Begin Patch\n*** Delete File: scripts/obsolete.sh\n+++ b/scripts/fake.sh\n*** End Patch\n",
+                "",
+            ),
+            (
+                "unified_diff_mentioning_begin_patch_in_hunk",
+                "diff --git a/scripts/check.sh b/scripts/check.sh\n--- a/scripts/check.sh\n+++ b/scripts/check.sh\n@@ -1 +1 @@\n+echo '*** Begin Patch'\n",
+                "scripts/check.sh",
+            ),
+            (
+                "unified_diff_context_line_begin_patch",
+                "diff --git a/scripts/real.sh b/scripts/real.sh\n--- a/scripts/real.sh\n+++ b/scripts/real.sh\n@@ -1 +1 @@\n *** Begin Patch\n+echo ok\n",
+                "scripts/real.sh",
+            ),
         ]
 
         for label, patch_cmd, expected_path in cases:
@@ -716,6 +766,36 @@ class TestCodexAdapter(unittest.TestCase):
                         )
                     elif ev_name == "SessionStart":
                         self.assertEqual(handler["timeout"], 30)
+
+    def test_generate_config_rejects_bool_timeout(self) -> None:
+        manifest: dict[str, Any] = {
+            "hooks": [
+                {
+                    "id": "bool-true",
+                    "module": "ait_hooks.hooks.session_start_init",
+                    "event": "session_start",
+                    "group": "g-true",
+                    "harnesses": ["codex"],
+                    "timeout_sec": True,
+                },
+                {
+                    "id": "bool-false",
+                    "module": "ait_hooks.hooks.stop_check",
+                    "event": "stop",
+                    "group": "g-false",
+                    "harnesses": ["codex"],
+                    "timeout_sec": False,
+                },
+            ]
+        }
+        cfg = self.adapter.generate_config(
+            manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60)
+        self.assertEqual(cfg["hooks"]["Stop"][0]["hooks"][0]["timeout"], 60)
 
 
 class TestGrokTuiAdapter(unittest.TestCase):
@@ -977,6 +1057,36 @@ class TestGrokTuiAdapter(unittest.TestCase):
         self.assertEqual(len(wo_post), 1)
         self.assertEqual(wo_post[0]["matcher"], "write|search_replace")
         self.assertIn("--group file_write", wo_post[0]["hooks"][0]["command"])
+
+    def test_generate_config_rejects_bool_timeout(self) -> None:
+        manifest: dict[str, Any] = {
+            "hooks": [
+                {
+                    "id": "bool-true",
+                    "module": "ait_hooks.hooks.session_start_init",
+                    "event": "session_start",
+                    "group": "g-true",
+                    "harnesses": ["grok-tui"],
+                    "timeout_sec": True,
+                },
+                {
+                    "id": "bool-false",
+                    "module": "ait_hooks.hooks.stop_check",
+                    "event": "stop",
+                    "group": "g-false",
+                    "harnesses": ["grok-tui"],
+                    "timeout_sec": False,
+                },
+            ]
+        }
+        cfg = self.adapter.generate_config(
+            manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60)
+        self.assertEqual(cfg["hooks"]["Stop"][0]["hooks"][0]["timeout"], 60)
 
 
 class TestTier2RegistrationAndDispatch(unittest.TestCase):

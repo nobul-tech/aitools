@@ -35,11 +35,10 @@ defeating the skill gate.
 
 - **Prevention**: this rule (always in context)
 - **Detection**: pre-commit step 16 (capability bypass audit)
-- **Scope**: pre-commit step 16 currently scans `.claude/rules/`,
-  `.cursor/rules/` and `CLAUDE.md` for direct governed-JSON paths (Markdown
-  table rows are exempt; `@`-referenced files are not scanned); extending
-  step 16 to `shared/rules/` and `shared/antigravity/rules/` is tracked for
-  the Wave 4 checklists/scripts pass
+- **Scope**: pre-commit step 16 scans `.claude/rules/`, `.cursor/rules/`,
+  `shared/rules/`, `shared/antigravity/rules/`, and `CLAUDE.md` for direct
+  governed-JSON paths (Markdown table rows are exempt; `@`-referenced files
+  of `CLAUDE.md` are not scanned)
 
 ### Cross-references
 

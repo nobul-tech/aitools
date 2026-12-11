@@ -3318,6 +3318,89 @@ class ToolOpsSessionAuditTests(unittest.TestCase):
         self.assertEqual(rec["test_pass"], 2)
         self.assertEqual(rec["test_fail"], 0)
 
+    def test_tool_ops_session_audit_live_registry_regression(self) -> None:
+        """Isolated-HOME regression test running tool_ops_session_audit against the repo's live
+        registries/tool-ops.json and staged shared/hooks/ so verification-case drift fails PRs."""
+        live_registry = REPO_ROOT / "registries" / "tool-ops.json"
+        self.assertTrue(live_registry.is_file(), f"Missing live registry: {live_registry}")
+
+        with tempfile.TemporaryDirectory(prefix="ait-live-audit-") as tmp_dir:
+            iso_root = Path(tmp_dir).resolve()
+            iso_home = iso_root / "home"
+            iso_tmp = iso_root / "tmp"
+            iso_cwd = iso_root / "cwd"
+            iso_reg = iso_home / ".aitools" / "registries" / "tool-ops.json"
+            iso_hooks = iso_home / ".aitools" / "hooks"
+            iso_logs = iso_home / ".aitools" / "logs"
+
+            for d in (iso_home, iso_tmp, iso_cwd, iso_reg.parent, iso_hooks, iso_logs):
+                d.mkdir(parents=True, exist_ok=True)
+
+            shutil.copy2(live_registry, iso_reg)
+            shutil.copy2(HOOKS_DIR / "dispatch.py", iso_hooks / "dispatch.py")
+            shutil.copy2(HOOKS_DIR / "hooks-manifest.json", iso_hooks / "hooks-manifest.json")
+            shutil.copytree(
+                HOOKS_DIR / "ait_hooks",
+                iso_hooks / "ait_hooks",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+            if (HOOKS_DIR / "legacy").is_dir():
+                shutil.copytree(HOOKS_DIR / "legacy", iso_hooks / "legacy")
+
+            iso_env = {
+                "HOME": str(iso_home),
+                "USERPROFILE": str(iso_home),
+                "TMPDIR": str(iso_tmp),
+                "TEMP": str(iso_tmp),
+                "TMP": str(iso_tmp),
+            }
+            ev = CanonicalEvent(
+                harness="claude-code",
+                event="session_end",
+                session_id="live-reg-audit-0001",
+                cwd=str(iso_cwd),
+            )
+            ctx = build_runtime_context(
+                "claude-code",
+                hooks_root=iso_hooks,
+                cwd=iso_cwd,
+                event=ev,
+                env=iso_env,
+            )
+            with mock.patch.dict(os.environ, iso_env):
+                v = tool_ops_session_audit.evaluate(ev, ctx, {"env": iso_env})
+
+            self.assertEqual(v.hook_id, "tool-ops-session-audit")
+            self.assertEqual(v.action, "allow")
+
+            audit_log = iso_logs / "tool-ops-audit.jsonl"
+            self.assertTrue(
+                audit_log.is_file(),
+                f"Expected audit log at {audit_log}; hook log_lines={v.log_lines!r}",
+            )
+            records = [
+                json.loads(line)
+                for line in audit_log.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(records), 1)
+            rec = records[0]
+            self.assertGreater(
+                rec["test_pass"],
+                0,
+                f"Expected at least one passing live tool-ops verification probe: {rec!r}; logs={v.log_lines!r}",
+            )
+            self.assertEqual(
+                rec["test_fail"],
+                0,
+                f"Live registries/tool-ops.json verification probe(s) failed: {rec!r}; logs={v.log_lines!r}",
+            )
+            self.assertEqual(
+                rec["drift_count"],
+                0,
+                f"Live registries/tool-ops.json verification drift detected: {rec!r}; logs={v.log_lines!r}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

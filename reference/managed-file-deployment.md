@@ -628,8 +628,8 @@ read-session.py, read-session-full.py, ait-harvest.py, register-hooks.py}`.
    from legacy `~/.claude/hooks/` while preserving user-created hooks.
 
 **Content source**: `shared/hooks/` in the aitools repo only (SD-2: one hook
-version, in `shared/hooks/`; `.claude/hooks/` is no longer a source). The
-canonical hook runtime is Python 3.10+ stdlib (`dispatch.py` + `ait_hooks/`),
+version, in `shared/hooks/`; project-level hook directories are no longer a
+`deploy-harness` source). The canonical hook runtime is Python 3.10+ stdlib (`dispatch.py` + `ait_hooks/`),
 with `legacy/workflow-delegation-guard.sh` run as a subprocess handler where
 configured.
 

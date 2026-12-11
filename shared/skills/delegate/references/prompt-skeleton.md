@@ -118,8 +118,9 @@ each conflict in your AAR as an ambiguity (readings: `<A>`, `<B>`; resolved by
 ## Access
 Explicit absolute paths only:
 - <path> -- <what it is, read-only or writable>
-- Scratch: `<worktree>/.scratch/session-<name10>/` (create manually; never write
-  `.scratch/.current-session`)
+- Scratch: `<worktree>/.scratch/session-<id>/` (full `<id>` or mission name
+  verbatim, no 10-char cap; create manually if no `Session scratch directory:`
+  line is in context; never write `.scratch/.current-session`)
 - <Grok Build parent transcript: root-session form from references/grok-build.md, written in full>
 
 ## Name prefix (D-DEL1)

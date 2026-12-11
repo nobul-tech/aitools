@@ -1,58 +1,58 @@
 #!/usr/bin/env bash
-# test-grok-session-events.sh -- the Grok Build session-event filters of the
-# aitools SessionEnd and Stop hooks, and the telemetry of
-# tool-ops-session-audit.sh's contract tests.
+# test-grok-session-events.sh -- end-to-end tests for the Grok Build
+# session-event filters of the aitools SessionEnd and Stop hooks via
+# shared/hooks/dispatch.py, and the clean-CWD telemetry isolation of
+# tool-ops-session-audit's contract tests.
 #
 # Intent: prove that the SessionEnd hooks skip a Grok Build subagent's own
-# SessionEnd (payload key "subagentType"), that the Stop hooks skip Grok
-# Build's session-end Stop ("reason" other than "end_turn"), that Claude Code
-# payloads and "end_turn" still reach each hook's normal path, and that
-# tool-ops-session-audit.sh writes no hook_block event. NOT the hooks' other
+# SessionEnd (payload key "subagentType"), that explicit null/empty
+# "subagentType" stays main-session (PR #205 B-5), that the Stop hooks skip
+# Grok Build's session-end Stop ("reason" other than "end_turn"), that Claude
+# Code payloads and "end_turn" still reach each hook's normal path, and that
+# tool-ops-session-audit writes no hook_block event into the repo's session
+# telemetry. Retired per Q-HAK-1: failure-mode-identity-stop and
+# failure-mode-verify-stop stubs are no longer invoked. NOT the hooks' other
 # logic (test-hooks-smoke.sh). Consumed by: CI (all three jobs), anyone
 # changing these hooks.
 #
-# Every hook runs with HOME = an isolated home under $WORK (lib TEST_HOME),
-# AITOOLS_REPO_PATH = a fixture with registries/tool-ops.json, and cwd = a
-# fixture git repo whose .scratch/.current-session names a fixture session
-# dir; payload cwd is that repo. No hook can reach the real HOME, repo or
-# dotprofile: ait-harvest.py is never found (no copy in the fixture repo, the
-# isolated HOME or $HOME/repos/aitools), and harness-db-sessionend.sh finds
-# only a fake harness-db.py in the isolated ~/.aitools/bin.
+# Every hook runs via shared/hooks/dispatch.py with HOME = an isolated home
+# under $WORK (lib TEST_HOME), a deployed fixture
+# $TEST_HOME/.aitools/registries/tool-ops.json, and cwd = a fixture git repo
+# whose .scratch/.current-session names a fixture session dir; payload cwd is
+# that repo. No hook can reach the real HOME, repo or dotprofile:
+# ait-harvest.py is never found in $TEST_HOME/.aitools/bin (#196), and
+# harness-db-sessionend finds only a fake harness-db.py in $TEST_HOME/.aitools/bin.
 #
 # Cases:
 #  1. SessionEnd hooks, Grok Build subagent payload (the measured shape):
 #     exit 0, no stdout, no stderr, nothing under $WORK added or changed
 #     (every path with size and md5, before and after the run).
-#     The same hooks with a Claude Code payload and a Grok Build main-session
-#     payload reach the normal path. Proof per hook:
-#       session-archive.sh, harvest-session.sh: their fallback log line
-#         (ait-harvest.py not found, or no Python)
-#       tool-ops-session-audit.sh: its audit line
-#       harness-db-sessionend.sh: the fake harness-db.py records its calls
-#         (python with sqlite3 needed; else skipped)
-#  2. Stop hooks, "reason":"shutdown" and "reason":"channel_closed": exit 0,
-#     no output, nothing under $WORK added or changed. The fixture holds a
-#     pending commander directive (command-channel-stop would acknowledge it)
-#     and a session dir (intelligence-stop would write its marker there).
+#     The same hooks with a Claude Code payload, a Grok Build main-session
+#     payload, and explicit subagentType=null / subagentType="" payloads reach
+#     the normal path. Proof per hook:
+#       session-archive, harvest-session: their fallback log line
+#         (ait-harvest.py not found in installed bin_root)
+#       tool-ops-session-audit: its audit line in ~/.aitools/logs/tool-ops-audit.jsonl (O4)
+#       harness-db-sessionend: the fake harness-db.py records its calls
+#         (session end, process-events, ship, export) with empty stdout/stderr
+#  2. Stop hooks (command-channel-stop, intelligence-stop), "reason":"shutdown"
+#     and "reason":"channel_closed": exit 0, no output, nothing under $WORK
+#     added or changed. The fixture holds a pending commander directive
+#     (command-channel-stop would acknowledge it) and a session dir
+#     (intelligence-stop would write its marker there).
 #  3. Stop hooks, a Claude Code payload (no "reason"; one variant quoting
 #     "reason":"shutdown" inside last_assistant_message) and a Grok Build
 #     "end_turn" payload (its lastAssistantMessage quotes "reason":"shutdown"
 #     too) reach the normal path. Proof per hook:
-#       command-channel-stop.sh: exit 2 and the pending directive on stderr
-#         (python with sqlite3; else skipped)
-#       intelligence-stop.sh: .intelligence-last-check written in the fixture
-#         session dir (python with sqlite3; else skipped)
-#       failure-mode-*-stop.sh (stubs: exit 0, no output on every path): the
-#         real stub is quiet on every payload; a temp copy that prints a
-#         marker before its final exit 0 prints it for these payloads and
-#         not for the shutdown payload
-#  4. tool-ops-session-audit.sh, main-session payload, with a fixture
-#     ~/.claude/hooks/block-claude-code-guide.sh: the audit line has 2 passes,
-#     0 failures, and the fixture session's events.jsonl has no hook_block.
+#       command-channel-stop: exit 2 and the pending directive on stderr
+#       intelligence-stop: .intelligence-last-check written in the fixture
+#         session dir
+#  4. tool-ops-session-audit, main-session payload, with deployed tool-ops.json
+#     mock-json-pipe contract probes targeting blocked-subagent-guard via
+#     dispatch.py: the audit line has 2 passes, 0 failures, 0 skips, 0 drift,
+#     and the fixture session's events.jsonl has no hook_block (while running
+#     blocked-subagent-guard directly in the fixture repo DOES log hook_block).
 #
-# TEST_HOOKS_DIR=<dir> runs the cases against another copy of the hooks
-# (default shared/hooks), e.g. the hooks before the filters, to see the cases
-# fail there.
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
 # Usage: bash tests/hooks/test-grok-session-events.sh
 #        AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-grok-session-events.sh
@@ -60,7 +60,10 @@
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hook-test-lib.sh"
 
-HD="${TEST_HOOKS_DIR:-$HOOKS}"
+if [ -z "$PYBIN" ]; then
+    printf 'FAIL test-grok-session-events: Python 3.10+ with json and sqlite3 is required to run dispatch.py\n' >&2
+    exit 1
+fi
 
 SID="5e55a0ee-1111-2222-3333-444455556666"   # main session
 CID="c41dc41d-aaaa-bbbb-cccc-ddddeeeeffff"   # Grok Build subagent
@@ -70,17 +73,66 @@ PREFIX="5e55a0ee-1"                           # first 10 characters of SID
 SNAP="$WORK/snap"            # payloads and listings; not part of the listing
 FXREPO="$WORK/fx/repo"
 SESS="$FXREPO/.scratch/session-$SID"
-FXAIT="$WORK/fx/aitools"
-mkdir -p "$SNAP" "$SESS" "$FXREPO/.aitools/sessions" "$FXAIT/registries" \
-    "$TEST_HOME/.claude/hooks" "$TEST_HOME/.aitools/bin"
+mkdir -p "$SNAP" "$SESS" "$FXREPO/.aitools/sessions" \
+    "$TEST_HOME/.aitools/registries" "$TEST_HOME/.aitools/bin"
 git init -q "$FXREPO"
 printf '%s\n' "$(native_path "$SESS")" > "$FXREPO/.scratch/.current-session"
-printf '{}\n' > "$FXAIT/registries/tool-ops.json"
-cp "$HD/block-claude-code-guide.sh" "$TEST_HOME/.claude/hooks/"
+
+# Deployed fixture tool-ops.json under isolated TEST_HOME (~/.aitools/registries/):
+# grok-tui runs 2 mock-json-pipe contract probes against blocked-subagent-guard
+# via dispatch.py from a clean non-git CWD; claude-code runs empty verifications.
+cat > "$TEST_HOME/.aitools/registries/tool-ops.json" <<'JSONEOF'
+{
+  "tools": {
+    "claude-code": {
+      "verifications": []
+    },
+    "grok-tui": {
+      "verifications": [
+        {
+          "name": "blocked-subagent-guard contract",
+          "type": "mock-json-pipe",
+          "harness": "claude-code",
+          "hook": "blocked-subagent-guard",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "name": "denies claude-code-guide",
+              "input": {
+                "tool_name": "Agent",
+                "tool_input": {
+                  "subagent_type": "claude-code-guide",
+                  "prompt": "check hooks"
+                }
+              },
+              "expectExit": 0,
+              "expectStdout": "\"permissionDecision\":\"deny\""
+            },
+            {
+              "name": "allows general-purpose",
+              "input": {
+                "tool_name": "Agent",
+                "tool_input": {
+                  "subagent_type": "general-purpose",
+                  "prompt": "research"
+                }
+              },
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+JSONEOF
+
 # Fake harness-db.py: records each call beside itself, prints like the real one
 cat > "$TEST_HOME/.aitools/bin/harness-db.py" <<'PYEOF'
 import os, sys
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.txt"), "a") as f:
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.txt"), "a", encoding="utf-8") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
 print("ok: " + (sys.argv[1] if len(sys.argv) > 1 else ""))
 PYEOF
@@ -88,7 +140,7 @@ HDB_CALLS="$TEST_HOME/.aitools/bin/calls.txt"
 DB="$FXREPO/.aitools/sessions/$PREFIX.db"
 MARKER="$SESS/.intelligence-last-check"
 EVENTS="$SESS/events.jsonl"
-AUDIT_LOG="$TEST_HOME/.claude/hooks/logs/tool-ops-audit.jsonl"
+AUDIT_LOG="$TEST_HOME/.aitools/logs/tool-ops-audit.jsonl"
 NREPO="$(native_path "$FXREPO")"
 
 # seed_directive: one pending commander directive in the fixture session DB
@@ -138,12 +190,13 @@ listing() {
     ' "$WORK" > "$1"
 }
 
-# run_quiet <hook> <payload>: run with a listing before and after; sets
-# SAME=1 when nothing under $WORK was added or changed
+# run_quiet <harness> <event> <hook_id> <payload>: run with a listing before
+# and after; sets SAME=1 when nothing under $WORK was added or changed
 SAME=0
 run_quiet() {
+    local harness="$1" ev="$2" hid="$3" payload="$4"
     listing "$SNAP/before.txt"
-    run_hook "$1" "$2" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
+    run_dispatch "$harness" "$ev" "$payload" "$FXREPO" --hook "$hid"
     listing "$SNAP/after.txt"
     SAME=0
     if cmp -s "$SNAP/before.txt" "$SNAP/after.txt"; then
@@ -176,7 +229,7 @@ printf '{"cwd":"%s","hookEventName":"stop","hook_event_name":"Stop","permissionM
     "$NREPO" "$SID" "$SID" "$NREPO" > "$P_STOP_SHUT"
 P_STOP_CLOSED="$SNAP/stop-closed.json"
 PERLIO=:perlio perl -pe 's/"reason":"shutdown"/"reason":"channel_closed"/' "$P_STOP_SHUT" > "$P_STOP_CLOSED"
-# Grok Build SessionEnd with explicit null / empty subagentType (must NOT skip)
+# Grok Build SessionEnd with explicit null / empty subagentType (must NOT skip; B-5)
 P_SE_NULL="$SNAP/se-null.json"
 printf '{"hookEventName":"session_end","hook_event_name":"SessionEnd","sessionId":"%s","session_id":"%s","cwd":"%s","reason":"shutdown","subagentType":null}' \
     "$SID" "$SID" "$NREPO" > "$P_SE_NULL"
@@ -195,46 +248,42 @@ P_STOP_CC_Q="$SNAP/stop-cc-quoted.json"
 printf '{"session_id":"%s","transcript_path":"","cwd":"%s","permission_mode":"default","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"the hook saw \\"reason\\": \\"shutdown\\""}' \
     "$SID" "$NREPO" > "$P_STOP_CC_Q"
 
-if [ -n "$PYBIN" ]; then
-    seed_directive
-fi
+seed_directive
 
 # --- 1. SessionEnd hooks --------------------------------------------------------
 echo "== 1. SessionEnd hooks, Grok Build subagent payload: nothing happens =="
-for h in session-archive.sh harvest-session.sh tool-ops-session-audit.sh harness-db-sessionend.sh; do
-    run_quiet "$HD/$h" "$P_SE_CHILD"
-    check "$h, subagent: exit 0, no output" quiet0
-    check "$h, subagent: nothing written under \$WORK" nothing_written
+for hid in session-archive harvest-session tool-ops-session-audit harness-db-sessionend; do
+    run_quiet grok-tui SessionEnd "$hid" "$P_SE_CHILD"
+    check "$hid, subagent: exit 0, no output" quiet0
+    check "$hid, subagent: nothing written under \$WORK" nothing_written
 done
 
 echo "== 1. SessionEnd hooks, Claude Code and Grok Build main payloads: normal path =="
 for p in "$P_SE_CC" "$P_SE_GROK" "$P_SE_NULL" "$P_SE_EMPTY"; do
     case "$p" in
-        *se-cc.json) lbl="claude" ;;
-        *se-null.json) lbl="grok subagentType=null" ;;
-        *se-empty.json) lbl="grok subagentType=empty" ;;
-        *) lbl="grok main" ;;
+        *se-cc.json) lbl="claude"; harness="claude-code" ;;
+        *se-null.json) lbl="grok subagentType=null"; harness="grok-tui" ;;
+        *se-empty.json) lbl="grok subagentType=empty"; harness="grok-tui" ;;
+        *) lbl="grok main"; harness="grok-tui" ;;
     esac
-    for h in session-archive.sh harvest-session.sh; do
-        log="$TEST_HOME/.aitools/logs/${h%.sh}.log"
+    for hid in session-archive harvest-session; do
+        log="$TEST_HOME/.aitools/logs/${hid}.log"
         rm -f "$log"
-        run_hook "$HD/$h" "$p" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
-        check "$h, $lbl: exit 0, no output" quiet0
-        check "$h, $lbl: fallback log line (normal path reached)" file_has "[${h%.sh}] [warn]" "$log"
+        run_dispatch "$harness" SessionEnd "$p" "$FXREPO" --hook "$hid"
+        check "$hid, $lbl: exit 0, no output" quiet0
+        check "$hid, $lbl: fallback log line (normal path reached)" file_has "[$hid] [info] $hid: ait-harvest.py not found in installed bin_root" "$log"
     done
     rm -f "$AUDIT_LOG"
-    run_hook "$HD/tool-ops-session-audit.sh" "$p" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
-    check "tool-ops-session-audit.sh, $lbl: exit 0, no output" quiet0
-    check "tool-ops-session-audit.sh, $lbl: audit line for the session" file_has "\"session_id\":\"$SID\"" "$AUDIT_LOG"
-    if [ -n "$PYBIN" ]; then
-        rm -f "$HDB_CALLS"
-        run_hook "$HD/harness-db-sessionend.sh" "$p" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
-        check "harness-db-sessionend.sh, $lbl: exit 0" [ "$RC" -eq 0 ]
-        check "harness-db-sessionend.sh, $lbl: helper called (session end)" file_has "session end --id $SID" "$HDB_CALLS"
-        check "harness-db-sessionend.sh, $lbl: status line" contains "$OUT" "Harness DB: session $SID ended"
-    else
-        skip "harness-db-sessionend.sh, $lbl: normal path (no python with sqlite3)"
-    fi
+    run_dispatch "$harness" SessionEnd "$p" "$FXREPO" --hook tool-ops-session-audit
+    check "tool-ops-session-audit, $lbl: exit 0, no output" quiet0
+    check "tool-ops-session-audit, $lbl: audit line for the session" file_has "\"session_id\":\"$SID\"" "$AUDIT_LOG"
+    rm -f "$HDB_CALLS"
+    run_dispatch "$harness" SessionEnd "$p" "$FXREPO" --hook harness-db-sessionend
+    check "harness-db-sessionend, $lbl: exit 0, no output" quiet0
+    check "harness-db-sessionend, $lbl: helper called (session end)" file_has "session end --id $SID" "$HDB_CALLS"
+    check "harness-db-sessionend, $lbl: helper called (process-events)" file_has "process-events --session $SID" "$HDB_CALLS"
+    check "harness-db-sessionend, $lbl: helper called (ship)" file_has "ship" "$HDB_CALLS"
+    check "harness-db-sessionend, $lbl: helper called (export)" file_has "export --format json --session $SID" "$HDB_CALLS"
 done
 
 # --- 2. Stop hooks, session-end Stop --------------------------------------------
@@ -242,63 +291,43 @@ echo "== 2. Stop hooks, Grok Build session-end Stop: nothing happens =="
 rm -f "$MARKER" "$EVENTS"
 for p in "$P_STOP_SHUT" "$P_STOP_CLOSED"; do
     case "$p" in *shutdown.json) lbl="shutdown" ;; *) lbl="channel_closed" ;; esac
-    for h in command-channel-stop.sh intelligence-stop.sh failure-mode-identity-stop.sh failure-mode-verify-stop.sh; do
-        run_quiet "$HD/$h" "$p"
-        check "$h, $lbl: exit 0, no output" quiet0
-        check "$h, $lbl: nothing written under \$WORK" nothing_written
+    for hid in command-channel-stop intelligence-stop; do
+        run_quiet grok-tui Stop "$hid" "$p"
+        check "$hid, $lbl: exit 0, no output" quiet0
+        check "$hid, $lbl: nothing written under \$WORK" nothing_written
     done
 done
-if [ -n "$PYBIN" ]; then
-    check "command-channel-stop.sh: the directive is still pending" [ "$(pending_count)" = "1" ]
-else
-    skip "command-channel-stop.sh: pending directive (no python with sqlite3)"
-fi
+check "command-channel-stop: the directive is still pending" [ "$(pending_count)" = "1" ]
 
 # --- 3. Stop hooks, Claude Code Stop and end_turn: normal path -----------------
 echo "== 3. Stop hooks, Claude Code Stop and Grok Build end_turn: normal path =="
 for p in "$P_STOP_CC" "$P_STOP_CC_Q" "$P_STOP_END"; do
     case "$p" in
-        *stop-cc.json) lbl="claude" ;;
-        *stop-cc-quoted.json) lbl="claude, quoted reason" ;;
-        *) lbl="end_turn" ;;
+        *stop-cc.json) lbl="claude"; harness="claude-code" ;;
+        *stop-cc-quoted.json) lbl="claude, quoted reason"; harness="claude-code" ;;
+        *) lbl="end_turn"; harness="grok-tui" ;;
     esac
-    if [ -n "$PYBIN" ]; then
-        seed_directive
-        run_hook "$HD/command-channel-stop.sh" "$p" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
-        check "command-channel-stop.sh, $lbl: exit 2" [ "$RC" -eq 2 ]
-        check "command-channel-stop.sh, $lbl: directive on stderr" contains "$ERR" "[FLASH] ORDER: grok session test directive"
-        rm -f "$MARKER"
-        run_hook "$HD/intelligence-stop.sh" "$p" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
-        check "intelligence-stop.sh, $lbl: exit 0, no output" quiet0
-        check "intelligence-stop.sh, $lbl: marker written in the session dir" [ -f "$MARKER" ]
-    else
-        skip "command-channel-stop.sh and intelligence-stop.sh, $lbl: normal path (no python with sqlite3)"
-    fi
-done
-for h in failure-mode-identity-stop.sh failure-mode-verify-stop.sh; do
-    INSTR="$WORK/instr-$h"
-    PERLIO=:perlio perl -0pe 's/\nexit 0\n\z/\nprintf "stub-normal-path\\n"\nexit 0\n/' "$HD/$h" > "$INSTR"
-    check "$h: instrumented copy has the marker before its final exit 0" file_has 'printf "stub-normal-path\n"' "$INSTR"
-    for p in "$P_STOP_CC" "$P_STOP_CC_Q" "$P_STOP_END"; do
-        run_hook "$HD/$h" "$p" "$FXREPO"
-        check "$h, $(basename "$p" .json): exit 0, no output" quiet0
-        run_hook "$INSTR" "$p" "$FXREPO"
-        check "$h copy, $(basename "$p" .json): normal path reached" [ "$OUT" = "stub-normal-path" ]
-    done
-    run_hook "$INSTR" "$P_STOP_SHUT" "$FXREPO"
-    check "$h copy, shutdown: normal path not reached" quiet0
+    seed_directive
+    run_dispatch "$harness" Stop "$p" "$FXREPO" --hook command-channel-stop
+    check "command-channel-stop, $lbl: exit 2" [ "$RC" -eq 2 ]
+    check "command-channel-stop, $lbl: directive on stderr" contains "$ERR" "[FLASH] ORDER: grok session test directive"
+    check "command-channel-stop, $lbl: no stdout" [ -z "$OUT" ]
+    rm -f "$MARKER"
+    run_dispatch "$harness" Stop "$p" "$FXREPO" --hook intelligence-stop
+    check "intelligence-stop, $lbl: exit 0, no output" quiet0
+    check "intelligence-stop, $lbl: marker written in the session dir" [ -f "$MARKER" ]
 done
 
-# --- 4. tool-ops-session-audit.sh contract tests: no hook_block event ----------
-echo "== 4. tool-ops-session-audit.sh: contract tests write no hook_block =="
+# --- 4. tool-ops-session-audit contract tests: no hook_block event -------------
+echo "== 4. tool-ops-session-audit: contract tests write no hook_block =="
 rm -f "$AUDIT_LOG" "$EVENTS"
-run_hook "$HD/tool-ops-session-audit.sh" "$P_SE_GROK" "$FXREPO" AITOOLS_REPO_PATH="$FXAIT"
+run_dispatch grok-tui SessionEnd "$P_SE_GROK" "$FXREPO" --hook tool-ops-session-audit
 check "main payload: exit 0, no output" quiet0
-check "main payload: audit line with 2 passes, 0 failures" file_has '"test_pass":2,"test_fail":0' "$AUDIT_LOG"
+check "main payload: audit line with 2 passes, 0 failures, 0 skips, 0 drift" file_has '"test_pass":2,"test_fail":0,"test_skip":0,"drift_count":0' "$AUDIT_LOG"
 check "main payload: no hook_block in the session's events.jsonl" no_hook_block
-# The fixture really logs a block when the guard runs in the repo (the check above can fail)
-printf '{"tool_name":"Agent","tool_input":{"subagent_type":"claude-code-guide"}}' > "$SNAP/bccg.json"
-run_hook "$TEST_HOME/.claude/hooks/block-claude-code-guide.sh" "$SNAP/bccg.json" "$FXREPO"
-check "control: the guard run in the fixture repo logs a hook_block" file_has '"type":"hook_block"' "$EVENTS"
+# Control: the fixture really logs a hook_block when blocked-subagent-guard runs in the repo
+printf '{"session_id":"%s","cwd":"%s","tool_name":"Agent","tool_input":{"subagent_type":"claude-code-guide","prompt":"x"}}' "$SID" "$NREPO" > "$SNAP/bccg.json"
+run_dispatch claude-code PreToolUse "$SNAP/bccg.json" "$FXREPO" --hook blocked-subagent-guard
+check "control: blocked-subagent-guard run in the fixture repo logs a hook_block" file_has '"type":"hook_block"' "$EVENTS"
 
 finish_tests "test-grok-session-events"

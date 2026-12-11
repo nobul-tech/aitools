@@ -24,11 +24,6 @@ reference/tool-support-decision-tree.md|generated/tool-specs/|planned: generated
 reference/tool-support-decision-tree.md|generated/|planned: generated, tracked directory (M2 B1; git-safety.md row R15)
 shared/skills/tool-adopt/SKILL.md|scripts/gen-tool-specs.py|planned: the tool spec generator (M2 B1)
 
-# Optional source directories (read when present; absent on main)
-reference/harness.md|.claude/hooks/|deploy-harness hook source, read when present (absent on main)
-.claude/rules/aitools-workspace.md|.claude/hooks/|deploy-harness hook source, read when present (absent on main)
-reference/managed-file-deployment.md|.claude/hooks/|deploy-harness hook source, read when present (absent on main)
-
 # Pair notation (one stem, two extensions; both files exist)
 .claude/rules/deploy-paths.md|scripts/aitools-json.pl/.ps1|pair notation: scripts/aitools-json.pl and scripts/aitools-json.ps1 both exist
 .cursor/rules/deploy-paths.mdc|scripts/aitools-json.pl/.ps1|pair notation: scripts/aitools-json.pl and scripts/aitools-json.ps1 both exist

@@ -273,18 +273,12 @@ if ($stagedFiles -contains 'shared/claude-shared.md') {
 # ---------------------------------------------------------------------------
 # 13. Deploy template logic sync
 # ---------------------------------------------------------------------------
-$hasSetupUser = $stagedFiles | Where-Object {
-    $_ -match '^scripts/setup-user-(claude|cursor|mcp|hooks)\.'
-}
-$hasBuildDeploy = $stagedFiles -contains 'scripts/build-deploy.sh'
-
-if ($hasSetupUser -and -not $hasBuildDeploy) {
-    StepWarn "13" "Deploy template sync" "scripts/setup-user-* changed without build-deploy.sh -- verify deploy template is up to date"
-} elseif ($hasSetupUser) {
-    StepPass "13" "Deploy template sync" "both scripts/ and build-deploy.sh modified"
-} else {
-    StepSkip "13" "Deploy template sync" "no setup-user-* scripts modified"
-}
+# Retired: all setup-user-* scripts are pure extract in build-deploy.sh
+# (setup-user-hooks.* became pure extract in PR #227 / HAK-9; setup-user-claude,
+# -cursor, -mcp, -settings, and -antigravity were already pure extract).
+# Missing or altered extraction markers fail build-deploy.sh loudly in
+# check-pre-push step 7. Step number kept; same SKIP text as the .sh twin.
+StepSkip "13" "Deploy template sync" "retired: all setup-user-* scripts are pure extract in build-deploy.sh"
 
 # ---------------------------------------------------------------------------
 # 14. Build prerequisite framework

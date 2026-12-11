@@ -199,6 +199,6 @@ fails the push, not an endpoint.
 **Marker stability**: because every `setup-user-*` script is pure-extracted by
 `# --- BEGIN ... ---` / `# --- END ... ---` markers, keep those marker lines
 intact when editing `scripts/setup-user-*.sh/.ps1`. (`check-pre-commit` step 13
-still emits an informational warning when `setup-user-(claude|cursor|mcp|hooks).*`
-is staged without `build-deploy.sh`; no duplicate template edits are needed unless
-markers or embedding rules change.)
+is retired to SKIP because all `setup-user-*` scripts are pure extract in
+`scripts/build-deploy.sh`; missing or altered markers fail `build-deploy.sh`
+loudly in `check-pre-push` step 7.)
