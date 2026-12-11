@@ -12,6 +12,26 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.90.0 -- Multi-harness lifecycle and tool-governance skills and rules (2026-12-11)
+
+Not tagged. Branch `feature/1d6c-27-w2-2a-lifecycle-skills` (mission `1d6c-27-w2-2a-lifecycle-skills`, Wave 2 Task 7a / PR-W2-2a of session `83f8be3d`). Modernizes the six lifecycle and tool-governance skills (`handoff`, `aitool-continue`, `harvest`, `tool-eval`, `tool-registry`, `tool-adopt`) and three user-scope tool rules (`tool-lifecycle.md`, `tool-evaluation.md`, `tool-ops.md`) for multi-harness support (Claude Code, Grok Build, Antigravity 2.0), fixes the stale S-8 skill inventory in `aitool-continue` and broken `@.claude/rules/` self-links in `shared/rules/`, and adds Antigravity MCP `--isolated` and plugin disable-scope policy to `tool-lifecycle.md`.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/skills/handoff/SKILL.md` (v2.4): added Antigravity row to `Harness support` (`/compact` untested; follow the untested-harness protocol), Antigravity delegate tracking (`conversationId`, `Role`, `manage_subagents` list, `send_message`) in Step 2, Antigravity `After /compact` guidance (`jq` transcript verification and Option (b) read-list re-read), Claude Code qualifications on `SessionEnd`/`scratch-init.sh` file-handoff hooks, and `reference/tool-ops-antigravity.md` cross-reference |
+| 2 | `shared/skills/aitool-continue/SKILL.md`: broadened Intent and session-restore wording across Claude Code, Grok Build, and Antigravity; removed false auto-load / `"All rules are in context"` claims; fixed the stale S-8 skill inventory (removed deleted `/audit` and listed all four project skills: `frameworks`, `glossary`, `governed-data`, `incident`); gated Step 4 Rewind on an observable predicate (harnesses with conversation rewind only); deleted duplicated stale delegation checklists (deferring to `/delegate`, `delegation.md`, `delegation-read-list.md`, and `subagent-first.md`); qualified `SessionEnd` harvesting and legacy dotprofile `claude/rules/` |
+| 3 | `shared/skills/harvest/SKILL.md`: applied unified multi-harness `Where the files live` boilerplate; added manual harvest and catch-up invocations (`~/.claude/hooks/ait-harvest.py harvest` / `catchup` on macOS/Linux and Windows) and cross-harness catch-up caveat for harnesses without `SessionEnd` (e.g., Antigravity) |
+| 4 | `shared/skills/tool-eval/SKILL.md` and `shared/skills/tool-registry/SKILL.md`: applied unified multi-harness `Where the files live` boilerplate; broadened `tool-registry` MCP server read fields to include per-harness config fields (`installClaudeCode`, Cursor `~/.cursor/mcp.json`, Antigravity `~/.gemini/config/mcp_config.json` `serverUrl`/`disabled`, and `--isolated` concurrency args) |
+| 5 | `shared/skills/tool-adopt/SKILL.md`: applied unified multi-harness `Where this runs` boilerplate and fixed `macOS` to `macOS/Linux`; updated isolated-`HOME` verification to cover sibling user deployers (`setup-user-claude`, `setup-user-cursor`, planned `setup-user-antigravity`), Windows `.ps1` twins, and `check-pre-push` before push (`check-post-push` after merge to `origin/main`); added `/tool-ops` cross-reference |
+| 6 | `shared/rules/tool-lifecycle.md`: dropped stale `(this repo)` title; fixed broken `@.claude/rules/tool-evaluation.md` self-links; added `shared/antigravity/**` to `paths:`; broadened PATH relaunch guidance to any active harness; broadened the real-`HOME` ban to all `setup-user-*` and `deploy-harness` scripts; added Antigravity MCP `--isolated` requirement (`~/.gemini/config/mcp_config.json`, managed via `setup-user-mcp.*`) and global vs plugin MCP disable-scope policy |
+| 7 | `shared/rules/tool-evaluation.md` and `shared/rules/tool-ops.md`: dropped stale `(this repo)` titles; fixed broken `@.claude/rules/tool-lifecycle.md` self-links; prefixed `aitools reference/...` (`~/.aitools/reference/...`); broadened `tool-ops.md` doc-access examples (`chrome-devtools` / `browser` vs `WebFetch` / `search_web`, and built-in local docs such as Antigravity `agy-customizations`) |
+
+**Verified on:** documentation, skills, and rules only; no scripts changed. Verified on macOS (`nobul-mac`) with `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh`, `bash scripts/check-pre-push.sh`, and independent review; Linux and Windows verified via GitHub Actions CI (`check.yml`).
+
+---
+
 ## v0.83.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
 
 Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
