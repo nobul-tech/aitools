@@ -9,7 +9,9 @@
 # logging_init, log/log_ok/log_error/log_warn/log_detail,
 # write_warn/write_action/write_error, error_reason, invoke_ai, write_summary,
 # summary_begin/summary_end, show_summary, run_child_relayed, run_relay_sync,
-# SORT_KEYS_JS, normalize_json.
+# SORT_KEYS_JS, normalize_json, mcp_profile_chrome_devtools_args,
+# antigravity_config_dir, antigravity_is_installed,
+# antigravity_enabled_plugin_info, antigravity_reconcile_mcp.
 #
 # Usage:
 #   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
@@ -5935,4 +5937,711 @@ diagnose_build_failure() {
         if (defined $hit) { print $hit, "\n"; exit 0 }
         exit 1;
     '
+}
+
+# ---------------------------------------------------------------------------
+# Managed MCP server definitions & Antigravity reconciliation (PR-W1-5)
+# ---------------------------------------------------------------------------
+# Canonical server coordinates shared by setup-user-mcp.sh and tests.
+# Parity: scripts/aitools-lib.ps1 (McpUrlVercel, McpUrlWebflow,
+# Get-McpProfileChromeDevtoolsArgs, Get-AntigravityConfigDir,
+# Test-AntigravityInstalled, Get-AntigravityEnabledPluginInfo,
+# Invoke-AntigravityMcpReconcile).
+# Bash 3.2 compatible (no associative arrays, no mapfile).
+MCP_CHROME_DEVTOOLS_PKG="chrome-devtools-mcp@latest"
+MCP_URL_VERCEL="https://mcp.vercel.com"
+MCP_URL_WEBFLOW="https://mcp.webflow.com/mcp"
+
+# antigravity_config_dir -- global Antigravity config directory (~/.gemini/config).
+# Honors AITOOLS_ANTIGRAVITY_CONFIG_DIR override (tests).
+antigravity_config_dir() {
+    printf '%s' "${AITOOLS_ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}"
+}
+
+# antigravity_is_installed -- 0 if Antigravity config dir exists or agy CLI is on PATH.
+antigravity_is_installed() {
+    local cfg_dir
+    cfg_dir="$(antigravity_config_dir)"
+    if [ -d "$cfg_dir" ]; then
+        return 0
+    fi
+    if command -v agy >/dev/null 2>&1; then
+        return 0
+    fi
+    return 1
+}
+
+# mcp_profile_chrome_devtools_args -- read optional mcp.chromeDevtoolsArgs
+# (array of non-empty strings) from profile.json.
+# Sets AITLIB_MCP_PROFILE_ARGS_JSON (JSON array string, e.g. '[]' or '["--flag"]').
+# Never fails on missing profile.json or absent key; logs a warning if profile.json
+# exists but is corrupt JSON or has an invalid mcp.chromeDevtoolsArgs shape.
+mcp_profile_chrome_devtools_args() {
+    AITLIB_MCP_PROFILE_ARGS_JSON='[]'
+    local pf="" urp="" raw=""
+    if [ -n "${AITOOLS_PROFILE_FILE:-}" ]; then
+        pf="$AITOOLS_PROFILE_FILE"
+    else
+        if [ -n "${AITOOLS_USER_REPO_PATH:-}" ]; then
+            urp="$AITOOLS_USER_REPO_PATH"
+        elif [ -f "$HOME/.aitools/config.json" ]; then
+            # 2>/dev/null: key may be absent in shared-only mode; result checked via -n "$raw" below
+            raw=$(read_config_key "$HOME/.aitools/config.json" "userRepoPath" 2>/dev/null) || raw=""
+            if [ -n "$raw" ]; then
+                case "$raw" in
+                    "~") urp="$HOME" ;;
+                    "~/"*) urp="$HOME/${raw#\~/}" ;;
+                    *) urp="$raw" ;;
+                esac
+            fi
+        fi
+        if [ -n "$urp" ]; then
+            pf="$urp/profile.json"
+        fi
+    fi
+    if [ -z "$pf" ] || [ ! -f "$pf" ]; then
+        return 0
+    fi
+    if ! command -v node >/dev/null 2>&1; then
+        log_detail "mcp_profile_chrome_devtools_args: node unavailable -- skipping profile.json lookup"
+        return 0
+    fi
+    local errf="" rc=0 out="" line=""
+    # 2>/dev/null: mktemp failure checked on the next line; logs detail fallback if unavailable
+    if ! errf=$(mktemp 2>/dev/null); then errf=""; fi
+    if [ -z "$errf" ]; then
+        log_detail "mcp_profile_chrome_devtools_args: mktemp failed -- node warnings not captured"
+    fi
+    out=$(node -e '
+const fs = require("fs");
+const pf = process.argv[1];
+let data;
+try {
+    data = JSON.parse(fs.readFileSync(pf, "utf8").replace(/^\uFEFF/, ""));
+} catch (e) {
+    console.error("WARN: profile.json could not be parsed for mcp.chromeDevtoolsArgs (" + e.message + ")");
+    console.log("[]");
+    process.exit(0);
+}
+if (!data || typeof data !== "object" || !data.mcp || typeof data.mcp !== "object" || !("chromeDevtoolsArgs" in data.mcp)) {
+    console.log("[]");
+    process.exit(0);
+}
+const raw = data.mcp.chromeDevtoolsArgs;
+if (!Array.isArray(raw)) {
+    console.error("WARN: profile.json mcp.chromeDevtoolsArgs must be an array of strings -- ignored");
+    console.log("[]");
+    process.exit(0);
+}
+const valid = [];
+for (const item of raw) {
+    if (typeof item === "string" && item.trim().length > 0) {
+        if (!valid.includes(item)) valid.push(item);
+    } else {
+        console.error("WARN: ignoring invalid entry in profile.json mcp.chromeDevtoolsArgs");
+    }
+}
+console.log(JSON.stringify(valid));
+' "$pf" 2>"${errf:-/dev/null}") || rc=$?
+    if [ -n "$errf" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                "WARN: "*) log_warn "${line#WARN: }" ;;
+                "") ;;
+                *) log_detail "mcp_profile_chrome_devtools_args: $line" ;;
+            esac
+        done < "$errf"
+        _aitlib_rm_tmp "$errf" "mcp-profile"
+    fi
+    if [ "$rc" -eq 0 ] && [ -n "$out" ]; then
+        AITLIB_MCP_PROFILE_ARGS_JSON="$out"
+    fi
+    return 0
+}
+
+# antigravity_enabled_plugin_info [GEMINI_CONFIG_DIR]
+# Read-only inspection of Antigravity installed plugins and 3-state enablement:
+#   1. config.json.plugins[<dir>].enabled === false -> disabled
+#   2. config.json.plugins[<dir>].enabled === true  -> enabled
+#   3. enabled omitted (or dir absent from config.json.plugins) -> enabled unless
+#      <dir>/plugin.json (or <dir>/.antigravity-plugin/plugin.json) sets disabled === true
+# NEVER writes config.json. Sets AITLIB_AGY_PLUGIN_INFO (newline-separated records:
+#   PLUGIN<TAB><dir>
+#   MCP<TAB><serverKey><TAB><dir>
+#   SKILL<TAB><skillName><TAB><dir>
+# ) and AITLIB_AGY_PLUGIN_MCP_JSON (JSON object { serverKey: pluginDir }).
+# Requires node; returns 1 if node is unavailable.
+antigravity_enabled_plugin_info() {
+    AITLIB_AGY_PLUGIN_INFO=""
+    AITLIB_AGY_PLUGIN_MCP_JSON='{}'
+    local cfg_dir="${1:-$(antigravity_config_dir)}"
+    if ! command -v node >/dev/null 2>&1; then
+        log_error "antigravity_enabled_plugin_info: node not found on PATH"
+        return 1
+    fi
+    local errf="" rc=0 out="" line=""
+    # 2>/dev/null: mktemp failure checked on the next line; logs detail fallback if unavailable
+    if ! errf=$(mktemp 2>/dev/null); then errf=""; fi
+    if [ -z "$errf" ]; then
+        log_detail "antigravity_enabled_plugin_info: mktemp failed -- node warnings not captured"
+    fi
+    out=$(node -e '
+const fs = require("fs");
+const path = require("path");
+
+const cfgDir = process.argv[1];
+const configPath = path.join(cfgDir, "config.json");
+const pluginsRoot = path.join(cfgDir, "plugins");
+
+function readJsonSafe(filePath, label) {
+    let raw;
+    try {
+        raw = fs.readFileSync(filePath, "utf8");
+    } catch (e) {
+        if (e.code === "ENOENT") return { missing: true, data: null };
+        console.error("WARN: could not read " + label + ": " + e.message);
+        return { missing: false, data: null };
+    }
+    try {
+        return { missing: false, data: JSON.parse(raw.replace(/^\uFEFF/, "")) };
+    } catch (e) {
+        console.error("WARN: " + label + " is invalid JSON: " + e.message);
+        return { missing: false, data: null };
+    }
+}
+
+let configPlugins = {};
+const cfgRes = readJsonSafe(configPath, configPath);
+if (!cfgRes.missing && cfgRes.data && typeof cfgRes.data === "object" && !Array.isArray(cfgRes.data)) {
+    if (cfgRes.data.plugins && typeof cfgRes.data.plugins === "object" && !Array.isArray(cfgRes.data.plugins)) {
+        configPlugins = cfgRes.data.plugins;
+    }
+}
+
+let entries = [];
+try {
+    entries = fs.readdirSync(pluginsRoot).sort();
+} catch (e) {
+    if (e.code !== "ENOENT") {
+        console.error("WARN: could not list " + pluginsRoot + ": " + e.message);
+    }
+}
+
+const enabledPlugins = [];
+const mcpOwners = {};
+const skillOwners = {};
+
+for (const dirName of entries) {
+    if (!dirName || dirName.startsWith(".")) continue;
+    const pDir = path.join(pluginsRoot, dirName);
+    let st;
+    try {
+        st = fs.statSync(pDir);
+    } catch (e) {
+        continue;
+    }
+    if (!st.isDirectory()) continue;
+
+    // 3-state resolution: explicit config.json boolean wins; otherwise plugin.json disabled !== true
+    let isEnabled;
+    const cfgEntry = configPlugins[dirName];
+    if (cfgEntry && typeof cfgEntry === "object" && typeof cfgEntry.enabled === "boolean") {
+        isEnabled = cfgEntry.enabled;
+    } else {
+        let manifestPath = path.join(pDir, "plugin.json");
+        if (!fs.existsSync(manifestPath)) {
+            manifestPath = path.join(pDir, ".antigravity-plugin", "plugin.json");
+        }
+        const mRes = readJsonSafe(manifestPath, manifestPath);
+        if (!mRes.missing && mRes.data && typeof mRes.data === "object" && mRes.data.disabled === true) {
+            isEnabled = false;
+        } else {
+            isEnabled = true;
+        }
+    }
+
+    if (!isEnabled) continue;
+    enabledPlugins.push(dirName);
+
+    // Collect MCP server keys from <plugin>/mcp_config.json
+    const mcpPath = path.join(pDir, "mcp_config.json");
+    const mcpRes = readJsonSafe(mcpPath, mcpPath);
+    if (!mcpRes.missing && mcpRes.data && typeof mcpRes.data === "object" && mcpRes.data.mcpServers && typeof mcpRes.data.mcpServers === "object" && !Array.isArray(mcpRes.data.mcpServers)) {
+        for (const key of Object.keys(mcpRes.data.mcpServers).sort()) {
+            if (!(key in mcpOwners)) mcpOwners[key] = dirName;
+        }
+    }
+
+    // Collect skill directory names from <plugin>/skills/*
+    const skillsDir = path.join(pDir, "skills");
+    let skillEntries = [];
+    try {
+        skillEntries = fs.readdirSync(skillsDir).sort();
+    } catch (e) {
+        if (e.code !== "ENOENT") {
+            console.error("WARN: could not list " + skillsDir + ": " + e.message);
+        }
+    }
+    for (const sk of skillEntries) {
+        if (!sk || sk.startsWith(".")) continue;
+        const skDir = path.join(skillsDir, sk);
+        try {
+            if (fs.statSync(skDir).isDirectory() && !(sk in skillOwners)) {
+                skillOwners[sk] = dirName;
+            }
+        } catch (e) {
+            // ignore unreadable skill entry
+        }
+    }
+}
+
+for (const p of enabledPlugins) console.log("PLUGIN\t" + p);
+for (const k of Object.keys(mcpOwners).sort()) console.log("MCP\t" + k + "\t" + mcpOwners[k]);
+for (const s of Object.keys(skillOwners).sort()) console.log("SKILL\t" + s + "\t" + skillOwners[s]);
+console.log("MCP_JSON\t" + JSON.stringify(mcpOwners));
+' "$cfg_dir" 2>"${errf:-/dev/null}") || rc=$?
+    if [ -n "$errf" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                "WARN: "*) log_warn "${line#WARN: }" ;;
+                "") ;;
+                *) log_detail "antigravity_enabled_plugin_info: $line" ;;
+            esac
+        done < "$errf"
+        _aitlib_rm_tmp "$errf" "agy-plugins"
+    fi
+    if [ "$rc" -ne 0 ]; then
+        log_error "antigravity_enabled_plugin_info: failed to inspect plugins (exit $rc)"
+        return 1
+    fi
+    local info_lines=""
+    while IFS= read -r line; do
+        case "$line" in
+            "MCP_JSON"$'\t'*)
+                AITLIB_AGY_PLUGIN_MCP_JSON="${line#MCP_JSON$'\t'}" ;;
+            "") ;;
+            *)
+                info_lines="${info_lines:+$info_lines
+}$line" ;;
+        esac
+    done <<< "$out"
+    AITLIB_AGY_PLUGIN_INFO="$info_lines"
+    return 0
+}
+
+# antigravity_reconcile_mcp [GEMINI_CONFIG_DIR] [DRY_RUN] [FORCE]
+# Read-then-merge managed MCP servers (chrome-devtools-mcp, vercel, webflow) into
+# <GEMINI_CONFIG_DIR>/mcp_config.json with:
+#   - 3-state enabled-plugin MCP collision guard (skips servers owned by enabled plugins)
+#   - chrome-devtools-mcp: enforces -y chrome-devtools-mcp@latest --isolated (+ D-CHR2
+#     web flags on claude-code-web + optional profile.json mcp.chromeDevtoolsArgs),
+#     preserves user-added extra flags and non-command fields, and migrates/deletes any
+#     legacy "chrome-devtools" key so Chrome never double-spawns
+#   - vercel / webflow: writes canonical serverUrl + "disabled": true on first create;
+#     treats "url" with identical canonical URL as equivalent on read; preserves user
+#     "disabled" state and extra fields on re-runs
+#   - backup_file before write, clobber detection, corrupt-JSON refusal (unless FORCE),
+#     post-write JSON validation, and structured summary/DETAIL emission.
+# Sets AITLIB_AGY_MCP_STATUS (created|updated|verified|dry-run|failed) and
+# AITLIB_AGY_MCP_CHANGED (true|false). Returns 0 on success/dry-run, 1 on error.
+antigravity_reconcile_mcp() {
+    local cfg_dir="${1:-$(antigravity_config_dir)}"
+    local dry_run="${2:-false}"
+    local force="${3:-false}"
+    AITLIB_AGY_MCP_STATUS="failed"
+    AITLIB_AGY_MCP_CHANGED=false
+
+    if ! command -v node >/dev/null 2>&1; then
+        write_error "antigravity mcp" "Node.js not found" "node is not on PATH -- install it with aitools install or from https://nodejs.org"
+        return 1
+    fi
+
+    # 1. Inspect enabled Antigravity plugins (read-only on config.json)
+    if ! antigravity_enabled_plugin_info "$cfg_dir"; then
+        write_error "antigravity mcp" "plugin collision check failed" "could not inspect enabled Antigravity plugins in $(display_path "$cfg_dir")"
+        return 1
+    fi
+    local plugin_mcp_json="$AITLIB_AGY_PLUGIN_MCP_JSON"
+
+    # 2. Optional profile.json extra args for chrome-devtools-mcp
+    mcp_profile_chrome_devtools_args
+    local profile_args_json="$AITLIB_MCP_PROFILE_ARGS_JSON"
+
+    # 3. Canonical required args for chrome-devtools-mcp on this environment
+    local required_args_json="[\"-y\",\"${MCP_CHROME_DEVTOOLS_PKG}\",\"--isolated\"]"
+    if is_claude_code_web; then
+        required_args_json="[\"-y\",\"${MCP_CHROME_DEVTOOLS_PKG}\",\"--isolated\",\"--headless\",\"--chromeArg=--no-sandbox\"]"
+        log "Environment: claude-code-web -- Antigravity chrome-devtools-mcp runs headless with Chrome's sandbox off (D-CHR2)"
+    fi
+
+    local mcp_config="$cfg_dir/mcp_config.json"
+    if [ -f "$mcp_config" ]; then
+        log "Merging managed servers into $(display_path "$mcp_config")"
+    else
+        log "Creating $(display_path "$mcp_config")"
+    fi
+
+    # 4. Compute merged config into a temp file without touching target yet
+    local work_dir="" mk_rc=0
+    work_dir=$(mktemp -d 2>&1) || mk_rc=$?
+    if [ "$mk_rc" -ne 0 ]; then
+        write_error "antigravity mcp" "mcp_config.json merge not run" "mktemp failed: $work_dir"
+        return 1
+    fi
+    local staged_file="$work_dir/mcp_config.json.staged"
+    local err_file="$work_dir/merge.err"
+    local merge_result="" merge_rc=0
+
+    merge_result=$(node -e "
+$SORT_KEYS_JS
+const fs = require('fs');
+const targetPath = process.argv[1];
+const stagedPath = process.argv[2];
+const dryRun = process.argv[3] === 'true';
+const force = process.argv[4] === 'true';
+const requiredChromeArgs = JSON.parse(process.argv[5]);
+const profileExtraArgs = JSON.parse(process.argv[6]);
+const pluginMcpOwners = JSON.parse(process.argv[7]);
+const vercelUrl = process.argv[8];
+const webflowUrl = process.argv[9];
+
+let existed = false;
+let corrupt = false;
+let corruptReason = '';
+let config = {};
+let rawText = '';
+
+try {
+    rawText = fs.readFileSync(targetPath, 'utf8');
+    existed = true;
+} catch (e) {
+    if (e.code !== 'ENOENT') {
+        console.error('ERROR: cannot read ' + targetPath + ': ' + e.message);
+        console.log('error-read');
+        process.exit(0);
+    }
+}
+
+if (existed) {
+    try {
+        const parsed = JSON.parse(rawText.replace(/^\uFEFF/, ''));
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            corrupt = true;
+            corruptReason = 'top-level value must be a JSON object';
+            console.error('Warning: ' + targetPath + ' is not a JSON object');
+        } else {
+            config = parsed;
+        }
+    } catch (e) {
+        corrupt = true;
+        corruptReason = e.message;
+        console.error('Warning: ' + targetPath + ' is invalid JSON: ' + e.message);
+    }
+}
+
+if (!corrupt && 'mcpServers' in config && (config.mcpServers === null || typeof config.mcpServers !== 'object' || Array.isArray(config.mcpServers))) {
+    corrupt = true;
+    corruptReason = 'mcpServers field must be a JSON object';
+    console.error('Warning: ' + targetPath + ' has non-object mcpServers');
+}
+
+const beforeJson = corrupt ? '' : JSON.stringify(sortKeys(config));
+const beforeKeys = corrupt ? [] : Object.keys(config);
+const beforeUnmanagedServers = (!corrupt && config.mcpServers)
+    ? Object.keys(config.mcpServers).filter(k => !['chrome-devtools-mcp', 'chrome-devtools', 'vercel', 'webflow'].includes(k))
+    : [];
+
+if (corrupt && !force) {
+    if (dryRun) {
+        console.error('[DRY RUN] ' + targetPath + ': merge Antigravity MCP servers');
+        console.error('  File is corrupt -- --force required');
+        console.log('dry-run');
+    } else {
+        console.error('ERROR: ' + targetPath + ' is corrupt (' + corruptReason + '). Use --force to overwrite, or fix manually.');
+        console.log('error-corrupt');
+    }
+    process.exit(0);
+}
+
+if (corrupt && force) {
+    config = {};
+}
+
+if (!config.mcpServers || typeof config.mcpServers !== 'object' || Array.isArray(config.mcpServers)) {
+    config.mcpServers = {};
+}
+
+const snapshotKeys = ['chrome-devtools-mcp', 'chrome-devtools', 'vercel', 'webflow'];
+const serversBefore = {};
+for (const s of snapshotKeys) {
+    serversBefore[s] = (s in config.mcpServers) ? JSON.stringify(sortKeys(config.mcpServers[s])) : undefined;
+}
+
+function extractUserExtraArgs(args) {
+    if (!Array.isArray(args)) return [];
+    const extras = [];
+    for (let i = 0; i < args.length; i++) {
+        const a = args[i];
+        if (typeof a !== 'string' || a.length === 0) continue;
+        if (a === '-y' || a === '--yes' || a === '--' || a === '--isolated') continue;
+        if (/^chrome-devtools-mcp(?:@.*)?$/.test(a)) continue;
+        if (requiredChromeArgs.includes(a)) continue;
+        if (!extras.includes(a)) extras.push(a);
+    }
+    return extras;
+}
+
+const pluginSkipped = [];
+const changes = [];
+
+// 1. chrome-devtools-mcp (plus legacy chrome-devtools dedup/migration)
+if ('chrome-devtools-mcp' in pluginMcpOwners) {
+    pluginSkipped.push('chrome-devtools-mcp|' + pluginMcpOwners['chrome-devtools-mcp']);
+} else {
+    const existingPrimary = (config.mcpServers['chrome-devtools-mcp'] && typeof config.mcpServers['chrome-devtools-mcp'] === 'object' && !Array.isArray(config.mcpServers['chrome-devtools-mcp']))
+        ? config.mcpServers['chrome-devtools-mcp']
+        : null;
+    const existingLegacy = (config.mcpServers['chrome-devtools'] && typeof config.mcpServers['chrome-devtools'] === 'object' && !Array.isArray(config.mcpServers['chrome-devtools']))
+        ? config.mcpServers['chrome-devtools']
+        : null;
+
+    const mergedEntry = {};
+    if (existingLegacy) {
+        for (const k of Object.keys(existingLegacy)) {
+            if (k !== 'command' && k !== 'args') mergedEntry[k] = existingLegacy[k];
+        }
+    }
+    if (existingPrimary) {
+        for (const k of Object.keys(existingPrimary)) {
+            if (k !== 'command' && k !== 'args') mergedEntry[k] = existingPrimary[k];
+        }
+    }
+
+    const finalArgs = [];
+    for (const a of requiredChromeArgs) {
+        if (!finalArgs.includes(a)) finalArgs.push(a);
+    }
+    for (const a of profileExtraArgs) {
+        if (!finalArgs.includes(a)) finalArgs.push(a);
+    }
+    for (const a of extractUserExtraArgs(existingPrimary && existingPrimary.args)) {
+        if (!finalArgs.includes(a)) finalArgs.push(a);
+    }
+    for (const a of extractUserExtraArgs(existingLegacy && existingLegacy.args)) {
+        if (!finalArgs.includes(a)) finalArgs.push(a);
+    }
+
+    const finalEntry = Object.assign({ command: 'npx', args: finalArgs }, mergedEntry);
+    config.mcpServers['chrome-devtools-mcp'] = finalEntry;
+
+    if ('chrome-devtools' in config.mcpServers) {
+        delete config.mcpServers['chrome-devtools'];
+        changes.push('chrome-devtools: migrated to chrome-devtools-mcp and removed');
+    }
+}
+
+// 2. Remote HTTP servers: vercel & webflow
+function reconcileRemote(name, canonicalUrl) {
+    if (name in pluginMcpOwners) {
+        pluginSkipped.push(name + '|' + pluginMcpOwners[name]);
+        return;
+    }
+    const existing = config.mcpServers[name];
+    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+        config.mcpServers[name] = {
+            serverUrl: canonicalUrl,
+            disabled: true
+        };
+        return;
+    }
+    // Existing entry: preserve user disabled state and all other fields;
+    // treat url === canonicalUrl as equivalent on read.
+    const next = Object.assign({}, existing);
+    const hasCanonicalServerUrl = next.serverUrl === canonicalUrl;
+    const hasCanonicalUrlAlias = !('serverUrl' in next) && next.url === canonicalUrl;
+    if (!hasCanonicalServerUrl && !hasCanonicalUrlAlias) {
+        next.serverUrl = canonicalUrl;
+        delete next.url;
+    }
+    config.mcpServers[name] = next;
+}
+
+reconcileRemote('vercel', vercelUrl);
+reconcileRemote('webflow', webflowUrl);
+
+// Clobber detection: top-level keys + unmanaged mcpServers entries
+const afterKeys = Object.keys(config);
+const lostTop = beforeKeys.filter(k => !afterKeys.includes(k));
+const afterServerKeys = Object.keys(config.mcpServers);
+const lostServers = beforeUnmanagedServers.filter(k => !afterServerKeys.includes(k)).map(k => 'mcpServers.' + k);
+const lostKeys = lostTop.concat(lostServers);
+
+if (dryRun) {
+    console.error('[DRY RUN] ' + targetPath + ': merge Antigravity MCP servers');
+    console.error('  Managed fields: mcpServers.chrome-devtools-mcp, mcpServers.vercel, mcpServers.webflow');
+    if (lostKeys.length > 0) console.error('  CLOBBER WARNING: would lose: ' + lostKeys.join(', '));
+    console.log('dry-run');
+    pluginSkipped.forEach(p => console.log('PLUGIN_SKIP: ' + p));
+    process.exit(0);
+}
+
+if (lostKeys.length > 0 && !force) {
+    console.error('ERROR: merge would lose fields: ' + lostKeys.join(', ') + '. Use --force to proceed.');
+    console.log('error-clobber');
+    process.exit(0);
+}
+
+if (corrupt) console.error('Warning: proceeding with --force on corrupt file');
+if (lostKeys.length > 0) console.error('Warning: proceeding with --force, losing fields: ' + lostKeys.join(', '));
+
+const afterJson = JSON.stringify(config, null, 2) + '\n';
+const afterSorted = JSON.stringify(sortKeys(JSON.parse(afterJson)));
+
+if (existed && !corrupt && lostKeys.length === 0 && beforeJson === afterSorted) {
+    console.log('unchanged');
+    pluginSkipped.forEach(p => console.log('PLUGIN_SKIP: ' + p));
+    process.exit(0);
+}
+
+fs.writeFileSync(stagedPath, afterJson, 'utf8');
+for (const s of ['chrome-devtools-mcp', 'vercel', 'webflow']) {
+    if (s in pluginMcpOwners) continue;
+    const oldVal = serversBefore[s];
+    const newVal = JSON.stringify(sortKeys(config.mcpServers[s]));
+    if (oldVal !== newVal) {
+        changes.push(s + ': ' + (oldVal || '(unset)') + ' -> ' + newVal);
+    }
+}
+
+console.log(existed ? 'update' : 'create');
+pluginSkipped.forEach(p => console.log('PLUGIN_SKIP: ' + p));
+changes.forEach(c => console.log('CHANGED: ' + c));
+" "$mcp_config" "$staged_file" "$dry_run" "$force" "$required_args_json" "$profile_args_json" "$plugin_mcp_json" "$MCP_URL_VERCEL" "$MCP_URL_WEBFLOW" 2>"$err_file") || merge_rc=$?
+
+    local merge_err=""
+    if [ -f "$err_file" ]; then
+        merge_err=$(cat "$err_file")
+    fi
+
+    local merge_err_lines="" line="" merge_status="failed"
+    if [ "$merge_rc" -eq 0 ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                "") ;;
+                "  CLOBBER WARNING: would lose: "*)
+                    write_warn "antigravity mcp" "[DRY RUN] would lose non-managed fields: ${line#  CLOBBER WARNING: would lose: }" ;;
+                "  File is corrupt -- --force required")
+                    write_warn "antigravity mcp" "[DRY RUN] mcp_config.json is corrupt -- --force required to overwrite" ;;
+                "[DRY RUN] "*|"  Managed fields: "*)
+                    log "$line" ;;
+                "Warning: proceeding with --force on corrupt file")
+                    write_warn "antigravity mcp" "overwrote corrupt $(display_path "$mcp_config") (--force)" ;;
+                "Warning: proceeding with --force, losing fields: "*)
+                    write_warn "antigravity mcp" "dropped fields under --force: ${line#Warning: proceeding with --force, losing fields: }" ;;
+                "ERROR: "*)
+                    merge_err_lines="${merge_err_lines:+$merge_err_lines
+}$line" ;;
+                *)
+                    log_detail "antigravity mcp node: $line" ;;
+            esac
+        done <<< "$merge_err"
+        merge_status=$(printf '%s\n' "$merge_result" | sed -n '1p')
+    else
+        write_error "antigravity mcp" "mcp_config.json merge failed" "$(error_reason "$merge_err" "$merge_rc")"
+        rm -rf "$work_dir"
+        return 1
+    fi
+
+    # Report any servers skipped because an enabled Antigravity plugin owns them
+    while IFS= read -r line; do
+        case "$line" in
+            "PLUGIN_SKIP: "*)
+                local payload="${line#PLUGIN_SKIP: }"
+                local sk_srv="${payload%%|*}"
+                local sk_plg="${payload#*|}"
+                log "Antigravity MCP: skipping $sk_srv -- provided by enabled plugin '$sk_plg'"
+                write_summary DETAIL "antigravity mcp" "$sk_srv: owned by plugin $sk_plg" ;;
+        esac
+    done <<< "$merge_result"
+
+    case "$merge_status" in
+        create|update)
+            local dir_rc=0 dir_out=""
+            if [ ! -d "$cfg_dir" ]; then
+                dir_out=$(mkdir -p "$cfg_dir" 2>&1) || dir_rc=$?
+                if [ "$dir_rc" -ne 0 ]; then
+                    write_error "antigravity mcp" "cannot create $(display_path "$cfg_dir")" "$(error_reason "$dir_out" "$dir_rc")"
+                    rm -rf "$work_dir"
+                    return 1
+                fi
+            fi
+            if [ -f "$mcp_config" ]; then
+                backup_file "$mcp_config"
+            fi
+            local cp_rc=0 cp_out=""
+            cp_out=$(cp "$staged_file" "$mcp_config" 2>&1) || cp_rc=$?
+            if [ "$cp_rc" -ne 0 ]; then
+                write_error "antigravity mcp" "could not write $(display_path "$mcp_config")" "$(error_reason "$cp_out" "$cp_rc")"
+                rm -rf "$work_dir"
+                return 1
+            fi
+            # Post-write validation
+            local val_rc=0 val_out=""
+            val_out=$(node -e '
+const fs = require("fs");
+const f = process.argv[1];
+const raw = fs.readFileSync(f, "utf8");
+if (!raw.trim()) { console.error("written file is empty"); process.exit(1); }
+const v = JSON.parse(raw);
+if (!v || typeof v !== "object" || Array.isArray(v) || !v.mcpServers || typeof v.mcpServers !== "object" || Array.isArray(v.mcpServers)) {
+    console.error("Validation failed: missing mcpServers object");
+    process.exit(1);
+}
+' "$mcp_config" 2>&1) || val_rc=$?
+            if [ "$val_rc" -ne 0 ]; then
+                write_error "antigravity mcp" "post-write validation failed" "$(error_reason "$val_out" "$val_rc")"
+                rm -rf "$work_dir"
+                return 1
+            fi
+            AITLIB_AGY_MCP_CHANGED=true
+            emit_merge_details "$merge_result" "antigravity mcp"
+            if [ "$merge_status" = "create" ]; then
+                AITLIB_AGY_MCP_STATUS="created"
+                log_ok "Antigravity MCP config created at $(display_path "$mcp_config")"
+                write_summary OK "antigravity mcp" "created"
+            else
+                AITLIB_AGY_MCP_STATUS="updated"
+                log_ok "Antigravity MCP config updated at $(display_path "$mcp_config")"
+                write_summary OK "antigravity mcp" "updated"
+            fi
+            rm -rf "$work_dir"
+            return 0 ;;
+        unchanged)
+            AITLIB_AGY_MCP_STATUS="verified"
+            log_ok "Antigravity MCP config already up to date"
+            write_summary OK "antigravity mcp" "verified"
+            rm -rf "$work_dir"
+            return 0 ;;
+        dry-run)
+            AITLIB_AGY_MCP_STATUS="dry-run"
+            log "[DRY RUN] Would reconcile Antigravity MCP config at $(display_path "$mcp_config")"
+            rm -rf "$work_dir"
+            return 0 ;;
+        error-corrupt)
+            write_error "antigravity mcp" "config corrupt" "$(error_reason "$merge_err_lines" 1)"
+            rm -rf "$work_dir"
+            return 1 ;;
+        error-clobber)
+            write_error "antigravity mcp" "merge would lose fields" "$(error_reason "$merge_err_lines" 1)"
+            rm -rf "$work_dir"
+            return 1 ;;
+        error-read)
+            write_error "antigravity mcp" "could not read mcp_config.json" "$(error_reason "$merge_err_lines" 1)"
+            rm -rf "$work_dir"
+            return 1 ;;
+        *)
+            write_error "antigravity mcp" "unexpected merge result" "node printed '${merge_status:-nothing}'"
+            rm -rf "$work_dir"
+            return 1 ;;
+    esac
 }

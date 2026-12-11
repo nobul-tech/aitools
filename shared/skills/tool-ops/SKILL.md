@@ -1,6 +1,6 @@
 ---
 name: tool-ops
-description: "Read and write per-tool operational metadata, in any repo — governance modes, hooks, context injection, KPIs, verification specs, and Claude Code operational knowledge. Use when checking tool behavior, where deny rules live, hook behavior, Claude Code version dependencies, sub-agent limits (cross-repo access, SendMessage, Markdown file-name block, nesting depth), session management commands, hook portability, or how to read a tool's documentation."
+description: "Use when checking or updating per-tool operational metadata in any repo — governance modes, hooks, context injection, KPIs, verification specs, version dependencies, sub-agent limits, quick tool mappings, transcript paths, hook portability, or documentation access across Claude Code, Grok Build (agent CLI / Cursor CLI), and Antigravity."
 ---
 
 ## Intent
@@ -18,7 +18,10 @@ governance modes.
 ## Where the files live
 
 This is a user-level skill: `aitools install` deploys it to
-`~/.claude/skills/` and `~/.cursor/skills/`, so it loads in every repo.
+`~/.claude/skills/` and `~/.cursor/skills/` (loaded by Claude Code, Cursor,
+and Grok Build); in Antigravity, read it explicitly via `read_file` on
+`~/.claude/skills/tool-ops/SKILL.md` (or `<aitools>/shared/skills/tool-ops/SKILL.md`,
+continuing with `ByteOffset` / `StartLine` on `Partial read`).
 Its source is `shared/skills/tool-ops/` in the aitools repo. Every repo path
 below (`registries/`, `reference/`, `.claude/rules/`, `scripts/`) is relative
 to the aitools clone:
@@ -47,17 +50,21 @@ to the aitools clone:
 To look up a tool's operational metadata:
 
 1. Read `registries/tool-ops.json`
-2. Find the tool key under `tools` (e.g., `tools.claude-code`).
+2. Find the tool key under `tools` (e.g., `tools.claude-code`,
+   `tools.grok-build`, `tools.antigravity`).
    If the name is not a key, resolve it: an entry matches when the
    name equals its `displayName`, or is listed in its `formerKeys`
-   or `synonyms`. The name `cursor` is not a key under `tools`.
-   It is a `formerKeys` value of `tools.grok-build` (display name
-   Grok Build; `synonyms` include "agent CLI" and "Cursor CLI").
-   Read that entry. Its `reference` is
-   `reference/tool-ops-grok-build.md`.
+   or `synonyms`:
+   - `cursor` is not a key under `tools`; it is a `formerKeys` value of
+     `tools.grok-build` (display name Grok Build; `synonyms` include
+     "agent CLI" and "Cursor CLI"; `reference`:
+     `reference/tool-ops-grok-build.md`).
+   - `AGY`, `agy`, `Antigravity 2.0`, `Antigravity IDE`, and
+     `Antigravity CLI` resolve to `tools.antigravity` (display name
+     Antigravity; `reference`: `reference/tool-ops-antigravity.md`).
 3. Return the requested section: `governanceModes`,
-   `hooks`, `contextInjection`, `kpis`, `verifications`, `docAccess`,
-   or `verificationMethod`
+   `hooks`, `contextInjection`, `versionDeps`, `kpis`, `verifications`,
+   `docAccess`, or `verificationMethod`
 
 If no entry's key, `displayName`, `formerKeys` or `synonyms`
 matches the name, report that the tool has no ops metadata. Most
@@ -99,10 +106,13 @@ Step 3 names the sections an entry returns. An entry may also carry:
 
 ### Per-tool ops references (where to read them)
 
-A tool's full ops reference is `reference/tool-ops-<toolname>.md`
-(e.g. `tool-ops-claude-code.md`; Grok Build, key `grok-build`, is
-`tool-ops-grok-build.md`, the same path as that entry's `reference`
-field). Read it from the first location that has it:
+A tool's full ops reference is `reference/tool-ops-<toolname>.md`:
+- Claude Code (`claude-code`): `reference/tool-ops-claude-code.md`
+- Grok Build (`grok-build`, former key `cursor`): `reference/tool-ops-grok-build.md`
+- Antigravity (`antigravity`, synonyms `AGY`, `Antigravity 2.0`): `reference/tool-ops-antigravity.md`
+- Google Chrome (`chrome-devtools-mcp` browser): `reference/tool-ops-google-chrome.md`
+
+Read it from the first location that has it:
 
 1. **Deployed copy**: `~/.aitools/reference/tool-ops-<toolname>.md`
    (macOS/Linux), `%USERPROFILE%\.aitools\reference\tool-ops-<toolname>.md`
@@ -130,7 +140,7 @@ these sources):
 | Version dependencies (CRITICAL to LOW) and release-notes watch | `reference/tool-ops-claude-code.md` "Version Dependencies" |
 | Sub-agent limits: cross-repo access (#24), SendMessage gap (#25, closed at 2.1.325), Markdown file-name block (#26), nesting depth (#27), `claude update` hook cancellation (#23) | `reference/tool-ops-claude-code.md` "Session Behavior" |
 | Session management commands, CLAUDE.md hierarchy, session storage | `reference/tool-ops-claude-code.md` "Session Behavior" |
-| Compaction: what `/compact` keeps word for word, the terminal handoff (#36; tested on Claude Code only, other harnesses not yet tested) | `reference/tool-ops-claude-code.md` "Compaction and the Terminal Handoff" |
+| Compaction: what `/compact` keeps word for word, the terminal handoff (#36; Claude Code only — Grok Build behaves differently, Antigravity `/compact` untested) | `reference/tool-ops-claude-code.md` "Compaction and the Terminal Handoff" |
 | Delegate identity and control: mission name -> agentId (`meta.json` `description`), transcript and `output_file` paths, a delegate's own id, TaskStop, SendMessage, hand-backs, background tasks (#31, #32); a session stop, and why an interrupted call reads as declined (#37); a level-1 delegate's foreground launches (#38) | `reference/tool-ops-claude-code.md` "Delegate Identity, Transcripts and Control" |
 | What a sub-agent receives at launch: CLAUDE.md, rules without `paths:`, project files from the session's directory, not its worktree (#5) | `reference/tool-ops-claude-code.md` "Version Dependencies" item #5 |
 | How Claude Code loads user-level rules (#28) and skills (#29) | `reference/tool-ops-claude-code.md` "Version Dependencies" |
@@ -143,14 +153,30 @@ these sources):
 Answer from the source, not from memory; if the source is not reachable
 (see "Where the files live"), say so.
 
+### Antigravity operational knowledge (read-only lookups)
+
+| Question | Source of record |
+|----------|------------------|
+| Antigravity ops metadata, governance modes, version deps, doc access, verification | `registries/tool-ops.json` `tools.antigravity` |
+| Quick Tool Mapping, tool equivalents (no `Grep`/`Glob`, `read_file` 800-line / 46,080-byte cap, `run_command` zsh) | `reference/tool-ops-antigravity.md` "Quick Tool Mapping" & "Tool Equivalents" |
+| Harness loading, global rule auto-load (7/9 verified paths, `trigger: always_on`, 24 KB / 20k-token limits), Option (b) read depth | `reference/tool-ops-antigravity.md` "Loading the Harness" & "Global Rule Auto-Load (Verified)" |
+| Bootstrap plugin deployment (`~/.gemini/config/plugins/aitools/`, presence guard, no `config.json` edit) | `reference/tool-ops-antigravity.md` "Bootstrap Plugin Deployment" |
+| Delegation (`invoke_subagent`, `Conversation ID`, mandatory `send_message` hand-back, `self` subagent inheritance, UI "Queue" vs "Send now") | `reference/tool-ops-antigravity.md` "Delegation and Subagent Behavior" |
+| Transcripts (`brain/<id>/.system_generated/logs/transcript.jsonl`, `jq` queries since `read-session.py` cannot parse) & scratch (`.current-session` prohibition) | `reference/tool-ops-antigravity.md` "Loading the Harness" & "Scratch Files and Artifacts" |
+| Hooks contract (`~/.gemini/config/hooks.json`, camelCase protojson, `exit 0` + deny JSON, fail-open, no `SessionEnd`, `1d6c-10` engine & 4 canary unknowns) | `reference/tool-ops-antigravity.md` "Hooks Contract and Claude Hook Reuse" |
+| Git commit attribution (no `Co-Authored-By:`, RFI `1d6c-4`) & doc access (`agy-customizations`, `chrome-devtools-mcp` / `browser`) | `reference/tool-ops-antigravity.md` "Git Commits and Attribution" & "Doc Access" |
+
 ## Updating tool ops
 
 ### Governance mode changes
 
 Mode changes follow observe-to-enforce graduation:
 
-1. **Evidence**: Show zero-drift telemetry (SessionEnd hook data or
-   manual audit) for the category being promoted
+1. **Evidence**: Show zero-drift telemetry (`SessionEnd` hook data or
+   manual audit) for the category being promoted. On harnesses without a
+   `SessionEnd` event (such as Antigravity), zero-drift evidence comes from
+   manual audits, probe runs, or `SessionStart:catchup` / `Stop:checkpoint`
+   logs rather than `SessionEnd` hook telemetry
 2. **Read** current entry via this skill
 3. **Write** the mode change: `"audit"` -> `"active"`
 4. Update `meta.lastUpdated`

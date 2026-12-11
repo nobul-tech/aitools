@@ -37,10 +37,14 @@ ambiguity
 Anthropic
 Claude Code
 CC
+Antigravity
+AGY
+antigravity plugin
 artifact
 audience
 audit
 auto-merge menu
+bootstrap rule
 configuration
 controlled distribution
 context rot
