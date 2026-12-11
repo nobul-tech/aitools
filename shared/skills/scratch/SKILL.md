@@ -185,24 +185,26 @@ what to keep, and `rm` with globs is blocked.
 
 Nothing in `.scratch/` is deleted by the harness.
 
-- **SessionEnd** (Claude Code only — `harvest-session.sh`, a shim for
+- **SessionEnd** (Claude Code and Grok Build — `harvest-session.sh`, a shim for
   `ait-harvest.py harvest`): copies every non-ephemeral top-level file
   of your session dir to `harvesting/<UTC date>_session-<id>_<name>`
   (files starting with `handoff` go to `.aitools/channel/handoffs/`),
   records it in the harvest manifest, writes a `.harvested` marker in
   the session dir, and deletes `.scratch/.current-session`. The session
   dir and every file in it stay on disk.
-- **SessionStart** (Claude Code — `session-catchup.sh`): harvests the
-  same way any other `session-*` dir in this root that has no
-  `.harvested` marker (for example a delegate's dir, an Antigravity
+- **SessionStart** (Claude Code and Grok Build — `session-catchup.sh`):
+  harvests the same way any other `session-*` dir in this root that has
+  no `.harvested` marker (for example a delegate's dir, an Antigravity
   session dir, or a session whose SessionEnd never ran).
   `scratch-init.sh` prints a count of dirs older than 24 hours and
   leaves them.
 - **Antigravity (no `SessionEnd` event)**: Antigravity has no
   `SessionEnd` lifecycle hook, so scratch directories are not harvested
   automatically on exit. Rely on `session-catchup.sh` at the next Claude
-  Code session start, or run `/harvest` manually
-  (`python3 ~/.aitools/bin/ait-harvest.py`) when you want non-ephemeral
+  Code or Grok Build session start, or run `/harvest` manually
+  (`python3 ~/.claude/hooks/ait-harvest.py catchup --cwd <repo>` or
+  `python3 ~/.claude/hooks/ait-harvest.py harvest --session <id> --cwd <repo>`;
+  source: aitools `scripts/ait-harvest.py`) when you want non-ephemeral
   scratch files harvested immediately.
 - Old session dirs accumulate until someone removes them by hand (with
   a cleanup script, not an inline `rm` glob).

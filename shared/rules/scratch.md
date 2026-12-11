@@ -72,10 +72,10 @@ Mission manifest delegation element (user rule `delegation.md` and
 
 | Layer | Mechanism | State |
 |-------|-----------|-------|
-| Prevention | This rule; the `/scratch` skill; USO "Scratch files for complex scripting" | Auto-loaded in Claude Code / Cursor once deployed; read explicitly via Option (b) read list in Antigravity |
-| Detection | standing-order-guard hook: blocks shell commands of 4+ lines and `&&`, `\|\|`, `;`, `$(...)`, backticks | Enforce in Claude Code; self-enforced in Antigravity (Claude Code hooks do not execute in Antigravity) |
+| Prevention | This rule; the `/scratch` skill; USO "Scratch files for complex scripting" | Auto-loaded in Claude Code / Cursor / Grok Build once deployed; read explicitly via Option (b) read list in Antigravity |
+| Detection | standing-order-guard hook: blocks shell commands of 4+ lines and `&&`, `\|\|`, `;`, `$(...)`, backticks | Enforce in Claude Code / Grok Build; self-enforced in Antigravity (Claude Code hooks do not execute in Antigravity) |
 | Detection | delegation-duty-guard hook: checks the delegation elements | Observe in Claude Code / Grok Build (does not yet check for a scratch path); self-enforced in Antigravity |
-| Audit | SessionEnd and SessionStart harvest of `.scratch/session-*` into `harvesting/` (aitools) | Claude Code only (Antigravity has no `SessionEnd` event; use catch-up or manual `/harvest`). Copies only; never deletes |
+| Audit | SessionEnd and SessionStart harvest of `.scratch/session-*` into `harvesting/` (aitools) | Claude Code / Grok Build (Antigravity has no `SessionEnd` event; use catch-up or manual `/harvest`). Copies only; never deletes |
 
 ### Cross-references
 
