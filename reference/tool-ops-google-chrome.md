@@ -58,7 +58,7 @@ with a misleading root message.
 | Chrome runtime libraries | The package's `Depends`: ca-certificates, fonts-liberation, libasound2, libatk-bridge2.0-0, libatk1.0-0, libatspi2.0-0, libc6, libcairo2, libcups2, libcurl (any of 3-gnutls/3-nss/4/3), libdbus-1-3, libexpat1, libgbm1, libglib2.0-0, libgtk-3-0 (or libgtk-4-1), libnspr4, libnss3, libpango-1.0-0, libudev1, libvulkan1, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, wget, xdg-utils | `dpkg-query -W -f '${Depends}' google-chrome-stable`; Ubuntu 24.04 (noble) archive + security | Transitively, by `apt-get install` of the Chrome `.deb`. Do not install or pin them individually. On the verified install apt added 54 packages (mostly Perl modules and X utilities pulled in by `xdg-utils`) and upgraded 8 (`perl`, `perl-base`, `perl-modules-5.38`, `libperl5.38t64`, `libgbm1`, `libgl1-mesa-dri`, `libglx-mesa0`, `mesa-libgallium`). |
 | NSS tools | `libnss3-tools` (verified 2:3.98-1ubuntu0.2; provides `certutil`) | Ubuntu noble archive | `setup-google-chrome.sh`: `apt-get install -y libnss3-tools` when `certutil` is missing. Upgrades `libnss3` to the matching version. |
 | Proxy CA trusted by Chrome | Root's NSS store `sql:/root/.pki/nssdb` containing every certificate of `/root/.ccr/agent-proxy-ca.crt` with trust `C,,`: `ccr-agent-proxy` for the first, `ccr-agent-proxy-<n>` for the n-th | CA file provided by the environment (`/root/.ccr/README.md`); not managed by aitools. It is a bundle: 2 certificates on 2026-10-05. `certutil -A -i <bundle>` imports only the first, so each certificate is imported separately (D-ENV9) | `setup-google-chrome.sh` creates the store if missing and matches each bundle certificate by SHA-256 fingerprint under any nickname: present -> kept (trust set to `C,,` if it is not a trusted CA); missing -> imported. A nickname is deleted only when that import needs it and it holds a certificate not in the bundle; every other entry is left alone, so a store the environment already maintains is not rewritten. See Unknowns for CA rotation. |
-| MCP server | `chrome-devtools-mcp@latest` (verified 1.10.1) | `/tool-registry` skill (`chrome-devtools-mcp`); flags from `chrome-devtools-mcp --help` | `setup-user-mcp.sh` (Claude Code) and `setup-cursor-ide-mcp.sh` (Cursor) write the arguments below when the environment is `claude-code-web`. |
+| MCP server | `chrome-devtools-mcp@latest` (verified 1.10.1) | `/tool-registry` skill (`chrome-devtools-mcp`); flags from `chrome-devtools-mcp --help` | `setup-user-mcp.sh` (Claude Code) and `setup-cursor-ide-mcp.sh` (Cursor) write the arguments below when the environment is `claude-code-web`. Antigravity ships its own built-in `chrome-devtools-plugin` (`reference/tool-ops-antigravity.md`); any standalone `~/.gemini/config/mcp_config.json` entry should also pass `--isolated` to avoid profile locks across concurrent Claude Code, Cursor, and Antigravity sessions. |
 | Node.js / npx | `/opt/node22` (v22.22.2) | Environment image | Not managed by this decision. |
 
 Environment detection (for scripts): `CLAUDE_CODE_REMOTE=true` is set in Claude Code web
@@ -217,11 +217,17 @@ Not done:
 - Claude Code's local chrome-devtools args lack `-y` while Cursor's have it (incident filed).
 - `check-post-push` step 3 checks only `--isolated`, not the environment's args (incident
   filed).
+- Verify `--isolated` profile concurrency between Antigravity's built-in
+  `chrome-devtools-plugin` and concurrent Claude Code / Cursor `chrome-devtools-mcp`
+  sessions (`reference/tool-ops-antigravity.md`).
 
 ## Cross-References
 
 - Evaluation research: `reference/evaluations/google-chrome-linux-2026-10-05.md`
 - Registry entries: `/tool-registry` skill (`google-chrome`, `nss-tools`, `chrome-devtools-mcp`)
+- Antigravity operational reference: `reference/tool-ops-antigravity.md`
+- Claude Code operational reference: `reference/tool-ops-claude-code.md`
+- Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
 - Environment notes: dotprofile `environments/claude-code-web/CLAUDE.md`
 - Evaluation principles: `@shared/rules/tool-evaluation.md`
 - Lifecycle and onboarding: `@shared/rules/tool-lifecycle.md`

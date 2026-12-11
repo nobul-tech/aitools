@@ -34,7 +34,11 @@ observe first, then enforce.
 ## Implementing Artifacts
 
 - `@.claude/rules/hook-rollout.md` (operational rule + state table)
-- `@shared/hooks/standing-order-guard.sh` (primary hook using this)
+- `@.claude/rules/hook-lifecycle.md` (source of truth, deployment, adopt, and retirement lifecycle)
+- `shared/hooks/hooks-manifest.json` (hook registration manifest)
+- `@shared/hooks/standing-order-guard.sh` (primary hook using per-check rollout modes)
+- `@shared/hooks/delegation-duty-guard.sh` (delegation-duty observe hook)
+- `@shared/hooks/workflow-delegation-guard.sh` (workflow delegation-duty observe hook)
 - `~/.aitools/logs/` (observation logs, `<hook-name>.log`)
 
 ## Cross-References

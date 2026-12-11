@@ -49,6 +49,7 @@ options, and track outcomes.
 - `@reference/managed-file-deployment.md` (state machine spec)
 - `@.claude/rules/interactive-menus.md` (menu patterns)
 - `@.claude/rules/config-file-safety.md` (JSON write safety)
+- `scripts/deploy-harness.sh/.ps1` (deployed harness staging to `~/.aitools/`)
 - `deploy_managed_file()` / `Deploy-ManagedFile` in aitools-lib
 
 ## Cross-References

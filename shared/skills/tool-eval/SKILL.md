@@ -24,7 +24,10 @@ updating health flags.
 ## Where the files live
 
 This is a user-level skill: `aitools install` deploys it to
-`~/.claude/skills/` and `~/.cursor/skills/`, so it loads in every repo.
+`~/.claude/skills/` and `~/.cursor/skills/` (and
+`~/.gemini/config/plugins/aitools/skills/` once Antigravity fan-out
+ships; in Antigravity today, load via `read_file` — see aitools
+`reference/tool-ops-antigravity.md`), so it is available in every repo.
 Its source is `shared/skills/tool-eval/` in the aitools repo. Every repo path
 below (`registries/`, `reference/`, `.claude/rules/`, `scripts/`) is relative
 to the aitools clone:

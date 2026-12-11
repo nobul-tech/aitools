@@ -54,6 +54,7 @@ go inactive, install methods change upstream.
 - `@shared/rules/tool-evaluation.md` (evaluation principles)
 - `shared/skills/tool-registry/SKILL.md` (registry data access)
 - `shared/skills/tool-eval/SKILL.md` (evaluation process)
+- `shared/skills/tool-adopt/SKILL.md` (tool onboarding and platform adoption)
 - `@reference/tool-evaluation-criteria.md` (evaluation framework)
 - `@reference/tool-evaluation-playbook.md` (install discovery process)
 - `reference/evaluations/` (evaluation research)
