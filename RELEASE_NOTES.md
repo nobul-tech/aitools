@@ -12,6 +12,47 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.95.0 -- Harness-Agnostic Hooks Wave 1: Python core engine, Tier-1 adapters & cross-platform tests (2026-12-11)
+
+Not tagged. Wave 3 Hooks Wave 1 (Tasks 3–7 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-33-w3-hooks-w1` (mission `1d6c-33-w3-hooks-w1`, Antigravity session `83f8be3d`).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Added Python 3.10+ stdlib-only canonical hook engine under `shared/hooks/ait_hooks/`: `ir.py` (11 `EventType` values including `subagent_start`/`pre_compact`/`post_compact`, 8 `Capability` values, frozen `CanonicalEvent` with PR `#205` compaction/subagent/stop fields, `HookVerdict`, and deterministic `merge_verdicts()` with `deny > ask > continue > allow` precedence and observe-mode downgrade), `runtime.py` (safe-by-default `resolve_installed_bin` checking `~/.aitools/bin/` only to close `#196`, corrupt-stdin-resilient `parse_raw_stdin`, session-ID-first `resolve_session_dir`, 5 MB × 5 UTC Z rotating `log_hook`, `emit_telemetry`, atomic single-drain `enqueue_pending_context`/`drain_pending_context`, and `resolve_hook_mode`), and `state.py` (unified PR `#205` `B-1`/`B-2` hardened `lstat`/`0700`/`O_EXCL`/UTF-8-LF temp state directory helper with 7-day non-symlink pruning and Windows-safe guards). |
+| 2 | Added multiplexed event dispatcher (`shared/hooks/dispatch.py`, executable `0755`, `--help`, silent `BrokenPipeError` exit `0` per Superpowers `#1612`), manifest v2 hook selector & fault-isolated executor (`registry.py` supporting native Python modules, bounded `runner: "subprocess"` with strict `hooks_root` containment, `fail_mode: "open"|"closed"`, and central observe-mode enforcement), Cursor/Grok/Claude compat self-deduplication (`dedup.py` checking `CURSOR_PLUGIN_ROOT`/`CURSOR_VERSION`/`CURSOR_PROJECT_DIR`/`GROK_HOOK_EVENT` against `.deployed-harnesses.json`), and adapter base/registry (`adapters/{base,__init__}.py`). |
+| 3 | Added Tier-1 harness adapters (`adapters/{claude_code,antigravity,cursor}.py`): `ClaudeCodeAdapter` (all capabilities + PR `#205` Grok compat keys & `B-3`/`B-5` invariants, `exit 2` and `permissionDecision: "deny"`, 10k `additionalContext` cap + stderr mirror, 1,500-char `PreCompact` plain stdout, `SessionStart(compact)` JSON, strict `PostToolUse` `Write|Edit` gating, `Workflow|Execute` preservation), `AntigravityAdapter` (camelCase protojson ingress incl. defensive flat + `Subagents[]` `invoke_subagent`, always-`exit 0` strict protojson egress, `.pending-context.jsonl` single-drain on `PreInvocation`, `invocationNum == 0` notice gate, `Stop` `continue` gated on `not continuation_active`, named-hook grouped-vs-flat config generation with Windows `cmd /c` quoting), and `CursorAdapter` (snake_case ingress incl. `beforeShellExecution`/`beforeReadFile`/`afterFileEdit`/`subagentStart`, valid-JSON-on-every-permission-hook egress, `postToolUse` pending-context drain, `stop` `followup_message`, `version: 1` flat config generation with Windows PowerShell `& "..."` invocation). |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 4 | Wired `tests/hooks/test-ait-hooks-core.py` (18 unit tests) and `tests/hooks/test-ait-hooks-adapters.py` (15 unit tests including recursive strict negative-key egress assertions) into `.github/workflows/check.yml` across `macos`, `linux`, and `windows` CI jobs. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/hooks/dispatch.py` | Executable multiplexed CLI hook dispatcher (`--harness`, `--event`, `--group`, `--hook`, `--hooks-root`, `--help`, `BrokenPipeError`-safe) |
+| `shared/hooks/ait_hooks/__init__.py` | Canonical hook engine package marker (`SCHEMA_VERSION = "2.0"`) |
+| `shared/hooks/ait_hooks/ir.py` | 11-event `CanonicalEvent`, `HookVerdict`, type aliases, and `merge_verdicts()` |
+| `shared/hooks/ait_hooks/runtime.py` | Installed-only bin resolver (`#196`), corrupt-stdin parser, session-ID-first scratch resolver, rotating UTC logger, telemetry, and atomic pending-context queue |
+| `shared/hooks/ait_hooks/state.py` | Hardened `lstat`/`0700`/`O_EXCL`/UTF-8-LF temp state-directory helper and non-symlink age pruner (PR `#205` `B-1`/`B-2`) |
+| `shared/hooks/ait_hooks/dedup.py` | Cross-harness Cursor/Grok/Claude double-execution guard (`HAK-5`) |
+| `shared/hooks/ait_hooks/registry.py` | Manifest v2 loader, hook selector, and fault-isolated native/subprocess hook executor |
+| `shared/hooks/ait_hooks/adapters/__init__.py` | Harness adapter registry pre-registering Tier-1 adapters (`claude-code`, `antigravity`, `cursor`) |
+| `shared/hooks/ait_hooks/adapters/base.py` | Abstract `HarnessAdapter` ingress/egress/config interface |
+| `shared/hooks/ait_hooks/adapters/claude_code.py` | Tier-1 Claude Code adapter (`~/.claude/settings.json`) |
+| `shared/hooks/ait_hooks/adapters/antigravity.py` | Tier-1 Antigravity strict camelCase protojson adapter (`~/.gemini/config/hooks.json`) |
+| `shared/hooks/ait_hooks/adapters/cursor.py` | Tier-1 Cursor Agents Window & Cloud snake_case adapter (`~/.cursor/hooks.json`) |
+| `tests/hooks/test-ait-hooks-core.py` | Cross-platform Python `unittest` suite for IR, runtime, hardened state, dedup, registry, and dispatcher (18 tests) |
+| `tests/hooks/test-ait-hooks-adapters.py` | Cross-platform Python `unittest` suite for Tier-1 adapters with recursive negative-key egress checks (15 tests) |
+
+**Verified on:** macOS (`Darwin arm64`, `python3` 3.14.10, `pwsh` 7.x, GNU `bash`, `perl`): `test-ait-hooks-core.py` (18/18 OK), `test-ait-hooks-adapters.py` (15/15 OK), `pwsh` AST `ParseInput` on space-containing Windows Cursor command (0 errors), `shared/hooks/dispatch.py --help` (exit 0, mode `100755`), `python3 -m py_compile` on all tracked Python files, `check-hook-parity.py`, `check-path-refs.py` (0 dead refs), `check-ci-suites.pl`, `test-os-guards.sh`, `test-deploy-harness.sh`, `test-deploy-harness-mdm.sh` (61/61 PASS), `test-hookin.sh` (31/31 PASS), `check-pre-commit.sh` (0 FAIL), and `check-pre-push.sh` (0 FAIL).
+
+---
+
 ## v0.94.0 -- Antigravity plugin, context, rules & skills references, lockstep rules, and CLAUDE.md (2026-12-11)
 
 Not tagged. Wave 4 Task 13 (`PR-W4-1`) from branch `docs/1d6c-32-w4-1-antigravity-plugin-refs` (mission `1d6c-32-w4-1-antigravity-plugin-refs`, Antigravity session `83f8be3d`). Updates the six core `reference/*.md` documents, three `.claude/rules/*.md` files + two lockstep `.cursor/rules/*.mdc` twins, and `CLAUDE.md` to reflect all shipped Wave 0–2 Antigravity and multi-harness capabilities (post-PR-#222 `origin/main` `3028d87f`).
