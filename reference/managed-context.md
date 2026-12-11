@@ -2,18 +2,22 @@
 
 **Intent**: **Purpose**: Explain, with ASCII diagrams, how aitools builds and
 maintains the user-scope context files that agents load as instructions
-(the user `CLAUDE.md` above all, and the Cursor `AGENTS.md` relay mirror),
+(the user `CLAUDE.md` above all, the Antigravity `<2 KB` bootstrap plugin rule,
+and the Cursor `AGENTS.md` relay mirror),
 from the shared template and the dotprofile template to the file on disk,
 including every diff an agent or the commander sees along the way, on
 macOS, Linux and Windows. **Scope**: User-scope context files: their
-sources, rendering, review, adopt-back and delivery paths. NOT the rules and
+sources, rendering, review, adopt-back, Option (b) read-in-full hand-off,
+and delivery paths. NOT the rules and
 skills fan-outs (`@reference/artifact-manifests.md`). NOT JSON
 configuration (`@reference/managed-configuration.md`). NOT project-scope
 context (a repo's own `CLAUDE.md`, `.claude/rules/`, `.cursor/rules/`,
 which no setup script writes). NOT what the templates say (the templates
 themselves). **Audience**: Agents and maintainers editing
 `shared/claude-shared.md`, a dotprofile `claude/CLAUDE.md`,
-`scripts/setup-user-claude.sh/.ps1`, `scripts/sync-relay-to-cursor-agents.py`
+`shared/antigravity/rules/aitools-bootstrap.md`,
+`scripts/setup-user-claude.sh/.ps1`, `scripts/setup-user-antigravity.sh/.ps1`,
+`scripts/sync-relay-to-cursor-agents.py`
 or `build-deploy.sh`, and the commander deciding what to do at a CLAUDE.md
 review menu.
 
@@ -31,6 +35,12 @@ IDE and the Cursor CLI before the switch; Grok Build does read
 v1.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): updates Section 1 table
 and Section 2 body so `~/.cursor/AGENTS.md` consistently notes it is
 loaded by Grok Build (not by Cursor IDE or legacy Cursor CLI).
+v1.4, 2026-12-11 (mission 1d6c-32-w4-1-antigravity-plugin-refs): adds
+Antigravity plugin rule delivery (`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`,
+`<2 KB` `trigger: always_on`), Option (b) read-in-full hand-off to
+`~/.claude/CLAUDE.md` and rules, why `aitools` avoids user-global
+`~/.gemini/GEMINI.md` and `~/.gemini/config/AGENTS.md`, and the
+`~/.gemini/config/mcp_config.json` vs plugin MCP scope boundary.
 
 Legend for the diagrams: `ERROR "<what>"` (or `ERROR "<tool>" "<what>"`) is
 one error, recorded with `write_error` (WHAT the failed step, REASON why it
@@ -52,6 +62,11 @@ is one warning (`write_warn`, or `log_warn`, which names the script);
   ~/.cursor/skills/<n>/**              Cursor                  setup-user-cursor fan-out   ~/.aitools/skills
   ~/.cursor/AGENTS.md                  Grok Build only         sync-relay-to-cursor-       <aitools>/.aitools/channel/
                                        (see 2; not Cursor IDE) agents.py (direct write)    relay.md
+  ~/.gemini/config/plugins/aitools/    Antigravity (live +     setup-user-antigravity      ~/.aitools/antigravity/
+    rules/aitools-bootstrap.md         self subagents,         (deploy_managed_file;       (shared/antigravity/)
+                                       trigger: always_on)     presence-guarded)
+  ~/.gemini/config/plugins/aitools/    Antigravity (<skills>,  setup-user-antigravity      ~/.aitools/skills
+    skills/<n>/**                      collision-guarded)      fan-out                     (see reference/skills.md)
   Cursor Settings > Rules              Cursor (account-        a person, by hand           shared/cursor-rules/
   ("User Rules")                       stored, not a file)                                 user-rules.md
 ```
@@ -63,6 +78,38 @@ the workspace and its ancestors, and only with third-party extensibility on
 (`@reference/tool-ops-grok-build.md` "Loading behaviour",
 `@reference/cursor-practices.md`). Cursor's user-scope instructions come
 from the fanned-out `~/.cursor/rules/*.mdc` and the hand-pasted User Rules.
+
+**Antigravity plugin rule delivery & Option (b) hand-off.** Antigravity does
+not auto-load `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, or
+`<repo>/.claude/rules/*.md`. Instead, `scripts/setup-user-antigravity.sh` /
+`.ps1` deploys a dedicated local plugin at `~/.gemini/config/plugins/aitools/`
+containing `plugin.json` and the `<2 KB` always-on bootstrap pointer rule
+`rules/aitools-bootstrap.md` (1,957 B on `main`, YAML frontmatter
+`trigger: always_on`, post-write validated `< 2,048` B). Antigravity enforces
+a 24,000-byte per-file rule cap and a 20,000-token aggregate
+`defaultRulesBudget` (over-budget rules demote to path pointers), so fanning
+all rules directly into Antigravity would risk truncation or demotion. Keeping
+the auto-loaded rule under 2 KB stays well inside budget and hands off to
+**Option (b) read-in-full**: on turn 1 and after `/compact`, the agent reads
+`/delegate`, `/scratch`, `~/.claude/CLAUDE.md`, all `~/.claude/rules/*.md`,
+`<repo>/CLAUDE.md`, all `<repo>/.claude/rules/*.md`, and
+`~/.aitools/reference/tool-ops-antigravity.md` in full via `read_file`
+(continuing with `ByteOffset` / `StartLine` on `Partial read`, skipping
+`*.bak.*`) before starting task work (`@reference/tool-ops-antigravity.md`).
+
+**Antigravity MCP scope (`~/.gemini/config/mcp_config.json` vs plugin MCP).**
+`shared/antigravity/plugin.json` intentionally omits `mcpServers`, and
+`setup-user-antigravity` never touches `~/.gemini/config/config.json` or
+`~/.gemini/config/mcp_config.json`. User-scope Antigravity MCP servers
+(`chrome-devtools-mcp`, `vercel`, `webflow`) live in
+`~/.gemini/config/mcp_config.json` and are reconciled separately by
+`scripts/setup-user-mcp.sh` / `.ps1` (`antigravity_reconcile_mcp()` in
+`@scripts/aitools-lib.sh` / `Invoke-AntigravityMcpReconcile` in
+`@scripts/aitools-lib.ps1`) with a dynamic 3-state enabled-plugin collision
+guard: if an enabled Antigravity plugin (such as Marketplace
+`chrome-devtools-plugin`) already provides a server, `setup-user-mcp` avoids
+duplicating it in user-scope `mcp_config.json` while preserving user
+`disabled` toggles and unmanaged entries (`@reference/managed-configuration.md`).
 
 ## 2. Are we doing anything for AGENTS.md?
 
@@ -107,6 +154,15 @@ Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
   Code; its user-scope context is `~/.claude/CLAUDE.md` plus
   `~/.claude/rules/`. Whether Claude Code would read an `AGENTS.md` is not
   recorded in `@reference/tool-ops-claude-code.md`.
+- **Intentionally avoided in Antigravity.** Empirically (probe `1d6c-11`),
+  Antigravity auto-loads `~/.gemini/GEMINI.md`, `~/.gemini/config/AGENTS.md`,
+  `~/.gemini/config/GEMINI.md`, and `AGENTS.md` inside global/plugin `rules/`
+  directories without frontmatter (`@reference/rules.md` "How the tools load
+  rules"). `aitools` intentionally writes **none** of those user-owned files:
+  they have no `<RULE[<abs-path>]>` provenance (`user_global`), collide with
+  user-authored global instructions or Gemini CLI (`~/.gemini/GEMINI.md`), and
+  lack a plugin UI toggle. All Antigravity bootstrap context ships inside the
+  owned plugin directory `~/.gemini/config/plugins/aitools/`.
 
 ## 3. The user CLAUDE.md pipeline
 
@@ -407,6 +463,11 @@ differences only, never machine values.
                                                    overwrite                          overwrite
   AGENTS.md      relay mirror written              not written                        not written
   mirror
+  Antigravity    ~/.aitools/antigravity/           pure-extract setup-user-           dev scripts from pinned
+  bootstrap      (fallback shared/antigravity/);   antigravity.* reads                payload; non-interactive
+                 presence-guarded; adopt to        ~/.aitools/antigravity/ staged     overwrite, no adopt
+                 shared/antigravity/               by deploy/deploy-harness.*;
+                                                   no adopt
 ```
 
 No machine's values are interpolated at build time: `deploy/` carries
@@ -450,14 +511,20 @@ templates with tokens, and each endpoint renders its own
                                               then paste into Cursor Settings       ~/.cursor/rules/*.mdc)
   the relay text agents should see            .aitools/channel/relay.md             commit (channel exception);
                                                                                     `aitools` rewrites the mirror
+  Antigravity bootstrap rule or               shared/antigravity/rules/             PR to aitools (keep rule
+  plugin manifest                             aitools-bootstrap.md or               <2,048 B with trigger: always_on);
+                                              shared/antigravity/plugin.json        next `aitools` deploys (or [a]dopt)
 ```
 
 ## 8. Rule of thumb for agents
 
 - Never edit `~/.claude/CLAUDE.md` (or `%USERPROFILE%\.claude\CLAUDE.md`)
-  directly to change behaviour: it is a rendered copy and the next
-  unattended run overwrites it.
-- Never run `setup-user-claude` against the real `HOME` from an agent;
+  or `~/.gemini/config/plugins/aitools/` directly to change behaviour: they
+  are deployed copies and the next unattended run overwrites them. Never edit
+  `~/.gemini/config/config.json` (Antigravity auto-discovers local plugins
+  without editing `config.json`).
+- Never run `setup-user-claude`, `setup-user-antigravity`, any other
+  `setup-user-*`, or `deploy-harness` against the real `HOME` from an agent;
   propagation is the commander's `aitools` run
   (`shared/rules/tool-lifecycle.md` "Rebuild + propagate").
 - When the commander reports "my CLAUDE.md change disappeared", check
@@ -485,6 +552,13 @@ templates with tokens, and each endpoint renders its own
                                 relay.md                              channel\relay.md
   writer                        scripts/setup-user-claude.sh          scripts/setup-user-claude.ps1
                                 (bash; Linux = same as macOS)         (pwsh 7; run by `aitools` from Git Bash)
+  Antigravity plugin target     ~/.gemini/config/plugins/aitools/     %USERPROFILE%\.gemini\config\plugins\
+                                (plugin.json, rules/, skills/)        aitools\  (# UNVERIFIED on Windows 11)
+  Antigravity staging           ~/.aitools/antigravity/               %USERPROFILE%\.aitools\antigravity\
+  Antigravity source            ~/repos/aitools/shared/antigravity/   %USERPROFILE%\repos\aitools\shared\antigravity\
+  Antigravity writer            scripts/setup-user-antigravity.sh     scripts/setup-user-antigravity.ps1
+  Antigravity MCP config        ~/.gemini/config/mcp_config.json      %USERPROFILE%\.gemini\config\mcp_config.json
+                                (written by setup-user-mcp.sh)        (# UNVERIFIED; written by setup-user-mcp.ps1)
 ```
 
 `~/repos` is the default repos path (`reposPath` in config.json); the
@@ -503,7 +577,12 @@ and Bash in Git Bash, but setup-user-claude.ps1 itself runs in PowerShell 7.
 - Delivery paths and template sync: `.claude/rules/deploy-paths.md`
 - Cursor loading and the AGENTS.md gap: `@reference/tool-ops-grok-build.md`,
   `@reference/cursor-practices.md`
+- Antigravity loading, plugin deployment, and Option (b) hand-off:
+  `@reference/tool-ops-antigravity.md`, `@reference/rules.md`, `@reference/skills.md`
 - Code: `scripts/setup-user-claude.sh` / `.ps1` (template, render, footer,
-  adopt filter), `scripts/aitools-lib.sh` / `.ps1` (`deploy_managed_file`,
-  `prompt_diff_review`, `_review_diff`, `dotprofile_commit_push`),
+  adopt filter), `scripts/setup-user-antigravity.sh` / `.ps1` (bootstrap
+  plugin + collision-guarded skills), `scripts/setup-user-mcp.sh` / `.ps1`
+  (Claude Code + Antigravity `mcp_config.json`), `scripts/aitools-lib.sh` / `.ps1`
+  (`deploy_managed_file`, `prompt_diff_review`, `_review_diff`,
+  `dotprofile_commit_push`, `antigravity_reconcile_mcp`),
   `scripts/sync-relay-to-cursor-agents.py`

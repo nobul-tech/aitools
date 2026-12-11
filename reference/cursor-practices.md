@@ -2,6 +2,8 @@
 
 Reference notes for Cursor IDE configuration. For project instructions, see the root `CLAUDE.md`.
 
+v1.1 (2026-12-11, mission `1d6c-32-w4-1-antigravity-plugin-refs`): co-fixes S-7 skill-source drift under Skills (`shared/skills/` only; 7 vendored `chrome-devtools-mcp` `v1.16.0` skills + `chrome-devtools-aitools` companion), updates Rule Correspondence for current `shared/rules/` + `shared/antigravity/` separation, and cross-references `@reference/tool-ops-grok-build.md` and `@reference/tool-ops-antigravity.md`.
+
 ---
 
 ## Rules System
@@ -197,17 +199,19 @@ Cursor project rules mirror Claude Code rules for consistency. When changing rul
 | `.claude/rules/hook-lifecycle.md` | — | No `.mdc` twin; project rule scoped by `paths:` to the hook sources and their deploy scripts |
 | `shared/rules/scratch.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/scratch.mdc` through the setup-user-cursor rules fan-out (`reference/rules.md` section 6.1) |
 | `shared/rules/prompt-turn.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/prompt-turn.mdc` through the setup-user-cursor rules fan-out |
-| `shared/rules/delegation.md` | — | No project `.mdc` twin (new 2026-11-14, a copy of the dotprofile rule); Cursor gets it at user scope as `~/.cursor/rules/delegation.mdc` through the setup-user-cursor rules fan-out |
-| (CLAUDE.md Code Conventions) | `.cursor/rules/general.mdc` | Python style folded in |
+| `shared/rules/delegation.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/delegation.mdc` through the setup-user-cursor rules fan-out |
+| `shared/rules/delegation-read-list.md`, `shared/rules/subagent-first.md`, `shared/rules/tool-evaluation.md`, `shared/rules/tool-ops.md` | — | No project `.mdc` twin; shared user rules fanned out to `~/.cursor/rules/*.mdc` by `setup-user-cursor` |
+| `shared/antigravity/rules/aitools-bootstrap.md` | — | Antigravity-only `<2 KB` bootstrap plugin rule (`R-9`); kept outside `shared/rules/` so it never fans into `~/.cursor/rules/*.mdc` |
+| (CLAUDE.md Code Conventions) | `.cursor/rules/general.mdc` | Python style, multi-harness hub overview, and governed-data-access alignment |
 | (none) | `.cursor/rules/cursor-rule-parity.mdc` | Cursor-only: keeps the twins in step |
-| `aitools-workspace`, `frameworks`, `glossary`, `governed-data-access`, `incident-governance`, `tool-evaluation`, `tool-ops` | — | No twin today: reason not recorded (commander's call: add twins, or record "Claude Code skill triggers only") |
+| `aitools-workspace`, `frameworks`, `glossary`, `governed-data-access`, `incident-governance` | — | No project `.mdc` twin today: reason not recorded (commander's call: add twins, or record "Claude Code skill triggers only") |
 
 ### Changing rules
 
 When adding or modifying a rule in either `.claude/rules/` or `.cursor/rules/`:
 
 1. Make the change in the primary file
-2. Mirror or update the corresponding file in the other rules directory
+2. Mirror or update the corresponding file in the other rules directory (including Antigravity updates to lockstep pairs such as `documentation-standards` and `general.mdc`)
 3. Update the table above if the correspondence changes
 
 ## Skills
@@ -219,15 +223,20 @@ Cursor supports a Skills system for reusable AI capabilities:
 - Skills can include example code, patterns, and instructions
 - Useful for encoding project-specific workflows (e.g., "how to add a new API endpoint")
 
-Every harness skill (`shared/skills/`, `.claude/skills/`, the dotprofile
-`claude/skills/`) is fanned out to both locations from `~/.aitools/skills`
-(`reference/skills.md`); `chrome-devtools` and `a11y-debugging` are vendored
-from the upstream repo in `shared/skills/`.
+Every shared harness skill (`shared/skills/` only since S-7; project
+`.claude/skills/` and dotprofile `claude/skills/` are not deployed) is fanned
+out from `~/.aitools/skills` to `~/.claude/skills/`, `~/.cursor/skills/`, and
+(collision-guarded) `~/.gemini/config/plugins/aitools/skills/`
+(`@reference/skills.md`). The 7 upstream `chrome-devtools-mcp` `v1.16.0` MCP
+skills are vendored verbatim in `shared/skills/` via
+`scripts/sync-vendored-skills.sh` alongside the non-colliding
+`chrome-devtools-aitools` companion skill.
 
 | Tool | Skills location |
 |------|----------------|
 | Claude Code | `~/.claude/skills/` |
 | Cursor Agent CLI (before the switch); Cursor IDE | `~/.cursor/skills/` (Grok Build reads it and `~/.claude/skills`, F-3, F-10) |
+| Antigravity | `~/.gemini/config/plugins/aitools/skills/` (collision-guarded against other enabled plugins; `@reference/tool-ops-antigravity.md`) |
 
 Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by us).
 
@@ -239,3 +248,11 @@ Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by 
 | Mac laptop | `~/.cursor/mcp.json` |
 
 Both machines need their own MCP setup (run `scripts/setup-cursor-ide-mcp.sh` / `.ps1` (dev path) or `<userRepoPath>/deploy/setup-cursor-ide-mcp.*` (MDM) on each).
+
+## Cross-References
+
+- Grok Build (`agent` CLI) and Cursor IDE operational behavior: `@reference/tool-ops-grok-build.md`
+- Antigravity operational behavior and plugin delivery: `@reference/tool-ops-antigravity.md`
+- Rules scopes, loading, and fan-out: `@reference/rules.md`
+- Skills scopes, loading, vendoring, and fan-out: `@reference/skills.md`
+- Managed user context files: `@reference/managed-context.md`

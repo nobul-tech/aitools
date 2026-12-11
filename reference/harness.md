@@ -15,37 +15,56 @@ guides for any specific component (see implementing artifacts).
 **Audience**: Any agent working within the harness, framework
 adoption work.
 
+v1.1 (2026-12-11, mission `1d6c-32-w4-1-antigravity-plugin-refs`): updates
+Components and Deployed harness (`~/.aitools`) for all 7 deployed directories
+(adding `antigravity/` from `shared/antigravity/`), co-fixes the missing
+`skills/.aitools-skills-manifest` row, records PR #222 bootstrap plugin
+shipping (with live GREEN probe pending real-`HOME` deploy), and adds the
+Harness Onboarding Checklist adapted from Superpowers.
+
 ## Components
 
-**Environment** — the agent runtime the harness runs in (Claude Code
-locally on a platform, or a hosted service such as Claude Code web or
-Cursor cloud; supported list: `@reference/cross-platform-detail.md`
-"Supported platforms and environments")
-provides the infrastructure: CLAUDE.md
-(5-level hierarchy), rules, skills, hooks, settings, commands, agents,
-session management. Full capability set documented upstream. Our
-reference files track what we depend on and what's available but not
-yet adopted (`@reference/tool-ops-claude-code.md`).
+**Environment** — the agent runtime the harness runs in (Claude Code,
+Antigravity — CLI `agy`, Agents UI, IDE — or Cursor / Grok Build locally on a
+platform, or a hosted service such as Claude Code web or Cursor cloud;
+supported list: `@reference/cross-platform-detail.md` "Supported platforms
+and environments") provides the infrastructure: instructions files, rules,
+skills, hooks, settings, commands, subagents, session management. Full
+capability set documented upstream. Our per-harness ops references track what
+we depend on and what's available but not yet adopted
+(`@reference/tool-ops-claude-code.md`, `@reference/tool-ops-antigravity.md`,
+`@reference/tool-ops-grok-build.md`).
 
 **Configuration** — our use of the platform. The rules we write,
-skills we build, hooks we configure, claude content we author,
+skills we build, hooks we configure, instructions content we author,
 settings we set. Exists at two deployment scopes:
 - Project (`.claude/rules/`, `.claude/skills/`, `.claude/commands/`,
-  project claude) — conventions for this repo
+  `.cursor/rules/`, project `CLAUDE.md`) — conventions for this repo
 - User (`~/.claude/rules/`, `~/.claude/skills/`, `~/.claude/hooks/`,
-  user claude, user settings) — preferences and governance that
-  follow the developer across all projects
+  user `CLAUDE.md`, user settings; `~/.cursor/rules/`, `~/.cursor/skills/`,
+  `~/.cursor/mcp.json`; `~/.gemini/config/plugins/aitools/` and
+  `~/.gemini/config/mcp_config.json` for Antigravity) — preferences and
+  governance that follow the developer across all projects
 
 aitools' own project rules and skills (`.claude/rules/`, `.claude/skills/`)
 are not deployed to user scope: Claude Code loads them only in sessions
 inside the aitools repo. Only aitools `shared/rules/` and `shared/skills/`
 reach user scope (commander, 2026-11-06; "Deployed harness" below).
+Antigravity-only bootstrap files live separately in `shared/antigravity/`
+(`plugin.json` + `<2 KB` `rules/aitools-bootstrap.md`) so Antigravity-specific
+instructions never fan into `~/.claude/rules/` or `~/.cursor/rules/`.
 
 **Orchestration** — aitools manages the full lifecycle of harness
 content: authoring, building, deploying, and maintaining configuration
 across machines and users. This includes:
-- Sourcing harness context from `shared/` (templates, hooks, skills,
-  shell aliases) and dotprofile repos (`@reference/user-repo.md`)
+- Sourcing harness context from `shared/` (templates, hooks, rules, skills,
+  `shared/antigravity/` bootstrap plugin, shell aliases) and dotprofile repos
+  (`@reference/user-repo.md`)
+- Fanning out user-scope artifacts via `scripts/setup-user-claude.sh/.ps1`,
+  `scripts/setup-user-cursor.sh/.ps1`, `scripts/setup-user-antigravity.sh/.ps1`,
+  and `scripts/setup-user-mcp.sh/.ps1` (Claude Code + Antigravity MCP
+  reconciliation), alongside tool installers such as
+  `scripts/setup-antigravity.sh/.ps1`
 - Resolving priority between shared templates and user customizations
   (dotprofile wins; shared is fallback and MDM source)
 - Interactive deployment review with adoption/merge logic
@@ -99,7 +118,7 @@ and adoption rationale.
 The six components form a dependency chain:
 
 ```
-Environment (external, e.g. Claude Code)
+Environment (external: Claude Code, Antigravity, Cursor / Grok Build)
     -> Configuration (our use of the platform)
         -> Orchestration (manages configuration lifecycle)
             -> Managed Tools (governed by orchestration)
@@ -117,7 +136,9 @@ produces provenance data).
 ## Deployed harness (`~/.aitools`)
 
 `scripts/deploy-harness.sh` / `.ps1` builds the deployed harness in
-`~/.aitools` (Windows `%USERPROFILE%\.aitools`) from the repos. Every
+`~/.aitools` (Windows `%USERPROFILE%\.aitools`) across seven directories
+(`reference`, `registries`, `hooks`, `rules`, `skills`, `antigravity`, `bin`)
+from the repos. Every
 file goes through `deploy_managed_file()` in `@scripts/aitools-lib.sh` /
 `Deploy-ManagedFile` in `@scripts/aitools-lib.ps1`, with the summary tool
 name `harness files` and the repo file it came from as the adopt target
@@ -138,8 +159,21 @@ after Step 5 ran the writer, so it runs once per install; row OK
 | `hooks/` | `shared/hooks/`, `.claude/hooks/` | flat (top-level files) | file name |
 | `skills/` | `shared/skills/` only | one directory per skill | skill directory name |
 | `rules/` | `shared/rules/` only | flat (top-level `*.md`) | file name |
+| `antigravity/` | `shared/antigravity/` | tree (relative paths kept) | none (one source) |
 | `bin/` | `scripts/harness-db.py`, `read-session.py`, `read-session-full.py` | flat | none (fixed list) |
 | `rules/.aitools-rules-manifest` | written every run (sole owner) | `<file name><TAB><source>` per rule, sorted; first line `# aitools rules manifest v1` | -- |
+| `skills/.aitools-skills-manifest` | written every run (sole owner) | `<skill name><TAB><source>` per skill, sorted; first line `# aitools skills manifest v1` | -- |
+
+**Antigravity bootstrap plugin (`~/.aitools/antigravity/`)**: PR #222
+(`v0.92.0`) shipped the `<2 KB` local Antigravity plugin payload under
+`shared/antigravity/` (`plugin.json` + `rules/aitools-bootstrap.md`, 1,957 B,
+`trigger: always_on`), staged to `~/.aitools/antigravity/` by
+`deploy-harness` and deployed to `~/.gemini/config/plugins/aitools/` by
+`scripts/setup-user-antigravity.sh` / `.ps1` (presence-guarded on
+`~/.gemini/config`; never edits `~/.gemini/config/config.json`). Isolated-`HOME`
+verification passed on macOS, Linux, and Windows CI; the live GREEN autonomous
+bootstrap probe (Task 9 / RFI `1d6c-10`) runs after real-`HOME` deployment via
+`aitools` and is pending real-`HOME` deploy.
 
 **Rules and skills come from `shared/` only** (commander, 2026-11-06,
 superseding the 2026-10-22 and 2026-10-26 decisions that also deployed
@@ -193,12 +227,18 @@ The fan-out consumers read the manifest and prune retired names.
   shared across kinds (a skill and a rule both called `scratch`, which
   land in different directories); conflicts with files already in a
   tool's own location (`~/.claude/rules/`, `~/.cursor/rules/`,
-  `~/.claude/skills/`, `~/.cursor/skills/`). The fan-outs in
-  `setup-user-claude` and `setup-user-cursor` treat such a file or skill
-  directory as theirs only when it matches a harness copy (Cursor rules:
-  its fan-out marker or legacy content); they update or remove their own
-  copies and preserve every other file, and never write into a skill
-  entry that is a symlink or a plain file.
+  `~/.claude/skills/`, `~/.cursor/skills/`,
+  `~/.gemini/config/plugins/aitools/skills/`). The fan-outs in
+  `setup-user-claude`, `setup-user-cursor`, and `setup-user-antigravity`
+  treat such a file or skill directory as theirs only when it matches a
+  harness copy (Cursor rules: its fan-out marker or legacy content); they
+  update or remove their own copies and preserve every other file, and never
+  write into a skill entry that is a symlink or a plain file. In Antigravity,
+  `setup-user-antigravity` also runs a dynamic 3-state enabled-plugin
+  collision guard (`antigravity_enabled_plugin_info()` in
+  `@scripts/aitools-lib.sh` / `Get-AntigravityEnabledPluginInfo` in
+  `@scripts/aitools-lib.ps1`) so skills owned by other enabled Antigravity
+  plugins are skipped rather than shadowed.
 - **No deletion, except retired rules and skills.** A file in `~/.aitools`
   with no source (a renamed or removed source, a file the user added) is
   preserved and logged on every run. The exceptions are a rule the rules
@@ -321,12 +361,68 @@ manifest; one planner and one writer serve both kinds
   moves out of `shared/skills/` (into `.claude/skills/`) is retired.
 - **Preserved scan** ignores both manifests, their temp files and every
   path with a `*.bak.*` component (retired-skill backups).
-- **Consumers**: the library's `fanout_harness_skills` /
-  `Invoke-HarnessSkillsFanout`, called by `setup-user-claude` (`claude
-  skills`) and `setup-user-cursor` (`cursor skills`). A consumer backs up
+- **Consumers**: the library's `fanout_harness_skills()` in
+  `@scripts/aitools-lib.sh` / `Invoke-HarnessSkillsFanout` in
+  `@scripts/aitools-lib.ps1`, called by `setup-user-claude` (`claude
+  skills`), `setup-user-cursor` (`cursor skills`), and
+  `setup-user-antigravity` (`antigravity skills`, passing the dynamic
+  enabled-plugin collision skip list into
+  `~/.gemini/config/plugins/aitools/skills/`). A consumer backs up
   its own copy of a retired skill to `<DEST>.bak.<UTC>/<name>/` beside its
   skills directory, not inside it (a backup inside would still load as a
   skill). Detail: `@reference/skills.md`.
+
+## Harness Onboarding Checklist
+
+Repeatable gate checklist for adding a new agent harness to `aitools`
+(adapted from Superpowers' harness-porting discipline to `aitools` governance):
+
+1. **Tool evaluation and Phase 2 gate**: Run `/tool-eval` across all supported
+   platforms and environments (`@reference/cross-platform-detail.md`), record
+   the evaluation under `reference/evaluations/`, and obtain explicit
+   commander Phase 2 approval (`@shared/rules/tool-lifecycle.md`) before
+   writing `scripts/setup-<harness>.sh/.ps1` or wiring `aitools-install.*`.
+2. **Empirical behavior probe (never assume fork inheritance)**: Never infer a
+   harness's behavior from an upstream parent (e.g., Antigravity vs Gemini CLI,
+   or Grok Build vs legacy Cursor CLI). Ask a live session to enumerate its
+   actual tool names; run unique-marker canary probes for native rule/skill
+   auto-load, per-file and aggregate context budgets, frontmatter requirements,
+   subagent inheritance, transcript schema, and hook wire protocol. Record
+   findings in `reference/tool-ops-<harness>.md` (with a top-of-file Quick Tool
+   Mapping carrying the safeguard *"Trust your actual tool list over any table
+   — including this one — when they disagree"*) and register metadata via
+   `/tool-ops`.
+3. **Isolated bootstrap and user-config safety**: When a harness needs native
+   plugin or bootstrap files, place them in `shared/<harness>/` (never in
+   `shared/rules/`) so harness-specific prose never leaks into other harnesses.
+   Never edit user-owned global config files (such as `~/.gemini/config/config.json`,
+   `~/.gemini/GEMINI.md`, or `~/.gemini/config/AGENTS.md`) when a dedicated
+   plugin or extension surface exists. Presence-guard
+   `scripts/setup-user-<harness>.sh/.ps1` so machines without the harness
+   report `OK <harness> n/a (not installed)` without creating phantom
+   directories.
+4. **Skills and MCP coexistence**: Reuse `fanout_harness_skills()` /
+   `Invoke-HarnessSkillsFanout` with collision guards wherever built-in or
+   Marketplace plugins ship overlapping skill names; keep every `SKILL.md`
+   under the 20,000-byte progressive-disclosure cap
+   (`tests/skills/test-skill-size.sh`); keep local stdio MCP servers
+   `--isolated` for concurrent sessions and reconcile user MCP configs without
+   clobbering user toggles or plugin-owned servers.
+5. **Observe-first hooks rollout**: Start every newly onboarded harness's
+   `PreToolUse` hooks in `"observe"` mode for 1+ week
+   (`@.claude/rules/hook-rollout.md`). Empirically verify the harness's deny
+   and context-injection egress protocol — never assume `exit 2` blocks across
+   harnesses.
+6. **Cross-platform, MDM, and governance parity**: Ship OS-guarded `.sh`/`.ps1`
+   pairs, mark unverified Windows paths `# UNVERIFIED` until empirically tested
+   (`@.claude/rules/script-standards.md`), wire pure-extract MDM generation in
+   `scripts/build-deploy.sh`, add isolated-`HOME` test suites to
+   `.github/workflows/check.yml`, and register governed vocabulary (`/glossary`)
+   and tool metadata (`/tool-registry`).
+7. **Live GREEN acceptance test**: After real-`HOME` deployment via `aitools`,
+   run a fresh zero-hint session or subagent and inspect its transcript to
+   verify autonomous bootstrap loading, standing-order compliance, and
+   hand-back mechanics before marking onboarding complete.
 
 ## Cross-References
 
@@ -340,6 +436,9 @@ manifest; one planner and one writer serve both kinds
 - Provenance framework: `@reference/framework-provenance.md`
 - Deployed harness: `@scripts/deploy-harness.sh` / `.ps1`;
   managed-file model: `@reference/managed-file-deployment.md`
+- Antigravity setup and operational behavior: `@reference/tool-ops-antigravity.md`,
+  `scripts/setup-antigravity.sh` / `.ps1`, `scripts/setup-user-antigravity.sh` / `.ps1`
+- Grok Build and Cursor operational behavior: `@reference/tool-ops-grok-build.md`
 - Rules, their scopes and the rules fan-out: `@reference/rules.md`
 - Skills, their scopes and the skills fan-out: `@reference/skills.md`
 - Skills: `/frameworks`, `/glossary`, `/incident` (project scope: aitools

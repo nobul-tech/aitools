@@ -6,7 +6,8 @@ alwaysApply: true
 
 # General Rules
 
-- This is Jose's AI tooling hub — configs, scripts, and reference docs for Claude Code, Cursor, and MCP.
+- This is Jose's AI tooling hub — configs, scripts, and reference docs for Antigravity, Claude Code, Cursor / Grok Build, and MCP.
+- Governed registries are accessed only through their governing skills (`/tool-registry`, `/tool-ops`, `/frameworks`, `/glossary`, `/incident`) — never cite raw registry JSON paths in rules, references, `shared/antigravity/rules/`, or `CLAUDE.md` (`@.claude/rules/governed-data-access.md`).
 
 ## Code Style
 
