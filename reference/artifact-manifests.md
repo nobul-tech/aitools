@@ -357,7 +357,7 @@ to read user and project rules via `read_file` on turn 1 and after `/compact`.
                        (fanout_text_equal; trailing CR/LF ignored)
      rules  (cursor):  carries the aitools-fanout marker line, or equals the
                        conversion of the harness copy or of a backup (pre-marker files)
-     skills (both):    every file matches ~/.aitools/skills/<name>/ or <name>.bak.*/
+     skills (all 3):   every file matches ~/.aitools/skills/<name>/ or <name>.bak.*/
                        (fanout_dir_matches; OS junk like .DS_Store ignored;
                         any symlink or special file inside = not ours)
      |
@@ -542,8 +542,8 @@ and overwritten by SOURCE on the next run and is never adopted into the repo.
   deployed to        ~/.aitools/{rules,      ~/.aitools/hooks/ ->     ~/.aitools/{reference,
                      skills,hooks}, then     native configs via       registries} (read in place);
                      rules/skills fanned     register-hooks.py        ~/.aitools/antigravity ->
-                     out to ~/.claude,       (~/.claude/settings.json, ~/.gemini/config/plugins/
-                     ~/.cursor, &            ~/.gemini/config/hooks,   aitools/
+                     out to ~/.claude,       (~/.claude/settings.json,  ~/.gemini/config/plugins/
+                     ~/.cursor, &            ~/.gemini/config/hooks.json, aitools/
                      ~/.gemini (skills)      ~/.cursor/hooks.json)
   diffed against     the previous run's      existing native config   nothing
                      state manifest          (read-then-merge)

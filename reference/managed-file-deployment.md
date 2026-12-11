@@ -407,11 +407,13 @@ verified) and deleted it.
     `Write-AitLibActionOnce`). A failed commit or push never changes the
     deploy result: it stays `accept & adopt` and the run continues.
 - **Several LOCALs for one SOURCE** (a harness rule or skill file and its
-  Claude Code and Cursor copies): each LOCAL goes through
+  Claude Code, Cursor, and Antigravity copies): each LOCAL goes through
   `deploy_managed_file` in its own fan-out (`setup-user-claude`,
-  `setup-user-cursor`). Only the Claude Code fan-out offers adopt; it writes
-  the repo source, and `~/.aitools` keeps the old copy until the next
-  `deploy-harness` run, so the Cursor copy follows one run later. The fan-outs
+  `setup-user-cursor`, and for skills `setup-user-antigravity`). Claude Code
+  (rules and skills) and Antigravity (skills) offer adopt when run from a git
+  checkout; Cursor never offers adopt. An adopt writes the repo source, and
+  `~/.aitools` keeps the old copy until the next `deploy-harness` run, so the
+  other fan-out copies follow one run later. The fan-outs
   never copy one LOCAL to another. In the fallback (`setup-user-skills`, no
   `~/.aitools/skills`; `~/.claude/skills` and `~/.cursor/skills`) each LOCAL
   also goes through `deploy_managed_file`, but after an accept & adopt into
@@ -943,9 +945,9 @@ attribution. Full field list written to deploy.log via `Emit-MergeDetails`
 
 `[m]erge & adopt` uses the agentic invocation framework (`invoke_ai` /
 `Invoke-AI` in `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1`). It
-applies to text types (markdown, shell scripts) only, and only when an
-adopt target exists: an accepted merge is written to LOCAL and copied to
-the adopt target. Merge is adopt.
+applies to text types (markdown, hook engine / script files) only, and only
+when an adopt target exists: an accepted merge is written to LOCAL and copied
+to the adopt target. Merge is adopt.
 
 **Invocation parameters:**
 - Speed tier: `balanced` (Sonnet)
