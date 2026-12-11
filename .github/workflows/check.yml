@@ -315,6 +315,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/pywinpty/test-setup-pywinpty.sh
 
+      - name: setup-antigravity tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-setup-antigravity.sh
+
+      - name: setup-antigravity tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-setup-antigravity.sh
+
       - name: check-pre-push step 7 tests (.sh twin, bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/check-pre-push/test-pre-push-step7.sh
@@ -717,6 +725,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/pywinpty/test-setup-pywinpty.sh
 
+      - name: setup-antigravity tests
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-setup-antigravity.sh
+
       - name: check-pre-push step 7 tests
         if: ${{ !cancelled() }}
         run: bash tests/check-pre-push/test-pre-push-step7.sh
@@ -1046,6 +1058,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/pywinpty/test-setup-pywinpty.ps1
+
+      - name: setup-antigravity tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/antigravity/test-setup-antigravity.ps1
 
       - name: check-pre-push step 7 tests (check-pre-push.ps1, PowerShell, native)
         if: ${{ !cancelled() }}
