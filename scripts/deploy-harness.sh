@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-harness.sh -- populate ~/.aitools, the deployed harness, from the repos (macOS/Linux)
 #
-# Creates ~/.aitools/{reference,registries,hooks,rules,skills,bin}, deploys every
+# Creates ~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}, deploys every
 # source file into it through deploy_managed_file (summary tool "harness files",
 # adopt target = the repo file), and generates ~/.aitools/config.json from
 # profile.json by calling the only config writer, setup-user-config.sh.
@@ -19,6 +19,7 @@
 #   ~/.aitools/hooks/<file>        <- <aitools>/shared/hooks, then <aitools>/.claude/hooks (flat)
 #   ~/.aitools/skills/<name>/**    <- <aitools>/shared/skills only (one directory per skill)
 #   ~/.aitools/rules/<file>.md     <- <aitools>/shared/rules only (one flat directory)
+#   ~/.aitools/antigravity/**      <- <aitools>/shared/antigravity/** (local Antigravity plugin)
 #     (commander, 2026-11-06: aitools .claude/rules and .claude/skills are project
 #     scope, loaded by Claude Code inside the aitools repo; they and the dotprofile
 #     claude/rules and claude/skills are not harness sources)
@@ -165,9 +166,9 @@ fi
 
 # --- END source setup (replaced by build-deploy) ---
 # =========================================================================
-# 3. The six directories
+# 3. The seven directories
 # =========================================================================
-KINDS="reference registries hooks rules skills bin"
+KINDS="reference registries hooks rules skills antigravity bin"
 for kind in $KINDS; do
     d="$HARNESS_DIR/$kind"
     if [ -d "$d" ]; then continue; fi
@@ -321,8 +322,9 @@ add_source registries "registries"       "$REPO_DIR/registries"      "$HARNESS_D
 add_source hooks      "shared/hooks"     "$REPO_DIR/shared/hooks"    "$HARNESS_DIR/hooks"      flat
 add_source hooks      ".claude/hooks"    "$REPO_DIR/.claude/hooks"   "$HARNESS_DIR/hooks"      flat
 # Rules and skills: shared/ only (header "Managed"; section 5b retires the rest)
-add_source skills     "shared/skills"    "$REPO_DIR/shared/skills"   "$HARNESS_DIR/skills"     units
-add_source rules      "shared/rules"     "$REPO_DIR/shared/rules"    "$HARNESS_DIR/rules"      flat-md
+add_source skills      "shared/skills"      "$REPO_DIR/shared/skills"      "$HARNESS_DIR/skills"      units
+add_source rules       "shared/rules"       "$REPO_DIR/shared/rules"       "$HARNESS_DIR/rules"       flat-md
+add_source antigravity "shared/antigravity" "$REPO_DIR/shared/antigravity" "$HARNESS_DIR/antigravity" tree
 # bin: the harness Python CLIs (the list aitools-install's ~/.aitools/bin step deploys)
 for cli in harness-db.py read-session.py read-session-full.py; do
     if [ -f "$SCRIPT_DIR/$cli" ]; then
@@ -743,7 +745,7 @@ write_harness_manifest rules
 write_harness_manifest skills
 
 # =========================================================================
-# 6. Preserved: files under the six directories with no source (logged, kept)
+# 6. Preserved: files under the seven directories with no source (logged, kept)
 # =========================================================================
 N_PRESERVED=0
 cut -f3 "$PLAN" > "$WORK/dests.txt"

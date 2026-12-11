@@ -11,7 +11,8 @@
 # summary_begin/summary_end, show_summary, run_child_relayed, run_relay_sync,
 # SORT_KEYS_JS, normalize_json, mcp_profile_chrome_devtools_args,
 # antigravity_config_dir, antigravity_is_installed,
-# antigravity_enabled_plugin_info, antigravity_reconcile_mcp.
+# antigravity_enabled_plugin_info, antigravity_check_plugin_version_lag,
+# antigravity_reconcile_mcp.
 #
 # Usage:
 #   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
@@ -3941,18 +3942,25 @@ _fanout_prune_dest_backups() {
 }
 
 # ---------------------------------------------------------------------------
-# fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE
+# fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE [SKIP_SKILLS]
 # Skills fan-out (plans/skills-and-rules-fanout.md section 3.4): every skill
 # directory in ~/.aitools/skills (deploy-harness fills it, first source wins,
-# and writes the skills manifest) except the ones the manifest retires ->
-# DEST/<name>/** through deploy_managed_file, one item per file
-# ("<name>/<rel>"). Callers: setup-user-claude ("claude skills",
-# ~/.claude/skills) and setup-user-cursor ("cursor skills", ~/.cursor/skills).
+# and writes the skills manifest) except the ones the manifest retires or
+# SKIP_SKILLS excludes -> DEST/<name>/** through deploy_managed_file, one item
+# per file ("<name>/<rel>"). Callers: setup-user-claude ("claude skills",
+# ~/.claude/skills), setup-user-cursor ("cursor skills", ~/.cursor/skills),
+# and setup-user-antigravity ("antigravity skills",
+# ~/.gemini/config/plugins/aitools/skills).
 #   TOOL          summary tool name
 #   DEST          the tool's skills directory (created when missing)
 #   AITOOLS_REPO  the aitools git checkout (adopt targets of shared and aitools
 #                 skills); "" = none (deploy/ copy, package payload, Cursor)
 #   DOTPROFILE    the dotprofile (adopt target of dotprofile skills); "" = none
+#   SKIP_SKILLS   optional newline-separated list of "<name>" or
+#                 "<name><TAB><ownerPlugin>" skill names owned by another
+#                 enabled plugin (RFI 1d6c-23); skipped during fan-out, logged
+#                 as DETAIL, and any previously deployed harness copy in DEST
+#                 is backed up and removed (user-modified copies are kept)
 # Behaviour: names compared case-insensitively; hidden and *.bak.* entries
 # skipped (also *.bak.* file names inside a skill); a top-level file ignored
 # with a log line; a dangling symlink, a case-only duplicate name and an
@@ -3980,7 +3988,7 @@ _fanout_prune_dest_backups() {
 # Parity: Invoke-HarnessSkillsFanout in aitools-lib.ps1.
 # ---------------------------------------------------------------------------
 fanout_harness_skills() {
-    local _fs_tool="${1:-}" _fs_dest="${2:-}" _fs_repo="${3:-}" _fs_dp="${4:-}"
+    local _fs_tool="${1:-}" _fs_dest="${2:-}" _fs_repo="${3:-}" _fs_dp="${4:-}" _fs_skip_spec="${5:-}"
     local _fs_src="$HOME/.aitools/skills"
     local _fs_manifest="$_fs_src/.aitools-skills-manifest"
     local _fs_tab _fs_who _fs_shown _fs_err="" _fs_unlisted=false
@@ -3991,9 +3999,10 @@ fanout_harness_skills() {
     fi
     _fs_dest="${_fs_dest%/}"
     case "$_fs_tool" in
-        "claude skills") _fs_who="Claude Code" ;;
-        "cursor skills") _fs_who="Cursor" ;;
-        *)               _fs_who="$_fs_tool" ;;
+        "claude skills")      _fs_who="Claude Code" ;;
+        "cursor skills")      _fs_who="Cursor" ;;
+        "antigravity skills") _fs_who="Antigravity" ;;
+        *)                    _fs_who="$_fs_tool" ;;
     esac
     # DEST as the ACTION rows show it: ~/... under HOME, forward slashes
     _fs_shown="$_fs_dest"
@@ -4053,16 +4062,60 @@ fanout_harness_skills() {
         done <<< "$_fs_m_out"
     fi
 
-    # Skill directories: every entry whose kind is "skill", not retired
-    local _fs_ent _fs_skills="" _fs_broken=""
+    # Optional caller-supplied skip list (e.g. skills owned by another enabled
+    # Antigravity plugin, RFI 1d6c-23): "<name>" or "<name><TAB><ownerPlugin>".
+    local _fs_skip_lc="" _fs_skip_owners="" _fs_sl _fs_sn _fs_so _fs_slc
+    if [ -n "$_fs_skip_spec" ]; then
+        while IFS= read -r _fs_sl; do
+            [ -n "$_fs_sl" ] || continue
+            case "$_fs_sl" in
+                *"$_fs_tab"*)
+                    _fs_sn="${_fs_sl%%"$_fs_tab"*}"
+                    _fs_so="${_fs_sl#*"$_fs_tab"}" ;;
+                *)
+                    _fs_sn="$_fs_sl"
+                    _fs_so="" ;;
+            esac
+            [ -n "$_fs_sn" ] || continue
+            _fs_slc=$(lower_name "$_fs_sn")
+            _fs_skip_lc="${_fs_skip_lc}${_fs_slc}
+"
+            _fs_skip_owners="${_fs_skip_owners}${_fs_slc}${_fs_tab}${_fs_so}
+"
+        done <<< "$_fs_skip_spec"
+    fi
+
+    # Skill directories: every entry whose kind is "skill", not retired, not skipped
+    local _fs_ent _fs_skills="" _fs_broken="" _fs_collision_rm="" _fs_collision_details="" _fs_sk_lc _fs_sk_owner _fs_sk_line
     while IFS= read -r _fs_ent; do
         [ -n "$_fs_ent" ] || continue
         case "$(skill_name_kind "$_fs_ent")" in
             skill) ;;
             *) continue ;;   # hidden (the manifest) and *.bak.* (deploy-harness backups)
         esac
-        if in_list "$(lower_name "$_fs_ent")" "$_fs_retired_lc"; then
+        _fs_sk_lc=$(lower_name "$_fs_ent")
+        if in_list "$_fs_sk_lc" "$_fs_retired_lc"; then
             log "Not fanned out: $_fs_ent (retired in the skills manifest)"
+            continue
+        fi
+        if [ -n "$_fs_skip_lc" ] && in_list "$_fs_sk_lc" "$_fs_skip_lc"; then
+            _fs_sk_owner=""
+            while IFS= read -r _fs_sk_line; do
+                case "$_fs_sk_line" in
+                    "$_fs_sk_lc$_fs_tab"*) _fs_sk_owner="${_fs_sk_line#*"$_fs_tab"}"; break ;;
+                esac
+            done <<< "$_fs_skip_owners"
+            if [ -n "$_fs_sk_owner" ]; then
+                log "Not fanned out: $_fs_ent (owned by enabled plugin '$_fs_sk_owner')"
+                _fs_collision_details="${_fs_collision_details}${_fs_ent}: owned by plugin ${_fs_sk_owner}
+"
+            else
+                log "Not fanned out: $_fs_ent (skipped by collision guard)"
+                _fs_collision_details="${_fs_collision_details}${_fs_ent}: skipped (collision guard)
+"
+            fi
+            _fs_collision_rm="${_fs_collision_rm}${_fs_ent}
+"
             continue
         fi
         if [ -L "$_fs_src/$_fs_ent" ] && [ ! -e "$_fs_src/$_fs_ent" ]; then
@@ -4078,7 +4131,7 @@ fanout_harness_skills() {
 "
     done <<< "$_fs_entries"
 
-    if [ -z "$_fs_skills" ] && [ -z "$_fs_broken" ] && [ -z "$_fs_retired" ]; then
+    if [ -z "$_fs_skills" ] && [ -z "$_fs_broken" ] && [ -z "$_fs_retired" ] && [ -z "$_fs_collision_rm" ]; then
         log "No skills in $(display_path "$_fs_src") -- skipping"
         # An unreadable manifest already recorded this tool's error
         if [ "$_fs_m_failed" != "true" ]; then
@@ -4368,6 +4421,103 @@ fanout_harness_skills() {
     done <<< "$_fs_retired"
     if [ -n "$_fs_rm_kept" ]; then
         _aitlib_action_once "$_fs_who still loads retired skills in $_fs_shown: $_fs_rm_kept -- delete them unless you wrote them"
+    fi
+
+    # Collision-guard cleanup: if a skill skipped by SKIP_SKILLS was previously
+    # fanned out by us into DEST (matches ~/.aitools/skills/<name> or a .bak.*
+    # backup), back it up and remove our stale copy so it cannot shadow the
+    # enabled plugin. Any user-modified directory of that name is kept with a warning.
+    if [ -n "$_fs_collision_rm" ] && [ -d "$_fs_dest" ]; then
+        if [ -z "$_fs_dlist" ] && [ "$_fs_unlisted" != "true" ]; then
+            if ! _fs_dlist=$(_fanout_list_dir "$_fs_dest" 2>&1); then
+                write_warn "$_fs_tool" "Cannot list $(display_path "$_fs_dest") for colliding skills -- $_fs_dlist -- check its permissions"
+                _fs_dlist=""
+                _fs_unlisted=true
+            fi
+        fi
+        while IFS= read -r _fs_rm; do
+            [ -n "$_fs_rm" ] || continue
+            _fs_rm_lc=$(lower_name "$_fs_rm")
+            if in_list "$_fs_rm_lc" "$_fs_owned_lc"; then continue; fi
+            if _fanout_skill_reserved "$_fs_rm"; then continue; fi
+            _fs_rm_path=""
+            while IFS= read -r _fs_ent; do
+                [ -n "$_fs_ent" ] || continue
+                if [ "$(lower_name "$_fs_ent")" = "$_fs_rm_lc" ] && [ ! -L "$_fs_dest/$_fs_ent" ] && [ -d "$_fs_dest/$_fs_ent" ]; then
+                    _fs_rm_path="$_fs_dest/$_fs_ent"
+                    break
+                fi
+            done <<< "$_fs_dlist"
+            [ -n "$_fs_rm_path" ] || continue
+            _fs_rm_dir=$(basename "$_fs_rm_path")
+            _fs_rm_seen_lc="${_fs_rm_seen_lc}$(lower_name "$_fs_rm_dir")
+"
+            _fs_rm_why=""
+            for _fs_cand in "$_fs_src/$_fs_rm" "$_fs_src/$_fs_rm".bak.*; do
+                [ -d "$_fs_cand" ] || continue
+                _fs_rc=0
+                _fanout_matches_ignoring_junk "$_fs_rm_path" "$_fs_cand" || _fs_rc=$?
+                if [ "$_fs_rc" -eq 0 ]; then
+                    _fs_rm_why="same files as $(basename "$_fs_cand")"
+                    break
+                fi
+                if [ "$_fs_rc" -ne 1 ]; then
+                    write_warn "$_fs_tool" "Cannot compare $(display_path "$_fs_rm_path") with $(display_path "$_fs_cand")"
+                fi
+            done
+            if [ -z "$_fs_rm_why" ]; then
+                write_warn "$_fs_tool" "Kept $_fs_rm_dir: collides with an enabled plugin, but this directory matches no harness copy (it may be your own) -- $_fs_who still loads it; delete it if it is an old fan-out copy"
+                continue
+            fi
+            if [ "${DRY_RUN:-}" = "true" ]; then
+                log "[DRY RUN] Would back up and remove $_fs_rm_dir (collides with enabled plugin; $_fs_rm_why)"
+                continue
+            fi
+            if [ -z "$_fs_bak_root" ]; then
+                _fs_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+                _fs_bak_root="${_fs_dest}.bak.${_fs_ts}"
+                _fs_n=0
+                while [ -e "$_fs_bak_root" ] || [ -L "$_fs_bak_root" ]; do
+                    _fs_n=$((_fs_n + 1))
+                    _fs_bak_root="${_fs_dest}.bak.${_fs_ts}-$_fs_n"
+                done
+                if ! _fs_err=$(mkdir -p "$_fs_bak_root" 2>&1); then
+                    write_warn "$_fs_tool" "Cannot create the backup directory $(display_path "$_fs_bak_root"): ${_fs_err:-mkdir failed}"
+                else
+                    _fanout_prune_dest_backups "$_fs_dest" 5
+                fi
+            fi
+            _fs_rc=1
+            _fs_err="no backup directory"
+            if [ -d "$_fs_bak_root" ] && [ ! -e "$_fs_bak_root/$_fs_rm_dir" ]; then
+                if _fs_err=$(cp -R "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" 2>&1); then
+                    _fs_rc=0
+                    _fs_err="the copy differs"
+                    fanout_dir_matches "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" || _fs_rc=$?
+                fi
+            fi
+            if [ "$_fs_rc" -ne 0 ]; then
+                write_error "$_fs_tool" "Not removed: $_fs_rm_dir (collides with enabled plugin)" "backup to $(display_path "$_fs_bak_root") failed: ${_fs_err:-cp failed}"
+                deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
+                continue
+            fi
+            _fs_err=""
+            if ! _fs_err=$(rm -rf "$_fs_rm_path" 2>&1) || [ -e "$_fs_rm_path" ] || [ -L "$_fs_rm_path" ]; then
+                write_error "$_fs_tool" "Cannot remove $(display_path "$_fs_rm_path") (collides with enabled plugin; backup in $(display_path "$_fs_bak_root/$_fs_rm_dir"))" "$(printf '%s' "${_fs_err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
+                deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
+                continue
+            fi
+            log "Removed $_fs_rm_dir (collides with enabled plugin; $_fs_rm_why; backup in $(display_path "$_fs_bak_root"))"
+            deploy_tracker_record "removed" "$_fs_tool" "$_fs_rm_dir"
+        done <<< "$_fs_collision_rm"
+    fi
+
+    if [ -n "$_fs_collision_details" ]; then
+        local _fs_cd
+        while IFS= read -r _fs_cd; do
+            [ -n "$_fs_cd" ] || continue
+            write_summary DETAIL "$_fs_tool" "$_fs_cd"
+        done <<< "$_fs_collision_details"
     fi
 
     if [ "${DRY_RUN:-}" = "true" ]; then
@@ -6059,22 +6209,26 @@ console.log(JSON.stringify(valid));
     return 0
 }
 
-# antigravity_enabled_plugin_info [GEMINI_CONFIG_DIR]
+# antigravity_enabled_plugin_info [GEMINI_CONFIG_DIR] [EXCLUDE_PLUGIN]
 # Read-only inspection of Antigravity installed plugins and 3-state enablement:
 #   1. config.json.plugins[<dir>].enabled === false -> disabled
 #   2. config.json.plugins[<dir>].enabled === true  -> enabled
 #   3. enabled omitted (or dir absent from config.json.plugins) -> enabled unless
 #      <dir>/plugin.json (or <dir>/.antigravity-plugin/plugin.json) sets disabled === true
-# NEVER writes config.json. Sets AITLIB_AGY_PLUGIN_INFO (newline-separated records:
-#   PLUGIN<TAB><dir>
-#   MCP<TAB><serverKey><TAB><dir>
-#   SKILL<TAB><skillName><TAB><dir>
-# ) and AITLIB_AGY_PLUGIN_MCP_JSON (JSON object { serverKey: pluginDir }).
+# Optional EXCLUDE_PLUGIN skips a plugin directory name (case-insensitively, e.g.
+# "aitools") so setup-user-antigravity never counts its own previously deployed
+# skills as colliding with itself.
+# NEVER writes config.json. Sets:
+#   AITLIB_AGY_PLUGIN_INFO     newline-separated PLUGIN/MCP/SKILL records
+#   AITLIB_AGY_PLUGIN_MCP_JSON JSON object { serverKey: pluginDir }
+#   AITLIB_AGY_PLUGIN_SKILLS   newline-separated "<skillName><TAB><pluginDir>"
 # Requires node; returns 1 if node is unavailable.
 antigravity_enabled_plugin_info() {
     AITLIB_AGY_PLUGIN_INFO=""
     AITLIB_AGY_PLUGIN_MCP_JSON='{}'
+    AITLIB_AGY_PLUGIN_SKILLS=""
     local cfg_dir="${1:-$(antigravity_config_dir)}"
+    local exclude_plugin="${2:-}"
     if ! command -v node >/dev/null 2>&1; then
         log_error "antigravity_enabled_plugin_info: node not found on PATH"
         return 1
@@ -6090,6 +6244,7 @@ const fs = require("fs");
 const path = require("path");
 
 const cfgDir = process.argv[1];
+const excludePlugin = (process.argv[2] || "").toLowerCase();
 const configPath = path.join(cfgDir, "config.json");
 const pluginsRoot = path.join(cfgDir, "plugins");
 
@@ -6133,6 +6288,7 @@ const skillOwners = {};
 
 for (const dirName of entries) {
     if (!dirName || dirName.startsWith(".")) continue;
+    if (excludePlugin && dirName.toLowerCase() === excludePlugin) continue;
     const pDir = path.join(pluginsRoot, dirName);
     let st;
     try {
@@ -6199,7 +6355,7 @@ for (const p of enabledPlugins) console.log("PLUGIN\t" + p);
 for (const k of Object.keys(mcpOwners).sort()) console.log("MCP\t" + k + "\t" + mcpOwners[k]);
 for (const s of Object.keys(skillOwners).sort()) console.log("SKILL\t" + s + "\t" + skillOwners[s]);
 console.log("MCP_JSON\t" + JSON.stringify(mcpOwners));
-' "$cfg_dir" 2>"${errf:-/dev/null}") || rc=$?
+' "$cfg_dir" "$exclude_plugin" 2>"${errf:-/dev/null}") || rc=$?
     if [ -n "$errf" ]; then
         while IFS= read -r line; do
             case "$line" in
@@ -6214,11 +6370,16 @@ console.log("MCP_JSON\t" + JSON.stringify(mcpOwners));
         log_error "antigravity_enabled_plugin_info: failed to inspect plugins (exit $rc)"
         return 1
     fi
-    local info_lines=""
+    local info_lines="" skill_lines=""
     while IFS= read -r line; do
         case "$line" in
             "MCP_JSON"$'\t'*)
                 AITLIB_AGY_PLUGIN_MCP_JSON="${line#MCP_JSON$'\t'}" ;;
+            "SKILL"$'\t'*)
+                info_lines="${info_lines:+$info_lines
+}$line"
+                skill_lines="${skill_lines:+$skill_lines
+}${line#SKILL$'\t'}" ;;
             "") ;;
             *)
                 info_lines="${info_lines:+$info_lines
@@ -6226,6 +6387,89 @@ console.log("MCP_JSON\t" + JSON.stringify(mcpOwners));
         esac
     done <<< "$out"
     AITLIB_AGY_PLUGIN_INFO="$info_lines"
+    AITLIB_AGY_PLUGIN_SKILLS="$skill_lines"
+    return 0
+}
+
+# antigravity_check_plugin_version_lag [GEMINI_CONFIG_DIR] [VENDORED_MANIFEST]
+# Read-only informational check: if chrome-devtools-plugin is enabled and its
+# installed_version.json (or plugin.json) version is older than the vendored
+# chrome-devtools-mcp version in scripts/vendored-skills.json, logs an info
+# notice. Never warns, never errors, never modifies any file.
+# Parity: Test-AntigravityPluginVersionLag in scripts/aitools-lib.ps1.
+antigravity_check_plugin_version_lag() {
+    local cfg_dir="${1:-$(antigravity_config_dir)}"
+    local manifest="${2:-}"
+    if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
+        return 0
+    fi
+    if [ ! -d "$cfg_dir/plugins/chrome-devtools-plugin" ]; then
+        return 0
+    fi
+    if ! command -v node >/dev/null 2>&1; then
+        return 0
+    fi
+    local msg="" rc=0
+    # 2>/dev/null: informational lag check only; rc is checked immediately below
+    msg=$(node -e '
+const fs = require("fs");
+const path = require("path");
+
+const cfgDir = process.argv[1];
+const manifestPath = process.argv[2];
+const pluginDir = path.join(cfgDir, "plugins", "chrome-devtools-plugin");
+
+function readJson(p) {
+    try {
+        return JSON.parse(fs.readFileSync(p, "utf8").replace(/^\uFEFF/, ""));
+    } catch (e) {
+        return null;
+    }
+}
+
+// Respect 3-state enablement: skip notice if chrome-devtools-plugin is disabled
+const cfg = readJson(path.join(cfgDir, "config.json"));
+const pCfg = cfg && cfg.plugins && typeof cfg.plugins === "object" ? cfg.plugins["chrome-devtools-plugin"] : null;
+if (pCfg && typeof pCfg === "object" && typeof pCfg.enabled === "boolean") {
+    if (!pCfg.enabled) process.exit(0);
+} else {
+    const pm = readJson(path.join(pluginDir, "plugin.json"));
+    if (pm && typeof pm === "object" && pm.disabled === true) process.exit(0);
+}
+
+const iv = readJson(path.join(pluginDir, "installed_version.json"));
+const pm = readJson(path.join(pluginDir, "plugin.json"));
+const instVer = (iv && typeof iv.version === "string" && iv.version.trim())
+    || (pm && typeof pm.version === "string" && pm.version.trim())
+    || "";
+if (!instVer) process.exit(0);
+
+const vm = readJson(manifestPath);
+if (!vm || !Array.isArray(vm.sources)) process.exit(0);
+const src = vm.sources.find(s => s && s.id === "chrome-devtools-mcp");
+const vendVer = src && typeof src.version === "string" ? src.version.trim() : "";
+if (!vendVer) process.exit(0);
+
+function parseVer(v) {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+const a = parseVer(instVer);
+const b = parseVer(vendVer);
+if (!a || !b) process.exit(0);
+for (let i = 0; i < 3; i++) {
+    if (a[i] < b[i]) {
+        console.log("Antigravity plugin \x27chrome-devtools-plugin\x27 is at v" + instVer + " (aitools vendored skills are at v" + vendVer + ") -- update chrome-devtools-plugin in Antigravity Marketplace when available");
+        process.exit(0);
+    }
+    if (a[i] > b[i]) process.exit(0);
+}
+' "$cfg_dir" "$manifest" 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        log_detail "antigravity_check_plugin_version_lag: node check exited $rc (skipped)"
+    elif [ -n "$msg" ]; then
+        log "$msg"
+    fi
     return 0
 }
 

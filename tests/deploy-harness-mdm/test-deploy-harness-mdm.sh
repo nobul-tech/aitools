@@ -202,13 +202,13 @@ same_rc() { [ "$(rc_of "$1-dev")" = "$(rc_of "$1-mdm")" ]; }
 home_rows() { HOMEDIR="${1%.summary}" perl -pe 's/\r//g; s/\Q$ENV{HOMEDIR}\E/<HOME>/g' "$1"; }
 same_summary() { cmp -s <(home_rows "$TMP_ROOT/$1-dev.summary") <(home_rows "$TMP_ROOT/$1-mdm.summary"); }
 row() { grep -qxF "$2" "$TMP_ROOT/$1.summary"; }
-same_trees() {  # same_trees NAME -- six directories and exec bits identical
+same_trees() {  # same_trees NAME -- seven directories and exec bits identical
     local k a="$TMP_ROOT/$1-dev/.aitools" b="$TMP_ROOT/$1-mdm/.aitools"
-    for k in reference registries hooks rules skills bin; do
+    for k in reference registries hooks rules skills antigravity bin; do
         diff -r -x '*.bak.*' "$a/$k" "$b/$k" > /dev/null 2>&1 || return 1
     done
-    [ "$(cd "$a" && find reference registries hooks rules skills bin -type f -perm -u+x | LC_ALL=C sort)" = \
-      "$(cd "$b" && find reference registries hooks rules skills bin -type f -perm -u+x | LC_ALL=C sort)" ]
+    [ "$(cd "$a" && find reference registries hooks rules skills antigravity bin -type f -perm -u+x | LC_ALL=C sort)" = \
+      "$(cd "$b" && find reference registries hooks rules skills antigravity bin -type f -perm -u+x | LC_ALL=C sort)" ]
 }
 no_fake_git() { [ ! -s "$TMP_ROOT/fakegit.calls" ]; }
 # Every recorded call is the review display's `git ... diff --no-index` (#81)
@@ -350,7 +350,7 @@ check "payload: the scripts' sha256 (.sh and .ps1) is the payload's (CRs removed
 check "markers: no marker line copied into the MDM scripts" \
     "[ -f '$G/deploy-harness.sh' ] && [ -f '$G/deploy-harness.ps1' ] && ! grep -qE '^# --- (BEGIN|END) (scope|body|config bootstrap check|source setup) ' '$G/deploy-harness.sh' && ! grep -qE '^# --- (BEGIN|END) (scope|body|config bootstrap check|source setup) ' '$G/deploy-harness.ps1'"
 check "markers: sections 1, 3 and 5b extracted, section 2 replaced, scope in the header" \
-    "( for f in '$G/deploy-harness.sh' '$G/deploy-harness.ps1'; do grep -q '^# 1\\. config.json' \"\$f\" && grep -q '^# 3\\. The six directories' \"\$f\" && grep -q '^# 5b\\. Rules manifest' \"\$f\" && grep -q '^# 2\\. (MDM) Embedded sources' \"\$f\" && ! grep -q '^# 2\\. Sources' \"\$f\" && grep -q '^# Managed (' \"\$f\" || exit 1; done )"
+    "( for f in '$G/deploy-harness.sh' '$G/deploy-harness.ps1'; do grep -q '^# 1\\. config.json' \"\$f\" && grep -q '^# 3\\. The seven directories' \"\$f\" && grep -q '^# 5b\\. Rules manifest' \"\$f\" && grep -q '^# 2\\. (MDM) Embedded sources' \"\$f\" && ! grep -q '^# 2\\. Sources' \"\$f\" && grep -q '^# Managed (' \"\$f\" || exit 1; done )"
 check "markers: MDM bootstrap check replaced the dev comment" \
     "grep -qF 'SKIP_CONFIG=\"no bootstrap\"' '$G/deploy-harness.sh' && grep -qF '\$configSkip = \"no bootstrap\"' '$G/deploy-harness.ps1' && ! grep -q 'Dev path: aitools-install writes the bootstrap keys' '$G/deploy-harness.sh'"
 
@@ -360,7 +360,7 @@ check "markers: MDM bootstrap check replaced the dev comment" \
 run dev eq
 run mdm eq
 check "first run: dev exit 0, MDM same exit code" "[ \"\$(rc_of eq-dev)\" = 0 ] && same_rc eq"
-check "first run: same six directories and exec bits" "same_trees eq"
+check "first run: same seven directories and exec bits" "same_trees eq"
 check "first run: same summary rows" "same_summary eq"
 rows_golden "$TMP_ROOT/eq-mdm.summary" "$TMP_ROOT/eq-first.rows"
 check "first run parity: MDM summary rows (numbers as N) match golden (sh and ps1 share it)" "golden_match eq-first.rows '$TMP_ROOT/eq-first.rows'"

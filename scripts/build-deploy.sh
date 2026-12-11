@@ -1472,6 +1472,31 @@ log "Generating deploy/setup-user-mcp.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
+# deploy/setup-user-antigravity.sh and .ps1 (pure extract; reads ~/.aitools/antigravity and ~/.aitools/skills)
+# ============================================================
+log "Generating deploy/setup-user-antigravity.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
+        '^# --- BEGIN antigravity body' '^# --- END antigravity body'
+    extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash > "$DEPLOY_DIR/setup-user-antigravity.sh"
+chmod +x "$DEPLOY_DIR/setup-user-antigravity.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-antigravity.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
+        '^# --- BEGIN antigravity body' '^# --- END antigravity body' --crlf
+    extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+} | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-antigravity.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
 # deploy/setup-user-settings.sh and .ps1 (settings.json <-> profile.json sync)
 # ============================================================
 # Self-contained via inline_lib_* (sync_managed_json + prompt_json_field_review) and
