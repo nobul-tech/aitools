@@ -12,6 +12,31 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.91.0 -- Multi-harness shared docs, MCP docs, prompt-turn, and light methodology skills (2026-12-11)
+
+Not tagged. Wave 2 `PR-W2-2b` from branch `docs/1d6c-28-w2-2b-docs-light-skills` (mission `1d6c-28-w2-2b-docs-light-skills` of Antigravity session `83f8be3d`; `v0.84.0`–`v0.90.0` reserved for Wave 1 PRs `#213`–`#217` and Wave 2 siblings `1d6c-26`/`1d6c-27`, merge order coordinated by session `1d6c`).
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 1 | `shared/README.md`: replaced stale `rules/ (planned, mission APPLY-DRAFTS)` and `setup-user-skills` primary claims with current `deploy-harness` fan-out mechanics; added `~/.gemini/config/plugins/aitools/`, `.agents/`, and the planned `shared/antigravity/` row (with `path-ref: ignore` until Wave 2 Task 8 ships); fixed `"will copy"` -> `"copies"` |
+| 2 | `shared/mcp/README.md`: added `Antigravity` to `Config Files`, `Enable/Disable Mechanisms`, `Setup`, `Post-setup`, `Platform Notes`, `Concurrency`, and `Post-Setup Authentication` (`~/.gemini/config/mcp_config.json`, Streamable HTTP `serverUrl` + `"disabled": true`, `chrome-devtools-mcp` with `--isolated`, built-in `chrome-devtools-plugin` + companion `chrome-devtools-aitools`, 3-state read-only enabled-plugin collision guard); reconciled the retired Claude Code v3 disabled-by-default claim and added the Grok Build (`agent` CLI) synonym |
+| 3 | `shared/rules/prompt-turn.md`: added Antigravity and Grok Build to `Audience` and added `shared/rules/subagent-first.md` and `reference/tool-ops-antigravity.md` to `Cross-references`, keeping the fenced ASCII checklist block byte-for-byte untouched |
+| 4 | `shared/cursor-rules/user-rules.md`: pointed the cross-platform line to `reference/cross-platform-detail.md` without restating the list and synced `D-DEL6` to all 4 priority tiers |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 5 | `shared/skills/investigate/SKILL.md`: added the multi-harness hook coverage predicate (*"Which harnesses does this hook cover? Did it fire or fail open?"*) to the Swiss cheese model, Corrective Action, Verification, and Barrier Analysis / Three-layer check; broadened coaching-item target files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`); replaced raw incident registry filename leak with `"incident registry"` |
+| 6 | `shared/skills/intent-audit/SKILL.md`: eliminated all three raw registry JSON path leaks in exemplar ranking (pointing to `/tool-ops`, `/incident`, and `/glossary` `meta.intent`); broadened high-traffic files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) and detection pairing (`file write/edit tools`) |
+| 7 | `shared/skills/intent-writing/SKILL.md`: broadened rule directory references (`shared/rules/`, `.claude/rules/`, `.cursor/rules/`, `.agents/rules/`) and tightened the delegate intent rule to cite D-DEL5 directly |
+
+**Verified on:** macOS (`Darwin arm64`): verified `shared/rules/prompt-turn.md` fenced ASCII block byte-identical against `HEAD`, 0 raw registry JSON paths in touched files, `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (including Step 16 PASS), `bash scripts/check-pre-push.sh`, independent reviewer verdict, and GitHub Actions CI (`check.yml` + CodeQL).
+
+---
+
 ## v0.83.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
 
 Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
