@@ -226,7 +226,7 @@ def extract_apply_patch_file_path(patch_text: str) -> str:
         return ""
 
     lines = patch_text.splitlines()
-    has_begin_patch = any(raw_line.strip() == "*** Begin Patch" for raw_line in lines)
+    has_begin_patch = any(raw_line.rstrip() == "*** Begin Patch" for raw_line in lines)
     candidates: list[str] = []
     last_was_update = False
 

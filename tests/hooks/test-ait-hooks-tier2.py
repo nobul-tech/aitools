@@ -632,6 +632,11 @@ class TestCodexAdapter(unittest.TestCase):
                 "diff --git a/scripts/check.sh b/scripts/check.sh\n--- a/scripts/check.sh\n+++ b/scripts/check.sh\n@@ -1 +1 @@\n+echo '*** Begin Patch'\n",
                 "scripts/check.sh",
             ),
+            (
+                "unified_diff_context_line_begin_patch",
+                "diff --git a/scripts/real.sh b/scripts/real.sh\n--- a/scripts/real.sh\n+++ b/scripts/real.sh\n@@ -1 +1 @@\n *** Begin Patch\n+echo ok\n",
+                "scripts/real.sh",
+            ),
         ]
 
         for label, patch_cmd, expected_path in cases:

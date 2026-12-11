@@ -124,11 +124,11 @@ def _write_stderr_safe(err_stream: IO[str], text: str) -> None:
 
 
 def _ensure_utf8_stream(stream: IO[str]) -> None:
-    """Ensure default stdio streams emit UTF-8 (prevents Windows cp1252 mojibake)."""
+    """Ensure default stdio streams emit UTF-8 with LF newlines (prevents Windows cp1252/CRLF drift)."""
     reconfig = getattr(stream, "reconfigure", None)
     if callable(reconfig):
         try:
-            reconfig(encoding="utf-8", errors="replace")
+            reconfig(encoding="utf-8", errors="replace", newline="\n")
         except (OSError, ValueError, AttributeError):
             pass
 

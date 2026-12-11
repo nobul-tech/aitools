@@ -1514,9 +1514,9 @@ class TestDispatcherAndDedup(unittest.TestCase):
             self.assertEqual(calls, ["rm -rf *"])
 
     def test_ensure_utf8_stream_and_utf8_em_dash_dispatch(self) -> None:
-        # 1) Direct unit checks for dispatch._ensure_utf8_stream()
+        # 1) Direct unit checks for dispatch._ensure_utf8_stream() (including Windows CRLF -> LF)
         raw_direct = io.BytesIO()
-        cp1252_stream = io.TextIOWrapper(raw_direct, encoding="cp1252", errors="strict")
+        cp1252_stream = io.TextIOWrapper(raw_direct, encoding="cp1252", errors="strict", newline="\r\n")
         try:
             dispatch._ensure_utf8_stream(cp1252_stream)
             self.assertEqual(cp1252_stream.encoding.lower(), "utf-8")
@@ -1527,6 +1527,7 @@ class TestDispatcherAndDedup(unittest.TestCase):
             cp1252_stream.detach()
         self.assertEqual(raw_direct.getvalue().decode("utf-8"), "blocked \u2014 use Read\n")
         self.assertIn(b"\xe2\x80\x94", raw_direct.getvalue())
+        self.assertNotIn(b"\r\n", raw_direct.getvalue())
 
         # Stream without .reconfigure is a safe no-op
         dispatch._ensure_utf8_stream(io.StringIO())

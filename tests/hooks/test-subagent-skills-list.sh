@@ -424,7 +424,9 @@ check "NB-10 PROJECT == HOME: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "NB-10 PROJECT == HOME: retired user skill stays skipped" ctx_lacks SubagentStart "Retired in user scope."
 printf '{"session_id":"nh-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$PROJN" > "$P"
 RC=0
-(cd "$NOGIT" && env -u HOME GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN" AITOOLS_LOG_DIR="$(native_path "$WORK/logs-nh")" \
+(cd "$NOGIT" && env -u HOME -u USERPROFILE \
+    CURSOR_PLUGIN_ROOT="" CURSOR_VERSION="" CURSOR_PROJECT_DIR="" GROK_HOOK_EVENT="" \
+    GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN" AITOOLS_LOG_DIR="$(native_path "$WORK/logs-nh")" \
     "$PYBIN" "$(native_path "$DISPATCH")" --harness claude-code --event SubagentStart --hook subagent-skills-list \
     < "$P" > "$WORK/out.txt" 2> "$WORK/err.txt") || RC=$?
 OUT="$(tr -d '\r' < "$WORK/out.txt")"

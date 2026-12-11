@@ -269,7 +269,7 @@ def evaluate(
     raw_timeout = cfg.get("probe_timeout_sec", _DEFAULT_PROBE_TIMEOUT_SEC)
     probe_timeout = (
         float(raw_timeout)
-        if isinstance(raw_timeout, (int, float)) and raw_timeout > 0
+        if isinstance(raw_timeout, (int, float)) and not isinstance(raw_timeout, bool) and raw_timeout > 0
         else _DEFAULT_PROBE_TIMEOUT_SEC
     )
 
@@ -342,8 +342,8 @@ def evaluate(
                         timeout=probe_timeout,
                         check=False,
                     )
-                    out_text = proc.stdout.decode("utf-8", errors="replace")
-                    err_text = proc.stderr.decode("utf-8", errors="replace")
+                    out_text = proc.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                    err_text = proc.stderr.decode("utf-8", errors="replace").replace("\r\n", "\n")
                     if _evaluate_case_expectations(case, proc.returncode, out_text, err_text):
                         test_pass += 1
                     else:
