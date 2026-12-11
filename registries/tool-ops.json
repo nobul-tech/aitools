@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool-ops-session-audit.sh hook, setup scripts"
     },
-    "lastUpdated": "2026-12-10"
+    "lastUpdated": "2026-12-11"
   },
   "tools": {
     "claude-code": {
@@ -33,9 +33,9 @@
         },
         {
           "event": "PreToolUse",
-          "matcher": "Workflow",
+          "matcher": "Workflow|Execute",
           "script": "workflow-delegation-guard.sh",
-          "purpose": "Remind the caller to load /delegate on every Workflow call, parse the workflow script (tool_input.script or the scriptPath file) and score each static agent() call site's prompt for the eight /delegate v2.0 elements, with the element block shared verbatim with delegation-duty-guard.sh; unresolved prompts reported, fallback to one whole-script score when parsing fails; per-agent summary and guidance, observe mode (MODE_WF_DUTY)"
+          "purpose": "Remind the caller to load /delegate on every Workflow call, parse the workflow script (tool_input.script or the scriptPath file) and score each static agent() call site's prompt for the eight /delegate v2.0 elements, with the element block shared verbatim with delegation-duty-guard.sh; unresolved prompts reported, fallback to one whole-script score when parsing fails; per-agent summary and guidance, observe mode (MODE_WF_DUTY). Matcher widened to Workflow|Execute in PR #205 (v0.79.0) to also score Grok Build Execute cells"
         }
       ],
       "contextInjection": {
@@ -142,7 +142,7 @@
         "versionDeps": "audit",
         "verifications": "audit"
       },
-      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. The rows below are the b2eb-1 probe (2026-12-10) of the hooks as deployed, plus the SessionStart and Stop scripts the manifest registers and that probe did not exercise. Event channels with no registered script are contextInjection.hookChannels, not hooks. baf2-6-hooks report (not on this branch) records PR https://github.com/nobul-tech/aitools/pull/205 (open, not merged): its hook changes are not in this tree and are not live until merge and an aitools run",
+      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. The rows below combine the b2eb-1 probe (2026-12-10) with PR #205 (v0.79.0, merged on main; https://github.com/nobul-tech/aitools/pull/205), which updated existing hooks and added subagent-skills-list.sh and compaction-handoff.sh (live deployment to ~/.claude/settings.json takes effect on the next aitools run). Raw event channels whose direct output reaches no model are documented under contextInjection.hookChannels",
       "hooks": [
         {
           "event": "PreToolUse",
@@ -154,19 +154,19 @@
           "event": "PostToolUse",
           "matcher": "Write|Edit",
           "script": "sh-file-fixup.sh",
-          "purpose": "Fires on write (Write) and search_replace (StrReplace); the script reads tool_input.file_path, which Grok Build sends on the daemon route (the docs' path and contents keys are falsified there); its additionalContext reaches the model with the tool result (b2eb-1 report (a))"
+          "purpose": "Fires on write (Write) and search_replace (StrReplace); the script reads tool_input.file_path (with PR #205 v0.79.0 adding a fallback to path), which Grok Build sends on the daemon route (the docs' path and contents keys are falsified there); its additionalContext reaches the model with the tool result (b2eb-1 report (a))"
         },
         {
           "event": "PreToolUse",
           "matcher": "Read|Grep",
           "script": "glossary-skill-guard.sh",
-          "purpose": "Matcher fires (read_file, grep). The script on main reads file_path and path, so Grep (tool_input.path) fires as on Claude Code, while Read (tool_input.target_file) sees no path and stays silent (b2eb-1 report (a); verified on main 2026-12-10). PR #205 (open, not merged) adds target_file"
+          "purpose": "Matcher fires (read_file, grep). Before PR #205 the script read file_path and path (so Grep fired while Read with tool_input.target_file stayed silent; b2eb-1 report (a)). PR #205 (v0.79.0, merged on main) adds target_file support"
         },
         {
           "event": "PreToolUse",
           "matcher": "Agent",
           "script": "delegation-duty-guard.sh",
-          "purpose": "Matcher fires on spawn_subagent (a Task launch through CallDynamicTool; prompt in tool_input.prompt), but the script gates on tool_name Agent|Task and exits 0 silently: no /delegate reminder and no element check on Grok Build Task launches (F-7; b2eb-1 report (a); mock run 2026-12-10). host.agent launches appear only as Execute, with the prompt inside tool_input.code. PR #205 (open, not merged) adds spawn_subagent"
+          "purpose": "Matcher fires on spawn_subagent (a Task launch through CallDynamicTool; prompt in tool_input.prompt). Before PR #205 the script gated on tool_name Agent|Task and exited 0 silently (F-7; b2eb-1 report (a)). PR #205 (v0.79.0, merged on main) adds spawn_subagent checking (observe mode); host.agent launches appear as Execute and are checked by workflow-delegation-guard.sh"
         },
         {
           "event": "PreToolUse",
@@ -182,57 +182,93 @@
         },
         {
           "event": "PreToolUse",
-          "matcher": "Workflow",
+          "matcher": "Workflow|Execute",
           "script": "workflow-delegation-guard.sh",
-          "purpose": "Never fires: Grok Build has no Workflow tool (b2eb-1 report (a))"
+          "purpose": "Grok Build has no Workflow tool (b2eb-1 report (a)), so PR #205 (v0.79.0, merged on main) widened the matcher to Workflow|Execute and scores each host.agent() prompt inside tool_input.code (silent on Execute cells with no call site; observe mode)"
+        },
+        {
+          "event": "SubagentStart",
+          "matcher": "",
+          "script": "subagent-skills-list.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main; also registered on PostToolUse): computes the available skills list dynamically and delivers it to a Grok Build subagent on its first PostToolUse (because SubagentStart output reaches no model in Grok Build)"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "",
+          "script": "subagent-skills-list.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): delivers the skills list once per Grok Build subagent via PostToolUse hookSpecificOutput.additionalContext on the child's first tool result"
+        },
+        {
+          "event": "PreCompact",
+          "matcher": "",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main; also registered on Stop, PostCompact, SessionStart compact, and PostToolUse): snapshots the last assistant reply and transcript path before compaction because Grok Build auto-compaction drops the last reply (F-13)"
+        },
+        {
+          "event": "PostCompact",
+          "matcher": "",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): writes a post-compaction marker whose factual note rides the next PostToolUse in Grok Build (because PreCompact/PostCompact output reaches no model)"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): turns the PostCompact marker into hookSpecificOutput.additionalContext on the next tool call in Grok Build"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
           "script": "session-archive.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (open, not merged) skips subagent SessionEnd"
+          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
           "script": "harvest-session.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (open, not merged) skips subagent SessionEnd"
+          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
           "script": "tool-ops-session-audit.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (open, not merged) skips subagent SessionEnd"
+          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
           "script": "harness-db-sessionend.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (open, not merged) skips subagent SessionEnd"
+          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
         },
         {
           "event": "Stop",
           "matcher": "",
           "script": "command-channel-stop.sh",
-          "purpose": "Stop hooks fire at the end of each turn (reason end_turn) and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g)). PR #205 (open, not merged) makes this script skip a Stop whose reason is not end_turn"
+          "purpose": "Stop hooks fire at the end of each turn (reason end_turn) and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g)). PR #205 (v0.79.0, merged on main) makes this script skip a Stop whose reason is not end_turn"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): saves the last assistant reply at each end_turn Stop so /handoff survives Grok Build auto-compaction"
         },
         {
           "event": "Stop",
           "matcher": "",
           "script": "failure-mode-identity-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. The Stop event fires at end_turn and at shutdown (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn (baf2-6 report, What each hook does now)"
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. The Stop event fires at end_turn and at shutdown (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn (baf2-6 report, What each hook does now)"
         },
         {
           "event": "Stop",
           "matcher": "",
           "script": "failure-mode-verify-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn"
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn"
         },
         {
           "event": "Stop",
           "matcher": "",
           "script": "intelligence-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (open, not merged) makes it skip a Stop whose reason is not end_turn"
+          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn"
         },
         {
           "event": "SessionStart",
@@ -257,6 +293,12 @@
           "matcher": "",
           "script": "harness-db-sessionstart.sh",
           "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "compact",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): registered on SessionStart (matcher compact) in shared/hooks/hooks-manifest.json; Grok Build does not fire SessionStart after compaction (b2eb-1 report (d)), so this registration serves Claude Code while Grok Build delivers the post-compaction note on PostToolUse"
         }
       ],
       "contextInjection": {
@@ -265,11 +307,11 @@
         "localDocs": "~/.grok/docs/user-guide/ (the 2.0.15 set: 29 files, among them 10-hooks.md, 12-project-rules.md, 17-sessions.md, 26-config-reference.md); version-dependent, see docAccess (F-11)",
         "settingsFile": "$GROK_HOME/config.toml (default ~/.grok/config.toml); ~/.cursor/cli-config.json is never read (F-12)",
         "subagentContext": "A subagent (Task at levels 1 and 2, workflow host.agent) starts with the project Claude.md, every .claude/rules/*.md in full (paths: frontmatter ignored, F-4), .mdc rules in full or as a description stub when they have globs, the user CLAUDE.md, the user rules, ~/.cursor/AGENTS.md (the 84 KB relay mirror), memory, git status and the tool catalog: about 85k tokens (F-2). Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route; F-1)",
-        "skills": "The main session gets an <available_skills> block that lists ~/.claude/skills (measured: 2730-3 source table; b2eb-1 report (f) run T6), plus project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, .grok/skills and $GROK_HOME/skills. A subagent starts with no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3; b2eb-1 (f)): every skill a delegate needs goes in its prompt (GB-6). PR #205 (open, not merged) delivers the list on the child's first tool result in an isolated run (baf2-6 report, Bottom line); the hooks deployed today do not",
+        "skills": "The main session gets an <available_skills> block that lists ~/.claude/skills (measured: 2730-3 source table; b2eb-1 report (f) run T6), plus project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, <project>/.agents/skills, <project>/.grok/skills, $GROK_HOME/skills and $GROK_HOME/bundled/skills. A subagent starts with no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3; b2eb-1 (f)): every skill a delegate needs goes in its prompt (GB-6). PR #205 (v0.79.0, merged on main) adds subagent-skills-list.sh to deliver the list on the child's first PostToolUse in an isolated run (baf2-6 report, Bottom line); live deployment takes effect on the next aitools run",
         "hookChannels": {
-          "note": "Event channels, not registered hooks. b2eb-1 capture probe, 2026-12-10, daemon route. Output from these events reaches no model. Moved here from hooks (69eb-12-t4): a hooks row names a script",
-          "SubagentStart": "Fires in the parent, with subagentId (the child's session id) and subagentType. systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result (b2eb-1 report (b), (c)). No aitools script was registered on this event when probed. PR #205 (open, not merged) registers subagent-skills-list here and delivers on the child's first PostToolUse",
-          "PreCompact": "source is manual (auto not reached), not trigger; transcriptPath is set; output reaches no model (b2eb-1 report (d)). No aitools script was registered when probed. PR #205 registers compaction-handoff on this event; the note still rides the next PostToolUse",
+          "note": "Event channels whose direct output reaches no model (b2eb-1 capture probe, 2026-12-10, daemon route). Registered scripts live under hooks; this section records the underlying channel limits",
+          "SubagentStart": "Fires in the parent, with subagentId (the child's session id) and subagentType. systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result (b2eb-1 report (b), (c)). PR #205 (v0.79.0, merged on main) registers subagent-skills-list.sh here and delivers on the child's first PostToolUse",
+          "PreCompact": "source is manual (auto not reached), not trigger; transcriptPath is set; output reaches no model (b2eb-1 report (d)). PR #205 (v0.79.0, merged on main) registers compaction-handoff.sh on this event; the note still rides the next PostToolUse",
           "PostCompact": "source is manual; output reaches no model. A marker this event writes, turned into additionalContext by the next PostToolUse, does reach the model: the channel for /handoff around compaction (b2eb-1 report (d); GB-3)"
         },
         "sourceSwitches": {
@@ -377,6 +419,11 @@
       }
     },
     "antigravity": {
+      "displayName": "Antigravity",
+      "synonyms": ["AGY", "agy", "Antigravity 2.0", "Antigravity IDE", "Antigravity CLI"],
+      "formerKeys": [],
+      "reference": "reference/tool-ops-antigravity.md",
+      "scope": "Antigravity 2.0 (App, IDE, and agy CLI) operational behavior for running the aitools harness: quick tool mapping, rule/skill loading, bootstrap plugin deployment, subagent delegation, transcript queries, scratch handling, and hooks contract. Install/upgrade methods belong in /tool-registry",
       "governanceModes": {
         "hooks": "audit",
         "contextInjection": "audit",
@@ -388,18 +435,20 @@
           "SKILL.md",
           "docs/rules.md",
           "docs/skills.md",
-          "docs/hooks.md"
+          "docs/hooks.md",
+          "docs/plugins.md"
         ],
         "rulesAndSkills": {
           "claudeFilesAutoLoaded": false,
-          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero restart and self-subagent inheritance (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; research/browser inheritance and Windows %USERPROFILE%\\.gemini\\config untested",
-          "rulesLimits": "24,000-byte per-file cap (truncated on line boundaries); 20,000-token aggregate rules budget (builtin plugin rules exempt)",
+          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero app restart, stripped trigger: always_on frontmatter, self-subagent inheritance, injection order user_global -> plugin rules -> global rules, and zero <skills> pollution (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; planned aitools bootstrap plugin target: ~/.gemini/config/plugins/aitools/ (RFI 1d6c-9, presence-guarded, <2 KB pointer rule); research/browser inheritance and Windows %USERPROFILE%\\.gemini\\config (# UNVERIFIED) untested",
+          "rulesLimits": "24,000-byte per-file cap (truncated on line boundaries); 20,000-token aggregate defaultRulesBudget (over-budget rules demote to path pointers; builtin plugin rules exempt)",
           "skillLoading": "no Skill tool for ~/.claude/skills/; read SKILL.md via read_file (capped at 800 lines / 46,080 bytes per call — continue with ByteOffset and StartLine/EndLine past 800 lines on Partial read)",
           "delegateReadDepth": "Option (b) (commander, 2026-12-10, RFI 1d6c-6): full read of /delegate, /scratch, task skills, all user/project CLAUDE.md and rules, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills",
           "verifiedOn": "Antigravity 2.0, macOS Darwin arm64, 2026-12-10 (session 83f8be3d, probes 1d6c-1-probe-subagent and 1d6c-11-bootstrap-probe); Windows and Linux untested"
         },
         "hooksContract": {
           "claudeHooksActive": false,
+          "configLocation": "~/.gemini/config/hooks.json (primary global target per RFI 1d6c-19; NOT antigravity-cli/settings.json; Windows %USERPROFILE%\\.gemini\\config\\hooks.json # UNVERIFIED) and .agents/hooks.json (workspace)",
           "events": [
             "SessionStart",
             "PreToolUse",
@@ -411,10 +460,11 @@
           "missingEvents": [
             "SessionEnd"
           ],
-          "ioContract": "camelCase protojson on stdin (toolCall.name, toolCall.args.CommandLine); strict protojson on stdout; PreToolUse blocks via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"}",
+          "ioContract": "camelCase protojson on stdin (toolCall.name, toolCall.args.CommandLine); strict protojson on stdout; PreToolUse blocks via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"}; injectSteps works only on SessionStart, PreInvocation, and PostInvocation (NOT PreToolUse or PostToolUse)",
           "failureMode": "user and workspace hooks fail open on non-zero exit, invalid JSON, timeout, or unrecognized decision (PreToolUse ignores unknown keys when a valid decision is present; PreInvocation and other events fail open on unknown keys)",
           "claudeHookReuse": "raw Antigravity PreToolUse JSON exits 0 (silently allowed) on standing-order-guard.sh; translating via jq adapter to {tool_name:\"Bash\",tool_input:{command:...}} exits 2 (verified 2026-12-10)",
-          "verifiedOn": "agy-customizations/docs/hooks.md + probe-hooks.sh on macOS, 2026-12-10"
+          "plannedEngine": "plans/harness-agnostic-hooks/design.md v1.1 (1d6c-10, planned): Python 3.10+ stdlib dispatch.py + ait_hooks/ registered in ~/.gemini/config/hooks.json; PreToolUse observe-mode context queued to .pending-context.jsonl and drained on next PreInvocation via injectSteps (turn notices gated on invocationNum == 0); missing SessionEnd handled by SessionStart:catchup + Stop:checkpoint (fullyIdle: true); all PreToolUse hooks start in observe mode (HAK-11); 4 empirical canary unknowns pending Task 14 (global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, run_workflow/swarm hook firing) plus Windows # UNVERIFIED",
+          "verifiedOn": "agy-customizations/docs/hooks.md + antigravity.google/docs/hooks.md + probe-hooks.sh on macOS, 2026-12-10"
         },
         "delegationAndOps": {
           "subagentLaunch": "invoke_subagent (self, research, browser, image-generator, firestore-rules-author) and run_workflow",
@@ -424,7 +474,21 @@
           "commitAttribution": "none — leave attribution line off on Antigravity commits (commander, 2026-12-10, RFI 1d6c-4)",
           "uiQueueSendNow": "while direct subagents run after a parent ends its turn, the parent remains in waiting_for_dependents and the Agents UI offers Queue; choosing Send now safely wakes the parent without killing or interrupting running subagents or level-2 dependents (verified session 1d6c, 2026-12-10T19:51Z: 1d6c-9 received a level-2 reply 12s after Send now)"
         },
-        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; read rules/skills via read_file (with ByteOffset over 46,080 bytes), self-enforce active guards, hand back via send_message, leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
+        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; read rules/skills via read_file (with ByteOffset over 46,080 bytes), self-enforce active guards, hand back via send_message, leave commit attribution off. Global rules auto-load on 7/9 verified paths (plain *.md in rules/ requires trigger: always_on). Full ops reference: reference/tool-ops-antigravity.md"
+      },
+      "versionDeps": {
+        "verifiedVersion": "Antigravity 2.0",
+        "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-10 (session 83f8be3d, probes 1d6c-1 and 1d6c-11); Windows and Linux untested",
+        "recheckWhen": "Antigravity updates its tool declarations, rule auto-load caps, or hooks.json schema, or when Task 14 live canaries / Windows verification run",
+        "items": [
+          { "id": "read-file-cap", "fact": "read_file caps each call at 800 lines or 46,080 bytes and returns Partial read; callers must continue with ByteOffset (and StartLine/EndLine past 800 lines) until the entire file is read", "source": "probe 1d6c-1 (2026-12-10)" },
+          { "id": "global-rule-autoload", "fact": "7 of 9 candidate global rule paths auto-load dynamically into <user_rules> with zero app restart and self-subagent inheritance (user_global -> plugin rules -> global rules; zero <skills> pollution); plain named *.md files in rules/ without trigger: always_on frontmatter are silently ignored; per-file cap is 24,000 bytes and aggregate defaultRulesBudget is 20,000 tokens", "source": "probe 1d6c-11 (2026-12-10); agy-customizations/docs/rules.md" },
+          { "id": "handback-channel", "fact": "Final plain-text output of a subagent is not relayed to its caller; send_message with Recipient set to the parent Conversation ID is required for AAR hand-back and D-DEL9 blocker reports", "source": "probe 1d6c-1 ambiguity 1 (2026-12-10)" },
+          { "id": "missing-grep-glob", "fact": "No native Grep or Glob tool; agents use grep/find through run_command (simple commands, pipelines, or scratch scripts) and note it as a harness-forced deviation", "source": "probe 1d6c-1 item f (2026-12-10)" },
+          { "id": "hooks-contract", "fact": "No SessionEnd event; PreToolUse blocks only via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"} on stdout (non-zero exit fails open); injectSteps is unsupported on PreToolUse/PostToolUse (use PreInvocation queue); global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, and run_workflow/swarm hook firing remain untested", "source": "agy-customizations/docs/hooks.md; probe-hooks.sh; plans/harness-agnostic-hooks/design.md §7" },
+          { "id": "transcript-format", "fact": "Transcripts live at ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl (+ transcript_full.jsonl); read-session.py returns no exchanges on this format — query with jq (USER_INPUT / SYSTEM_MESSAGE)", "source": "probe 1d6c-1 item b; session 1d6c (2026-12-10)" },
+          { "id": "commit-attribution", "fact": "Antigravity defines no commit attribution trailer; leave Co-Authored-By: off on Antigravity commits", "source": "commander decision RFI 1d6c-4 (2026-12-10)" }
+        ]
       },
       "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
       "verificationMethod": "launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; pipe raw vs jq-adapted Antigravity PreToolUse JSON to shared/hooks/standing-order-guard.sh (expect exit 0 raw, exit 2 adapted)"

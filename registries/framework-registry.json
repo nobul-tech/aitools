@@ -7,7 +7,7 @@
       "scope": "Framework entries and pending adoptions only. NOT the adoption process (framework-adoption.md). NOT framework documentation (framework-*.md files)",
       "audience": "/frameworks skill"
     },
-    "lastUpdated": "2026-11-16"
+    "lastUpdated": "2026-12-11"
   },
   "frameworks": [
     {
@@ -50,9 +50,10 @@
         "reference/tool-evaluation-playbook.md",
         "reference/evaluations/",
         "shared/skills/tool-registry/SKILL.md",
-        "shared/skills/tool-eval/SKILL.md"
+        "shared/skills/tool-eval/SKILL.md",
+        "shared/skills/tool-adopt/SKILL.md"
       ],
-      "lastUpdated": "2026-11-13"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Managed file deployment",
@@ -64,9 +65,11 @@
         ".claude/rules/managed-file-deployment.md",
         "reference/managed-file-deployment.md",
         ".claude/rules/interactive-menus.md",
-        ".claude/rules/config-file-safety.md"
+        ".claude/rules/config-file-safety.md",
+        "scripts/deploy-harness.sh",
+        "scripts/deploy-harness.ps1"
       ],
-      "lastUpdated": "2026-03-14"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Hook rollout",
@@ -76,9 +79,13 @@
       "referenceFile": "reference/framework-hook-rollout.md",
       "artifacts": [
         ".claude/rules/hook-rollout.md",
-        "shared/hooks/standing-order-guard.sh"
+        ".claude/rules/hook-lifecycle.md",
+        "shared/hooks/hooks-manifest.json",
+        "shared/hooks/standing-order-guard.sh",
+        "shared/hooks/delegation-duty-guard.sh",
+        "shared/hooks/workflow-delegation-guard.sh"
       ],
-      "lastUpdated": "2026-03-14"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Incident investigation",
@@ -89,7 +96,7 @@
       "artifacts": [
         "shared/skills/investigate/SKILL.md"
       ],
-      "lastUpdated": "2026-03-14"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Framework adoption",
@@ -99,9 +106,10 @@
       "referenceFile": "reference/framework-adoption.md",
       "artifacts": [
         "reference/framework-adoption.md",
-        ".claude/rules/frameworks.md"
+        ".claude/rules/frameworks.md",
+        ".claude/skills/frameworks/SKILL.md"
       ],
-      "lastUpdated": "2026-03-14"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Governed vocabulary",
@@ -113,7 +121,7 @@
         ".claude/rules/glossary.md",
         ".claude/skills/glossary/SKILL.md"
       ],
-      "lastUpdated": "2026-11-13"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Intent documentation",
@@ -169,11 +177,13 @@
       "artifacts": [
         "shared/rules/tool-ops.md",
         "shared/skills/tool-ops/SKILL.md",
-        "registries/tool-ops.json",
         "reference/tool-ops-claude-code.md",
+        "reference/tool-ops-antigravity.md",
+        "reference/tool-ops-grok-build.md",
+        "reference/tool-ops-google-chrome.md",
         "shared/hooks/tool-ops-session-audit.sh"
       ],
-      "lastUpdated": "2026-11-13"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Adversarial review",

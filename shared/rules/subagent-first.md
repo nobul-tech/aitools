@@ -13,7 +13,7 @@ mandatory delegation read list or superpowers conflict precedence (aitools
 (`/planning` skill). **Audience**: Every agent — Session Commanders and
 delegates at every nesting level — in every repo, platform, and harness.
 
-v1.1 (2026-12-10).
+v1.2 (2026-12-11).
 
 ### Decisions
 
@@ -43,7 +43,8 @@ context lean for orchestration, shared contracts, verification, and synthesis.
   splitting once a delegate owns a cohesive, right-sized leaf batch (typically
   2-3 files per `/delegate` "Orchestrate, don't execute"). At a harness nesting
   cap or in a tool-restricted launch path (e.g., Claude Code web depth 1, level
-  3, or Workflow `agent()`), fall back to small verified batches inline
+  3, or Workflow `agent()`; Grok Build depth 5; Antigravity `research` or
+  `browser` subagents), fall back to small verified batches inline
   (`UCI: Smaller batches`).
 - **Sequential delegation and shared PRs:** Where `/delegate` prohibits
   parallel edits (code in `scripts/` and `shared/hooks/`), use **sequential**
