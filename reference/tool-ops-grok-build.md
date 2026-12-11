@@ -19,6 +19,18 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.9 (2026-12-11, mission `9e9b-5-toolops-grok`): updates all hook references
+post-PR #227 (`v0.97.0`, manifest v2.0) from legacy `shared/hooks/` shell
+scripts to `shared/hooks/dispatch.py` and
+`shared/hooks/ait_hooks/hooks/<module>.py` (keeping
+`shared/hooks/legacy/workflow-delegation-guard.sh` for `Workflow|Execute`),
+notes retired `failure-mode-identity-stop` / `failure-mode-verify-stop`,
+documents native `~/.cursor/hooks.json` registration
+(`shared/hooks/ait_hooks/adapters/cursor.py` +
+`shared/hooks/ait_hooks/dedup.py`, `Q-HAK-3`, live real-`HOME` Cursor canary
+pending commander execution) and `shared/hooks/ait_hooks/adapters/` for future
+Tier-2 adapters, and removes stale pre-R-8 rule-source text under "Harness
+deployment".
 v2.8 (2026-12-11, mission `1d6c-22-w1-1-tool-ops`): adds top-of-file Quick Tool
 Mapping with the actual-tool-list safeguard, updates now-merged PR #205
 (`v0.79.0`) and PR #211 (`v0.80.0`) status notes throughout, and adds sibling
@@ -578,7 +590,7 @@ Env forms of agents, skills, hooks and MCP were documented and not tested
 | `~/.claude/skills` and project `.claude/skills` | `compat.claude.skills = false` | each other |
 | `~/.cursor/skills` and `<project>/.cursor/skills` | `compat.cursor.skills = false` | each other |
 | hooks in `~/.claude/settings.json` and `<project>/.claude/settings.json` | `compat.claude.hooks = false` | each other (inspect only; firing is "Hooks in Grok Build") |
-| `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | `<project>/.cursor/hooks.json`. The live home file does not exist (2730-3 O5) |
+| `~/.cursor/hooks.json` | `compat.cursor.hooks = false` | `<project>/.cursor/hooks.json`. Absent on 2026-12-10 (2730-3 O5); post-PR #227 (`v0.97.0`), `scripts/register-hooks.py` writes native `~/.cursor/hooks.json` when `~/.cursor` is present (see "Hooks in Grok Build") |
 | MCP servers in `~/.claude.json` | `compat.claude.mcps = false` | — |
 | MCP servers in `~/.cursor/mcp.json` and `<project>/.cursor/mcp.json` | `compat.cursor.mcps = false` | each other |
 
@@ -631,13 +643,15 @@ as a stub when they have `globs`, the user CLAUDE.md, the user rules,
 tokens (F-2). It gets no skills list and no parent conversation, and `@`
 references are not resolved (F-3; b2eb-1 (f)). Memory is in that
 inventory because the probed sessions had it; the switch is in "Memory
-(memory-v2)". PR #205 (`v0.79.0`, merged on `main`) adds
-`shared/hooks/subagent-skills-list.sh` to deliver that list on the
-child's first tool result in an isolated run (baf2-6 report, "Bottom
-line"); it reaches live sessions once `aitools` deploys the updated hooks.
-At launch there
-is still no skills list, so a delegation prompt names every skill and its
-`SKILL.md` path.
+(memory-v2)". PR #205 (`v0.79.0`) introduced the child-scoped `subagent-skills-list` hook
+to deliver that list on the child's first tool result in an isolated run
+(baf2-6 report, "Bottom line"). Post-PR #227 (`v0.97.0`, manifest v2.0),
+that logic runs via `shared/hooks/dispatch.py` ->
+`shared/hooks/ait_hooks/hooks/subagent_skills_list.py` (`subagent-skills-list`
+on Claude Code `SubagentStart`, and `subagent-skills-list-grok` declared on
+`post_tool_use` for Tier-2 `grok-tui`, pending a native Tier-2 adapter under
+`shared/hooks/ait_hooks/adapters/`). At launch there is still no skills list,
+so a delegation prompt names every skill and its `SKILL.md` path.
 
 **Depth.** `Task` subagents nest 5 levels below the session. Level 5 has
 no `Task` tool, and `host.agent` fails there with "child agents cannot start at Grok Build's subagent max depth" (F-1). The config key is
@@ -814,15 +828,20 @@ stale: two notes from session 91343f5b were corrected after the tests
 ## Hooks in Grok Build
 
 *Product: Grok Build, daemon route, `agent-host` 2.0.15, macOS,
-2026-12-10 (F-7; b2eb-1; 2730-3 for which files are listed). The aitools
-hook changes landed in PR #205 (`v0.79.0`, merged on `main`); they reach
-the live `~/.claude/settings.json` once `aitools` is run on the machine
-(baf2-6 report, "Unknown or not tested"). Not
-verified on Windows or Linux. Not Claude Code's hook behaviour.*
+2026-12-10 (F-7; b2eb-1; 2730-3 for which files are listed). The PR #205
+(`v0.79.0`) Grok Build compatibility fixes were migrated into the Python
+hook engine in PR #227 (`v0.97.0`, manifest v2.0 in
+`shared/hooks/hooks-manifest.json`), dispatched via
+`shared/hooks/dispatch.py` and registered by `scripts/register-hooks.py`
+(via `setup-user-hooks`); they reach a machine's live hook configs on the
+next `aitools` run (baf2-6 report, "Unknown or not tested"). Not verified
+on Windows or Linux. Not Claude Code's hook behaviour.*
 
 Hooks in `~/.claude/settings.json` run once the folder is trusted
 (`compat.claude.hooks`; aitools is trusted). `~/.cursor/hooks.json` is
-also a source and does not exist on this machine (2730-3 O5; F-7).
+also a source (absent on 2026-12-10: 2730-3 O5; F-7; post-PR #227
+`scripts/register-hooks.py` writes it natively when `~/.cursor` is present —
+see "Cross-harness engine, Cursor native hooks, and Tier-2 adapters" below).
 `$GROK_HOME/hooks/*.json` and a trusted project's `.grok/hooks/*.json`
 are listed too (2730-3 source table). Grok sends its own tool name and
 accepts the Claude name as an alias, plus snake_case aliases of the
@@ -842,23 +861,32 @@ camelCase keys (baf2-6 report, "Tool names and event shapes").
 `CallDynamicTool` never appears as a tool name. `Workflow` matches
 nothing. The Glob tool (`list_dir`) fired only `*`, and a `Glob` matcher
 was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit` matches the Write
-tool and StrReplace. When probed on 2026-12-10 (pre-PR #205),
-`delegation-duty-guard.sh` did nothing on `Task` (its `Agent` matcher fired on
+tool and StrReplace. When probed on 2026-12-10 (pre-PR #205), the legacy
+`delegation-duty-guard` hook did nothing on `Task` (its `Agent` matcher fired on
 `spawn_subagent`, then the script required `tool_name` `Agent` or `Task` and
-exited 0; b2eb-1 (a); F-7), and `glossary-skill-guard.sh` fired on Grep
+exited 0; b2eb-1 (a); F-7), and `glossary-skill-guard` fired on Grep
 (`tool_input.path`) while staying silent on Read (`tool_input.target_file`;
 b2eb-1 (a)). PR #205 (`v0.79.0`, merged on `main`;
-https://github.com/nobul-tech/aitools/pull/205) adds `spawn_subagent` to
-`delegation-duty-guard.sh`, `target_file` to `glossary-skill-guard.sh`,
-`Workflow|Execute` (`host.agent(` scoring) to `workflow-delegation-guard.sh`,
-and a `path` fallback to `sh-file-fixup.sh`.
+https://github.com/nobul-tech/aitools/pull/205) added `spawn_subagent`,
+`target_file`, `Workflow|Execute` (`host.agent(` scoring), and a `path`
+fallback. Post-PR #227 (`v0.97.0`), `shared/hooks/dispatch.py` normalizes
+`spawn_subagent` and `file_path`/`target_file`/`path` in
+`shared/hooks/ait_hooks/adapters/claude_code.py` for
+`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`,
+`shared/hooks/ait_hooks/hooks/glossary_skill_guard.py`, and
+`shared/hooks/ait_hooks/hooks/sh_file_fixup.py`, while `Workflow|Execute`
+(`host.agent(` scoring) remains on the subprocess hook
+`shared/hooks/legacy/workflow-delegation-guard.sh`.
 
 **Events whose direct output reaches no model** (b2eb-1 capture; no aitools
-script was registered on them when probed; PR #205 `v0.79.0` now registers
-`shared/hooks/subagent-skills-list.sh` and `shared/hooks/compaction-handoff.sh`
-on them and delivers their model-visible notes via `PostToolUse`). The
-`/tool-ops` entry records the raw channel limits under
-`contextInjection.hookChannels` and the registered scripts under `hooks`.
+hook was registered on them when probed; PR #205 `v0.79.0` introduced
+`subagent-skills-list` and `compaction-handoff` on these events, now
+dispatched via `shared/hooks/dispatch.py` to
+`shared/hooks/ait_hooks/hooks/subagent_skills_list.py` and
+`shared/hooks/ait_hooks/hooks/compaction_handoff.py`, with Grok Build
+`PostToolUse` delivery declared for Tier-2 `grok-tui` in manifest v2.0).
+The `/tool-ops` entry records the raw channel limits under
+`contextInjection.hookChannels` and the registered hooks under `hooks`.
 
 | Event | What was verified |
 |-------|-------------------|
@@ -872,44 +900,89 @@ makes no tool call never receives it (b2eb-1 (c)).
 
 **SessionEnd** fires at every subagent's end as well as the session's,
 with `subagentType` and the child's own `transcriptPath` (F-7; b2eb-1
-(e)). The four scripts on that event in `shared/hooks/hooks-manifest.json`
-are `session-archive.sh`, `harvest-session.sh`,
-`tool-ops-session-audit.sh` and `harness-db-sessionend.sh`. PR #205
-(`v0.79.0`, merged on `main`) makes them skip a subagent's own SessionEnd. Headless `claude -p` test runs
-fire the live `session-archive.sh` and archive into the dotprofile
-`sessions/` (the dotprofile ignores `sessions/ccprobe/*.jsonl`, commit
-779de58) (mission brief baf2-8, operational_learning). That is Claude
-Code, not a Grok Build probe: b2eb-1 did not run the live script.
+(e)). The four `session_end` hook modules in
+`shared/hooks/hooks-manifest.json` (dispatched via `shared/hooks/dispatch.py`)
+are `shared/hooks/ait_hooks/hooks/session_archive.py`,
+`shared/hooks/ait_hooks/hooks/harvest_session.py`,
+`shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py`, and
+`shared/hooks/ait_hooks/hooks/harness_db_sessionend.py`. Carrying forward
+PR #205 (`v0.79.0`), all four skip a subagent's own SessionEnd when
+`subagentType` is set. Headless `claude -p` test runs fire the live
+`session-archive` hook and archive into the dotprofile `sessions/` (the
+dotprofile ignores `sessions/ccprobe/*.jsonl`, commit 779de58) (mission
+brief baf2-8, operational_learning). That is Claude Code, not a Grok Build
+probe: b2eb-1 did not run the live hook.
 
 **Stop** also fires at session end. One Stop has `reason` `end_turn` at
 the end of a turn; a second has `reason` `shutdown` at session end, and
-its decision is ignored (b2eb-1 (g)). `command-channel-stop.sh` can lose
-a directive on that second Stop (F-7). The manifest also registers
-`failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` and
-`intelligence-stop.sh` on Stop (plus `compaction-handoff.sh`, added in
-PR #205). What those three do in Grok Build: not
-probed. PR #205 (`v0.79.0`, merged on `main`) makes all five Stop hooks
-(the four pre-existing Stop scripts plus `compaction-handoff.sh`) skip a
-Stop whose `reason` is not `end_turn` (baf2-6 report, "What each hook does
-now").
+its decision is ignored (b2eb-1 (g)). Without filtering, `command-channel-stop`
+can lose a directive on that second Stop (F-7). In manifest v2.0
+(`shared/hooks/hooks-manifest.json`), the three active Stop modules for
+Claude Code and Grok Build (dispatched via `shared/hooks/dispatch.py`) are
+`shared/hooks/ait_hooks/hooks/command_channel_stop.py`,
+`shared/hooks/ait_hooks/hooks/intelligence_stop.py`, and
+`shared/hooks/ait_hooks/hooks/compaction_handoff.py`; the older
+`failure-mode-identity-stop` and `failure-mode-verify-stop` hooks are
+retired (`retired[]` in manifest v2.0, `Q-HAK-1`) and no longer registered.
+Carrying forward PR #205 (`v0.79.0`), all active Stop modules skip a Stop
+whose `reason` is not `end_turn` (baf2-6 report, "What each hook does
+now"). What `intelligence-stop` does in Grok Build: not probed.
 
-**SessionStart scripts**, same manifest: `scratch-init.sh`,
-`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`,
-plus `compaction-handoff.sh` (matcher `compact`, added in PR #205 `v0.79.0`).
+**SessionStart modules**, same manifest (`shared/hooks/dispatch.py`):
+`shared/hooks/ait_hooks/hooks/session_start_init.py` (consolidating legacy
+`scratch-init` and `harness-db-sessionstart`),
+`shared/hooks/ait_hooks/hooks/session_catchup.py`,
+`shared/hooks/ait_hooks/hooks/dashboard_serve.py`, plus
+`shared/hooks/ait_hooks/hooks/compaction_handoff.py` (`session_source:
+"compact"`, Claude Code only).
 The SessionStart event fires for a main session (`source` `new` or `load`),
 never fires for a child, does not fire after compaction (so the `compact`
 registration serves Claude Code while Grok Build delivers the
 post-compaction note on `PostToolUse`), and its output
-reaches no model (b2eb-1 (b), (d), (e)). What the four un-matched scripts
-do in Grok Build: not probed.
+reaches no model (b2eb-1 (b), (d), (e)). What the unmatched SessionStart
+modules do in Grok Build: not probed.
 
 `/handoff` is in a main session's skills list when
 `~/.claude/skills/handoff/` is present, and absent from a subagent's
 context (b2eb-1 (f)). A subagent runs it only from its prompt or from a
-hook. PR #205 (`v0.79.0`, merged on `main`) adds
-`shared/hooks/subagent-skills-list.sh` (delivered on the child's first
-tool call) and `shared/hooks/compaction-handoff.sh` (the note rides the
-next PostToolUse, because PreCompact and PostCompact output is dropped).
+hook. Carrying forward PR #205 (`v0.79.0`),
+`shared/hooks/ait_hooks/hooks/subagent_skills_list.py` (delivered on the
+child's first tool call) and
+`shared/hooks/ait_hooks/hooks/compaction_handoff.py` (the note rides the
+next PostToolUse, because PreCompact and PostCompact output is dropped)
+run via `shared/hooks/dispatch.py`; in manifest v2.0 their `post_tool_use`
+entries (`subagent-skills-list-grok`, `compaction-handoff-post-tool`) are
+scoped to Tier-2 `grok-tui` (and `cursor` for `compaction-handoff-post-tool`)
+rather than Claude Code's `Write|Edit`-gated `PostToolUse`, so native Grok
+Build `PostToolUse` delivery awaits the Tier-2 adapter under
+`shared/hooks/ait_hooks/adapters/`.
+
+**Cross-harness engine, Cursor native hooks, and Tier-2 adapters (post-PR
+#227, `v0.97.0`).** `scripts/register-hooks.py` (invoked by
+`setup-user-hooks`) reads `shared/hooks/hooks-manifest.json` (v2.0) and
+registers `shared/hooks/dispatch.py` for Tier-1 harnesses (`claude-code`,
+`antigravity`, `cursor`), keeping
+`shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`,
+matcher `Workflow|Execute`) as the sole legacy shell hook. For **Cursor
+IDE / Agents Window** (`Q-HAK-3`), `scripts/register-hooks.py` writes
+native `~/.cursor/hooks.json` (`version: 1`, flat handler arrays,
+`PreToolUse` checks defaulted to `"observe"` per
+`.claude/rules/hook-rollout.md`) via
+`shared/hooks/ait_hooks/adapters/cursor.py`. To prevent duplicate hook
+execution when Cursor or Grok Build also loads `~/.claude/settings.json`
+via third-party compatibility, `shared/hooks/dispatch.py` invokes
+`shared/hooks/ait_hooks/dedup.py` (`should_skip_compat_duplicate()`,
+reading `~/.aitools/hooks/.deployed-harnesses.json` and checking
+`CURSOR_*` and `GROK_HOOK_EVENT` signals) so compat invocations no-op
+whenever the native harness is registered. Live real-`HOME` Cursor hook
+canary verification (Wave 3 Task 14) is **pending commander real-`HOME`
+execution** (not yet run). Manifest v2.0 also declares Tier-2 metadata for
+native `grok-tui` (`~/.grok/hooks/aitools.json`), `codex`, and
+`gemini-cli`; their concrete adapters will live under
+`shared/hooks/ait_hooks/adapters/` once implemented and merged (until a
+native `grok-tui` adapter ships, Grok Build continues executing harness hooks
+through `~/.claude/settings.json` compatibility via
+`shared/hooks/ait_hooks/adapters/claude_code.py`).
 
 ## Account-level rule
 
@@ -996,10 +1069,12 @@ user rules load twice in Grok Build (F-5). The commander's decision GB-7
 is to turn it off (`profile.json` `grok.config` deployment to
 `~/.grok/config.toml` landed in PR #211, `v0.80.0`).*
 
-`setup-user-cursor` step 4 fans `~/.aitools/rules` out here: every rule
-except the ones the rules manifest retires (shared, aitools and dotprofile
-sources alike; `@reference/rules.md` R-6). It converts each Claude Code
-`<name>.md` to `<name>.mdc`:
+`setup-user-cursor` step 4 fans `~/.aitools/rules` out here: every
+non-retired rule (`shared/rules/` only since R-8, superseding R-6's source
+list — aitools `.claude/rules/` stays project scope and dotprofile
+`claude/rules/` is not a harness source, with earlier `aitools`/`dotprofile`
+entries retired in `.aitools-rules-manifest`; `@reference/rules.md` R-6,
+R-8). It converts each Claude Code `<name>.md` to `<name>.mdc`:
 
 - A rule without frontmatter gets `alwaysApply: true`.
 - A Claude Code `paths:` key (any form) becomes an anchored `globs:` block
@@ -1128,3 +1203,4 @@ Expected result: `AITOOLS-CANARY-MDC-7Q4`.
 - Antigravity operational reference: `reference/tool-ops-antigravity.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
 - Hook manifest: `shared/hooks/hooks-manifest.json`
+- Hook dispatcher, adapters, and registration: `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/`, `shared/hooks/ait_hooks/dedup.py`, `scripts/register-hooks.py`

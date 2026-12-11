@@ -46,7 +46,7 @@ check step, reviewers of setup-script changes.
 | Term | Meaning in this file |
 |------|----------------------|
 | platform | Governed term (`/glossary`); API value `$AITOOLS_PLATFORM` / `$AitoolsPlatform` = `macos`, `linux`, `windows`. On Linux the package-manager family (`apt`, `dnf`, ...) also selects methods (section 6 `family`; only `apt` is a supported family: Ubuntu 24.04 and 22.04, `@reference/cross-platform-detail.md` "Supported platforms and environments") |
-| environment | Governed term (`/glossary`); here only its API value `$AITOOLS_ENVIRONMENT` / `$AitoolsEnvironment` = `local` or `claude-code-web` |
+| environment | Governed term (`/glossary`); here only its API value `$AITOOLS_ENVIRONMENT` / `$AitoolsEnvironment` = `local` (covering Claude Code, Antigravity, and Cursor / Grok Build) or `claude-code-web` (`@reference/cross-platform-detail.md` "Supported platforms and environments") |
 | method | One entry of `install.<platform>[]`, identified by its `method` id (unique within the tool across all platforms) |
 | preferred method | The one method with `preferred: true` selected by T1 |
 | install class | Result of T2: `none`, `preferred`, `non-preferred`, `unknown` |
@@ -358,8 +358,7 @@ process.
 
 ### 7.1 Tool spec input
 
-The tool registry (`registries/tool-registry.json`, through the `/tool-registry`
-skill) is the only source of tool specs (T-Q1, P-Q7). Setup scripts read it
+The tool registry (managed via the `/tool-registry` skill) is the only source of tool specs (T-Q1, P-Q7). Setup scripts read it
 through generated, committed spec files derived from it, which serve the
 standalone, dev and MDM paths alike; nobody edits a spec file.
 
@@ -523,9 +522,11 @@ next step.
     relay mirror to `~/.cursor/AGENTS.md` is skipped. The entry point reads
     the variable (not the return value, an error count that can itself be 2),
     renders the summary and exits 2 (`gitpull` does not tag). The
-    `setup-user-*` and `setup-cursor-*` scripts that follow, where most
-    managed-file `[x]abort` choices happen, do not stop the loop: their
-    exit 2 is one error, recorded by the relay as WHAT `<label> failed
+    `setup-user-*` (including `setup-user-antigravity` and unified
+    multi-harness `setup-user-hooks`, which delegates hook config merging to
+    `scripts/register-hooks.py`) and `setup-cursor-*` scripts that follow,
+    where most managed-file `[x]abort` choices happen, do not stop the loop:
+    their exit 2 is one error, recorded by the relay as WHAT `<label> failed
     (exit 2)`, REASON `aborted by user`, counted as an error, and the loop
     continues.
   - The `aitools install` branch of both entry points reads the installer's
@@ -740,15 +741,32 @@ which is editing check-post-push). Audit-layer checks to add: every
 approved/supported tool has a setup script or an inline owner; the
 `/tool-adopt` trigger directive exists in the rule. <!-- TODO(incident): no owner since /audit was removed -->
 
-Planned hook (framework-adoption.md step 7; build later, observe first):
-PreToolUse (command) on Write/Edit of a tool setup script (a script named by a
-registry `lifecycle.setupScript`, read from `generated/tool-specs/`; never
-`setup-user-*` or `setup-cursor-ide-mcp`, which are managed-file deployment),
-message `setup scripts follow the tool support decision tree -- use /tool-adopt
-(tool-lifecycle.md)`: in observe mode as stdout JSON
-`hookSpecificOutput.additionalContext` with exit 0, in enforce mode on stderr
-with exit 2 (Claude never sees stderr from a hook that exits 0:
-`@reference/tool-ops-claude-code.md` item #34).
+Planned hook (framework-adoption.md step 7; build later, observe first across
+all harnesses per `HAK-11`): a Python hook module under `shared/hooks/ait_hooks/hooks/`
+dispatched through `shared/hooks/dispatch.py` on the canonical `pre_tool_use`
+event matching the `file_write` capability (`Write|Edit` in Claude Code,
+`write_file|edit_file` in Antigravity, `Write` in Cursor — mapped in
+`shared/hooks/hooks-manifest.json` per `HAK-1`–`HAK-4`) when targeting a tool
+setup script (a script named by a registry `lifecycle.setupScript`, read from
+`generated/tool-specs/`; never `setup-user-*` or `setup-cursor-ide-mcp`, which
+are managed-file deployment). Message: `setup scripts follow the tool support
+decision tree -- use /tool-adopt (tool-lifecycle.md)`. The hook returns a
+harness-agnostic outcome (`observe` / `warn` or `deny`), and per-harness egress
+adapters under `shared/hooks/ait_hooks/adapters/` translate it to each harness's
+native wire contract:
+- **Claude Code** (`shared/hooks/ait_hooks/adapters/claude_code.py`): observe
+  mode emits stdout JSON `hookSpecificOutput.additionalContext` with exit 0
+  (Claude Code ignores stderr on exit 0: `@reference/tool-ops-claude-code.md`
+  item #34); enforce mode writes to stderr with exit 2.
+- **Antigravity** (`shared/hooks/ait_hooks/adapters/antigravity.py`): enforce
+  mode MUST exit 0 with stdout JSON `{"decision":"deny","reason":...}` (a bare
+  exit 2 fails open on Antigravity); because Antigravity `PreToolUse` has no
+  context-injection channel, observe mode queues context into
+  `.pending-context.jsonl` for drain on `PreInvocation` (`injectSteps.systemMessage`;
+  `@reference/tool-ops-antigravity.md`).
+- **Cursor** (`shared/hooks/ait_hooks/adapters/cursor.py`) and any other
+  manifest-registered harness: serialized by its adapter in
+  `shared/hooks/ait_hooks/adapters/`.
 
 ## 10. Test matrix (each migrated script, isolated HOME)
 
@@ -829,4 +847,5 @@ stubs on PATH, both `AITOOLS_ENVIRONMENT` values where relevant.
 - Menus, console I/O, parity: `@.claude/rules/interactive-menus.md`
 - Environment API: `@.claude/rules/cross-platform.md` "Environment branches"
 - Profile schema: `@reference/user-repo.md`
+- Tool operational references: `@reference/tool-ops-claude-code.md`, `@reference/tool-ops-antigravity.md`, `@reference/tool-ops-grok-build.md`
 - Resolution plan (tool-ops `resolution`, PATH ownership): `@plans/tooling-resolution-and-artifact-registry.md`

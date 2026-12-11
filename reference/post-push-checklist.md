@@ -1,6 +1,6 @@
 # Post-Push Checklist (this repo)
 
-> **Script**: On macOS: `bash scripts/check-post-push.sh`.
+> **Script**: On macOS and Linux: `bash scripts/check-post-push.sh`.
 > On Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check-post-push.ps1`.
 > Always use the platform-native variant. Never run the `.sh` version on Windows.
 
@@ -36,8 +36,8 @@ What checks the generated scripts instead: check-pre-push step 7, on every
 push when a dotprofile is configured (it SKIPs without one and WARNs without
 node or Git Bash), rebuilds them into a temporary copy of the dotprofile under a temporary
 HOME. The build fails on a generated `.ps1` that does not parse (where pwsh is
-installed), and the step dry-runs the three resolver consumers
-(`setup-user-claude`, `-settings`, `-cursor`). It does not run `bash -n` on
+installed), and the step dry-runs the generated `setup-user-claude`, `-settings`,
+`-cursor`, and `-hooks` scripts (`--dry-run` / `-DryRun`). It does not run `bash -n` on
 every generated `.sh` or audit their line endings: that is not covered, as it
 was not covered by the frozen-tree check either.
 
@@ -45,7 +45,7 @@ was not covered by the frozen-tree check either.
 
 Run modified setup scripts to verify they work end-to-end. Use the
 redirect-and-check pattern from `.claude/rules/smoke-test-pattern.md` —
-never parse setup script output inline from the Bash tool.
+never parse setup script output inline from the shell tool (Bash / `run_command`).
 
 ### 3. MCP config integrity
 
@@ -55,6 +55,8 @@ Read-only check -- no setup scripts, no side effects:
 - `grep -l 'chrome-devtools' ~/.claude.json ~/.cursor/mcp.json` + `grep 'isolated' ~/.claude.json ~/.cursor/mcp.json`
 
 If missing, flag for Extensive tier (#15) or manual fix -- do not run setup scripts here.
+(Antigravity's `~/.gemini/config/mcp_config.json` is not audited by step 3 today;
+`setup-user-antigravity` and `setup-user-hooks` never modify it.)
 
 ### 4. CLI entry point + version consistency
 
@@ -73,10 +75,16 @@ all checks pass. A clean version (no `+`) should match the tag exactly.
 
 ### 5. Session archive readiness
 
-If `~/.claude/settings.json` contains the SessionEnd hook (`session-archive.sh`),
-verify `userRepoPath` is set in `~/.aitools/config.json`. If hook is
-present but `userRepoPath` is missing, flag as "session archive inactive -- run
-`aitools user init`."
+If `~/.claude/settings.json` contains a `SessionEnd` hook invoking
+`shared/hooks/dispatch.py` (`--event SessionEnd`, which runs
+`shared/hooks/ait_hooks/hooks/session_archive.py`) or a legacy `session-archive`
+entry, verify `userRepoPath` is set in `~/.aitools/config.json` (found via
+`config.json`, not fallback), `<userRepoPath>/sessions/` exists with `.jsonl`
+archives, and the newest archive is within 7 days. If the hook is present but
+`userRepoPath` is missing or not in `config.json`, flag as inactive and suggest
+running `aitools user init`. (Antigravity lacks a native `SessionEnd` event and
+relies on `SessionStart` catch-up / `Stop` checkpoints, so step 5 checks Claude
+Code's `settings.json` only.)
 
 ---
 
@@ -86,11 +94,12 @@ Run all Always items first, then:
 
 ### 6. Full script syntax validation
 
-`bash -n` on every `.sh` in `scripts/` and `shared/hooks/`, and
-`[Parser]::ParseFile` on every `.ps1` in `scripts/` (on macOS and Linux
-through pwsh, a managed tool: FAIL when it is missing; see
-`.claude/rules/cross-platform.md` Pre-validation convention for the command).
-The source scripts only: the frozen aitools `deploy/` is not read (step 2).
+`bash -n` on every `.sh` in `scripts/` and recursively in `shared/hooks/**/*.sh`
+(including `shared/hooks/legacy/`), and `[Parser]::ParseFile` on every `.ps1` in
+`scripts/` (on macOS and Linux through pwsh, a managed tool: FAIL when it is missing;
+see `.claude/rules/cross-platform.md` Pre-validation convention for the command).
+The source scripts only: the frozen aitools `deploy/` is not read (step 2). Python
+`.py` syntax validation runs in pre-commit step 18 and CI rather than here.
 On Windows `check-post-push.ps1` reports the `.sh` half as SKIP (`bash -n
 runs in CI (linux, macos) and check-post-push.sh, not on Windows`): it calls
 no Git Bash (commander, 2026-11-14). The CI linux and macos jobs run `bash -n`
@@ -118,16 +127,20 @@ lifecycle field, per-platform status values) are manual: run them through the
 
 ### 10. Key files inventory
 
-The script checks that 8 key source-of-truth files exist (`registries/tool-registry.json`,
-`reference/tool-evaluation-criteria.md`, `reference/tool-evaluation-playbook.md`,
-`CLAUDE.md`, `shared/claude-shared.md`, `ROADMAP.md`,
-`reference/tool-ops-claude-code.md`, `reference/user-repo.md`). The list is
-hardcoded in both scripts.
+The script checks that 8 key source-of-truth files exist (the tool registry data
+file managed via `/tool-registry`, `reference/tool-evaluation-criteria.md`,
+`reference/tool-evaluation-playbook.md`, `CLAUDE.md`, `shared/claude-shared.md`,
+`ROADMAP.md`, `reference/tool-ops-claude-code.md`, `reference/user-repo.md`). The
+list is hardcoded in both scripts. Sibling tool-ops references
+(`reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`) are
+verified for link integrity by pre-commit step 20 (`scripts/check-path-refs.py`).
 
 ### 11. Cross-platform pairing
 
-Every `scripts/setup-*.sh` has a matching `.ps1` (and vice versa). Flag
-unpaired scripts.
+Every `scripts/setup-*.sh` has a matching `.ps1` (and vice versa), including
+`scripts/setup-user-antigravity.sh/.ps1` and `scripts/setup-user-hooks.sh/.ps1`.
+Cross-platform Python helpers such as `scripts/register-hooks.py` are exempt from
+`.sh`/`.ps1` pairing (see `.claude/rules/cross-platform.md`). Flag unpaired scripts.
 
 ### 12. CLAUDE.md limits
 
@@ -141,16 +154,21 @@ Every `@reference/` import in `CLAUDE.md` points to a file that exists
 
 ### 14. Line ending audit
 
-Every `.sh` in `scripts/` and `shared/hooks/` has LF line endings (not CRLF);
-the frozen aitools `deploy/` is not read (step 2). By hand:
-`file scripts/*.sh shared/hooks/*.sh` -- none should report CRLF.
+Every `.sh` in `scripts/` and recursively in `shared/hooks/**/*.sh` (including
+`shared/hooks/legacy/`) has LF line endings (not CRLF); the frozen aitools `deploy/`
+is not read (step 2). By hand: `find scripts shared/hooks -name '*.sh' -exec file {} +`
+-- none should report CRLF.
 
 ### 15. MCP config deploy
 
-Full setup script run (heavier than Always #3):
+Full setup script run (heavier than Always #3; the check script always SKIPs this
+step as side-effecting -- run manually if needed):
 - Run `bash scripts/setup-user-mcp.sh` and `bash scripts/setup-cursor-ide-mcp.sh`
-- Verify chrome-devtools has `--isolated` in both `~/.claude.json` and
+  (on Windows: their `.ps1` twins via `pwsh -NoProfile -File`)
+- Verify `chrome-devtools` has `--isolated` in both `~/.claude.json` and
   `~/.cursor/mcp.json`
+- Note: `setup-user-antigravity` and `setup-user-hooks` never modify Antigravity's
+  `~/.gemini/config/mcp_config.json`
 
 ### 16. Roadmap freshness
 
@@ -160,9 +178,9 @@ modified in 14+ days. Flag any completed work that's missing from
 
 ### 17. Hook verification
 
-Verify `~/.claude/settings.json` contains the SessionEnd hook entry pointing
-to `session-archive.sh`. If `userRepoPath` is set in config, verify the
-user repo directory exists.
+Verify `~/.claude/settings.json` contains a `SessionEnd` hook entry (`shared/hooks/dispatch.py`
+with `--event SessionEnd`, or a legacy `session-archive` match). If `userRepoPath`
+is set in config, verify the user repo directory exists.
 
 ### 18. Untracked file hygiene
 
@@ -180,10 +198,14 @@ read-then-merge (not blind overwrite). Flag any `cat >` or bare
 
 Check `claude --version` against the "Current version" in
 `reference/tool-ops-claude-code.md`. If they differ:
-- Update "Current version" in the registry
+- Update "Current version" in `reference/tool-ops-claude-code.md`
 - Walk CRITICAL items: check upstream GitHub issues (are they still open?)
 - Walk HIGH items if the version bump is major (e.g., 2.1 -> 2.2 or 3.0)
 - Update "Last verified" for any re-checked items
+
+(Step 20 checks Claude Code only; Antigravity and Grok Build operational docs live
+in `reference/tool-ops-antigravity.md` and `reference/tool-ops-grok-build.md`, and
+their CLI/app versions are checked by step 21's `TOOL_CMDS` table.)
 
 ### 21. Tool version freshness
 
@@ -213,8 +235,28 @@ For `@latest` / remote tools (MCP servers):
 
 ### 17b. Hook schema validation
 
-Validates the hook entries in `~/.claude/settings.json` (node). SKIP when
-settings.json is missing or node is unavailable.
+Reads `~/.aitools/hooks/.deployed-harnesses.json` (written by `scripts/register-hooks.py`)
+when present, falling back to `claude-code` (`~/.claude/settings.json`) when absent;
+SKIPs when neither file exists. Validates every listed harness's native hook config
+for valid JSON and harness-specific schema:
+
+- **`claude-code`** (`~/.claude/settings.json`): `hooks` object with per-event rule
+  arrays; `type=command` requires `command`, `type=prompt` requires `prompt` and
+  forbids `command`.
+- **`antigravity`** (`~/.gemini/config/hooks.json`, resolved via `antigravity_config_dir` /
+  `Get-AntigravityConfigDir`): top-level group objects, per-event handler arrays (with
+  `enabled` allowed), every `type=command` handler requires `command`.
+- **`cursor`** (`~/.cursor/hooks.json`): requires `version` and `hooks` object; every
+  per-event handler requires `command`.
+- **Tier-2 harnesses** (when listed in `.deployed-harnesses.json` and the file exists):
+  valid JSON object check on `~/.grok/hooks/aitools.json` (`grok-tui`),
+  `~/.codex/hooks.json` (`codex`), and `~/.gemini/settings.json` (`gemini-cli`).
+
+On macOS and Linux (`check-post-push.sh`), multi-harness validation runs in Python
+(`python3` / `python`), falling back to `node` for `claude-code` (`~/.claude/settings.json`)
+only when Python is unavailable (SKIP when both are unavailable). On Windows
+(`check-post-push.ps1`), all harnesses are validated natively with PowerShell
+`ConvertFrom-Json` (no Git Bash or node dependency).
 
 ### 23. Script standards compliance
 
@@ -231,8 +273,8 @@ FAIL line (an unchecked `-ErrorAction SilentlyContinue` in
 
 Step 7 (grep pipefail safety) FAILs on a pipeline that ends in a reader that
 exits early (`grep -q` / `-l` / `-m`, `head`, perl `exit` or `last`) in a
-pipefail script or test suite under `scripts/`, `shared/hooks/` or `tests/`
-(see `reference/script-standards-detail.md`
+pipefail script or test suite under `scripts/`, `shared/hooks/**/*.sh` (recursively)
+or `tests/` (see `reference/script-standards-detail.md`
 "Pipelines into grep -q under pipefail").
 
 ### 24. Summary panel DETAIL support
@@ -292,27 +334,32 @@ Verify the return value sets match between PS1 and bash:
 
 ### 32. Hook-registration parity audit
 
-`shared/hooks/hooks-manifest.json` is the single source of truth for hook
-registration (`hooks`: file + event + matcher) and for deploy-only helper
-files (`deploy`: e.g. Python siblings and `ait-harvest.py`). The step runs
-`scripts/check-hook-parity.py` (python3, or python as fallback) against four
-files and verifies that each stays manifest-driven:
+`shared/hooks/hooks-manifest.json` (schemaVersion `2.0`) is the single source of
+truth for cross-harness hook registration (`hooks[]`), harness definitions
+(`harnesses`), capability mappings (`capabilities`), and legacy cleanup
+(`retired[]`, `migrated_legacy[]`). The step runs `scripts/check-hook-parity.py`
+(`python3` / `python`) across the manifest, `scripts/register-hooks.py`,
+`scripts/setup-user-hooks.sh`, `scripts/setup-user-hooks.ps1`, and
+`scripts/build-deploy.sh` and verifies:
 
-- `scripts/setup-user-hooks.sh`: reads `hooks-manifest.json` and registers
-  hooks through the node block's manifest loop (`for (const r of regs)`). No
-  hardcoded `mergeHookEntry('<event>', '<file>'...)` calls.
-- `scripts/setup-user-hooks.ps1`: reads `hooks-manifest.json` and registers
-  hooks through `foreach ($r in $regs)`. No hardcoded
-  `MergeHookEntry "<event>" "<file>"` calls.
-- `scripts/build-deploy.sh`: its hook preflight (required-file check) and both
-  embed loops (`deploy/setup-user-hooks.sh` and `.ps1`) read their file lists
-  from the manifest, so no manifest-listed hook or helper filename appears
-  literally outside comments. Full-line comments are ignored, and names match
-  as whole tokens, so a comment that mentions a hook passes.
+- **Manifest v2.0 integrity**: `meta.schemaVersion == "2.0"`, non-empty `hooks[]`,
+  `harnesses`, and `capabilities`, plus `retired[]` and `migrated_legacy[]` lists;
+  `shared/hooks/dispatch.py` exists, every Python hook `module` resolves to a `.py`
+  file under `shared/hooks/`, and every `runner == "subprocess"` hook `script` (e.g.,
+  `shared/hooks/legacy/workflow-delegation-guard.sh`) exists under `shared/hooks/`.
+- **`scripts/register-hooks.py`**: reads `hooks-manifest.json` and contains zero
+  hardcoded hook IDs or legacy/subprocess filenames outside comments and docstrings.
+- **`scripts/setup-user-hooks.sh` and `scripts/setup-user-hooks.ps1`**: both
+  reference `hooks-manifest.json`, invoke `register-hooks.py`, contain no resurfaced
+  `mergeHookEntry` / `MergeHookEntry` calls, and contain zero hardcoded hook IDs or
+  legacy/subprocess filenames outside comments.
+- **`scripts/build-deploy.sh`**: reads `hooks-manifest.json` outside comments and
+  contains zero literal hook IDs or legacy/subprocess filenames outside comments
+  (both `deploy/setup-user-hooks.sh` and `.ps1` are pure-extract).
 
-PASS: all four files are manifest-driven. FAIL: a check failed (the output
-names it, e.g. `build-deploy: hardcoded hook filename(s) resurfaced [...]`).
-SKIP: a file is missing or python is unavailable. The same audit runs in CI
+PASS: prints `manifest v2 + register-hooks + bash + ps1 + build-deploy verified (<N> hook entries)`.
+FAIL: prints each failing invariant (e.g., `build-deploy: hardcoded hook id/filename(s) [...]`).
+SKIP: a required file is missing or Python is unavailable. The same audit runs in CI
 (Linux job, "Hook-registration parity audit").
 
 ---

@@ -170,6 +170,7 @@ adding one requires commander approval.
 | Script | Protocol | Consumers |
 |--------|----------|-----------|
 | `scripts/aitools-profile.sh` / `.ps1` | `key<TAB>value` lines, then `warn<TAB>...` / `error<TAB>...` lines (or one JSON object with `--json`); exit 0 ok, 1 not found, 2 error, 3 refused, 4 refused (alias in use) | `aitools-lib` wrappers, `setup-user-config`, `aitools user init`, `build-deploy.sh`, generated `setup-user-claude` |
+| `scripts/register-hooks.py` (Python 3.10+ stdlib; deployed to `~/.aitools/bin/register-hooks.py`) | Structured JSON summary written to `--summary-file <path>` (or stdout when omitted) with `harnesses`, `removed`, `actions`, `user_actions`, `warnings`, `errors`, and `dry_run`; exit 0 ok (warnings possible), 1 error | `scripts/setup-user-hooks.sh` / `.ps1` (unified multi-harness hook wrapper, `Q-HAK-2`) |
 
 A library-style tool:
 
@@ -199,7 +200,12 @@ Its contract (commands, fields, exit codes) lives in the script header and in
 `reference/user-repo.md` "Resolution"; changing it requires updating every
 consumer in the table in the same change. How callers log what it returns:
 `@reference/logging.md` "Library-style tools return diagnostics; callers log
-them at level".
+them at level". (`scripts/register-hooks.py` is a cross-platform Python helper
+rather than a bash/PS1 script sourcing `aitools-lib`, so it has no OS guard or
+`logging_init`, but it follows the same separation of concerns: it writes no
+`aitools-lib` summary records itself and returns structured JSON via
+`--summary-file` so `scripts/setup-user-hooks.sh` / `.ps1` owns all `log*`,
+`write_summary`, `write_warn`, and `write_error` reporting.)
 
 ## End-of-run summary
 
@@ -245,20 +251,25 @@ script whose name equals a tool name is that tool.
 | `node.js` | aitools-install |
 | `claude code` | aitools-install |
 | `antigravity cli` | setup-antigravity |
-| `antigravity` | setup-antigravity |
+| `antigravity` | setup-antigravity, setup-user-antigravity (not-installed `n/a` skip and bad-argument errors) |
 | `antigravity ide` | setup-antigravity |
+| `antigravity plugin` | setup-user-antigravity (`plugin.json` and `rules/aitools-bootstrap.md` deployment) |
+| `antigravity skills` | setup-user-antigravity (skills fan-out with enabled-plugin collision guard) |
+| `antigravity hooks` | setup-user-hooks (`antigravity` registration in `~/.gemini/config/hooks.json`) |
 | `rust/cargo` | setup-rust |
 | `typst` | setup-typst |
 | `pandoc` | setup-pandoc |
 | `claude.md` | setup-user-claude |
 | `claude rules` | setup-user-claude |
-| `claude hooks` | setup-user-hooks |
+| `claude hooks` | setup-user-hooks (`claude-code` registration, preflight/arg errors, legacy cleanup, reverse discovery) |
 | `claude mcp` | setup-user-mcp |
 | `claude skills` | setup-user-claude (the skills fan-out, `fanout_harness_skills`); setup-user-skills writes it only as the fallback (no `~/.aitools/skills`) |
 | `claude settings` | setup-user-settings |
 | `claude template` | aitools user init (dotprofile scaffold) |
 | `cursor rules` | setup-user-cursor |
 | `cursor skills` | setup-user-cursor (the skills fan-out, `fanout_harness_skills`); setup-user-skills writes it only as the fallback (no `~/.aitools/skills`) |
+| `cursor hooks` | setup-user-hooks (`cursor` registration in `~/.cursor/hooks.json`) |
+| `<harness> hooks` | setup-user-hooks (Tier-2 harnesses when explicitly targeted via `--harness`: `grok-tui hooks`, `codex hooks`, `gemini-cli hooks`) |
 | `skills` | setup-user-skills (fanned-out mode: `n/a (fanned out)`, reverse-discovery errors) |
 | `cursor ide mcp` | setup-cursor-ide-mcp |
 | `python` | setup-python |
@@ -302,7 +313,7 @@ script whose name equals a tool name is that tool.
 The panel's tags, colours and line format: `@reference/logging.md` 8.5.
 
 **Key distinction**: a warning means the tool itself works; an error means it doesn't.
-A tool that installed but isn't on persistent PATH is an error (Claude Code can't find it).
+A tool that installed but isn't on persistent PATH is an error (AI agents and shell sessions can't find it).
 A tool where `brew upgrade` returned unexpected output but the existing version works is a
 warning. A step the user explicitly asked for in this run that completed as asked (an
 overwrite under `--force`) is neither: log it at info (`@reference/logging.md` 8.3 "What is
@@ -379,7 +390,7 @@ Every file write in a setup script must distinguish one of three outcomes:
 |-----------|-----------|----------------------|
 | **Text files** (.md, .mdc, SKILL.md) | Unified diff to `$LOG_FILE` / `$logFile` | `"updated"`, `"2 added, 1 updated"` |
 | **JSON config** | Log each changed key: `"  key: old -> new"` | `"effortLevel: high"` or `"3 keys updated"` |
-| **Hook scripts** | Unified diff to `$LOG_FILE` / `$logFile` | `"hook updated"` or `"2 hooks updated"` |
+| **Hook engine & registration** | `deploy-harness` logs unified diffs for `shared/hooks/` tree files to `$LOG_FILE` / `$logFile`; `setup-user-hooks` parses `scripts/register-hooks.py` JSON summary | `"verified"`, `"updated"`, `"added"`, `"n/a (skipped)"` per `<harness> hooks` row, plus `DETAIL` lines for removed legacy hooks |
 
 ### Summary detail text rules
 
@@ -562,7 +573,12 @@ foreach ($change in $changedKeys) {
 }
 ```
 
-**Hook scripts:**
+**Hook engine & registration (two-stage deployment):**
+
+1. **`deploy-harness`** stages the entire `shared/hooks/` tree (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`, `shared/hooks/hooks-manifest.json`, and `shared/hooks/legacy/workflow-delegation-guard.sh`) into `~/.aitools/hooks/` and stages `scripts/register-hooks.py` into `~/.aitools/bin/register-hooks.py`.
+2. **`setup-user-hooks.sh` / `.ps1`** enforces `deploy-harness`-first (`Q-HAK-4`: exits 1 via `write_error` if `~/.aitools/hooks/`, `hooks-manifest.json`, or `register-hooks.py` is missing), invokes `~/.aitools/bin/register-hooks.py --hooks-root ~/.aitools/hooks --python <abs-python310> --harnesses <arg> --summary-file <tmp>`, and parses the JSON summary to emit per-harness `OK` (`added` / `updated` / `verified` / `n/a (skipped)`), `DETAIL` (`removed legacy: <file>`), `WARN`, `ERROR`, and `ACTION` records.
+
+For standalone shell scripts deployed directly (diff-and-copy pattern):
 
 Bash:
 ```bash
@@ -700,9 +716,9 @@ Write-Summary "OK" "tool" "$version"
 
 ### Standard 4: PATH verification is an error, not a warning
 
-If a tool installs but isn't in persistent PATH, Claude Code (which reads PATH from
-the registry/shell profile) will never find it. This is a functional failure: one error,
-plus the remedy as an ACTION.
+If a tool installs but isn't in persistent PATH, AI agents (Claude Code, Antigravity,
+Cursor / Grok Build, which read PATH from the registry/shell profile) will never find it.
+This is a functional failure: one error, plus the remedy as an ACTION.
 
 ```bash
 write_error "tool" "installed but not on PATH" "$dir is not in the persistent PATH"
@@ -1054,7 +1070,7 @@ with `grep: invalid option -- P`.
 
 | Need | Portable alternative | Notes |
 |------|---------------------|-------|
-| Perl regex match | `perl -ne 'exit 0 if /pattern/; END { exit 1 }'` | Available on both platforms |
+| Perl regex match | `perl -ne '$f = 1 if /pattern/; END { exit($f ? 0 : 1) }'` | Available on both platforms; safe under `pipefail` (reads to EOF; avoids `exit 0` being overridden by `END`) |
 | Perl regex (multiline) | `perl -0777 -ne 'exit 0 if /pattern/; exit 1'` | `-0777` slurps entire file |
 | Extended regex | `grep -E 'pattern'` | ERE works on both BSD and GNU grep |
 | CRLF detection | `grep -rl $'\r' file` | Bash ANSI-C quoting; no `-P` needed |
@@ -1146,8 +1162,8 @@ same output and status:
 | perl `-n` / `-p` with `exit` or `last` in the loop | the line that runs it | keep reading: `perl -ne 'next if $done; if (/RE/) { print; $done = 1 }'`; a status: decide in `END`, `perl -ne '$f = 1 if /RE/; END { exit($f ? 0 : 1) }'`, or read everything first with `perl -0777 -ne 'exit(...)'` |
 
 Why `sed -n` for `head`: sed stops early only on its `q` command, so `sed -n`
-with a line range and no `q` reads every line. It is the form the hooks already
-use (`delegation-duty-guard.sh` reads its result lines with `sed -n '1p'`), and
+with a line range and no `q` reads every line. It is the form existing scripts
+use (`scripts/check-post-push.sh` reads first lines with `sed -n '1p'`), and
 it is not perl: in Git Bash on Windows a Strawberry perl's `:crlf` layer can add
 CRs to captured output ("Strawberry Perl text mode" in
 `reference/cross-platform-detail.md`). Capturing first (`out=$(writer)`) also
@@ -1172,8 +1188,9 @@ without `pipefail` (the pipeline's status is the reader's; `scripts/aitools`
 has no `pipefail` and keeps its `head` and `grep -q` readers).
 
 **Enforcement.** `check-script-compliance` step 7 ("Grep pipefail safety") fails on
-any line in `scripts/*.sh`, `scripts/githooks/*`, `shared/hooks/*.sh`,
-`tests/*.sh` or `tests/*/*.sh` (pipefail files and the five libraries above)
+any line in `scripts/*.sh`, `scripts/githooks/*`, `shared/hooks/**/*.sh`
+(recursively via `find`), `tests/*.sh` or `tests/*/*.sh` (pipefail files and the
+five libraries above)
 where a single `|` feeds one of the readers in the table: a `grep` whose options
 include `q`, `l`, `L` or `m` (or the long forms), `head`, or a perl `-n` / `-p`
 whose quoted program has `exit` or `last` outside `END { }` (not with `-0777`).
@@ -1388,9 +1405,9 @@ Failed merge with retry:
 
 ```bash
 #!/usr/bin/env bash
-# .scratch/test-merge-prompt.sh -- test merge prompt with sample inputs
+# .scratch/session-<id>/test-merge-prompt.sh -- test merge prompt with sample inputs
 set -euo pipefail
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/aitools-lib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/aitools-lib.sh"
 logging_init "test-merge"
 
 # Create sample inputs
@@ -1403,7 +1420,7 @@ result=$(printf '%s' "$prompt" | invoke_ai balanced none "" 0) || true
 
 if [ -n "$result" ]; then
     echo "PASS: Got output (${#result} chars)"
-    echo "$result" | head -10
+    printf '%s\n' "$result" | sed -n '1,10p'
 else
     echo "FAIL: Empty output. Reason: ${AI_REJECT_REASON:-unknown}"
 fi

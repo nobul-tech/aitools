@@ -25,8 +25,13 @@ Visit the tool's official website. Look for:
 - Package manager listings (official, not third-party)
 - Release page (GitHub Releases, direct downloads)
 
-**Prefer chrome-devtools skill** for reading official docs -- WebFetch summarizes
-via a smaller model and may miss install method details.
+**Follow `@shared/rules/web-sources.md` when reading official docs**: strongly prefer
+a real browser (`chrome-devtools` MCP / `chrome-devtools` skill on all harnesses, or
+Antigravity's built-in `browser` subagent as a secondary real-browser path). Use
+non-browser fetch or search-summary tools (`WebFetch` in Claude Code, `search_web`
+in Antigravity) only as a disclosed fallback when no real browser is available -- they
+summarize via a smaller model, skip JavaScript/tabs, and may miss or paraphrase
+install method details.
 
 ### Step 2: Catalog All Available Methods Per Platform
 
@@ -306,9 +311,13 @@ aitools manage perl on macOS as it does on Windows?
 - **PowerShell encoding**: Pipeline output uses OEM codepage (CP437). Non-ASCII
   characters get mangled. Fix: use temp files + `[IO.File]::ReadAllText(..., UTF8)`
   instead of piped output.
-- **CRLF everywhere**: Git, editors, and Windows tools default to CRLF. Scripts
-  must handle both. `set -euo pipefail` + CRLF input can cause subtle failures.
-  Hook scripts must normalize.
+- **CRLF everywhere**: Git, editors, and Windows tools default to CRLF. Shell
+  scripts must handle both (`set -euo pipefail` + CRLF input can cause subtle
+  failures, and any legacy bash hook such as
+  `shared/hooks/legacy/workflow-delegation-guard.sh` must normalize). Standard
+  harness hooks now run in Python (`shared/hooks/dispatch.py` +
+  `shared/hooks/ait_hooks/`), avoiding CRLF and bash/BSD-vs-GNU shell-portability
+  quirks across platforms and harnesses.
 - **winget vs choco vs scoop**: No single package manager is best for all tools.
   winget is Microsoft-official but limited catalog. choco has broader catalog.
   scoop is user-level only. Evaluate per tool.
@@ -331,9 +340,14 @@ aitools manage perl on macOS as it does on Windows?
 ## Relationship to Existing Gates
 
 This playbook feeds INTO:
-- **Install command verification gate** (`shared/rules/tool-lifecycle.md`) --
+- **Install command verification gate** (`@shared/rules/tool-lifecycle.md`) --
   verification of existing commands uses the same discovery process
-- **Phase 1 of the evaluation lifecycle** (`reference/tool-evaluation-criteria.md`) --
+- **Phase 1 of the evaluation lifecycle** (`@reference/tool-evaluation-criteria.md`) --
   "Evaluate & Record Source of Truth" starts with this playbook's steps
-- **BuildPrereqs entries** (`.claude/rules/script-standards.md`) -- install fields
+- **BuildPrereqs entries** (`@.claude/rules/script-standards.md`) -- install fields
   must reference methods derived from this process
+
+And depends ON:
+- **Web source reading rule** (`@shared/rules/web-sources.md`) -- governs how Step 1
+  reads official documentation via a real browser (`chrome-devtools` MCP or
+  Antigravity `browser` subagent) instead of `WebFetch` / `search_web`

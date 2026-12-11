@@ -4,7 +4,7 @@ All plans you propose and all reusable code you write must follow these conventi
 A plan that drafts code with violations is itself a violation. This covers all reusable scripts including: setup scripts
 (`scripts/setup-*.sh/.ps1`), check/audit scripts (`scripts/check-*.sh/.ps1`), installer
 scripts (`scripts/aitools-install.*`, `scripts/aitools*`), deploy scripts
-(`deploy/*.sh/.ps1`), hooks (`shared/hooks/*.sh`), shell aliases (`shared/shell/*`),
+(`deploy/*.sh/.ps1`), hooks (`shared/hooks/**/*.sh`, `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`), shell aliases (`shared/shell/*`),
 pseudocode in `plans/*.md`, and any code you propose in conversation.
 
 ### Block order (bash reusable scripts)
@@ -148,7 +148,7 @@ where SIGPIPE is ignored, exits non-zero on the write error) and the pipeline
 fails although the reader found what it wanted. Use a form that reads to the
 end: `grep PATTERN >/dev/null`, `sed -n '1,Np'` for `head -n N`, perl
 `next if $done; ...` or `END { exit(...) }`. `check-script-compliance` step 7
-fails on all of them in `scripts/`, `shared/hooks/` and `tests/`.
+fails on all of them in `scripts/`, `shared/hooks/**/*.sh` (recursively) and `tests/`.
 Detail: `@reference/script-standards-detail.md` "Pipelines into grep -q under pipefail".
 
 ### Check script logging

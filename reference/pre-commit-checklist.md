@@ -3,7 +3,7 @@
 > **Script**: On macOS and Linux: `bash scripts/check-pre-commit.sh` (or `--fix`).
 > On Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check-pre-commit.ps1` (or `-Fix`).
 > Always use the platform-native variant. Never run the `.sh` version on Windows.
-> `--fix` / `-Fix` repairs line endings (step 4) and exec bits (step 6) of the
+> `--fix` / `-Fix` repairs line endings (step 4), `.ps1` UTF-8 BOM (step 4b), and exec bits (step 6) of the
 > repo's files only; it never runs `build-deploy.sh` (incident #136, closed 2026-11-14).
 
 Before every commit, verify:
@@ -55,6 +55,15 @@ only with BSD sed, on macOS):
 Without `PERLIO=:perlio`, Strawberry Perl leaves the CRLF and still exits 0
 (`reference/cross-platform-detail.md` "Strawberry Perl text mode").
 
+## 4b. UTF-8 BOM (.ps1)
+
+Staged `.ps1` files must not carry a UTF-8 BOM (`0xEF 0xBB 0xBF`). The step SKIPs
+when no `.ps1` is staged and FAILs on any staged `.ps1` with a leading UTF-8 BOM;
+`--fix` / `-Fix` strips the 3-byte BOM and re-stages the file. To strip by hand:
+
+- macOS and Linux: `PERLIO=:perlio perl -i -0777 -pe 's/\A\xEF\xBB\xBF//' <file>`
+- Windows (PowerShell): `[IO.File]::WriteAllBytes($p, ([IO.File]::ReadAllBytes($p))[3..(([IO.File]::ReadAllBytes($p)).Length - 1)])`
+
 ## 5. Platform note
 
 If `.sh` or `.ps1` files are in the commit, end the commit message with `(tested: macOS)` or `(tested: Windows)`. Pure docs/markdown commits can omit this.
@@ -69,15 +78,22 @@ If modifying `scripts/setup-*.sh` or `.ps1`, verify install commands match the c
 
 ## 8. Config merge safety
 
-If the commit modifies a setup script that writes JSON config files
-(`config.json`, `settings.json`, `mcp.json`):
+If the commit modifies a setup script (`scripts/setup-*`), the script scans the
+staged diff for blind-overwrite patterns (`cat >`, `WriteAllText` with `ConvertTo-Json`)
+and WARNs when detected. For scripts that write JSON config files (`config.json`,
+`settings.json`, `mcp.json`, multi-harness hook configs `~/.gemini/config/hooks.json`
+and `~/.cursor/hooks.json` managed through `scripts/register-hooks.py`):
 - Verify the script reads the existing file before writing (no blind `cat >` or
   `ConvertTo-Json | WriteAllText` for shared configs)
 - Verify non-managed fields survive a re-run (check the merge logic)
 - If the script intentionally overwrites (sole owner), verify the script header
   documents this
+- Verify `setup-user-antigravity` writes only under `~/.gemini/config/plugins/aitools/`
+  and never modifies `~/.gemini/config/config.json` or `~/.gemini/config/mcp_config.json`
+  (owned by `setup-user-mcp`), and `setup-user-hooks` / `scripts/register-hooks.py`
+  never creates `~/.gemini/config` or touches `config.json` / `mcp_config.json`
 
-setup-user-cursor step 6 writes TOML (`~/.grok/config.toml`), read-then-merge, and does not write `cli-config.json`.
+`setup-user-cursor` step 6 writes TOML (`~/.grok/config.toml`), read-then-merge, and does not write `cli-config.json`.
 
 ## 9. Release notes
 
@@ -108,15 +124,18 @@ takes priority at runtime -- a stale copy means dev/repo deployments miss the up
 
 If the commit modifies `scripts/setup-user-claude.*`, `scripts/setup-user-cursor.*`,
 `scripts/setup-user-mcp.*`, or `scripts/setup-user-hooks.*` AND does NOT modify
-`scripts/build-deploy.sh`, this is a **warning** (not a block): only
-`setup-user-hooks` still has logic duplicated in `build-deploy.sh` (hook embedding,
-REGS_JSON); the other three are extracted at build time, so for them the warning
-only means "rebuild and check pre-push step 7". See
-`.claude/rules/deploy-paths.md` "Scripts with deploy templates".
+`scripts/build-deploy.sh`, this is a **warning** (not a block). All four checked
+`setup-user-*` pairs (as well as `scripts/setup-user-antigravity.*`, which is not
+in step 13's match list) are now pure-extract at build time in `scripts/build-deploy.sh`
+— `setup-user-hooks.*` delegates hook registration to `~/.aitools/bin/register-hooks.py`
+with no duplicated hook-embedding or `REGS_JSON` logic — so the warning means
+"verify extraction markers still match `scripts/build-deploy.sh`, rebuild under an
+isolated HOME, and check pre-push step 7". See `.claude/rules/deploy-paths.md`
+"Scripts with deploy templates".
 
-This check is a heuristic -- not all `scripts/` changes need template updates (e.g.,
-comments, variable renames that only exist in the scripts/ flow). But logic changes
-(merge functions, validation, error handling) almost always do.
+This check is a heuristic -- not all `scripts/` changes need `build-deploy.sh` updates
+(e.g., comments or internal body edits inside the existing extraction markers).
+Changes to extraction markers, new helper dependencies, or flag interfaces do.
 
 ## 14. Build prerequisite framework
 
@@ -130,27 +149,38 @@ No `write_summary ... "unchanged"` outside check scripts (use `verified`). FAIL.
 
 ## 16. Capability bypass
 
-No governed registry JSON path (`glossary`, `framework-registry`, `incidents`,
-`tool-registry`, `tool-ops`) in `.claude/rules/`, `.cursor/rules/` or `CLAUDE.md`,
-outside Markdown table rows. FAIL.
+Scans `.claude/rules/`, `.cursor/rules/`, and `CLAUDE.md` for direct governed
+registry JSON paths (`glossary`, `framework-registry`, `incidents`, `tool-registry`,
+`tool-ops`) outside Markdown table rows. FAIL. (Note: `@`-referenced files,
+`reference/`, `shared/rules/`, and `shared/antigravity/rules/` are not scanned by
+step 16 today, though `.claude/rules/governed-data-access.md` prohibits raw registry
+JSON paths in all non-skill docs and rules.)
 
 ## 17. Hook portability
 
-`shared/hooks/*.sh` has no `stat -f ... || stat -c` chain, unguarded
-`stat -f` / `date -d`, `find -printf` or `grep -P`. FAIL.
+Recursively scans `shared/hooks/**/*.sh` (including `shared/hooks/legacy/`) on both
+macOS/Linux and Windows for `stat -f ... || stat -c` fallback chains, unguarded
+`stat -f` or `date -d` (no `uname` within 5 preceding lines), `find -printf`, or
+`grep -P`. FAIL.
 
 ## 18. Python syntax
 
-`py_compile` on staged `.py` files. FAIL.
+Runs `python3 -m py_compile` (macOS/Linux) or `python` / `python3 -m py_compile`
+(Windows) on every staged `.py` file across the repo (including `scripts/*.py` and
+`shared/hooks/**/*.py` such as `shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/`).
+SKIP if no `.py` files are staged or Python is unavailable; FAIL on syntax errors.
 
 ## 19. Harness DB schema
 
-`reference/harness-db-schema.sql` exists. FAIL.
+`reference/harness-db-schema.sql` exists (`check-pre-commit.sh` only; step 19 is not
+in `check-pre-commit.ps1` today). FAIL.
 
 ## 20. Path references
 
-`scripts/check-path-refs.py`: every repo path cited in skills, rules, Cursor rules,
-reference docs, hooks and CLAUDE.md exists (allow list
+Runs `scripts/check-path-refs.py`: scans `.claude/skills/**/*.md`, `shared/skills/**/*.md`,
+`.claude/rules/*.md`, `.cursor/rules/*.mdc`, `reference/*.md`, `shared/hooks/**/*.sh`,
+`shared/hooks/**/*.py`, `scripts/*.sh/.ps1/.py`, `CLAUDE.md`, `shared/claude-shared.md`,
+and `shared/README.md` to verify every cited repo path exists (allow list
 `scripts/check-path-refs-allow.txt`). FAIL.
 
 ## 21. Skill levels

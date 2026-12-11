@@ -20,7 +20,7 @@
       "alias": "Shell alias file (shared/shell/ or deployed to profile)",
       "claude": "CLAUDE.md file at the given scope",
       "config": "JSON or TOML configuration file (settings.json, config.json, mcp.json, ~/.grok/config.toml, ~/.gemini/config/mcp_config.json, ~/.gemini/config/hooks.json)",
-      "hook": "Hook script (.sh in shared/hooks/ or ~/.claude/hooks/)",
+      "hook": "Cross-harness event hook implemented in Python under shared/hooks/ait_hooks/hooks/ (or subprocess legacy wrapper shared/hooks/legacy/workflow-delegation-guard.sh), dispatched via shared/hooks/dispatch.py, deployed to ~/.aitools/hooks/ by deploy-harness, and registered into each detected harness config (~/.claude/settings.json, ~/.gemini/config/hooks.json, ~/.cursor/hooks.json) by scripts/register-hooks.py (invoked by setup-user-hooks)",
       "rule": "Rule file: .md in .claude/rules/, shared/rules/, the dotprofile claude/rules/, ~/.aitools/rules/ (deployed harness), or ~/.claude/rules/; converted to .mdc in ~/.cursor/rules/; or a compact always-on bootstrap rule in an antigravity plugin (~/.gemini/config/plugins/<name>/rules/*.md)",
       "skill": "Skill directory with a SKILL.md: in .claude/skills/, shared/skills/, the dotprofile claude/skills/, ~/.aitools/skills/ (deployed harness), ~/.claude/skills/, or ~/.cursor/skills/; loaded via read_file or plugin skills in Antigravity and via ~/.claude/skills/ or ~/.cursor/skills/ in Grok Build"
     }
@@ -261,8 +261,8 @@
       "sourceDiscipline": "Military reporting: situation report"
     },
     "hook": {
-      "definition": "A Claude Code mechanism that fires during session events (PreToolUse, PostToolUse, SessionStart, SessionEnd, SubagentStart, InstructionsLoaded, PermissionRequest, Stop). Types: command, prompt, agent, HTTP. Part of the detection layer.",
-      "source": "reference/tool-ops-claude-code.md"
+      "definition": "A cross-harness event mechanism that fires during agent session events (SessionStart, PreToolUse, PostToolUse, PreInvocation/PreModel, PostInvocation/PostModel, SubagentStart, PreCompact, PostCompact, Stop, SessionEnd; exact event set varies by runtime). Harness-managed hooks live in shared/hooks/ait_hooks/ (with shared/hooks/legacy/workflow-delegation-guard.sh as a subprocess wrapper), are declared in shared/hooks/hooks-manifest.json (v2.0), execute through shared/hooks/dispatch.py using per-harness adapters in shared/hooks/ait_hooks/adapters/, deploy to ~/.aitools/hooks/, and are registered into each detected runtime's native config (~/.claude/settings.json, ~/.gemini/config/hooks.json, ~/.cursor/hooks.json) by scripts/register-hooks.py via setup-user-hooks. Part of the detection layer.",
+      "source": "shared/hooks/hooks-manifest.json; reference/tool-ops-claude-code.md; reference/tool-ops-antigravity.md; reference/tool-ops-grok-build.md"
     },
     "impact": {
       "definition": "An incident schema field naming what breaks, degrades, or is at risk if the incident is not fixed. Must be concrete — name the affected workflow and who is affected.",
@@ -600,8 +600,8 @@
       "source": "reference/user-repo.md \"Profile Schema\"; decisions P-Q12 and commander decision 5 of 2026-10-22 (plans/tool-support-and-machine-profile.md)"
     },
     "fan-out": {
-      "definition": "The deployment step that copies the deployed harness's rules and skills (~/.aitools/rules, ~/.aitools/skills) into each tool's own user location: setup-user-claude to ~/.claude/rules and ~/.claude/skills (adopt target: the source file the manifest names), setup-user-cursor to ~/.cursor/rules (converted to .mdc) and ~/.cursor/skills (no adopt). Every name except the retired ones is fanned out; the fan-out updates its own copies, removes its own copies of retired names (outcome: removed), and preserves every other file. Distinct from deploy-harness, which fills ~/.aitools from the repos, and from setup-user-skills, the fallback skills deployer when ~/.aitools/skills does not exist.",
-      "source": "reference/rules.md section 6; reference/skills.md section 6; plans/skills-and-rules-fanout.md FD-1..FD-4, FD-9 (2026-10-26)"
+      "definition": "The deployment step that propagates deployed harness artifacts (~/.aitools/rules, ~/.aitools/skills, ~/.aitools/hooks) into each supported tool's user-scope location: setup-user-claude fans out rules and skills to ~/.claude/rules and ~/.claude/skills (adopt target: the source file the manifest names); setup-user-cursor fans out rules (converted to .mdc) and skills to ~/.cursor/rules and ~/.cursor/skills (no adopt); setup-user-antigravity (scripts/setup-user-antigravity.sh/.ps1) deploys the presence-guarded Antigravity bootstrap plugin from shared/antigravity/ to ~/.gemini/config/plugins/aitools/; and setup-user-hooks invokes scripts/register-hooks.py to register hooks-manifest.json v2.0 entries across detected Tier-1 harness configs (~/.claude/settings.json, ~/.gemini/config/hooks.json, ~/.cursor/hooks.json). For rules and skills, every name except retired ones is fanned out; retired copies are backed up and removed (outcome: removed), and unmanaged files are preserved. Distinct from deploy-harness, which populates ~/.aitools from the repos, and from setup-user-skills, the fallback skills deployer when ~/.aitools/skills does not exist.",
+      "source": "reference/rules.md section 6; reference/skills.md section 6; plans/skills-and-rules-fanout.md FD-1..FD-4, FD-9 (2026-10-26); scripts/setup-user-antigravity.sh/.ps1; scripts/register-hooks.py"
     },
     "retired": {
       "definition": "Manifest state of a rule or skill: its name was in the previous rules or skills manifest and no source listed on this deploy-harness run has it. deploy-harness backs up and removes its ~/.aitools copy; each fan-out consumer backs up and removes its own deployed copy when that copy matches a harness copy (outcome: removed), and keeps any other file of that name with a warning. Only a source listed on the run retires its names. A manifest state, not a deployment outcome.",

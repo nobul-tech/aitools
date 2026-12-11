@@ -1,7 +1,7 @@
 # Tool & Source Evaluation Criteria
 
-Framework for evaluating tools, extensions, packages, and repos before recommending or installing them.
-Applies to all tool types: VS Code extensions, npm packages, PyPI packages, GitHub repos, CLI tools.
+Framework for evaluating tools, extensions, packages, MCP servers, plugins, and repos before recommending or installing them.
+Applies to all tool types: VS Code extensions, npm packages, PyPI packages, GitHub repos, CLI tools, MCP servers, and Antigravity Marketplace plugins.
 
 ## Core Principle
 
@@ -93,9 +93,24 @@ These increase confidence (but don't skip the checks above):
 3. Verify GPG signatures or checksums where available
 4. Check GitHub releases for recent activity
 
+### MCP Servers
+
+1. Verify official publisher/org and upstream repository (not an unverified community wrapper when an official server exists)
+2. Check transport and isolation behavior (e.g., stdio state isolation such as `--isolated` so concurrent harness sessions do not collide on a shared profile lock)
+3. Review requested permissions, credentials, and network/filesystem access scope
+4. Check cross-harness configuration compatibility (Claude Code, Antigravity, Cursor / Grok Build) and user- vs project-level scoping (see `@shared/rules/tool-lifecycle.md` "MCP servers")
+5. Check maintenance health (recent releases, open security issues)
+
+### Antigravity Marketplace Plugins
+
+1. Verify publisher origin in the Agent Marketplace catalog (`antigravity-plugins-official` vs `antigravity-plugins-partners` vs third-party) and check the backing repository
+2. Review bundled capabilities (MCP servers, skills, rules, hooks) and any required OAuth/account scopes
+3. Check for skill-name or MCP-server collisions with aitools-managed harness artifacts (`scripts/setup-user-antigravity.sh` and `scripts/setup-user-antigravity.ps1` skip colliding harness skills when an enabled Marketplace plugin already provides them)
+4. Check maintenance activity and license before recommending installation from the Marketplace card
+
 ## Tool Platform States
 
-Each managed tool has an independent lifecycle state per platform (macOS, Windows, Linux) and, for a non-local environment (Claude Code web), per environment (`lifecycle.environments.<env>.status`):
+Each managed tool has an independent lifecycle state per supported platform and environment (`@reference/cross-platform-detail.md` "Supported platforms and environments", covering all supported OSes and harnesses including Claude Code, Antigravity, and Cursor / Grok Build; non-local environments tracked via `lifecycle.environments.<env>.status`):
 
 | State | Meaning | Lifecycle phase |
 |-------|---------|----------------|
@@ -121,7 +136,7 @@ Progression: `evaluating` → `approved` → `supported` (or `n/a` at any point)
 
 The aitools project supports the platforms and environments listed in `reference/cross-platform-detail.md` "Supported platforms and environments", each first-class. When evaluating a tool for use in this project:
 
-- **Check availability on every supported platform** — Homebrew/curl for macOS, winget/choco/npm for Windows, apt or the vendor's official `.deb`/tarball for Ubuntu — and note whether the tool runs in Claude Code web and Cursor cloud (Ubuntu VMs: root or a sudo user, no display, rebuilt from a setup script)
+- **Check availability across all supported platforms and environments** (`@reference/cross-platform-detail.md` "Supported platforms and environments") — Homebrew/curl for macOS, winget/choco/npm for Windows, apt or the vendor's official `.deb`/tarball for Ubuntu; note local harness behavior (Claude Code, Antigravity, Cursor / Grok Build) as well as hosted environments (Claude Code web, Cursor cloud: Ubuntu VMs, root or a sudo user, no display, rebuilt from a setup script)
 - **Note platform gaps** — If a tool is missing on a supported platform or environment, disclose this upfront
 - **Prefer tools with native support on every platform** — over tools that require WSL or emulation layers
 - **Document install commands for every supported platform** when adding to the tool registry
@@ -150,14 +165,14 @@ When adding a new managed tool, follow these phases in order. Each phase has a g
 ### Phase 2: Install, Test & Approve (collaborative)
 **Gate: User explicitly approves the tool after hands-on testing.**
 
-This phase is a collaboration between Claude and the user. Claude automates the mechanics; the user makes the go/no-go decision.
+This phase is a collaboration between the agent and the user. The agent automates the mechanics; the user makes the go/no-go decision.
 
-1. **Claude installs** the tool using the preferred method from Phase 1
-2. **Claude provides a test command** — a concrete pipeline or invocation the user can run to evaluate whether the tool meets the need (e.g., `echo '<h1>Test</h1>' | pandoc -f html -t markdown`)
+1. **The agent installs** the tool using the preferred method from Phase 1
+2. **The agent provides a test command** — a concrete pipeline or invocation the user can run to evaluate whether the tool meets the need (e.g., `echo '<h1>Test</h1>' | pandoc -f html -t markdown`)
 3. **User tests** — runs the command, evaluates output quality, tries their real use case
-4. **User gives verdict** — Claude asks explicitly: approve or reject?
-   - **If rejected**: Claude uninstalls the tool (using the preferred package manager's remove command), removes the "Under Evaluation" entry from the tool registry, and stops. No further phases.
-   - **If approved**: Claude promotes the entry from "Under Evaluation" to a full entry in the tool registry, then proceeds to Phase 3.
+4. **User gives verdict** — the agent asks explicitly: approve or reject?
+   - **If rejected**: the agent uninstalls the tool (using the preferred package manager's remove command), removes the "Under Evaluation" entry from the tool registry, and stops. No further phases.
+   - **If approved**: the agent promotes the entry from "Under Evaluation" to a full entry in the tool registry, then proceeds to Phase 3.
 
 **Do not skip this gate.** Even if the plan includes later phases, stop here and wait for the user's verdict before writing any integration code (aliases, setup scripts, installer steps).
 
@@ -168,7 +183,7 @@ Add aliases/functions to `shared/shell/aliases.sh` + `.ps1`. These must check fo
 Create `scripts/setup-<tool>.sh` + `.ps1` following the conventions in `.claude/rules/script-standards.md`. Install commands come from the tool registry entry (not memory). Include cleanup of non-preferred install methods.
 
 ### Phase 5: Installer & Build Integration
-Add step to `aitools-install.sh/.ps1`. Add copy-as-is block to `build-deploy.sh`. Promote from "Under Evaluation" to full entry if not already done. If the tool is a CLI tool, add it to the Managed CLI Tools table in `shared/claude-shared.md` (and mirror to user repo template). Run `build-deploy.sh` to propagate to MDM path.
+Add step to `scripts/aitools-install.sh` and `scripts/aitools-install.ps1`. Add copy-as-is block to `scripts/build-deploy.sh`. Promote from "Under Evaluation" to full entry if not already done. If the tool is a CLI tool, add it to the Managed CLI Tools table in `shared/claude-shared.md` (and mirror to the user repo template; Antigravity sessions also read `~/.claude/CLAUDE.md` via the bootstrap plugin rule `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, so the table reaches Claude Code and Antigravity alike). For tools with deep harness integration (hooks, context injection, special doc access, or version-dependent behaviors), also add an operational entry via the `/tool-ops` skill and create `reference/tool-ops-<tool>.md` (see existing references such as `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, and `reference/tool-ops-grok-build.md`). Run `scripts/build-deploy.sh` (under an isolated `HOME` when run by an agent) to propagate to the MDM path.
 
 ### Backtracking
 Each phase is independently revertible. Later phases never modify earlier artifacts — the source-of-truth entry is written once and only updated if official docs change.
