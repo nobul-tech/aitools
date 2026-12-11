@@ -373,6 +373,18 @@ class TestCoreIRAndRuntime(unittest.TestCase):
             (scratch / ".current-session").write_text(str(root / "escaped"), encoding="utf-8")
             self.assertIsNone(resolve_session_dir(ev_empty, ctx))
 
+            # Symlinked session-<sid> inside .scratch MUST be rejected (not returned via fallthrough)
+            sym_session = scratch / "session-symlinked"
+            try:
+                sym_session.symlink_to(other_dir)
+            except OSError:
+                pass
+            else:
+                ev_sym = CanonicalEvent(
+                    harness="claude-code", event="pre_tool_use", session_id="symlinked"
+                )
+                self.assertIsNone(resolve_session_dir(ev_sym, ctx))
+
     def test_runtime_handles_corrupt_stdin(self) -> None:
         # Review Focus #5: empty stdin -> ({}, None); corrupt/non-dict/invalid UTF-8 -> ({}, err)
         data, err = parse_raw_stdin(io.BytesIO(b""))
@@ -1134,6 +1146,25 @@ class TestDispatcherAndDedup(unittest.TestCase):
             self.assertEqual(v_deny.action, "deny")
             self.assertEqual(v_deny.mode, "enforce")
             self.assertIn("blocked by subprocess", v_deny.reason)
+
+            # Subprocess exit 2 under manifest mode="observe" downgrades to allow and logs reason
+            v_obs_sub = run_hooks(
+                [
+                    {
+                        "id": "sub_obs",
+                        "runner": "subprocess",
+                        "script": "legacy/deny_sub.py",
+                        "mode": {"claude-code": "observe"},
+                    }
+                ],
+                event,
+                ctx,
+            )
+            self.assertEqual(v_obs_sub.action, "allow")
+            self.assertTrue(any("blocked by subprocess" in ln for ln in v_obs_sub.log_lines))
+            obs_log = ctx.logs_root / "sub_obs.log"
+            self.assertTrue(obs_log.is_file())
+            self.assertIn("blocked by subprocess", obs_log.read_text(encoding="utf-8"))
 
             v_ctx = run_hooks(
                 [{"id": "sub_ctx", "runner": "subprocess", "script": "legacy/ctx_sub.py"}],

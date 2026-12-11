@@ -18,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -124,12 +125,26 @@ def _resolve_subprocess_script(script: str, hooks_root: Path) -> Path:
     return resolved_cand
 
 
+def _resolve_bash_executable() -> str:
+    """Resolve managed Git Bash on Windows (avoiding WSL shim); use `bash` on POSIX."""
+    if os.name == "nt":
+        for env_key in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            base = os.environ.get(env_key, "")
+            if not base:
+                continue
+            for rel in ("Git\\bin\\bash.exe", "Programs\\Git\\bin\\bash.exe"):
+                cand = Path(base) / rel
+                if cand.is_file():
+                    return str(cand)
+    return "bash"
+
+
 def _build_subprocess_command(script_path: Path) -> list[str]:
     suffix = script_path.suffix.lower()
     if suffix == ".py":
         return [sys.executable, str(script_path)]
     if suffix == ".sh":
-        return ["bash", str(script_path)]
+        return [_resolve_bash_executable(), str(script_path)]
     return [str(script_path)]
 
 
@@ -170,6 +185,7 @@ def _parse_subprocess_output(
             action="deny",
             mode=effective_default_mode,
             reason=reason,
+            log_lines=[reason] if effective_default_mode == "observe" else [],
         )
 
     if returncode != 0:
@@ -355,7 +371,10 @@ def run_hooks(
             if not verdict.hook_id:
                 verdict = dataclasses.replace(verdict, hook_id=hook_id)
             if resolved_mode == "observe" and verdict.action == "deny" and verdict.mode == "enforce":
-                verdict = dataclasses.replace(verdict, mode="observe")
+                obs_logs = list(verdict.log_lines)
+                if not obs_logs and verdict.reason:
+                    obs_logs.append(verdict.reason)
+                verdict = dataclasses.replace(verdict, mode="observe", log_lines=obs_logs)
 
             if verdict.log_lines:
                 log_level = "warn" if verdict.action == "deny" else "info"

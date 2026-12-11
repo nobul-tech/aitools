@@ -424,7 +424,8 @@ class AntigravityAdapter(HarnessAdapter):
         is_windows = isinstance(platform, str) and platform.lower() == "windows"
         if is_windows:
             py_win = _normalize_windows_path(python_exe)
-            py_cmd = f'"{py_win}"'
+            # Avoid cmd.exe /c Rule 2 outer-quote stripping when multiple quoted tokens exist.
+            py_cmd = f'call "{py_win}"' if " " in py_win else py_win
             dispatch_path = f"{_normalize_windows_path(hooks_root).rstrip(chr(92))}\\dispatch.py"
         else:
             py_posix = _normalize_posix_path(python_exe)

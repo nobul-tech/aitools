@@ -448,7 +448,7 @@ class CursorAdapter(HarnessAdapter):
         python_exe: str,
         platform: str,
     ) -> dict[str, Any]:
-        del platform  # Forward-slash normalized command works across POSIX and PowerShell.
+        is_windows = isinstance(platform, str) and platform.lower() == "windows"
 
         raw_hooks = manifest.get("hooks")
         if not isinstance(raw_hooks, list):
@@ -458,7 +458,11 @@ class CursorAdapter(HarnessAdapter):
         manifest_caps: Mapping[str, Any] = raw_caps if isinstance(raw_caps, Mapping) else {}
 
         py_norm = _normalize_posix_path(python_exe)
-        py_cmd = f'"{py_norm}"' if " " in py_norm else py_norm
+        if is_windows:
+            # Cursor runs hooks via PowerShell on Windows: quoted executables require `& `.
+            py_cmd = f'& "{py_norm}"'
+        else:
+            py_cmd = f'"{py_norm}"' if " " in py_norm else py_norm
         dispatch_norm = f"{_normalize_posix_path(hooks_root).rstrip('/')}/dispatch.py"
 
         buckets: dict[tuple[str, str | None, str, str], dict[str, Any]] = {}

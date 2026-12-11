@@ -345,6 +345,14 @@ class TestClaudeCodeAdapter(unittest.TestCase):
         ev_sid_none = self.adapter.parse_input({}, "SessionStart", {})
         self.assertEqual(ev_sid_none.session_id, "")
 
+        # PR #205 B-3: nested session_id inside tool_input MUST NOT hijack top-level session_id
+        ev_nested_sid = self.adapter.parse_input(
+            {"tool_name": "Bash", "tool_input": {"command": "ls", "session_id": "hijack"}},
+            "PreToolUse",
+            {},
+        )
+        self.assertEqual(ev_nested_sid.session_id, "")
+
         # PR #205 B-5: top-level subagentType / subagent_type (null or "" -> "")
         ev_se_child = self.adapter.parse_input(
             {"session_id": "s1", "subagentType": "Explore"},
@@ -1549,7 +1557,8 @@ class TestAntigravityAdapter(unittest.TestCase):
             self.assertNotIn("hooks", handlers[0])
             self.assertNotIn("matcher", handlers[0])
 
-        # Windows cmd /c config uses backslashes inside quotes
+        # Windows cmd /c config uses backslashes: space-free python_exe unquoted (avoids cmd /c Rule 2),
+        # space-containing python_exe prefixed with `call "..."`
         win_cfg = self.adapter.generate_config(
             manifest,
             Path(r"C:\Users\jose\.aitools\hooks"),
@@ -1557,9 +1566,20 @@ class TestAntigravityAdapter(unittest.TestCase):
             "windows",
         )
         win_cmd = win_cfg["aitools-shell"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertIn(r'"C:\Python312\python.exe"', win_cmd)
+        self.assertTrue(win_cmd.startswith(r'C:\Python312\python.exe '))
         self.assertIn(r'"C:\Users\jose\.aitools\hooks\dispatch.py"', win_cmd)
         self.assertNotIn("/", win_cmd)
+
+        win_spaces_cfg = self.adapter.generate_config(
+            manifest,
+            Path(r"C:\Users\jose smith\.aitools\hooks"),
+            r"C:\Program Files\Python312\python.exe",
+            "windows",
+        )
+        win_spaces_cmd = win_spaces_cfg["aitools-shell"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertTrue(win_spaces_cmd.startswith(r'call "C:\Program Files\Python312\python.exe" '))
+        self.assertIn(r'"C:\Users\jose smith\.aitools\hooks\dispatch.py"', win_spaces_cmd)
+        self.assertNotIn("/", win_spaces_cmd)
 
 
 class TestCursorAdapter(unittest.TestCase):
@@ -2014,11 +2034,34 @@ class TestCursorAdapter(unittest.TestCase):
                 self.assertNotIn("hooks", handler)
                 self.assertIn("command", handler)
                 self.assertNotIn("\\", handler["command"])
-                self.assertIn("C:/Python312/python.exe", handler["command"])
+                self.assertTrue(handler["command"].startswith('& "C:/Python312/python.exe" '))
                 self.assertIn("C:/Users/jose/.aitools/hooks/dispatch.py", handler["command"])
                 self.assertIn(f"--harness cursor --event {req_event}", handler["command"])
                 self.assertIsInstance(handler["timeout"], int)
                 self.assertGreater(handler["timeout"], 0)
+
+        # Windows PowerShell with space-containing python_exe MUST start with `& "..."`
+        win_spaces_cfg = self.adapter.generate_config(
+            manifest,
+            Path(r"C:\Users\jose smith\.aitools\hooks"),
+            r"C:\Program Files\Python312\python.exe",
+            "windows",
+        )
+        win_spaces_cmd = win_spaces_cfg["hooks"]["preToolUse"][0]["command"]
+        self.assertTrue(win_spaces_cmd.startswith('& "C:/Program Files/Python312/python.exe" '))
+        self.assertIn('"C:/Users/jose smith/.aitools/hooks/dispatch.py"', win_spaces_cmd)
+        self.assertNotIn("\\", win_spaces_cmd)
+
+        # POSIX omits PowerShell `& ` call operator
+        posix_cfg = self.adapter.generate_config(
+            manifest,
+            Path("/Users/jose/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        posix_cmd = posix_cfg["hooks"]["preToolUse"][0]["command"]
+        self.assertTrue(posix_cmd.startswith("/usr/local/bin/python3 "))
+        self.assertFalse(posix_cmd.startswith("& "))
 
         pre_by_matcher = {h["matcher"]: h for h in hooks_map["preToolUse"]}
         self.assertIn("Shell", pre_by_matcher)

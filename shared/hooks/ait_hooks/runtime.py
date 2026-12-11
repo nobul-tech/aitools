@@ -205,10 +205,10 @@ def resolve_session_dir(event: CanonicalEvent, ctx: RuntimeContext) -> Path | No
             return None
 
         full_dir = scratch_root / f"session-{sid}"
-        if not _is_within_dir(full_dir, scratch_root):
+        if full_dir.is_symlink() or not _is_within_dir(full_dir, scratch_root):
             return None
 
-        if full_dir.is_dir() and not full_dir.is_symlink():
+        if full_dir.is_dir():
             return full_dir
 
         legacy_prefix = sanitize_token(sid[:10], default="")
