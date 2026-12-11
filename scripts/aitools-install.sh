@@ -232,6 +232,7 @@ install_tool() {
     case "${1%.sh}" in
         setup-gh-cli)          printf 'gh cli' ;;
         setup-user-shell)      printf 'shell' ;;
+        setup-antigravity)     printf 'antigravity cli' ;;
         setup-vercelcli)       printf 'vercel cli' ;;
         setup-pandoc)          printf 'pandoc' ;;
         setup-rust)            printf 'rust/cargo' ;;
@@ -749,6 +750,21 @@ else
     else
         write_error "claude code" "installed but not on PATH" "restart the terminal and re-run"
     fi
+fi
+
+# ============================================================
+# 9b. Antigravity (CLI, Agents UI, IDE)
+# ============================================================
+# Ordered adjacent to Step 9 (Claude Code CLI) per commander directive (2026-12-10).
+# Unified setup-antigravity.sh manages antigravity-cli (all platforms/envs),
+# antigravity (Agents UI), and antigravity-ide (local desktop; n/a in cloud/headless).
+log "Step 9b: Antigravity"
+
+antigravity_script="$SCRIPT_DIR/setup-antigravity.sh"
+if [ -f "$antigravity_script" ]; then
+    validate_and_run "Step 9b" "$antigravity_script"
+else
+    write_warn "antigravity cli" "setup-antigravity.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================

@@ -42,6 +42,9 @@ through their skills, not listed here.
 | `logging.md` | Logging standard: location, rotation, format |
 | `cross-platform-detail.md` | Cross-platform background: OS guards, Windows gotchas, PERLIO |
 | `managed-file-deployment.md` | Managed file deployment state machine, menus, return values |
+| `artifact-manifests.md` | ASCII diagrams of rules, skills, hooks manifests plus reference and registry deployment |
+| `managed-configuration.md` | User-scope JSON/TOML configuration, MCP registrations, and shell profile blocks |
+| `managed-context.md` | User-scope context files (`CLAUDE.md` and `AGENTS.md` relay mirror): sources, rendering, review, adopt-back |
 | `user-repo.md` | Dotprofile repo pattern, profile/config schemas, session archive |
 | `ait-shellintegration.md` | Shell integration and PATH ownership (managed login-profile block) |
 | `plan-execution-detail.md` | Sub-agent execution pattern and error-handling audit checklist |
@@ -55,10 +58,11 @@ through their skills, not listed here.
 
 | File | Topic |
 |------|-------|
-| `tool-registry.md` | DEPRECATED (T-Q7): use the `/tool-registry` skill (`registries/tool-registry.json`) |
+| `tool-registry.md` | DEPRECATED (T-Q7): use the `/tool-registry` skill |
 | `tool-evaluation-criteria.md` | Tool evaluation framework and lifecycle phases |
 | `tool-evaluation-playbook.md` | Install method discovery process |
 | `tool-support-decision-tree.md` | The decision tree every tool setup script follows (design; implementation status at the top) |
+| `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), bootstrap plugin deployment, delegation, transcripts, hooks contract |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |

@@ -42,7 +42,7 @@ Base artifacts combine with scope modifiers:
 
 | Modifier | Meaning |
 |----------|---------|
-| project | In a repo's `.claude/` or `.cursor/`; loaded by that repo's sessions. aitools project rules and skills are also copied into `~/.aitools` by `deploy-harness` and, by decision R-4, are being fanned out to user scope (`@reference/rules.md` section 7) |
+| project | In a repo's `.claude/` or `.cursor/`; loaded by that repo's sessions only. Not deployed to user scope since 2026-11-06 (decision R-8 supersedes R-4; only `shared/rules/` and `shared/skills/` reach `~/.aitools/` and user scope — see `@reference/rules.md` sections 5 and 7) |
 | shared | In `shared/` in the aitools repo — source of everything aitools deploys to user level (`~/.claude`, `~/.cursor`, `~/.aitools`) |
 | dotprofile | In the user's `aitools-<username>` repo, personal source |
 | user | Deployed to `~/`, active on the machine |
@@ -53,10 +53,10 @@ Base artifacts combine with scope modifiers:
 |----------|-----------|
 | alias | Shell alias file (`shared/shell/` or deployed to profile) |
 | claude | CLAUDE.md file at the given scope |
-| config | JSON configuration file (settings.json, config.json, mcp.json) |
+| config | JSON or TOML configuration file (`settings.json`, `config.json`, `mcp.json`, `~/.grok/config.toml`, `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`) |
 | hook | Hook script (`.sh` in `shared/hooks/` or `~/.claude/hooks/`) |
-| rule | Rule file (`.md` in `.claude/rules/`, `shared/rules/`, the dotprofile `claude/rules/`, `~/.aitools/rules/` or `~/.claude/rules/`; converted to `.mdc` in `~/.cursor/rules/`) |
-| skill | Skill directory with a `SKILL.md` (in `.claude/skills/`, `shared/skills/`, the dotprofile `claude/skills/`, `~/.aitools/skills/`, `~/.claude/skills/` or `~/.cursor/skills/`) |
+| rule | Rule file (`.md` in `.claude/rules/`, `shared/rules/`, the dotprofile `claude/rules/`, `~/.aitools/rules/` or `~/.claude/rules/`; converted to `.mdc` in `~/.cursor/rules/`; or a compact always-on `bootstrap rule` in an `antigravity plugin` under `~/.gemini/config/plugins/<name>/rules/*.md`) |
+| skill | Skill directory with a `SKILL.md` (in `.claude/skills/`, `shared/skills/`, the dotprofile `claude/skills/`, `~/.aitools/skills/`, `~/.claude/skills/` or `~/.cursor/skills/`; loaded via `read_file` or plugin skills in Antigravity and via `~/.claude/skills/` or `~/.cursor/skills/` in Grok Build) |
 
 ### Examples
 
