@@ -79,8 +79,20 @@ curl -s -o /dev/null -w "%{http_code}" http://localhost:<port>/
 
 **Pattern 2: Last activity extraction**
 
-Write the snippet to `<scratch>/last-activity.py` (the standing-order
-guard blocks inline commands of 4+ lines):
+Transcript formats and locations vary by harness. Never load a large transcript
+whole. Note that `read-session.py` / `read-session-full.py` parse **Claude Code
+JSONL only** — they do **not** parse Antigravity JSONL (`"No conversation
+exchanges found"`) or Grok Build JSONL (no top-level `"type"` key; returns no
+exchanges).
+
+| Harness | Activity check | Calibration & live status |
+|---------|---------------|---------------------------|
+| **Claude Code** | Write `<scratch>/last-activity.py` (below) and run `tail -1 <transcript>.jsonl \| python3 <scratch>/last-activity.py` | Shows last tool call, response, or assistant message; `read-session.py` works for deeper inspection |
+| **Antigravity** | `tail -n 3 ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl \| jq -r '"\(.step_index) \(.type) \(.created_at)"'` | Calibrate stalls by **`step_index` delta + `created_at` UTC timestamp**; check live state with `manage_subagents` (`action: "list"`) and `manage_task` (`action: "list"` / `"status"`) |
+| **Grok Build** (`agent` / `grok`) | `tail -n 3 "$AGENT_TRANSCRIPTS/<root-id>/subagents/<id>/<id>.jsonl" \| jq -r '"\(.role // "?") \(.message.content \| type)"'` (or a short Python/Perl scratch script) | Grok Build JSONL uses `{"role":"user"\|"assistant","message":{"content":[...]}}`; headless runs may log only in `$GROK_HOME/agent-host/sessions/<id>/session.sqlite` |
+
+Claude Code `<scratch>/last-activity.py` snippet (write to scratch; the
+standing-order guard blocks inline commands of 4+ lines):
 
 ```python
 import json, sys
@@ -89,19 +101,10 @@ print(d.get('type','?'), d.get('message',{}).get('content','')[:100]
       if isinstance(d.get('message',{}), dict) else '')
 ```
 
-then run `tail -1 <transcript>.jsonl | python3 <scratch>/last-activity.py`.
-
 Shows the last thing each mission agent did -- its most recent tool
 call, response, or assistant message. This is the real-time activity
-indicator.
-
-Transcript locations: `~/.claude/projects/<project-hash>/<uuid>.jsonl`
-
-To find the most recent transcript for a project:
-
-```bash
-ls -t ~/.claude/projects/*/*.jsonl | head -5
-```
+indicator. See "Finding mission transcripts" below for exact path
+layouts across all three harnesses.
 
 **Pattern 3: Progress gauge**
 
@@ -112,7 +115,9 @@ wc -l <transcript>.jsonl
 Rough proxy for how much work an agent has done. Higher line counts
 indicate more conversation turns. Compare across missions to gauge
 relative progress. A mission at 21K lines is deep into reading; one
-at 3K lines may have finished quickly or stalled early.
+at 3K lines may have finished quickly or stalled early. In Antigravity,
+prefer `step_index` delta and `created_at` timestamps from Pattern 2
+(plus `manage_subagents` `list`) over raw line count alone.
 
 ### Layer 3: Work product inventory (periodic)
 
@@ -203,10 +208,14 @@ Before launching concurrent missions, verify ALL of these:
    bash scripts/aitools-dashboard.sh --status
    ```
 
-6. **Delegation duty**: Each mission prompt carries the eight
-   delegation-duty elements (`/delegate` skill), including a distinct
+6. **Delegation duty**: Each mission prompt carries the full
+   delegation duty (`/delegate` skill), including a mission brief file
+   (D-DEL10), verbatim objectives (D-DEL8), the Option (b) read list
+   (aitools `shared/rules/delegation-read-list.md`), and a distinct
    name prefix per mission (D-DEL1). Distinct prefixes are what make
-   Pattern 4 attribute files to missions.
+   Pattern 4 attribute files to missions. In Antigravity, also confirm
+   the prompt and brief `return` node require `send_message` hand-back
+   to the parent's `Conversation ID` (plain final text is not relayed).
 
 ## Running estimate maintenance
 
@@ -308,7 +317,21 @@ Issue a fragmentary order (course correction) when:
 - Port conflict detected (mission on wrong port)
 
 A FRAGORD is a targeted correction, not a restart. Inject a message
-to the mission agent with the specific fix needed.
+to the mission agent with the specific fix needed:
+
+- **Claude Code**: `SendMessage` to the delegate's `agentId` (arrives
+  at its next tool round; `TaskStop` from the main session only if
+  terminating).
+- **Antigravity**: Check live state first with `manage_subagents`
+  (`action: "list"`) and `manage_task` (`action: "list"` / `"status"`).
+  Send the FRAGORD with `send_message` (`Recipient` set to the
+  delegate's `conversationId`), and tell the delegate to propagate
+  corrections to any sub-delegates it already briefed. Use
+  `manage_subagents` (`action: "kill"`) / `manage_task`
+  (`action: "kill"`) only to terminate (killing a subagent deletes its
+  `share`/`branch` workspace, so land edits first).
+- **Grok Build**: `SendToAgent` with the target agent id (or
+  `"parent"` upward).
 
 ## Multi-mission dashboard
 
@@ -336,15 +359,11 @@ python3 scripts/generate-dashboard.py \
 
 ## Finding mission transcripts
 
-Claude Code stores transcripts at:
-```
-~/.claude/projects/<project-path-hash>/<session-uuid>.jsonl
-```
-
-To identify which transcript belongs to which mission:
-1. Check file modification times against mission launch times
-2. Read the first few lines of each transcript for the mission prompt
-3. Check file sizes -- missions with more work have larger transcripts
+| Harness | Main & subagent transcript paths | How to identify a mission's transcript | Reader support |
+|---------|----------------------------------|----------------------------------------|----------------|
+| **Claude Code** | Main: `~/.claude/projects/<project-hash>/<session-uuid>.jsonl`<br>Subagent: `~/.claude/projects/<project-hash>/<parent-uuid>/subagents/agent-<agentId>.jsonl` | Check `.meta.json` `description` (starts with mission name), `ls -t ~/.claude/projects/*/*.jsonl \| head -5`, mtimes, first lines, and file sizes | `read-session.py` / `read-session-full.py` (`~/.aitools/bin/`), plus `<scratch>/last-activity.py` |
+| **Antigravity** | Main & subagent (each in its own dir): `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (`transcript_full.jsonl` when `truncated_fields` is present) | Record `conversationId` and `logAbsoluteUri` returned by `invoke_subagent`; list active children with `manage_subagents` (`action: "list"`); step 0 is `USER_INPUT` (main) or `SYSTEM_MESSAGE` (subagent prompt) | `jq` (e.g. `jq -r '"\(.step_index) \(.type) \(.created_at)"'`) or short Python/Perl script. `read-session.py` does **not** parse Antigravity JSONL |
+| **Grok Build** (`agent` / `grok`) | `$AGENT_TRANSCRIPTS` = `$GROK_HOME/agent-host/projects/<encoded-workspace>/agent-transcripts/`<br>Main: `$AGENT_TRANSCRIPTS/<root-id>/<root-id>.jsonl`<br>Subagent: `$AGENT_TRANSCRIPTS/<root-id>/subagents/<id>/<id>.jsonl` (plus flat launcher index `agent-transcripts/<launcher-id>/subagents/<child-id>.jsonl`) | Match `$GROK_SESSION_ID` or the child path printed by `Task`; headless runs may write only `$GROK_HOME/agent-host/sessions/<id>/session.sqlite` | `jq` or short Python/Perl script. `read-session.py` does **not** parse Grok Build JSONL (no top-level `"type"` key) |
 
 ## Cross-references
 
@@ -354,7 +373,10 @@ To identify which transcript belongs to which mission:
 - Session scratch: `/scratch` skill
 - Session handoff: `/handoff` skill
 - Session planning: `/planning` skill
-- Writing mission prompts (delegation duty): `/delegate` skill
+- Writing mission prompts (delegation duty): `/delegate` skill; aitools `shared/rules/delegation.md`
+- Mandatory delegation read list: aitools `shared/rules/delegation-read-list.md`
+- Subagent-first execution: aitools `shared/rules/subagent-first.md`
+- Harness transcript layouts and agent control: `/tool-ops` skill (aitools `reference/tool-ops-claude-code.md`, `reference/tool-ops-grok-build.md`, `reference/tool-ops-antigravity.md`)
 - Governed vocabulary: `/glossary` skill (terms: Schwerpunkt,
   Lagebeurteilung, Reibung; FRAGORD and running estimate are not yet
   governed — file them via `/glossary` if needed)

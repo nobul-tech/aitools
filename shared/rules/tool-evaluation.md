@@ -7,14 +7,15 @@ paths:
   - plans/**
 ---
 
-## Tool Evaluation (this repo)
+## Tool Evaluation
 
 **Intent**: **Purpose**: Govern how install methods are chosen and
 how tool health is maintained for all managed tools. **Scope**:
 Evaluation gates, principle enforcement, and skill delegation.
 NOT the evaluation process (`/tool-eval` skill). NOT flag criteria
 (`/tool-eval` skill). NOT registry data (`/tool-registry` skill).
-NOT lifecycle gates (`@.claude/rules/tool-lifecycle.md`).
+NOT lifecycle gates (user rule `tool-lifecycle.md`, aitools
+`shared/rules/tool-lifecycle.md`).
 **Audience**: Every agent making install method decisions.
 
 ### Governing principle
@@ -31,7 +32,8 @@ not assumptions about how the tool will be used.
 
 All install method decisions MUST follow these, in order.
 Higher-ranked override lower when they conflict. Rationale and
-detail: `@reference/tool-evaluation-criteria.md`.
+detail: aitools `reference/tool-evaluation-criteria.md`
+(`~/.aitools/reference/tool-evaluation-criteria.md`).
 
 1. Official endorsement
 2. Verified provenance and security
@@ -46,7 +48,7 @@ detail: `@reference/tool-evaluation-criteria.md`.
 
 - All evaluations MUST go through the `/tool-eval` skill
 - Every install method decision MUST be documented in
-  `reference/evaluations/`
+  aitools `reference/evaluations/`
 - Every tool MUST have per-platform health flags — `/tool-eval`
   skill defines the criteria
 - Red flags MUST have a linked evaluation with migration plan
@@ -56,6 +58,6 @@ detail: `@reference/tool-evaluation-criteria.md`.
 
 - Evaluation process and flag criteria: `/tool-eval` skill
 - Registry access: `/tool-registry` skill
-- Evaluation criteria detail: `@reference/tool-evaluation-criteria.md`
-- Discovery process: `@reference/tool-evaluation-playbook.md`
-- Lifecycle gates: `@.claude/rules/tool-lifecycle.md`
+- Evaluation criteria detail: aitools `reference/tool-evaluation-criteria.md` (`~/.aitools/reference/tool-evaluation-criteria.md`)
+- Discovery process: aitools `reference/tool-evaluation-playbook.md` (`~/.aitools/reference/tool-evaluation-playbook.md`)
+- Lifecycle gates: user rule `tool-lifecycle.md` (aitools `shared/rules/tool-lifecycle.md`)

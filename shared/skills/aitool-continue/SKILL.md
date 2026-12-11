@@ -9,26 +9,29 @@ description: "Continuous self-learning initialization — loads operational
 
 ## Intent
 
-**Purpose**: Make every new Claude Code session self-aware of the
-aitools harness, the commander's values and correction patterns,
-accumulated operational learning, delegation principles, rewind
-capability, and recent session context. This is the continuous
-self-learning mechanism -- every session that loads this skill starts
-with the full institutional memory of all prior sessions. **Scope**:
-Session initialization, operational learning loading, commander
-profile, delegation principles, rewind detection and integration,
-project-specific context, per-repo awareness. NOT session restoration
-from a specific prior session (Claude Code `/resume`). NOT handoff
-production (that is `/handoff`). NOT session planning (that is
-`/planning`). NOT artifact harvesting (that is `/harvest`).
-**Audience**: Every agent, every session, every repo.
+**Purpose**: Make every new AI harness session (Claude Code, Grok Build,
+Antigravity) self-aware of the aitools harness, the commander's values
+and correction patterns, accumulated operational learning, delegation
+principles, rewind capability (where supported), and recent session
+context. This is the continuous self-learning mechanism -- every session
+that loads this skill starts with the full institutional memory of all
+prior sessions. **Scope**: Session initialization, operational learning
+loading, commander profile, delegation principles, rewind detection and
+integration (on harnesses with conversation rewind), project-specific
+context, per-repo awareness. NOT session restoration from a specific
+prior session (e.g., Claude Code `/resume`). NOT handoff production
+(that is `/handoff`). NOT session planning (that is `/planning`). NOT
+artifact harvesting (that is `/harvest`).
+**Audience**: Every agent, every session, every repo, on every supported
+harness.
 
 ## When to use
 
 Invoke `/aitool-continue` when ANY of these arise:
 
 - Starting a new session (the primary use case)
-- After CC's `/resume` to restore behavioral framing
+- After a harness session restore (e.g., Claude Code `/resume`) to
+  restore behavioral framing
 - When the agent realizes it is operating without OL context
 - When the commander says `/aitool-continue` or "load OL" or
   "continue from where we left off" or "get up to speed"
@@ -79,11 +82,10 @@ produce your response?" is a verification gate.
 **Correctness of context over efficiency of tokens.** Every subagent
 gets full context, at every level of the delegation chain. No token
 concern. A subagent with wrong context wastes MORE time than one with
-expensive context. Nesting depth is not unlimited: Claude Code caps it
-with `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (documented default 3; the
-Claude Code web environment sets 1, so a delegate there cannot
-delegate further). Plan delegation chains to fit the cap (`/delegate`
-skill).
+expensive context. Nesting depth is harness-bounded (Claude Code:
+`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, documented default 3, web 1;
+Grok Build: depth 5; Antigravity: untested). Plan delegation chains to
+fit the active harness's cap (`/delegate` skill; `/tool-ops` skill).
 
 **Self-learning as the product.** Code changes are outputs of the
 discipline. The harness's ability to improve itself through use is
@@ -102,18 +104,37 @@ Determine where you are. Different repos have different rules,
 skills, and context.
 
 1. Read the current working directory
-2. Check for `.claude/rules/` (project rules)
+2. Check for `.claude/rules/` (project rules; plus harness rule dirs
+   such as `.agents/rules/` where present)
 3. Check for `.claude/skills/` (project skills)
-4. Check for `CLAUDE.md` (project instructions)
+4. Check for `CLAUDE.md` (project instructions; plus `AGENTS.md` /
+   `GEMINI.md` where present)
 5. Check for `.aitools/` workspace (harness state)
 
-If this is the aitools repo, you have access to the full harness.
-If this is another repo, you have the user-level skills
-(`~/.claude/skills/`): every aitools skill. The governance skills
-(`tool-ops`, `incident`, `glossary`, ...) reach aitools files through the
-clone named by `repoPath` in `~/.aitools/config.json` (each skill's "Where
-the files live"); the two project skills (`audit`, `governed-data`) cite
-aitools repo paths and work only inside the aitools repo.
+**Rule and skill loading varies by harness:** Do not assume rules or
+`CLAUDE.md` files are already in context. On Claude Code, user and
+project rules without `paths:` load automatically; on harnesses that do
+not auto-load `~/.claude/` or `<repo>/.claude/` files (such as
+Antigravity), read the Option (b) read list (`~/.claude/CLAUDE.md`,
+`~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`,
+and active skills) explicitly with `read_file`, continuing with
+`ByteOffset` / `StartLine` on any `Partial read` (aitools
+`shared/rules/delegation-read-list.md` and
+`reference/tool-ops-antigravity.md` "Loading the Harness").
+
+**Skill availability (S-8 inventory):**
+- **In the aitools repo**: all user-level skills (`shared/skills/*`) and
+  all four project skills (`.claude/skills/`: `frameworks`, `glossary`,
+  `governed-data`, `incident`) are available.
+- **In any other repo**: user-level skills (`shared/skills/*`, deployed
+  to `~/.claude/skills/` and `~/.cursor/skills/`, and read via
+  `read_file` in Antigravity) are available. User-level governance
+  skills (`tool-eval`, `tool-ops`, `tool-registry`, `tool-adopt`,
+  `harvest`) reach aitools files through `repoPath` in
+  `~/.aitools/config.json` (each skill's "Where the files live"). The
+  four project skills (`frameworks`, `glossary`, `governed-data`,
+  `incident`) live in aitools `.claude/skills/` and are not deployed to
+  user scope.
 
 ### Step 2: Load operational learning
 
@@ -126,8 +147,8 @@ exists, it contains:
 - **Part 2: Delegation Principles** -- what works (P1-P7), what
   does not work (anti-patterns 1-4), what propagates errors,
   what catches errors, the delegation duty elements (the
-  consolidated OL lists six; the current duty has eight, `/delegate`
-  skill; see below)
+  consolidated OL lists six; the current duty and elements live in
+  the `/delegate` skill)
 - **Part 3: Operational Learning Principles** -- OL-1 through
   OL-14, each with evidence, counter-evidence, and carry-forward
   instructions
@@ -176,8 +197,10 @@ Check for and read (if they exist):
    v2.0 a handoff is printed in the terminal and is a file only when
    the commander asked for one: after `/compact` in the same session it
    is the reply kept word for word after the summary (tested on Claude
-   Code; other harnesses not yet tested), and for an earlier session it
-   is in that session's transcript.
+   Code; on Grok Build compaction is measured and the procedure is not
+   tested end to end; Antigravity and other harnesses are not yet tested
+   -- see `/handoff` skill), and for an earlier session it is in that
+   session's transcript.
 3. **Harness DB**: `.aitools/harness.db` (if it exists) -- query
    the session index for recent sessions, check for active
    incidents, review KPI trends.
@@ -187,7 +210,11 @@ Check for and read (if they exist):
    repo) or note that incident history is not available (other
    repos).
 
-### Step 4: Detect rewind state
+### Step 4: Detect rewind state (harnesses with conversation rewind only)
+
+**Applicability:** Run this step on harnesses with conversation rewind
+(e.g., Claude Code). Skip directly to Step 5 on harnesses without
+conversation rewind (e.g., Antigravity).
 
 Rewind is a context recovery mechanism. When the context window fills,
 the commander rewinds to an earlier conversation point. Context resets;
@@ -266,14 +293,19 @@ The injection prompt template structure:
 
 The dotprofile repo (`~/repos/aitools-<username>/`) contains:
 
-1. **Session archives**: `sessions/<project>/*.jsonl` -- recent
-   session transcripts. Do not read full transcripts at this
-   stage. Check which sessions exist and their dates.
+1. **Session archives**: `sessions/<project>/*.jsonl` -- archived Claude
+   Code transcripts (Antigravity transcripts live under
+   `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl`
+   and are queried with `jq`; see `/delegate` skill "Reading the
+   commander's sessions"). Do not read full transcripts at this stage.
+   Check which sessions exist and their dates.
 2. **Commander's CLAUDE.md**: `claude/CLAUDE.md` -- personal
    preferences and coaching items.
-3. **Effectiveness tracker**: `claude/effectiveness.md` -- how
-   Claude Code performance is tracked and improved.
-4. **User rules**: `claude/rules/` -- additional behavioral rules.
+3. **Effectiveness tracker**: `claude/effectiveness.md` -- how agent
+   performance is tracked and improved.
+4. **Legacy user rules**: `claude/rules/` -- legacy dotprofile rules
+   (not deployed as harness sources since 2026-11-06; active user rules
+   come from aitools `shared/rules/`).
 
 ### Step 6: Assess and brief
 
@@ -332,7 +364,7 @@ known but actively governing behavior:
 - OL-13: Parallelization that works is the highest leverage
 - OL-14: The SaaS contingency lifecycle is a cross-project pattern
 
-**From Rewind Learning (OL-R series):**
+**From Rewind Learning (OL-R series; harnesses with conversation rewind):**
 - OL-R1: Rewind is speculative execution for human-AI collaboration
   -- launch work, let context fill, capture understanding, rewind to
   recover context space while keeping all work products
@@ -344,35 +376,23 @@ known but actively governing behavior:
   assumptions proven wrong, carried forward as hard constraints
 
 **From Anti-Patterns:**
-- Do not inline specs in delegation prompts (rewrite the skill)
-- Do not delegate file reads to subagents (1M context window)
-- Do not use Explore agents for delegation
+- Do not inline specs in delegation prompts (point to the skill; pass the
+  Option (b) read list per aitools `shared/rules/delegation-read-list.md`)
+- Do not hoard heavy multi-file work inline citing large context capacity
+  (default to subagent-first execution per aitools
+  `shared/rules/subagent-first.md`; keep small, quick lookups or focused
+  scripts inline)
+- Do not use tool-restricted exploration agents (e.g., Claude Code
+  `Explore`) for full delegation missions
 - Do not launch verifiers without rules context
 
-**From the Eight Delegation Duty Elements (outbound, `/delegate` skill):**
-1. Identity (role: S2, S3, Verifier)
-2. Rules and CLAUDE.md files (read in full, absolute paths)
-3. Skills (`/delegate` first, passed down -- MOST MISSING)
-4. Operational learning (carry-forward OL)
-5. Conflict priority (D-DEL6)
-6. WRITE_BLOCKED signal (always include)
-7. Access (explicit file paths)
-8. Name prefix (D-DEL1, 2026-10-05): the delegate writes every `*.md`
-   file with its name as a prefix (`S2-report.md`)
-
-**From the Inbound Delegation Duty:**
-1. WRITE_BLOCKED signal when Write/Edit denied
-2. Structured output to designated path, Markdown files name-prefixed
-3. INCIDENT: markers for deficiencies found
-4. Scope adherence (report gaps, do not expand)
-5. Provenance preservation (cite sources for factual claims)
-6. `CONFLICT:` lines for each resolved conflict (D-DEL6)
-7. Documents as versions, never drafts (D-DEL5)
-8. For a code change: pushed branch and PR URL (D-DEL4)
-
-The user rule `delegation.md` holds the decisions and the trigger
-(D-DEL7); the duty itself, the prompt skeleton and the verification
-steps are in the `/delegate` skill.
+**From Delegation Duty (`/delegate` skill, `shared/rules/delegation.md`, `shared/rules/delegation-read-list.md`, `shared/rules/subagent-first.md`):**
+- Do not rely on copied checklists here (D-DEL7): load `/delegate` at
+  start before any delegation, pass the Option (b) read list
+  (`shared/rules/delegation-read-list.md`), follow subagent-first
+  execution (`shared/rules/subagent-first.md`), and require delegates to
+  return their AAR (in Antigravity, via `send_message` to the parent's
+  `Conversation ID`).
 
 **From Commander Correction Patterns:**
 - Corrections are fast, direct, non-repetitive
@@ -386,9 +406,13 @@ steps are in the `/delegate` skill.
 
 ### In the aitools repo
 
-You have full access to the harness. All project-level skills are
-available. All rules are in context. The consolidated OL is most
-likely to be found here (it was produced here). Check:
+You have full access to the harness, including all four project-level
+skills (`.claude/skills/`: `frameworks`, `glossary`, `governed-data`,
+`incident`). On Claude Code, rules without `paths:` load automatically;
+on harnesses that do not auto-load `.claude/rules/` (such as
+Antigravity), read them explicitly with `read_file` (see Step 1). The
+consolidated OL is most likely to be found here (it was produced here).
+Check:
 
 - `scripts/` for source files
 - `shared/` for configs, hooks, skills, shell aliases
@@ -424,9 +448,12 @@ Key marse-specific patterns (M1-M4) apply.
 
 ### In any other repo
 
-You have the user-level skills (every aitools skill; `audit` and
-`governed-data` work only inside aitools, the others read aitools files
-through `repoPath`). Check for:
+You have the user-level skills (`shared/skills/*`, deployed to
+`~/.claude/skills/` and `~/.cursor/skills/`, and read via `read_file` in
+Antigravity). The four project skills (`frameworks`, `glossary`,
+`governed-data`, `incident`) live in aitools `.claude/skills/` and are
+not deployed to user scope; user-level governance skills read aitools
+files through `repoPath` in `~/.aitools/config.json`. Check for:
 - `CLAUDE.md` for project instructions
 - `.claude/rules/` for project rules
 - `.claude/skills/` for project skills
@@ -444,13 +471,13 @@ Prior sessions produce OL
     -> /aitool-continue loads consolidated OL
     -> Agent operates with full institutional memory
     -> Agent produces new observations, decisions, OL
-    -> SessionEnd hook harvests artifacts
+    -> SessionEnd hook harvests artifacts (Claude Code; on harnesses without SessionEnd such as Antigravity, run /harvest manually or rely on Claude Code SessionStart catch-up)
     -> /handoff captures carry-forward state
     -> Next session loads /aitool-continue
     -> ... spiral continues at higher level
 ```
 
-### Within-session loop (rewind boundaries)
+### Within-session loop (rewind boundaries; harnesses with conversation rewind)
 
 ```
 Session behavior (tacit knowledge in context)
@@ -496,51 +523,14 @@ requires the seven safety mechanisms:
 7. **Commander as immune system**: Autoimmune prevention, paradigm
    lock breaking, selection pressure.
 
-## The delegation duty (bidirectional)
+## The delegation duty
 
-Delegation is bidirectional. The delegating agent has duties to the
-delegate. The delegate has duties back to the delegator.
-
-### Outbound (delegating agent -> delegate)
-
-When you delegate (launch subagents), carry forward:
-
-1. The consolidated OL (or a link to it if in the same repo)
-2. The WRITE_BLOCKED signal instruction
-3. The relevant project rules
-4. The relevant skills (THE MOST CONSISTENTLY MISSING ELEMENT)
-5. The agent identity and role
-6. Explicit file paths (subagents cannot discover locations)
-7. The name prefix (D-DEL1): every `*.md` file the delegate writes
-   starts with its name (`S2-report.md`). Claude Code refuses
-   sub-agent writes named `REPORT*.md`, `SUMMARY*.md`, `FINDINGS*.md`
-   or `ANALYSIS*.md`; the prefix avoids that and records provenance.
-
-Every delegation chain carries forward operational learning
-recursively, as deep as the environment allows:
-`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` caps nesting (documented
-default 3; 1 in the Claude Code web environment). No token concern. A
-subagent with wrong context wastes MORE time than one with expensive
-context. Prompt skeleton and return checks: `/delegate` skill.
-
-### Inbound (delegate -> delegating agent)
-
-Every delegate owes the delegating agent:
-
-1. **WRITE_BLOCKED signal**: If Write/Edit is denied, output
-   `WRITE_BLOCKED` as the first line with full content in response
-2. **Structured output**: Write findings to the designated output
-   path, every Markdown file name starting with your name (D-DEL1).
-   Do not dump findings inline if a scratch path was specified.
-3. **Incident surfacing**: Report deficiencies found during work as
-   `INCIDENT:` markers in output. Delegates are sensors, not filers
-   -- the main agent or `/incident` skill handles filing.
-4. **Scope adherence**: Stay within the delegated scope. Do not
-   drift into adjacent territory. If the scope is insufficient to
-   complete the task, report the gap rather than expanding scope.
-5. **Provenance preservation**: Every factual claim should cite its
-   source (file path, line number, or external reference). Do not
-   present agent synthesis as primary evidence.
+Delegation is bidirectional and governed by one single body of practice
+(D-DEL7): load the `/delegate` skill at start before any delegation,
+enforce the trigger and decisions in user rule `delegation.md`, pass the
+Option (b) read list (`shared/rules/delegation-read-list.md`), and
+default to subagent-first execution (`shared/rules/subagent-first.md`).
+Do not duplicate delegation checklists in this skill.
 
 ## Provenance awareness
 
@@ -565,7 +555,8 @@ the full chain.
 
 ## What this does NOT do
 
-- Does NOT restore a specific prior session -- use Claude Code `/resume`
+- Does NOT restore a specific prior session -- use your harness's session
+  restore (e.g., Claude Code `/resume`)
 - Does NOT produce handoff documents -- use `/handoff`
 - Does NOT plan sessions -- use `/planning`
 - Does NOT harvest artifacts -- use `/harvest`
@@ -593,6 +584,9 @@ to add, modify, or retire based on new evidence.
   (proposed, not yet shipped)
 - Handoff skill: `/handoff`
 - Delegation duty: `/delegate` skill, user rule `delegation.md`
+- Delegation read list (Option b): aitools `shared/rules/delegation-read-list.md`
+- Subagent-first execution: aitools `shared/rules/subagent-first.md`
+- Antigravity operational reference: aitools `reference/tool-ops-antigravity.md`
 - Scratch skill: `/scratch`
 - Incident skill: `/incident`
 - Frameworks skill: `/frameworks`

@@ -11,7 +11,8 @@ and sources (aitools `reference/prompt-turn-checklist.md`, the specification
 this rule condenses; a change to one goes to both). NOT the hook that will
 inject the block below (not built yet). NOT delegation prompts (`/delegate`
 skill). **Audience**: Every agent in every repo at every turn, whatever
-started it (Claude Code and Cursor load this as a user rule); the agent that builds the
+started it (Claude Code and Cursor load this as a user rule; Antigravity and
+Grok Build load it in every session); the agent that builds the
 prompt-turn hook, which injects the fenced block verbatim; the commander,
 reviewing what agents are told.
 
@@ -147,4 +148,6 @@ REPORT: 12 Deliver: <outcomes; next steps; why the turn ends here>
 
 - Full specification, provenance and sources: aitools `reference/prompt-turn-checklist.md`
 - Frameworks: aitools `reference/framework-mission-command.md` (items 2, 4), `reference/framework-request-for-information.md` (5), `reference/framework-adversarial-review.md` (8), `reference/framework-perspective-based-reading.md` (9)
+- Subagent-first execution (D-DEL6 reconciliation with item 7.1): aitools `shared/rules/subagent-first.md`
+- Antigravity turn-record and session notes: aitools `reference/tool-ops-antigravity.md`
 - Governed terms: `/glossary` skill (aitools sessions); delegation duty: `/delegate` skill

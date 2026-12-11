@@ -2,14 +2,14 @@
 
 **Intent**: **Purpose**: Make the `/delegate` skill mandatory for every
 delegation, at every level: the Session Commander and every delegate load it
-before launching any agent or workflow, and every delegation prompt tells the
+before launching any subagent or workflow, and every delegation prompt tells the
 delegate to read all user- and project-scope rules and CLAUDE.md files and to
 load `/delegate` itself, so the duty recurses to every delegate's delegates.
 Record the delegation decisions. **Scope**: The decisions table, the trigger
 directive (when `/delegate` must be loaded), the three things every
-delegation prompt must make the delegate do, the skills-list hook and what a
-delegate does when it injected nothing, and the detection hook. NOT how
-to write the prompt, the eight elements' detail, shipping, standing orders,
+delegation prompt must make the delegate do, the skills-list hook and Option (b)
+reconciliation (D-DEL15), what the delegate owes back, and detection. NOT how
+to write the prompt, the delegation elements' detail, shipping, standing orders,
 environment limits or verification (all in the `/delegate` skill, the single
 body of delegation practice). NOT handoff production (`/handoff` skill).
 **Audience**: Every agent that launches a delegate or receives a delegation
@@ -24,7 +24,7 @@ prompt, in any repo, on any platform and in any environment.
 | D-DEL3 | A delegation skill exists (`/delegate`) | 2026-10-05 | commander |
 | D-DEL4 | A delegate that produces a code change owns shipping it: it pushes its own branch and opens the PR itself. It does not hand the push back to the delegating agent or wait on the user | 2026-10-21 | commander |
 | D-DEL5 | Delegates and agents write their documents and changes as versions (v1.0, v1.1, ...) in their final location, never as "drafts". Protected files are written as a version and committed; the commander reviews the diff after (review-after). His approval of the text after the fact replaces the pre-write draft gate. Outward-facing or destructive actions (merging, tagging, deleting, publishing) still need his explicit order or confirmation | 2026-10-26 | commander |
-| D-DEL6 | Conflicting instructions are resolved in priority order: 1) the commander's own words, newest first (recent session transcripts, and the rules, standing orders and decision records that record his words); 2) the delegation prompt; 3) skills. A prompt cannot loosen a rule unless it quotes the commander. A mandated skill or rule is never dropped silently | 2026-10-26 | commander |
+| D-DEL6 | Conflicting instructions are resolved in priority order: 1) the commander's own words, newest first (recent session transcripts, and the rules, standing orders and decision records that record his words); 2) the delegation prompt and briefing; 3) session and subagent transcripts, newest first; 4) harness artifacts (rules, skills, CLAUDE.md files, reference files and hooks — repo scope wins over user scope). A prompt cannot loosen a rule unless it quotes the commander. A mandated skill or rule is never dropped silently | 2026-10-26 | commander |
 | D-DEL7 | The `/delegate` skill is the single body of delegation practice (the shared mission packet is merged into it); this rule holds only the decisions and the trigger, and never duplicates the skill. `/delegate` is loaded before every Agent tool call and every workflow, by every agent at every level | 2026-10-26 | commander |
 | D-DEL8 | The delegating agent writes the delegate's mission objectives verbatim and explicitly in the delegation prompt, so the mission is in the delegate's context. The duty is recursive: a delegate that delegates does the same for each of its delegates, through the whole chain of command | 2026-11-15 | commander |
 | D-DEL9 | A delegate reports a blocker (something that stops it from accomplishing an objective) to its delegating agent as soon as it finds it, with a recommended course of action; it does not hold it for its final report, where it records it again. This is a standing duty of every delegate on every mission; a mission brief does not restate it | 2026-11-15 | commander |
@@ -38,21 +38,28 @@ prompt, in any repo, on any platform and in any environment.
 ### Governing principle
 
 A delegate starts with none of the delegating agent's conversation, and what
-Claude Code gives it varies by launch path (Agent tool, Workflow `agent()`,
-built-in types such as Explore and Plan, background and cloud sessions).
-Everything it needs must be in its delegation prompt. The delegating agent
-stays accountable for the delegate's output. The duty is recursive: a
-delegate that delegates bears it toward its own delegates.
+the harness gives it varies by launch path (Claude Code `Agent` / `Workflow`
+`agent()`, Grok Build `Task` / `Execute` `host.agent()`, Antigravity
+`invoke_subagent` / `run_workflow` / `swarm`, built-in or tool-restricted
+types such as Explore, Plan, `research` or `browser`, background and cloud
+sessions). Everything it needs must be in its delegation prompt. The
+delegating agent stays accountable for the delegate's output. The duty is
+recursive: a delegate that delegates bears it toward its own delegates.
 
 ### Trigger directive: load /delegate (MUST)
 
-Invoke the `/delegate` skill (the Skill tool, `skill: "delegate"`) BEFORE:
+Load the `/delegate` skill (Claude Code: `Skill` tool, `skill: "delegate"`;
+Grok Build, Antigravity, and harnesses without a skill loader: read `SKILL.md`
+in full via `Read` / `read_file`) BEFORE:
 
-- **every Agent tool call**, of any `subagent_type` (general-purpose,
-  Explore, Plan, claude-code-guide, custom agents), foreground or
-  `run_in_background`;
-- **every Workflow tool call**, and before writing any workflow script: each
-  `agent()` prompt in the script is a delegation prompt;
+- **every subagent launch** (`Agent` in Claude Code, `Task` in Grok Build,
+  `invoke_subagent` or `swarm` in Antigravity), of any agent type
+  (general-purpose, Explore, Plan, claude-code-guide, `self`, `research`,
+  `browser`, custom agents), foreground or background;
+- **every workflow or script-orchestrated agent launch** (`Workflow` in Claude
+  Code, `Execute` in Grok Build, `run_workflow` in Antigravity), and before
+  writing any workflow script: each `agent()` or `host.agent()` prompt in the
+  script is a delegation prompt;
 - starting a parallel, background or cloud session, or writing a mission
   brief or pre-positioned prompt for one;
 - relying on what a delegate returned (the skill's verification steps);
@@ -60,24 +67,29 @@ Invoke the `/delegate` skill (the Skill tool, `skill: "delegate"`) BEFORE:
   vague (D-DEL14).
 
 Load it up front: at session start, before the first delegation, and again
-after a context compaction. Also invoke it when the `delegation-duty-guard`
+after a context compaction. Also load it when the `delegation-duty-guard`
 hook prints a reminder, when planning a delegation chain, and when the user
 says `/delegate`. A Session Commander that launches a delegate without having
 loaded `/delegate` in the current context has broken this rule.
 
 ### What every delegation prompt makes the delegate do
 
-Every delegation prompt (Agent tool prompt, workflow `agent()` prompt,
-session brief) carries the eight elements in the `/delegate` skill
-(identity; rules and CLAUDE.md files; skills, `/delegate` first;
-operational learning; conflict priority; `WRITE_BLOCKED`; access; name
-prefix). Three of them carry the recursion and are never left out:
+Every delegation prompt (`Agent` / `Task` / `invoke_subagent` / `swarm`
+prompt, `Workflow` `agent()` / `Execute` `host.agent()` / `run_workflow`
+prompt, session brief) carries the delegation elements in the `/delegate`
+skill (identity; rules and CLAUDE.md files; skills, `/delegate` first;
+operational learning; parent session reader; conflict priority;
+`WRITE_BLOCKED`; access; name prefix; mission brief) and the 4-part read-list
+contract in `delegation-read-list.md`. Three of them carry the recursion and
+are never left out:
 
 1. **Read every rule and CLAUDE.md file**: an explicit instruction to read in
-   full, before other work, every user-scope and project-scope CLAUDE.md and
-   rule (`~/.claude/CLAUDE.md`, every `~/.claude/rules/*.md`,
-   `<repo>/CLAUDE.md`, every `<repo>/.claude/rules/*.md`), listed by
-   absolute path. Never assume the delegate inherited them.
+   full (continuing on truncated reads with `offset`/`limit` or
+   `ByteOffset` + `StartLine`/`EndLine`), before other work, every user-scope
+   and project-scope CLAUDE.md and rule (`~/.claude/CLAUDE.md`, every
+   `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, every `<repo>/.claude/rules/*.md`,
+   excluding `*.bak.*`), listed by absolute path. Never assume the delegate
+   inherited them.
 2. **Load `/delegate`**: an explicit instruction to load the `/delegate`
    skill at start, before any other work (D-DEL13), and in any case before
    launching any delegate of its own.
@@ -101,25 +113,36 @@ PostToolUse: in a Grok Build subagent it adds the block to the result of
 the subagent's first tool call, once per subagent. A subagent that makes
 no tool call gets no block. Claude Code delivers the SubagentStart block
 before the subagent's first model request (and also gives subagents its
-own skills listing, without the `SKILL.md` paths).
+own skills listing, without the `SKILL.md` paths). Antigravity does not run
+Claude Code hooks automatically, so no `[skills-list]` hook block is injected
+there.
 
-If your context has no `[skills-list]` block, nothing was injected (the hook
-is not deployed, the harness did not deliver it, or it failed): gather the
-list yourself before other work. In each of these directories that exists,
-list the `SKILL.md` files one to three levels down, read the `name` and
-`description` in each file's frontmatter, and Read the `SKILL.md` of every
-skill your task needs:
+**Option (b) reconciliation (RFI `1d6c-6`):** A parent-supplied Option (b)
+compact skills list passed in the delegation prompt per
+`delegation-read-list.md` **satisfies D-DEL15**. When your prompt supplies
+that compact skills list (names, triggers, and absolute `SKILL.md` paths), do
+NOT re-run the manual directory scan below unless your mission is a harness
+audit or needs skills from a directory not covered by the supplied list.
+
+If your context has neither a `[skills-list]` block nor a parent-supplied
+Option (b) compact skills list (the hook is not deployed, the harness did not
+deliver it, or it failed): gather the list yourself before other work. In each
+of these directories that exists, list the `SKILL.md` files one to three levels
+down, read the `name` and `description` in each file's frontmatter, and read
+the `SKILL.md` of every skill your task needs:
 
 - Repo skills: `<repo>/.claude/skills/`, `<repo>/.grok/skills/`,
-  `<repo>/.cursor/skills/`
-- Harness skills (aitools): `~/.aitools/skills/`
+  `<repo>/.cursor/skills/`, `<repo>/.agents/skills/`
+- Harness skills (aitools and superpowers): `~/.aitools/skills/`,
+  `~/repos/superpowers/skills/` (when installed)
 - User skills: `~/.claude/skills/`, `~/.cursor/skills/`, `~/.grok/skills/`,
-  `~/.grok/bundled/skills/`
+  `~/.grok/bundled/skills/`, `~/.gemini/config/skills/`
 
 On Windows the user and harness directories are under `%USERPROFILE%\`
-(for example `%USERPROFILE%\.aitools\skills\`). A `[skills-list]` block
-that says the hook could not build the list names the directories that
-exist: gather the list from those.
+(for example `%USERPROFILE%\.aitools\skills\` and
+`%USERPROFILE%\.gemini\config\skills\`). A `[skills-list]` block that says
+the hook could not build the list names the directories that exist: gather the
+list from those.
 
 ### What the delegate owes back
 
@@ -132,26 +155,41 @@ name-prefixed Markdown (D-DEL1), scope adherence, cited sources, versions
 not drafts (D-DEL5), and for a code change its pushed branch and PR URL
 (D-DEL4).
 
+**Hand-back channel on non-relaying harnesses (MUST):** On harnesses where a
+delegate's final plain-text response is NOT relayed to the caller (such as
+Antigravity), the delegate MUST send its AAR and every immediate blocker
+report (D-DEL9, `WRITE_BLOCKED`) through the harness messaging tool
+(`send_message` to the parent's `Conversation ID` in Antigravity;
+`SendToAgent` with `agent_id: "parent"` for immediate blockers in Grok Build).
+
 ### Detection
 
 Two aitools hooks (`shared/hooks/`) remind the caller to load `/delegate` and
-check the eight elements, in observe mode: `delegation-duty-guard.sh`
-(PreToolUse on the Agent tool, and on Grok Build's Task tool) checks the
-delegation prompt, and `workflow-delegation-guard.sh` (PreToolUse on the
-Workflow tool, and on Grok Build's Execute tool) checks each `agent()`
-prompt in the workflow script and each `host.agent()` prompt in an Execute
-cell. Mechanisms the hooks cannot see (cloud
-agents, manually started sessions) rely on this rule and the skill alone.
+check the eight hook-checked elements, in observe mode: `delegation-duty-guard.sh`
+(PreToolUse on Claude Code's `Agent` tool and Grok Build's `Task` tool) checks
+the delegation prompt, and `workflow-delegation-guard.sh` (PreToolUse on
+Claude Code's `Workflow` tool and Grok Build's `Execute` tool) checks each
+`agent()` prompt in the workflow script and each `host.agent()` prompt in an
+Execute cell. In Antigravity, Claude Code hooks do not execute automatically:
+agents self-enforce active guards (`standing-order-guard`,
+`delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`) alongside
+cloud agents and manually started sessions that rely on this rule and
+`/delegate` alone.
 
 ### Cross-references
 
 - Everything about writing, shipping and verifying delegations: `/delegate`
-  skill
+  skill (core `SKILL.md` and `references/*.md`)
+- Mandatory delegation read list, Option (b) contract, and superpowers
+  precedence: aitools `shared/rules/delegation-read-list.md`
+- Subagent-first execution default: aitools `shared/rules/subagent-first.md`
 - Handoffs: `/handoff` skill (written by the session agent itself and
   printed in the terminal, with no delegates and no artifacts unless the
   commander asks; tested on Claude Code, other harnesses not yet tested)
-- Claude Code limits behind the elements: `/tool-ops` skill (the
-  `/aitool-ops` card is retired)
+- Harness limits behind the elements (Claude Code, Grok Build, Antigravity):
+  `/tool-ops` skill, aitools `reference/tool-ops-claude-code.md`,
+  `reference/tool-ops-grok-build.md`, and `reference/tool-ops-antigravity.md`
+  (the `/aitool-ops` card is retired)
 - Mission monitoring: `/mission-control` skill
 - Skills-list hook: aitools `shared/hooks/subagent-skills-list.sh`
   (registered in `shared/hooks/hooks-manifest.json`)

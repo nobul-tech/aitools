@@ -7,7 +7,7 @@
       "scope": "Definitions, facets, and abbreviation mappings only. NOT the word list (glossary rule). NOT the composition convention (framework-governed-vocabulary.md). NOT usage guidance (/glossary skill)",
       "audience": "/glossary skill, agents resolving terminology questions"
     },
-    "lastUpdated": "2026-12-10"
+    "lastUpdated": "2026-12-11"
   },
   "facets": {
     "scopeModifiers": {
@@ -19,10 +19,10 @@
     "baseArtifacts": {
       "alias": "Shell alias file (shared/shell/ or deployed to profile)",
       "claude": "CLAUDE.md file at the given scope",
-      "config": "JSON configuration file (settings.json, config.json, mcp.json)",
+      "config": "JSON or TOML configuration file (settings.json, config.json, mcp.json, ~/.grok/config.toml, ~/.gemini/config/mcp_config.json, ~/.gemini/config/hooks.json)",
       "hook": "Hook script (.sh in shared/hooks/ or ~/.claude/hooks/)",
-      "rule": "Rule file: .md in .claude/rules/, shared/rules/, the dotprofile claude/rules/, ~/.aitools/rules/ (deployed harness) or ~/.claude/rules/; converted to .mdc in ~/.cursor/rules/",
-      "skill": "Skill directory with a SKILL.md: in .claude/skills/, shared/skills/, the dotprofile claude/skills/, ~/.aitools/skills/ (deployed harness), ~/.claude/skills/ or ~/.cursor/skills/"
+      "rule": "Rule file: .md in .claude/rules/, shared/rules/, the dotprofile claude/rules/, ~/.aitools/rules/ (deployed harness), or ~/.claude/rules/; converted to .mdc in ~/.cursor/rules/; or a compact always-on bootstrap rule in an antigravity plugin (~/.gemini/config/plugins/<name>/rules/*.md)",
+      "skill": "Skill directory with a SKILL.md: in .claude/skills/, shared/skills/, the dotprofile claude/skills/, ~/.aitools/skills/ (deployed harness), ~/.claude/skills/, or ~/.cursor/skills/; loaded via read_file or plugin skills in Antigravity and via ~/.claude/skills/ or ~/.cursor/skills/ in Grok Build"
     }
   },
   "terms": {
@@ -68,6 +68,21 @@
       "definition": "The company that builds Claude Code. Made the model. Owns thinking (encrypted). Distinct from Claude Code (the product), from agents (who run on CC), and from the model (the capability within CC). The researchers who built the model deserve credit distinct from the product that suppresses it.",
       "source": "session ddfe01cb (2026-03-30)"
     },
+    "Antigravity": {
+      "definition": "Google's agentic coding platform (Antigravity 2.0 / Agents UI, Antigravity IDE, and Antigravity CLI agy). Distinct from Claude Code, Grok Build, environment, platform, and harness. Agents running in Antigravity do not auto-load ~/.claude/ files; native global and local plugin rules auto-load into <user_rules> from ~/.gemini/ and ~/.gemini/config/. Abbreviation: AGY.",
+      "source": "reference/tool-ops-antigravity.md"
+    },
+    "AGY": {
+      "abbreviationOf": "Antigravity"
+    },
+    "antigravity plugin": {
+      "definition": "A local Antigravity plugin directory under ~/.gemini/config/plugins/<name>/ containing plugin.json, always-on rules/*.md (requiring YAML frontmatter trigger: always_on), and optional hooks.json and skills/. Auto-enabled by Antigravity without editing ~/.gemini/config/config.json; rules inherit automatically into fresh self subagents. Standalone term, not a '<scope modifier> <base artifact>' composition (mirroring cursor rule; antigravity is not a scope modifier).",
+      "source": "reference/tool-ops-antigravity.md (Global Rule Auto-Load)"
+    },
+    "bootstrap rule": {
+      "definition": "A compact (<2 KB), always-on pointer rule (for example, trigger: always_on in an antigravity plugin) deployed for agent runtimes whose global rule budget (Antigravity: 24,000 bytes per file, 20,000-token aggregate) cannot hold the full mirrored aitools rule set. Directs agents at turn 1 and after /compact to read the Option (b) harness rules, CLAUDE.md files, skills, and operational reference in full into context and follow their instructions.",
+      "source": "commander, 2026-12-10 (RFI 1d6c-22, session 83f8be3d); reference/tool-ops-antigravity.md (Global Rule Auto-Load; Delegate Read Depth)"
+    },
     "ambiguity": {
       "definition": "An intelligence type: a point in a source an agent works from (a mission brief or delegation prompt, an order, a rule, a plan, a spec) that can be read more than one way, or where guidance the agent needs is missing. The agent records the passage verbatim with its source, the readings it saw, the reading it acted on, how it resolved it (by reasoning over the conversation and sources, reading a source, testing, or asking with a session RFI) and the evidence. One it cannot resolve goes to the commander as a session RFI. Recorded in mission briefs (ambiguities the delegating agent already resolved for the delegate), AARs (the delegate states up front the ambiguities it found in its brief and how it resolved them) and running estimates. An ambiguity in the harness itself (a rule or spec that is unclear, contradictory or missing) is also filed as an incident (/incident skill, ambiguity routing). It was deprecated in favour of incident before; the commander governed it again on 2026-11-15.",
       "source": "commander, 2026-11-15 (session dbd05b0c: un-deprecated, used in the intelligence schema for running estimates, briefs and AARs); issue #180; .claude/rules/incident-governance.md (ambiguity routing)",
@@ -111,8 +126,8 @@
       "source": "reference/framework-adoption.md"
     },
     "cursor rule": {
-      "definition": "Cursor rule file (.cursor/rules/*.mdc). Separate harness from Claude Code. Not a composition of scope modifier + base artifact — cursor is not a scope modifier.",
-      "source": ".claude/rules/frameworks.md"
+      "definition": "Cursor rule file (.cursor/rules/*.mdc or ~/.cursor/rules/*.mdc). Applies to Cursor IDE and Grok Build (when Cursor rules compatibility is enabled; Grok Build loads alwaysApply: true bodies whole and globs: rules as description stubs only). Distinct from Claude Code rules (.claude/rules/*.md) and Antigravity plugin rules (~/.gemini/config/plugins/<name>/rules/*.md). Not a composition of scope modifier + base artifact — cursor is not a scope modifier.",
+      "source": ".claude/rules/frameworks.md; reference/rules.md (How the tools load rules); reference/tool-ops-grok-build.md"
     },
     "deployment scope": {
       "definition": "Where a configuration, tool, hook, or MCP server applies: user-level (all projects on the machine), project-level (one repo), or managed-level (all users on the machine). Distinct from intent scope.",
@@ -180,7 +195,7 @@
       "replacedBy": "incident"
     },
     "governed file": {
-      "definition": "A JSON registry file accessible only through its governing skill's process. The skill is the API; the JSON is the implementation detail. Current governed files: incidents.json (/incident), glossary.json (/glossary), framework-registry.json (/frameworks).",
+      "definition": "A JSON registry file accessible only through its governing skill's process. The skill is the API; the JSON is the implementation detail. Current governed registries (accessed exclusively via their governing skills): tool registry (/tool-registry), tool operations (/tool-ops), incidents (/incident), glossary (/glossary), and frameworks (/frameworks).",
       "source": "reference/framework-governed-data-access.md"
     },
     "governed vocabulary": {
@@ -201,7 +216,7 @@
       "source": "reference/tool-ops-grok-build.md (Identity and binaries); commander GB-1 and GB-11 (plans/grok-build-context-management.md)"
     },
     "harness": {
-      "definition": "The complete aitools system. The intelligence system that produces, stores, connects, carries forward, and measures intelligence. Components: Environment, Configuration, Orchestration, Managed Tools, Frameworks, Provenance, Intelligence, and The Commander. The harness IS intelligence. The harness is in failure mode until self-learning works.",
+      "definition": "The complete aitools system. The intelligence system that produces, stores, connects, carries forward, and measures intelligence across all supported agent runtimes (Claude Code, Antigravity, Grok Build, Cursor). Components: Environment, Configuration, Orchestration, Managed Tools, Frameworks, Provenance, Intelligence, and The Commander. The harness IS intelligence. The harness is in failure mode until self-learning works. When referring to an underlying agent runtime itself rather than the complete aitools system, prefer 'environment' or name the runtime explicitly.",
       "source": "session ddfe01cb (2026-03-30), RFC 0004 v5, relay.md"
     },
     "intelligence": {
@@ -341,12 +356,12 @@
       "source": "shared/skills/intent-writing/SKILL.md"
     },
     "registry": {
-      "definition": "A structured data store following the three-layer pattern: rule (intent, always in context), JSON (data, source of truth), skill (access layer). Current registries: frameworks, incidents, tools.",
-      "source": "reference/framework-adoption.md"
+      "definition": "A structured data store following the three-layer pattern: rule (intent, always in context), JSON (data, source of truth), skill (access layer). Current registries: frameworks (/frameworks), glossary (/glossary), incidents (/incident), tool operations (/tool-ops), and tools (/tool-registry).",
+      "source": "reference/framework-adoption.md; .claude/rules/frameworks.md"
     },
     "rule": {
-      "definition": "A Claude Code rule file (.md in .claude/rules/ or ~/.claude/rules/). Always loaded into context for every session. Part of the prevention layer. Default meaning when 'rule' is used without a modifier. See also: cursor rule.",
-      "source": "reference/framework-three-layer-governance.md"
+      "definition": "A Claude Code rule file (.md in .claude/rules/ or ~/.claude/rules/), loaded into context for every session (or on matching files when paths: frontmatter is set). Part of the prevention layer. Default meaning when 'rule' is used without a modifier. Other agent runtimes use their own delivery formats: cursor rule (.mdc in .cursor/rules/ or ~/.cursor/rules/ for Cursor IDE and Grok Build) and bootstrap rule (always-on .md with trigger: always_on inside an antigravity plugin under ~/.gemini/config/plugins/<name>/rules/).",
+      "source": "reference/framework-three-layer-governance.md; reference/rules.md; reference/tool-ops-antigravity.md"
     },
     "skill-as-capability": {
       "definition": "The pattern where a loaded skill grants access to governed data AND provides the process for interacting with it. The capability unifies access and authority.",
@@ -367,8 +382,8 @@
       "source": "shared/skills/intent-audit/SKILL.md"
     },
     "skill": {
-      "definition": "A Claude Code mechanism providing specialized knowledge loaded on demand or by auto-trigger. Lives in .claude/skills/ (project, auto-discovered) or ~/.claude/skills/ (user, fanned out from ~/.aitools/skills by setup-user-claude; setup-user-skills is the fallback when ~/.aitools/skills does not exist). Part of the prevention layer.",
-      "source": "reference/framework-three-layer-governance.md"
+      "definition": "A harness capability (a directory with a SKILL.md) providing specialized knowledge loaded on demand or by auto-trigger. Lives in .claude/skills/ (project, auto-discovered in Claude Code) or ~/.aitools/skills/ (deployed harness from shared/skills/), fanned out to ~/.claude/skills/ (setup-user-claude; setup-user-skills is the fallback when ~/.aitools/skills does not exist) and ~/.cursor/skills/ (setup-user-cursor). Loaded via read_file (or plugin skills) in Antigravity and listed from ~/.claude/skills/ and ~/.cursor/skills/ in Grok Build. Part of the prevention layer.",
+      "source": "reference/framework-three-layer-governance.md; reference/skills.md; reference/tool-ops-antigravity.md; reference/tool-ops-grok-build.md"
     },
     "state audit": {
       "definition": "DTCC step 2: searching existing harness artifacts (rules, references, incidents, code, plans) to determine whether the ambiguity is real or apparent.",
@@ -476,12 +491,12 @@
       "source": "shared/skills/handoff/SKILL.md"
     },
     "delegate": {
-      "definition": "An agent launched by a delegating agent to carry out a scoped mission: a Claude Code sub-agent, a parallel or background session, or a cloud agent. Receives its context only through the delegation prompt. Owes the delegating agent the inbound delegation duty. A delegate that delegates becomes a delegating agent toward its own delegates.",
-      "source": "dotprofile claude/rules/delegation.md; decision D-DEL2 (2026-10-05)"
+      "definition": "An agent launched by a delegating agent to carry out a scoped mission: a Claude Code sub-agent (Agent or Workflow tool), an Antigravity subagent (invoke_subagent or run_workflow), a Grok Build subagent (Task or host.agent), a parallel or background session, or a cloud agent. Receives its context only through the delegation prompt (and its mission brief). Owes the delegating agent the inbound delegation duty (returning an AAR). A delegate that delegates becomes a delegating agent toward its own delegates.",
+      "source": "shared/rules/delegation.md; /delegate skill; decisions D-DEL2 (2026-10-05), D-DEL10, D-DEL11 (2026-11-15)"
     },
     "delegation duty": {
-      "definition": "What a delegating agent puts into a delegation prompt and checks on return, on every platform and in every environment. Outbound: seven elements — identity, rules, skills, operational learning, the WRITE_BLOCKED signal, access (explicit paths), and the name prefix: the delegate writes every *.md file with its name as a prefix, e.g. S2-report.md (D-DEL1). Inbound (owed by the delegate): the WRITE_BLOCKED signal, output at the designated path, INCIDENT: markers, scope adherence, and cited sources. Recursive.",
-      "source": "dotprofile claude/rules/delegation.md; /delegate skill; decisions D-DEL1, D-DEL2, D-DEL3 (2026-10-05)"
+      "definition": "What a delegating agent puts into a delegation prompt and mission brief and checks on return, on every platform and in every environment. Outbound: eight core elements (identity; explicit absolute-path list of rules and CLAUDE.md files to read in full; skills with /delegate first and loaded at start per D-DEL13; operational learning; conflict priority per D-DEL6; WRITE_BLOCKED; access; name prefix per D-DEL1) plus mission brief file (D-DEL10), verbatim mission objectives (D-DEL8), chain-of-command transcript paths, and skills-list injection or manual gather fallback (D-DEL15). Inbound (owed by the delegate): after action review (AAR, D-DEL11), immediate blocker reporting (D-DEL9), WRITE_BLOCKED, name-prefixed *.md files (D-DEL1), versions not drafts (D-DEL5), scope adherence, cited sources, and self-shipping code changes (D-DEL4). Recursive across every delegation level.",
+      "source": "shared/rules/delegation.md; /delegate skill; decisions D-DEL1 through D-DEL15"
     },
     "handoff": {
       "definition": "Two distinct meanings distinguished by context: (1) handoff prompt — the self-contained handoff the session agent writes at session end, or before a /compact the session will resume from, so that the accepting session (the same session after compaction, or a fresh one) can continue the work. Printed in full in the terminal by default; written to a permanent tracked location only when the commander asks for a file. (2) handoff process — the workflow governed by the /handoff skill (main effort declaration, re-read and assessment, full draft, self-review, printing), done by the session agent itself, with no delegates and no artifacts (files, scratch files, commits) unless the commander asks. The process produces the prompt. Tested on Claude Code; other harnesses not yet tested. When ambiguous, use 'handoff prompt' or 'handoff process' explicitly.",
@@ -536,8 +551,8 @@
       "replacedBy": "main effort"
     },
     "environment": {
-      "definition": "Where and how an agent runs: an agent runtime (Claude Code, Cursor, claude.ai, ...) together with what hosts it. It is either local on a platform (e.g. Claude Code on Windows, Claude Code on macOS) or a hosted cloud agent service (e.g. Claude Code web, Cursor cloud agents, claude.ai). The environment provides the infrastructure the harness builds on (CLAUDE.md hierarchy, rules, skills, hooks, settings, commands, subagents, session management) and determines persistence, network and identity behavior. Environment-specific instructions live in an environment CLAUDE.md.",
-      "source": "decision 2026-10-03 (session 3030c86a); reference/harness.md"
+      "definition": "Where and how an agent runs: an agent runtime (Claude Code, Antigravity, Grok Build, Cursor, claude.ai, ...) together with what hosts it. It is either local on a platform (e.g. Claude Code, Antigravity, or Grok Build on macOS or Windows) or a hosted cloud agent service (e.g. Claude Code web, Cursor cloud agents, claude.ai). The environment provides the infrastructure the harness builds on (CLAUDE.md hierarchy, native rules/plugins, skills, hooks, settings, commands, subagents, session management) and determines persistence, network, and identity behavior.",
+      "source": "decision 2026-10-03 (session 3030c86a); reference/harness.md; reference/tool-ops-antigravity.md; reference/tool-ops-grok-build.md"
     },
     "tool adoption": {
       "definition": "The /tool-adopt process that makes a managed tool supported on a platform and environment: an approved preferred method in the tool registry (running /tool-eval when there is none), the registry data its setup scripts need (after M2: the data the tool support decision tree reads), setup scripts in the aitools repo, installer and build integration, and verification. Runs after /tool-eval. Not the managed-file review choices '[a]ccept & adopt' and '[m]erge & adopt' (the deployed file, or an AI merge, copied back to the repo, the source of truth), and not framework 'adoption' (mapping a discipline's concepts into the harness).",
@@ -556,8 +571,8 @@
       "source": "reference/user-repo.md (after M3); decisions N-Q3, P-Q2, P-Q3 (plans/tool-support-and-machine-profile.md)"
     },
     "aitools config": {
-      "definition": "The aitools harness config, for short: all managed configuration data aitools deploys and keeps for a user, for every tool it manages. It includes Claude Code configuration (settings, CLAUDE.md, rules, skills, hooks), Cursor and Cursor CLI configuration, shell variables and aliases, and ~/.aitools/config.json itself (per-machine bootstrap pointers plus values derived from the profile). A standalone term, not a composed '<scope modifier> config'.",
-      "source": "decisions N-Q3 and G-userconfig (plans/tool-support-and-machine-profile.md); reference/user-repo.md"
+      "definition": "The aitools harness config, for short: all managed configuration data aitools deploys and keeps for a user, for every tool it manages. It includes Claude Code configuration (settings, CLAUDE.md, rules, skills, hooks), Cursor IDE and Grok Build configuration (~/.cursor/, ~/.grok/config.toml), Antigravity configuration (~/.gemini/config/plugins/aitools/, ~/.gemini/config/hooks.json, ~/.gemini/config/mcp_config.json), shell variables and aliases, and ~/.aitools/config.json itself (per-machine bootstrap pointers plus values derived from the profile). A standalone term, not a composed '<scope modifier> config'.",
+      "source": "decisions N-Q3 and G-userconfig (plans/tool-support-and-machine-profile.md); reference/user-repo.md; reference/tool-ops-antigravity.md; reference/tool-ops-grok-build.md"
     },
     "profile": {
       "definition": "The user profile: profile.json in the user's dotprofile repo, holding the user's preferences, identity, and machine profiles. A machine profile is a field inside it (one entry of its 'profiles' object, keyed by machine alias), not a separate file. Not a shell profile (.zshrc, .bashrc, PowerShell $PROFILE), which is always called a shell profile.",

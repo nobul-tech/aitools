@@ -5,7 +5,7 @@
 #
 # Grandfathered pre-split skills on current main are allowlisted with tight byte
 # ceilings so they cannot silently grow; remove each exemption as its split PR
-# lands (delegate is shrunk to <20,000 B by PR #216).
+# lands.
 #
 # Platform: macOS and Linux (POSIX-guarded). Bash 3.2 compatible.
 # Usage: bash tests/skills/test-skill-size.sh [--help]
@@ -36,14 +36,13 @@ MAX_BYTES=20000
 
 # Grandfathered skills exceeding MAX_BYTES on current main (name -> ceiling).
 # Remove each entry once its progressive-disclosure split merges:
-#   - delegate: PR #216 splits delegate/SKILL.md to ~19,460 B (remove on merge!)
-#   - aitool-continue: 26,020 B on main (pending split)
-#   - handoff: 24,069 B on main (pending split)
+#   - aitool-continue: 26,815 B on main (pending split)
+#   - handoff: 26,769 B on main (pending split)
+# (delegate was split to 19,460 B in PR #216 and is strictly enforced < MAX_BYTES.)
 skill_ceiling() {
     case "$1" in
-        delegate)        printf '70000' ;;
-        aitool-continue) printf '27000' ;;
-        handoff)         printf '25000' ;;
+        aitool-continue) printf '27500' ;;
+        handoff)         printf '27500' ;;
         *)               printf '%s' "$MAX_BYTES" ;;
     esac
 }

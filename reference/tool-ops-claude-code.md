@@ -10,6 +10,26 @@ configuration deployment (setup scripts). **Audience**: Agents
 modifying CC-related scripts or hooks, agents troubleshooting CC
 behavior, check scripts validating version deps.
 
+## Quick Tool Mapping
+
+> **Safeguard:** *Trust your actual tool list over any table — including this
+> one — when they disagree.*
+
+Fast lookup for Claude Code tools (Windows PowerShell tool verified 2.1.325,
+item #1):
+
+| Action | Claude Code tool | Notes |
+|---|---|---|
+| Read / write / edit file | `Read` / `Write` / `Edit` | Dedicated file tools (USO) |
+| Search contents / find files | `Grep` / `Glob` | Subagent cross-repo restriction: item #24 |
+| Run shell command | `Bash` (`PowerShell` primary on Windows 2.1.325+) | `Bash` runs Git Bash on Windows (item #1) |
+| Invoke skill | `Skill` | Loads `SKILL.md` on demand (item #29) |
+| Ask user multiple-choice question | `AskUserQuestion` | — |
+| Launch subagent / workflow | `Agent` / `Workflow` | Nesting & launch path limits: items #27, #30, #38 |
+| Message / list / stop agents | `SendMessage` / `ListAgents` / `TaskStop` | Delegate control: items #25, #31, #32 |
+| Watch background events | `Monitor` | Preferred over shell `sleep` |
+| Read web docs | `chrome-devtools` MCP (`WebFetch` fallback only) | User rule `web-sources.md` |
+
 ## Version Dependencies
 
 Registry of version-dependent workarounds, behaviors, and assumptions in this repo.
@@ -83,7 +103,7 @@ moved them to #29 and #30 the same day).
 | 31 | Delegate identity and files: every delegate's transcript is `~/.claude/projects/<project-dir>/<main-session-id>/subagents/agent-<agentId>.jsonl` (flat for all depths) with `agent-<agentId>.meta.json`, whose `description` (the Agent call's `description`) is the only link from a mission name to an agentId; the Agent tool returns the agentId and an `output_file` but no session id; the `output_file` is created empty and was observed to become a hard link to the transcript when the delegate was woken again after it stopped (by a SendMessage or by its own background task), and not otherwise (v1.1 probes); no environment variable holds a delegate's own id (`CLAUDE_CODE_SESSION_ID` is the main session's) | 2.1.325 | 2.1.325 (2026-11-14, Windows) | "Delegate Identity, Transcripts and Control" section below, `shared/skills/delegate/SKILL.md` ("Environment limits"), delegation prompts | -- (not in the official docs as observed) |
 | 32 | Delegate control: an orchestrator cannot TaskStop its own delegate (the error names the caller's id), but the main session stopped a level-1 delegate it launched (v1.1); TaskStop with an unknown id lists the session's running background agents; SendMessage queues to a running delegate and resumes a finished one; a second SubagentHandback is delivered in a run woken by a Monitor event or started by a SendMessage to a finished delegate, and refused ("one report per result") in a run woken while a background shell from before the first report still runs, or by that shell's completion (v1.1 probes); a delegate's background tasks outlive its hand-back and their completion can bring it back | 2.1.325 | 2.1.325 (2026-11-14, Windows; v1.1 probes af14-01 to af14-07 the same day) | "Delegate Identity, Transcripts and Control" section below, `shared/skills/delegate/SKILL.md`, delegation prompts | -- |
 | 35 | SessionEnd hook time budget: hooks docs (read 2026-11-14 by af14-08, spot-checked by 38dc-25): "SessionEnd hooks have a default timeout of 1.5 seconds. It applies when you exit, run `/clear`, or switch sessions with interactive `/resume`."; a per-hook `timeout` raises the shared budget up to 60 s, `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` overrides it; a hook that overruns is cancelled ("Hook cancelled"). The harness archive hook overran it on every exit and runs detached since 2026-06-21 (`reference/artifact-harvesting.md` "Detached archive"); item #23 is the same message from `claude update` | 2.1.74 (changelog: SessionEnd hooks were killed after 1.5 s "regardless of `hook.timeout`" before) | docs 2026-11-14 (2.1.325); not re-measured | `shared/hooks/session-archive.sh`, `scripts/ait-harvest.py`, `reference/artifact-harvesting.md` | -- |
-| 36 | `/compact` keeps the last reply word for word: after `/compact` the context holds a summary of the conversation, then "the most recent messages from before compaction, kept verbatim". Observed once: the part kept word for word was the last assistant reply (a handoff printed in the terminal); the prompt that asked for it came back only in the summary. The summary names the session transcript and says it "was written without seeing" the kept messages. How many messages are kept, and whether that varies: unknown. The `/handoff` skill (v2.0) depends on it: the handoff is the last reply before `/compact`. **Claude Code only**: other harnesses aitools supports (Cursor CLI, IDE, cloud agents) are not tested and may behave differently | unknown (first version not checked) | 2.1.325 (2026-11-15, macOS, CLI, session a9074793-c) | "Compaction and the Terminal Handoff" section below, `shared/skills/handoff/SKILL.md` | -- (not checked against the docs) |
+| 36 | `/compact` keeps the last reply word for word: after `/compact` the context holds a summary of the conversation, then "the most recent messages from before compaction, kept verbatim". Observed once: the part kept word for word was the last assistant reply (a handoff printed in the terminal); the prompt that asked for it came back only in the summary. The summary names the session transcript and says it "was written without seeing" the kept messages. How many messages are kept, and whether that varies: unknown. The `/handoff` skill (v2.0) depends on it: the handoff is the last reply before `/compact`. **Claude Code only**: Grok Build's compaction behaves differently (hosted models auto-compact at 85% and drop the last assistant reply; see `reference/tool-ops-grok-build.md` "Compaction and pruning"), and Antigravity `/compact` is untested (`reference/tool-ops-antigravity.md`) | unknown (first version not checked) | 2.1.325 (2026-11-15, macOS, CLI, session a9074793-c) | "Compaction and the Terminal Handoff" section below, `shared/skills/handoff/SKILL.md` | -- (not checked against the docs) |
 | 37 | A session stop ends every running delegate, and a call it interrupts reads as declined: the main session records `[Request interrupted by user]`; each background delegate gets task notification `<status>killed</status>` ("stopped by the user or by the app connected to this session") and `"stoppedByUser":true,"sweptByStop":true` in its `meta.json`; a foreground child (#38) gets neither, only `[Request interrupted by user]` at its transcript's tail; a tool call in flight (including an Agent call waiting on a running child) gets "The user doesn't want to proceed with this tool use. The tool use was rejected ..." with `toolUseResult` "User rejected tool use", then `[Request interrupted by user for tool use]`: the same text as a call declined at a permission prompt. Who issued the stop is not recorded | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81) | "Stops and interrupted calls" in "Delegate Identity, Transcripts and Control" below, `shared/skills/delegate/SKILL.md` ("When a mission stops short") | -- (not checked against the docs) |
 | 38 | A level-1 delegate's own launches run in the foreground: its Agent tool has no `run_in_background` parameter (a value passed anyway is ignored), the child's `meta.json` says `"requestShape":"foreground"`, and the Agent call returns only with the child's report. The launches of the main session are `"background"`. Differs from two earlier records: #31 at 2.1.325 (Windows; level-1 and level-2 launches returned "Async agent launched successfully", `requestShape` `"background"` on all 42 files) and #27's "Sub-agent Nesting Depth" probe at 2.1.307 (macOS; every delegate launch asynchronous). macOS was asynchronous before, so the platform is an unlikely cause; whether the version or the entrypoint (Claude Desktop) explains it is unknown | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81: three level-2 launches) | "Stops and interrupted calls" below, `shared/skills/delegate/SKILL.md` ("Environment limits") | -- (not checked against the docs) |
 
@@ -283,9 +303,12 @@ the levels consistent (item #6; the earlier "more specific wins" was wrong).
 ### Compaction and the Terminal Handoff (#36)
 
 **Claude Code only.** This section records what the Claude Code harness
-did. aitools supports other harnesses (Cursor CLI, Cursor IDE, Cursor cloud
-agents); their compaction or summarisation has not been tested and may not
-behave the same. Test it there before relying on it.
+did. aitools supports other harnesses (Grok Build, Antigravity, Cursor IDE,
+cloud agents); Grok Build's compaction behaves differently (hosted models
+auto-compact at 85% and drop the last assistant reply; see
+`reference/tool-ops-grok-build.md` "Compaction and pruning"), and Antigravity
+`/compact` is untested (`reference/tool-ops-antigravity.md`). Test compaction
+on any untested harness before relying on it.
 
 **Observed** (Claude Code 2.1.325, CLI, macOS, 2026-11-15, session
 a9074793-c):
@@ -1151,6 +1174,10 @@ Each line is a JSON object. Fields available in most entries:
 | Laptop | macOS | Cursor | CLI (in Cursor terminal) |
 | Web | Any browser | — | claude.ai (separate sessions) |
 
+Other harnesses supported by aitools have their own operational references:
+Antigravity (`reference/tool-ops-antigravity.md`) and Grok Build / agent CLI
+(`reference/tool-ops-grok-build.md`).
+
 ### Setup Checklist
 
 - [x] Create `~/.claude/CLAUDE.md` on Windows workstation (via `scripts/setup-user-claude.ps1`)
@@ -1267,6 +1294,9 @@ Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bas
 ## Cross-References
 
 - Tool-ops registry: `/tool-ops` skill
+- Antigravity operational reference: `reference/tool-ops-antigravity.md`
+- Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
+- Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
 - Handoff process (item #36): `/handoff` skill
 - Tool registry: `/tool-registry` skill
 - Incident registry: `/incident` skill

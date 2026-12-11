@@ -18,7 +18,10 @@ verify a version, or write a registry entry after evaluation.
 ## Where the files live
 
 This is a user-level skill: `aitools install` deploys it to
-`~/.claude/skills/` and `~/.cursor/skills/`, so it loads in every repo.
+`~/.claude/skills/` and `~/.cursor/skills/` (and
+`~/.gemini/config/plugins/aitools/skills/` once Antigravity fan-out
+ships; in Antigravity today, load via `read_file` — see aitools
+`reference/tool-ops-antigravity.md`), so it is available in every repo.
 Its source is `shared/skills/tool-registry/` in the aitools repo. Every repo path
 below (`registries/`, `reference/`, `.claude/rules/`, `scripts/`) is relative
 to the aitools clone:
@@ -50,7 +53,11 @@ to the aitools clone:
    lifecycle (platformStatus, concurrency, postInstallConfig, dependencies,
    invocation), versions (per-platform lastVerified), authentication (if
    present), notes, pathIssues, platformGotchas
-4. For MCP servers: also present transport, auth, scope, installClaudeCode
+4. For MCP servers: also present transport, auth, scope, and per-harness
+   install/registration fields (e.g., `installClaudeCode`, Cursor
+   `~/.cursor/mcp.json`, and Antigravity `~/.gemini/config/mcp_config.json`
+   fields such as `serverUrl` and `disabled`, plus `--isolated` concurrency
+   args where applicable)
 5. If any platform version is null, note it as "not yet verified"
 
 ## Adding or updating a tool entry

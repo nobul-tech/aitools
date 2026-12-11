@@ -50,10 +50,14 @@ and listed old -> new under "Review after" in the commit or PR body
 
 ## Where this runs
 
-This skill is user-level, so it loads in every repo. The work it describes
-changes the aitools repo (`~/repos/aitools/` on macOS,
-`%USERPROFILE%\repos\aitools\` on Windows): its registry, setup scripts,
-installers and rules. Paths below are relative to that repo.
+This is a user-level skill: `aitools install` deploys it to
+`~/.claude/skills/` and `~/.cursor/skills/` (and
+`~/.gemini/config/plugins/aitools/skills/` once Antigravity fan-out
+ships; in Antigravity today, load via `read_file` — see aitools
+`reference/tool-ops-antigravity.md`), so it is available in every repo.
+The work it describes changes the aitools repo (`~/repos/aitools/` on
+macOS/Linux, `%USERPROFILE%\repos\aitools\` on Windows): its registry,
+setup scripts, installers and rules. Paths below are relative to that repo.
 
 - In the aitools repo: run every step.
 - In another repo: run steps 1-2 to scope the request, then either open the
@@ -170,12 +174,24 @@ old -> new under "Review after": the registry entry, both Managed CLI Tools
 rows, the `TOOL_CMDS` entries and the deployment types table included.
 
 After M2, regenerate tool specs (`scripts/gen-tool-specs.py`) and commit them
-with the registry change. Rebuild and propagate under an isolated `HOME`
-(`build-deploy.sh` replaces the real dotprofile `deploy/` otherwise — with a
-backup and an atomic swap since d65623b, but still a change to the
-commander's dotprofile): `bash scripts/build-deploy.sh` (verify the new
-`setup-<tool>.sh/.ps1` pair is in the generated `deploy/`),
-`bash scripts/setup-user-claude.sh`, `bash scripts/check-post-push.sh`.
+with the registry change. Rebuild and verify under an isolated `HOME` (never
+run `build-deploy.sh` or any `setup-user-*` / `deploy-harness` script against
+the real `HOME` from an agent — `build-deploy.sh` replaces the real dotprofile
+`deploy/`, with a backup and atomic swap since d65623b, but still a change to
+the commander's dotprofile):
+
+- macOS / Linux (bash): `bash scripts/build-deploy.sh` (verify the new
+  `setup-<tool>.sh/.ps1` pair is in the generated `deploy/`), sibling user
+  deployers as applicable (`bash scripts/setup-user-claude.sh`,
+  `bash scripts/setup-user-cursor.sh`, and planned `setup-user-antigravity.sh`),
+  then `bash scripts/check-pre-push.sh` before pushing (and
+  `bash scripts/check-post-push.sh` after the PR lands on `origin/main`).
+- Windows (PowerShell): `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-user-claude.ps1`
+  (and `scripts/setup-user-cursor.ps1` or planned `setup-user-antigravity.ps1`
+  as applicable), then
+  `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check-pre-push.ps1`
+  before pushing (and `scripts/check-post-push.ps1` after the PR lands on
+  `origin/main`).
 
 ### 6. Verify
 
@@ -222,6 +238,7 @@ and `INCIDENT:` lines for deviations found.
 - Decision tree: `reference/tool-support-decision-tree.md`
 - Framework: `reference/framework-tool-lifecycle.md`
 - Evaluation: `/tool-eval`, `shared/rules/tool-evaluation.md`
+- Tool operations and harness behavior: `/tool-ops`
 - Registry: `/tool-registry`
 - Workspace tool requests from other repos: `rfcs/RFC-0001-workspace-tool-requests.md`
 - Profile exceptions contract: `reference/user-repo.md` (`profiles.<machineId>.toolExceptions`)
