@@ -12,6 +12,41 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.84.0 -- Chrome DevTools v1.16.0 vendor refresh + unified Antigravity/Claude MCP config (2026-12-11)
+
+Not tagged. Wave 1 `PR-W1-5` from branch `feature/1d6c-21-mcp-chrome-devtools` (mission `1d6c-21-mcp-and-chrome-devtools`, Antigravity session `83f8be3d`). Commander RFIs `1d6c-21`, `1d6c-23`, `1d6c-24`, `1d6c-25`.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Vendored all 7 official `ChromeDevTools/chrome-devtools-mcp` `v1.16.0` MCP skills verbatim under `shared/skills/` (`a11y-debugging`, `chrome-devtools`, `cookie-debugging`, `debug-optimize-lcp`, `inspect-in-devtools`, `memory-leak-debugging`, `troubleshooting`, including `references/` subdirectories; excluding CLI-only `chrome-devtools-cli`), driven by pinned manifest `scripts/vendored-skills.json` and repeatable sync/drift utility `scripts/sync-vendored-skills.sh`. |
+| 2 | Added non-colliding companion skill `shared/skills/chrome-devtools-aitools/SKILL.md` carrying all `aitools` customizations (`--isolated` & D-CHR2 lifecycle, `v1.16.0` `--pageIdRouting` shared-browser `pageId` discipline, accordion/FAQ expansion, raw `.md`/`llms.txt` doc shortcuts, and Antigravity `filePath` workspace-root guidance) so future upstream skill syncs remain zero-conflict. |
+| 3 | Centralized canonical MCP coordinates, optional `profile.json` `mcp.chromeDevtoolsArgs` lookup, read-only 3-state Antigravity enabled-plugin inspection (`config.json.plugins` explicit `true`/`false` + omitted-key `plugin.json.disabled` fallback), and safe read-then-merge Antigravity `~/.gemini/config/mcp_config.json` reconciliation in `scripts/aitools-lib.sh` and `scripts/aitools-lib.ps1`. |
+| 4 | Extended `scripts/setup-user-mcp.sh` and `scripts/setup-user-mcp.ps1` (invoked by both `aitools install` and `aitools` no-args, and extracted into MDM `deploy/` by `build-deploy.sh`) to reconcile `chrome-devtools-mcp` (`--isolated`, D-CHR2 web flags, legacy `chrome-devtools` key deduplication, user extra flags preservation), `vercel` (`serverUrl`, `"disabled": true` on first create), and `webflow` (`serverUrl`, `"disabled": true` on first create) into Antigravity `~/.gemini/config/mcp_config.json` independently of whether `claude` CLI is installed. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 5 | Updated `registries/tool-registry.json` (via `/tool-registry`) for `chrome-devtools-mcp` (`v1.16.0`, all 7 skills + `chrome-devtools-aitools`), `vercel-mcp` (CIMD/DCR OAuth, `vercel/vercel-plugin` `v0.58.1`), `webflow-mcp` (`webflow/mcp-server` archived -> `webflow/webflow-skills` `v1.0.10`, EU/Docs companion endpoints), `mcpManagement.antigravity`, and `overrides` verification dates. |
+| 6 | Wired `python3 scripts/check-path-refs.py` into `.github/workflows/check.yml` (`linux` job) so dead repo path references fail CI automatically. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/vendored-skills.json` | Pinned upstream manifest for `ChromeDevTools/chrome-devtools-mcp@chrome-devtools-mcp-v1.16.0` (7 MCP skills, `chrome-devtools-cli` exclusion rationale) |
+| `scripts/sync-vendored-skills.sh` | Repeatable Bash 3.2-compatible verbatim sync and `--check` drift detector for vendored upstream skills |
+| `shared/skills/chrome-devtools-aitools/SKILL.md` | Non-colliding `aitools` companion addendum for Chrome DevTools MCP |
+| `shared/skills/{cookie-debugging,debug-optimize-lcp,inspect-in-devtools,memory-leak-debugging,troubleshooting}/` | Verbatim upstream `chrome-devtools-mcp` `v1.16.0` MCP skills (plus `shared/skills/a11y-debugging/references/a11y-snippets.md`) |
+| `tests/mcp/test-setup-user-mcp-antigravity.sh` | Isolated-`HOME` Bash 3.2/5 test suite for unified Claude/Antigravity MCP reconciliation, 3-state plugin guard, and offline `sync-vendored-skills.sh` |
+| `tests/mcp/test-setup-user-mcp-antigravity.ps1` | Isolated-`HOME` native Windows PowerShell test suite for `aitools-lib.ps1` and `setup-user-mcp.ps1` |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x): `test-setup-user-mcp-antigravity.sh` 66/66 PASS on both Bash 5 and Bash 3.2, `aitools-lib.ps1` runtime smoke tests PASS under `pwsh`, `test-os-guards.sh`, `check-script-compliance.sh` 14/14 PASS, `check-path-refs.py` 0 dead refs, `check-ci-suites.pl`, isolated-`HOME` `build-deploy.sh`, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified by GitHub Actions CI.
+
+---
+
 ## v0.83.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
 
 Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
