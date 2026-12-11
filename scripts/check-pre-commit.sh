@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-pre-commit.sh -- automated pre-commit checklist for aitools
 # Usage: bash scripts/check-pre-commit.sh [--fix]
-# --fix: auto-fix line endings (step 4) and exec bits (step 6). Nothing in this
+# --fix: auto-fix line endings (step 4), .ps1 UTF-8 BOM (step 4b) and exec bits (step 6). Nothing in this
 #        script runs build-deploy.sh: steps 3 and 10 are retired; check-pre-push
 #        step 7 rebuilds into a temporary copy of the dotprofile (incident #136).
 set -euo pipefail
@@ -143,6 +143,34 @@ else
         step_pass "4" "Line endings (.sh)" "(fixed CRLF)"
     else
         step_fail "4" "Line endings (.sh)" "CRLF in:$crlf_files"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# 4b. UTF-8 BOM (.ps1)
+# ---------------------------------------------------------------------------
+if [ -z "$staged_ps1" ]; then
+    step_skip "4b" "UTF-8 BOM (.ps1)" "no .ps1 staged"
+else
+    bom_files=()
+    bom_list=""
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if perl -e 'open my $fh, "<:raw", $ARGV[0] or exit 1; read($fh, my $b, 3); exit($b eq "\xEF\xBB\xBF" ? 0 : 1)' "$f"; then
+            bom_files+=("$f")
+            bom_list="$bom_list $f"
+        fi
+    done <<< "$staged_ps1"
+    if [ "${#bom_files[@]}" -eq 0 ]; then
+        step_pass "4b" "UTF-8 BOM (.ps1)"
+    elif $FIX_MODE; then
+        for f in "${bom_files[@]}"; do
+            PERLIO=:perlio perl -i -0777 -pe 's/\A\xEF\xBB\xBF//' "$f"
+            git add "$f"
+        done
+        step_pass "4b" "UTF-8 BOM (.ps1)" "(fixed BOM)"
+    else
+        step_fail "4b" "UTF-8 BOM (.ps1)" "UTF-8 BOM in:$bom_list"
     fi
 fi
 
@@ -359,9 +387,9 @@ echo "${BOLD}--- Step 17: Hook portability audit ---${RESET}"
 hook_dir="$REPO_ROOT/shared/hooks"
 hook_issues=""
 if [ -d "$hook_dir" ]; then
-    for hook in "$hook_dir"/*.sh; do
+    while IFS= read -r hook; do
         [ -f "$hook" ] || continue
-        name=$(basename "$hook")
+        name="${hook#"$hook_dir"/}"
         # Check for stat fallback chain: stat -f ... || stat -c ... on one line
         # This is ALWAYS wrong — see cross-platform.md "NEVER use the fallback chain"
         if perl -ne 'print if /stat\s+-f.*\|\|.*stat\s+-c/ && !/^\s*#/' "$hook" 2>/dev/null | grep . >/dev/null; then
@@ -409,7 +437,7 @@ if [ -d "$hook_dir" ]; then
         ' "$hook" 2>/dev/null | grep . >/dev/null; then
             hook_issues="${hook_issues}  $name: unguarded date -d (use uname -s dispatch)\n"
         fi
-    done
+    done < <(find "$hook_dir" -type f -name '*.sh' | LC_ALL=C sort)
 fi
 if [ -n "$hook_issues" ]; then
     step_fail "17" "Hook portability audit" "platform-specific patterns found:\n$hook_issues"

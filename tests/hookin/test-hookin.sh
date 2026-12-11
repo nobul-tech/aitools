@@ -19,8 +19,9 @@
 #               --skip-config (OK "config.json" "n/a (written by installer)")
 #   install no Step 5 -- the repos path is unusable, Step 5 skips the writer:
 #               Step 8b runs it (bare, once) and passes no --skip-config
-#   install exit 1 -- a duplicate hook: deploy-harness's own ERROR row and no
-#               second one from the relay, the install continues, exit 1
+#   install exit 1 -- a deploy-harness error (manifest path is a directory):
+#               deploy-harness's own ERROR row and no second one from the relay,
+#               the install continues, exit 1
 #   install abort  -- [x]abort at a review menu (pty): exit 2, Step 9 not reached
 #   loop     -- deploy_configs (extracted from scripts/aitools): writer runs once,
 #               deploy-harness first, the other 7 scripts run
@@ -106,7 +107,7 @@ setup_case() {
     for s in $DEPLOY_STUBS; do
         printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" >> "$HOME/calls"\nexit 0\n' "$s" > "$R/scripts/$s.sh"
     done
-    for f in harness-db.py read-session.py read-session-full.py; do
+    for f in harness-db.py read-session.py read-session-full.py ait-harvest.py; do
         printf '#!/usr/bin/env python3\nprint("%s")\n' "$f" > "$R/scripts/$f"
         chmod +x "$R/scripts/$f"
     done
@@ -125,14 +126,10 @@ setup_case() {
     chmod +x "$B/claude" "$B/node"
 }
 
-# add_duplicate_rule: the same hook name in shared/hooks and .claude/hooks (hooks
-# keep two sources) -> deploy-harness exit 1
-add_duplicate_rule() {
-    mkdir -p "$R/.claude/hooks"
-    printf 'dup a\n' > "$R/shared/hooks/dup.sh"
-    printf 'dup b\n' > "$R/.claude/hooks/dup.sh"
-    gitc -C "$R" add -A
-    gitc -C "$R" commit -q -m dup
+# add_harness_error: pre-create the rules manifest path as a directory so
+# deploy-harness emits its own deterministic ERROR row and exits 1
+add_harness_error() {
+    mkdir -p "$H/.aitools/rules/.aitools-rules-manifest"
 }
 
 # run_env [input] -- CMD...: run CMD under the case HOME (stdin /dev/null, or a pty
@@ -191,6 +188,7 @@ run_loop() {  # run_loop [input]
 
 rc() { cat "$C/rc"; }
 row() { grep -qxF "$1" "$C/summary"; }
+row_re() { grep -qE "$1" "$C/summary"; }
 calls() { perl -pe 's/\n/ /' "$H/calls"; }
 count() { grep -c -- "$1" "$2"; }   # count LINES-MATCHING FILE
 
@@ -228,9 +226,9 @@ run_install
 check "install: exit 0" "[ \"\$(rc)\" = 0 ]"
 check "install: Step 8b runs once, after Step 8 and before Step 9" \
     "perl -ne '\$n++ if /\] Step 8b: Deployed harness\$/; \$a=\$. if /Step 8: Node/ && !\$a; \$b=\$. if /Step 8b: Deployed/ && !\$b; \$c=\$. if /Step 9: Claude/ && !\$c; END { exit((\$n == 1 && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$C/out'"
-check "install: deploy-harness ran once (one summary row)" "[ \"\$(count '|harness files|' '$C/summary')\" = 1 ] && row 'OK|harness files|7 added'"
+check "install: deploy-harness ran once (one summary row)" "[ \"\$(count '|harness files|' '$C/summary')\" = 1 ] && row 'OK|harness files|8 added'"
 check "install: bin deployed by deploy-harness, executable" \
-    "[ -x '$H/.aitools/bin/harness-db.py' ] && [ -x '$H/.aitools/bin/read-session.py' ] && [ -x '$H/.aitools/bin/read-session-full.py' ]"
+    "[ -x '$H/.aitools/bin/harness-db.py' ] && [ -x '$H/.aitools/bin/read-session.py' ] && [ -x '$H/.aitools/bin/read-session-full.py' ] && [ -x '$H/.aitools/bin/ait-harvest.py' ]"
 check "install: no harness bin row" "! grep -q 'harness bin' '$C/summary'"
 check "install: writer runs once, at Step 5 (flags); not inside Step 8b" \
     "[ \"\$(count '^called --repos-path' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
@@ -240,7 +238,7 @@ check "install: one run id in deploy.jsonl" \
     "perl -ne '\$r{\$1}=1 if /\"run_id\":\"([^\"]*)\"/; END { exit(keys(%r) == 1 ? 0 : 1) }' '$C/logs/deploy.jsonl'"
 check "install: Step 21 scripts ran" "[ \"\$(calls)\" = '$ALL_STUBS' ]"
 run_install
-check "install rerun: verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|7 verified'"
+check "install rerun: verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|8 verified'"
 
 setup_case install-nostep5
 printf 'not a directory\n' > "$C/blocker"
@@ -248,16 +246,17 @@ run_install "" "$C/blocker/repos"
 check "install no Step 5: writer not run at Step 5, run once bare inside Step 8b" \
     "grep -q 'Step 5: skipped' '$C/out' && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
 check "install no Step 5: no n/a config row, deploy-harness ran" \
-    "! grep -q '^OK|config.json|n/a' '$C/summary' && row 'OK|harness files|7 added'"
+    "! grep -q '^OK|config.json|n/a' '$C/summary' && row 'OK|harness files|8 added'"
 
-# The duplicate is deploy-harness's own error, recorded at the source; the relay
-# counts the failed child (exit 1) but records no second ERROR (logging.md 8.3)
-DUP_ROW='ERROR|harness files|duplicate hooks name dup.sh in .claude/hooks skipped|kept dup.sh from shared/hooks (first source wins)'
+# The manifest-is-a-directory error is deploy-harness's own error, recorded at
+# the source; the relay counts the failed child (exit 1) but records no second
+# ERROR (logging.md 8.3)
+ERR_ROW_RE='^ERROR\|harness files\|rules manifest not written\|.*/\.aitools/rules/\.aitools-rules-manifest is a directory$'
 setup_case install-err
-add_duplicate_rule
+add_harness_error
 run_install
 check "install exit 1: one ERROR row (deploy-harness's own), install continued, exit 1" \
-    "[ \"\$(rc)\" = 1 ] && row '$DUP_ROW' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && grep -q 'Step 9: Claude' '$C/out' && [ \"\$(calls)\" = '$ALL_STUBS' ]"
+    "[ \"\$(rc)\" = 1 ] && row_re '$ERR_ROW_RE' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && grep -q 'Step 9: Claude' '$C/out' && [ \"\$(calls)\" = '$ALL_STUBS' ]"
 
 if $HAVE_PTY; then
     setup_case install-abort
@@ -283,14 +282,14 @@ check "loop ($LANG_RUN list): rc 0, not aborted" "grep -qx 'LOOP rc=0 aborted=fa
 check "loop ($LANG_RUN list): writer runs once (inside deploy-harness)" \
     "[ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ] && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ]"
 check "loop ($LANG_RUN list): deploy-harness first, then the 7 scripts" \
-    "[ \"\$(calls)\" = '$LOOP_STUBS' ] && row 'OK|harness files|7 added'"
+    "[ \"\$(calls)\" = '$LOOP_STUBS' ] && row 'OK|harness files|8 added'"
 check "loop: deploy-harness lines relayed to deploy.jsonl" "grep -q '\"script\":\"deploy-harness\"' '$C/logs/deploy.jsonl'"
 
 setup_case loop-err
-add_duplicate_rule
+add_harness_error
 run_loop
 check "loop ($LANG_RUN list) exit 1: one error counted, one ERROR row (deploy-harness's own), the 7 scripts ran" \
-    "grep -qx 'LOOP rc=1 aborted=false' '$C/out' && row '$DUP_ROW' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && [ \"\$(calls)\" = '$LOOP_STUBS' ]"
+    "grep -qx 'LOOP rc=1 aborted=false' '$C/out' && row_re '$ERR_ROW_RE' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && [ \"\$(calls)\" = '$LOOP_STUBS' ]"
 
 if $HAVE_PTY; then
     setup_case loop-abort

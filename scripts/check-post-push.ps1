@@ -355,7 +355,7 @@ $allShFiles = @()
 $allShFiles += Get-ChildItem (Join-Path $script:RepoRoot "scripts") -Filter "*.sh" -ErrorAction SilentlyContinue
 $hooksDir2 = Join-Path (Join-Path $script:RepoRoot "shared") "hooks"
 if (Test-Path $hooksDir2) {
-    $allShFiles += Get-ChildItem $hooksDir2 -Filter "*.sh" -ErrorAction SilentlyContinue
+    $allShFiles += Get-ChildItem $hooksDir2 -Recurse -File -Filter "*.sh" -ErrorAction SilentlyContinue
 }
 if ($allShFiles.Count -eq 0) {
     StepFail "14" "Line ending audit" "no .sh files found"
@@ -416,6 +416,46 @@ if ($hookPresent) {
     }
 } else {
     StepWarn "17" "Hook verification" "SessionEnd hook not in settings.json"
+}
+
+# ---------------------------------------------------------------------------
+# 17b. Hook schema validation (deployed settings.json)
+# ---------------------------------------------------------------------------
+# Catches type mismatches: prompt-type hooks need "prompt" field, command-type
+# need "command" field. A wrong schema breaks ALL hooks on Claude Code launch.
+if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+    $schemaErrors = @()
+    try {
+        $sObj = Get-Content -LiteralPath $settingsFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($sObj.hooks) {
+            foreach ($evProp in $sObj.hooks.PSObject.Properties) {
+                $evName = $evProp.Name
+                foreach ($rule in @($evProp.Value)) {
+                    if ($null -eq $rule -or -not $rule.hooks) { continue }
+                    foreach ($h in @($rule.hooks)) {
+                        if ($h.type -eq "command" -and -not $h.command) {
+                            $schemaErrors += "${evName}: type=command but no command field"
+                        }
+                        if ($h.type -eq "prompt" -and -not $h.prompt) {
+                            $schemaErrors += "${evName}: type=prompt but no prompt field"
+                        }
+                        if ($h.type -eq "prompt" -and $h.command) {
+                            $schemaErrors += "${evName}: type=prompt has command field (should use prompt field)"
+                        }
+                    }
+                }
+            }
+        }
+    } catch {
+        $schemaErrors += "parse error: $($_.Exception.Message)"
+    }
+    if ($schemaErrors.Count -gt 0) {
+        StepFail "17b" "Hook schema validation" ($schemaErrors -join "; ")
+    } else {
+        StepPass "17b" "Hook schema validation"
+    }
+} else {
+    StepSkip "17b" "Hook schema validation" "settings.json missing"
 }
 
 # ---------------------------------------------------------------------------

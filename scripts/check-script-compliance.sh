@@ -207,7 +207,7 @@ fi
 #        perl. GNU grep with stdout /dev/null drains its input before it
 #        exits, BSD grep reads it to EOF.
 #        Scan set: scripts/*.sh, every file in scripts/githooks/,
-#        shared/hooks/*.sh, tests/*.sh and tests/*/*.sh, except
+#        shared/hooks/**/*.sh, tests/*.sh and tests/*/*.sh, except
 #        tests/check-script-compliance/test-step7-grepq.sh (it plants the
 #        bad forms on purpose). A file qualifies when a non-comment line runs
 #        set with pipefail (set -euo pipefail, set -o pipefail, set -e -o
@@ -247,6 +247,12 @@ fi
 # ---------------------------------------------------------------------------
 step7_scan_ok=true
 step7_sites=""
+step7_files=(scripts/*.sh scripts/githooks/* tests/*.sh tests/*/*.sh)
+if [ -d shared/hooks ]; then
+    while IFS= read -r _hf; do
+        [ -n "$_hf" ] && step7_files+=("$_hf")
+    done < <(find shared/hooks -type f -name '*.sh' | LC_ALL=C sort)
+fi
 if ! step7_sites=$(perl -e '
     use strict; use warnings;
     my %lib = map { $_ => 1 } qw(scripts/aitools-lib.sh scripts/check-lib.sh scripts/init-logging.sh tests/lib/platform-lib.sh tests/hooks/hook-test-lib.sh);
@@ -310,7 +316,7 @@ if ! step7_sites=$(perl -e '
         close($fh) or die "step 7: cannot close $f: $!\n";
         print "$_\n" for ($on ? @hits : ());
     }
-' scripts/*.sh scripts/githooks/* shared/hooks/*.sh tests/*.sh tests/*/*.sh); then
+' "${step7_files[@]}"); then
     step7_scan_ok=false
 fi
 step7_n=0

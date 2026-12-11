@@ -23,8 +23,9 @@
 # shebang, under scripts/, shared/ and packaging/; under tests/ only the suites
 # tests/<dir>/test-*.sh and tests/<dir>/test-*.ps1 (helpers are not run alone).
 # Exemption tokens: the backticked words in column 2 of the table; a token with
-# a "/" matches the whole path (* and ? do not cross "/"), otherwise the file
-# name; "x.sh/.ps1" stands for x.sh and x.ps1.
+# a "/" matches the whole path (** crosses "/", **/ matches zero or more
+# directories; * and ? do not cross "/"), otherwise the file name; "x.sh/.ps1"
+# stands for x.sh and x.ps1.
 # Exit: 0 classified; 2 a file could not be read or no exemption tokens found.
 # Platform: any perl 5 (macOS, Linux, Windows: Git for Windows or Strawberry).
 use strict;
@@ -64,7 +65,14 @@ while (my $l = <$rf>) {
 }
 close $rf;
 fail("no exemption tokens found in $rules") unless @tok;
-my $glob2re = sub { my $g = quotemeta shift; $g =~ s/\\\*/[^\/]*/g; $g =~ s/\\\?/./g; qr/^$g$/ };
+my $glob2re = sub {
+    my $g = quotemeta shift;
+    $g =~ s{\\\*\\\*\\/}{(?:.*/)?}g;
+    $g =~ s{\\\*\\\*}{.*}g;
+    $g =~ s{\\\*}{[^\/]*}g;
+    $g =~ s{\\\?}{[^\/]}g;
+    qr/^$g$/;
+};
 my @pat = map { [ $_, $glob2re->($_), (index($_, "/") >= 0) ] } @tok;
 
 open my $lf, "<", $list or fail("cannot read $list: $!");

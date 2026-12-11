@@ -21,10 +21,10 @@
 #   ps loop / ps step -- Deploy-Configs (aitools.ps1) and Invoke-HarnessStep
 #               (aitools-install.ps1) under native pwsh, through
 #               tests/hookin/hookin-driver.ps1: writer runs once, deploy-harness
-#               first, the other 7 scripts run; a duplicate hook is deploy-harness's
-#               own ERROR row and no second one from the relay; [x]abort (pty) is
-#               one WARN row and no ERROR row; a missing deploy-harness.ps1 is one
-#               WARN row
+#               first, the other 7 scripts run; a manifest-directory error is
+#               deploy-harness's own ERROR row and no second one from the relay;
+#               [x]abort (pty) is one WARN row and no ERROR row; a missing
+#               deploy-harness.ps1 is one WARN row
 #
 # Platform targeting (plans/ci-platform-targeting.md; commander 2026-11-14:
 # "sh scripts and tests should only run on linux/mac and ps1 on windows"):
@@ -114,7 +114,7 @@ function Setup-Case([string]$Name) {
         WriteLf "$R/scripts/$s.sh" ('#!/usr/bin/env bash' + "`n" + 'printf "%s\n" "' + $s + '" >> "$HOME/calls"' + "`n" + "exit 0`n")
         WriteLf "$R/scripts/$s.ps1" ('Add-Content -Path (Join-Path $env:USERPROFILE "calls") -Value "' + $s + '"' + "`n" + "exit 0`n")
     }
-    foreach ($f in @("harness-db.py", "read-session.py", "read-session-full.py")) {
+    foreach ($f in @("harness-db.py", "read-session.py", "read-session-full.py", "ait-harvest.py")) {
         WriteLf "$R/scripts/$f" ("#!/usr/bin/env python3`nprint(`"$f`")`n")
     }
     WriteLf "$R/reference/harness.md" "# Harness`n`nsource text`n"
@@ -132,14 +132,10 @@ function Setup-Case([string]$Name) {
     WriteLf "$B/node" "#!/usr/bin/env bash`necho v22.0.0`n"
 }
 
-# Add-DuplicateRule: the same hook name in shared/hooks and .claude/hooks (hooks
-# keep two sources) -> deploy-harness exit 1
-function Add-DuplicateRule {
-    New-Item -ItemType Directory -Path "$R/.claude/hooks" -Force | Out-Null
-    WriteLf "$R/shared/hooks/dup.sh" "dup a`n"
-    WriteLf "$R/.claude/hooks/dup.sh" "dup b`n"
-    Invoke-Git -C $R add -A
-    Invoke-Git -C $R commit -q -m dup
+# Add-HarnessError: pre-create the rules manifest path as a directory so
+# deploy-harness emits its own deterministic ERROR row and exits 1
+function Add-HarnessError {
+    New-Item -ItemType Directory -Path "$H/.aitools/rules/.aitools-rules-manifest" -Force | Out-Null
 }
 
 # Run-Env INPUT HOMEVALUE EXE ARGS: run EXE under the case HOME (stdin at EOF, or a
@@ -181,6 +177,7 @@ function Run-Env([string]$InputText, [string]$HomeValue, [string]$Exe, [string[]
 function OutHasLine([string]$Line) { @(Lines "$C/out") -ccontains $Line }
 function OutMatch([string]$Regex) { [bool](@(Lines "$C/out") | Where-Object { $_ -cmatch $Regex }) }
 function Row([string]$Line) { @(Lines "$C/summary") -ccontains $Line }
+function RowRe([string]$Regex) { [bool](@(Lines "$C/summary") | Where-Object { $_ -cmatch $Regex }) }
 # Calls: the stub calls, each line followed by a space (perl -pe 's/\n/ /')
 function Calls { (ReadText "$H/calls") -replace "`n", " " }
 # CountLines FILE: the number of newlines (wc -l)
@@ -254,35 +251,36 @@ try {
     Check "ps loop: writer runs once (inside deploy-harness)" `
         ((CountLines "$H/writer-calls") -eq 1 -and (CountMatch '^called $' "$H/writer-calls") -eq 1)
     Check "ps loop: deploy-harness first, then the 7 scripts" `
-        ((Calls) -ceq $loopStubs -and (Row 'OK|harness files|7 added'))
+        ((Calls) -ceq $loopStubs -and (Row 'OK|harness files|8 added'))
     Check "ps loop: deploy-harness lines relayed to deploy.jsonl" ((ReadText "$C/logs/deploy.jsonl").Contains('"script":"deploy-harness"'))
 
-    # The duplicate is deploy-harness's own error, recorded at the source; the relay
-    # counts the failed child (exit 1) but records no second ERROR (logging.md 8.3)
-    $dupRow = 'ERROR|harness files|duplicate hooks name dup.sh in .claude/hooks skipped|kept dup.sh from shared/hooks (first source wins)'
+    # The manifest-is-a-directory error is deploy-harness's own error, recorded
+    # at the source; the relay counts the failed child (exit 1) but records no
+    # second ERROR (logging.md 8.3)
+    $errRowRe = '^ERROR\|harness files\|rules manifest not written\|.*[\\/]\.aitools[\\/]rules[\\/]\.aitools-rules-manifest is a directory$'
     Setup-Case ps-loop-err
-    Add-DuplicateRule
+    Add-HarnessError
     Run-Ps loop
     Check "ps loop exit 1: one error counted, one ERROR row (deploy-harness's own), the 7 scripts ran" `
-        ((OutHasLine 'LOOP rc=1 aborted=False') -and (Row $dupRow) -and (CountMatch '^ERROR\|harness files\|' "$C/summary") -eq 1 -and (Calls) -ceq $loopStubs)
+        ((OutHasLine 'LOOP rc=1 aborted=False') -and (RowRe $errRowRe) -and (CountMatch '^ERROR\|harness files\|' "$C/summary") -eq 1 -and (Calls) -ceq $loopStubs)
 
     Setup-Case ps-step
     Run-Ps step
     Check "ps step: returns 0, one OK row" `
-        ((OutHasLine 'STEP rc=0') -and (Row 'OK|harness files|7 added') -and (CountMatch '\|harness files\|' "$C/summary") -eq 1)
-    Check "ps step: bin deployed" (Test-Path -LiteralPath "$H/.aitools/bin/harness-db.py" -PathType Leaf)
+        ((OutHasLine 'STEP rc=0') -and (Row 'OK|harness files|8 added') -and (CountMatch '\|harness files\|' "$C/summary") -eq 1)
+    Check "ps step: bin deployed" ((Test-Path -LiteralPath "$H/.aitools/bin/harness-db.py" -PathType Leaf) -and (Test-Path -LiteralPath "$H/.aitools/bin/ait-harvest.py" -PathType Leaf))
     Check "ps step (no SkipConfig): writer runs once inside deploy-harness" ((CountLines "$H/writer-calls") -eq 1)
 
     Setup-Case ps-step-skip
     Run-Ps step "" "-SkipConfig"
     Check "ps step -SkipConfig: returns 0, writer not run, OK config.json n/a (written by installer)" `
-        ((OutHasLine 'STEP rc=0') -and (IsEmpty "$H/writer-calls") -and (Row 'OK|config.json|n/a (written by installer)') -and (Row 'OK|harness files|7 added'))
+        ((OutHasLine 'STEP rc=0') -and (IsEmpty "$H/writer-calls") -and (Row 'OK|config.json|n/a (written by installer)') -and (Row 'OK|harness files|8 added'))
 
     Setup-Case ps-step-err
-    Add-DuplicateRule
+    Add-HarnessError
     Run-Ps step
     Check "ps step exit 1: returns 0 (install continues), one ERROR row (deploy-harness's own)" `
-        ((OutHasLine 'STEP rc=0') -and (Row $dupRow) -and (CountMatch '^ERROR\|harness files\|' "$C/summary") -eq 1)
+        ((OutHasLine 'STEP rc=0') -and (RowRe $errRowRe) -and (CountMatch '^ERROR\|harness files\|' "$C/summary") -eq 1)
 
     Setup-Case ps-step-missing
     Remove-Item -LiteralPath "$R/scripts/deploy-harness.ps1" -Force
