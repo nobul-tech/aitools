@@ -387,8 +387,11 @@ class TestRegisterHooks(unittest.TestCase):
             {"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}}
         )
         if os.name == "nt":
+            # Pass raw string to CreateProcessW so list2cmdline does not escape
+            # inner quotes into `\"` (which cmd.exe /c treats literally).
+            comspec = empty_env.get("COMSPEC", "cmd.exe")
             agy_run = subprocess.run(
-                [empty_env.get("COMSPEC", "cmd"), "/c", agy_cmd],
+                f'"{comspec}" /c {agy_cmd}',
                 input=agy_payload,
                 capture_output=True,
                 text=True,
