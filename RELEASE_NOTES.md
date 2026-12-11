@@ -12,6 +12,28 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.82.0 -- Subagent-first execution and recursive delegation read-list rules (2026-12-10)
+
+Not tagged. PR #209 from branch `feature/1d6c-9-subagent-first` (mission `1d6c-9-subagent-first` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`). Commander decisions (2026-12-10): RFI `1d6c-5` (superpowers available, aitools wins on conflict, extensive `writing-skills`/`writing-plans` use), RFI `1d6c-6` (Option b default read depth for routine delegates; full read for harness-audit missions), RFI `1d6c-7` (broad recursive subagent-first directive with agent flexibility on script vs delegate, no micromanagement), RFI `1d6c-8` (ship in `shared/rules/` now).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `shared/rules/subagent-first.md` v1.1: recursive subagent-first execution default (broad directive with agent flexibility on quick scripts vs delegation; no micromanagement), leaf-batch recursion base case and nesting-cap fallback, sequential delegation for `scripts/` and `shared/hooks/`, unified-PR shipping override pattern, D-DEL6 reconciliation of `prompt-turn.md` item 7.1 and `CLAUDE.md` large-context/`UCI: Subagent context gap` guidance, plus empirically derived rationalization table and red flags |
+| 2 | `shared/rules/delegation-read-list.md` v1.1: structural 4-part delegation prompt contract covering startup read order (D-DEL10 -> D-DEL13 -> full list), Option (b) default read list vs harness-audit full read, worktree rule shadowing, category handling instructions (`CLAUDE.md`/rules, aitools skills, non-executing hooks, superpowers availability and aitools-wins conflict precedence), subagent-first pass-down, and mandatory verbatim recursive pass-down |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/rules/subagent-first.md` | User-scope behavioral rule governing recursive subagent-first execution |
+| `shared/rules/delegation-read-list.md` | User-scope structural contract for mandatory delegation read lists, superpowers precedence, and recursive pass-down |
+
+**Verified on:** documentation/rules only; no scripts changed. Verified via `superpowers:writing-skills` TDD (RED -> GREEN -> REFACTOR) across 11 sub-delegate runs (S1-v2 baseline 3/3 A surfacing `prompt-turn.md` 7.1 + 1M-context friction; S1-v3 baseline 2/3 A, 1/3 B failing on 7.1/1M-context/sunk-cost/preload/flexibility; S1-v3 GREEN 3/3 A; v1.1 REFACTOR Stay-GREEN on S1-v3 and S1-v4 sequential `scripts/` probe, both A with `REMAINING_BLOCKERS: none`), plus `scripts/check-pre-commit.sh` and `scripts/check-pre-push.sh` on macOS.
+
+---
+
 ## v0.81.0 -- Grok Build documentation: ops reference, skills, glossary and registry (2026-12-10)
 
 Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.80.0 (PR #211). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
