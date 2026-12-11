@@ -225,10 +225,12 @@ def extract_apply_patch_file_path(patch_text: str) -> str:
     if not isinstance(patch_text, str) or not patch_text:
         return ""
 
+    lines = patch_text.splitlines()
+    has_begin_patch = any(raw_line.strip() == "*** Begin Patch" for raw_line in lines)
     candidates: list[str] = []
     last_was_update = False
 
-    for raw_line in patch_text.splitlines():
+    for raw_line in lines:
         line = raw_line.rstrip("\r")
 
         if _PATCH_DELETE_RE.match(line):
@@ -264,13 +266,14 @@ def extract_apply_patch_file_path(patch_text: str) -> str:
             last_was_update = False
             continue
 
-        m_uni = _UNIFIED_PLUS_RE.match(line)
-        if m_uni is not None:
-            path = _clean_patch_path(m_uni.group(1), strip_b_prefix=True)
-            if path:
-                candidates.append(path)
-            last_was_update = False
-            continue
+        if not has_begin_patch:
+            m_uni = _UNIFIED_PLUS_RE.match(line)
+            if m_uni is not None:
+                path = _clean_patch_path(m_uni.group(1), strip_b_prefix=True)
+                if path:
+                    candidates.append(path)
+                last_was_update = False
+                continue
 
     if not candidates:
         return ""
@@ -553,7 +556,9 @@ class CodexAdapter(HarnessAdapter):
             raw_timeout = entry.get("timeout_sec")
             timeout_sec = (
                 max(1, int(round(raw_timeout)))
-                if isinstance(raw_timeout, (int, float)) and raw_timeout > 0
+                if isinstance(raw_timeout, (int, float))
+                and not isinstance(raw_timeout, bool)
+                and raw_timeout > 0
                 else DEFAULT_TIMEOUT_SEC
             )
 

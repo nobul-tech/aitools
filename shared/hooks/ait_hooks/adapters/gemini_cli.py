@@ -432,7 +432,9 @@ class GeminiCliAdapter(HarnessAdapter):
             raw_timeout = entry.get("timeout_sec")
             timeout_ms = (
                 max(1, int(round(raw_timeout * 1000)))
-                if isinstance(raw_timeout, (int, float)) and raw_timeout > 0
+                if isinstance(raw_timeout, (int, float))
+                and not isinstance(raw_timeout, bool)
+                and raw_timeout > 0
                 else DEFAULT_TIMEOUT_MS
             )
 

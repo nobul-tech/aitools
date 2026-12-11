@@ -57,21 +57,24 @@ When a session produces reusable code, prompts, or patterns:
    manifest; aitools does not)
 
 **Harnesses without `SessionEnd` (e.g., Antigravity):** Antigravity has
-no `SessionEnd` lifecycle event, so `harvest-session.sh` does not run
-automatically on exit (aitools `reference/tool-ops-antigravity.md`
-"Known Gaps and Untested Areas"). To harvest an Antigravity session's
-scratch directory manually, run `ait-harvest.py` from the repo root
-(deployed to `~/.claude/hooks/ait-harvest.py`, or run from the aitools
-clone at `<repoPath>/scripts/ait-harvest.py`):
+no `SessionEnd` lifecycle event, so `harvest-session`
+(`shared/hooks/ait_hooks/hooks/harvest_session.py` via
+`shared/hooks/dispatch.py`) does not run automatically on exit (aitools
+`reference/tool-ops-antigravity.md` "Known Gaps and Untested Areas"). To
+harvest an Antigravity session's scratch directory manually, run
+`ait-harvest.py` from the repo root (deployed to
+`~/.aitools/bin/ait-harvest.py`, or run from the aitools clone at
+`<repoPath>/scripts/ait-harvest.py`):
 
 - macOS / Linux (bash):
-  `python3 ~/.claude/hooks/ait-harvest.py harvest --session <id> --cwd <repo>`
+  `python3 ~/.aitools/bin/ait-harvest.py harvest --session <id> --cwd <repo>`
 - Windows (PowerShell):
-  `python "$env:USERPROFILE\.claude\hooks\ait-harvest.py" harvest --session <id> --cwd <repo>`
+  `python "$env:USERPROFILE\.aitools\bin\ait-harvest.py" harvest --session <id> --cwd <repo>`
 
-Alternatively, rely on the next Claude Code `SessionStart`
-`session-catchup.sh` run to sweep unmarked `.scratch/session-*`
-directories (cross-harness catch-up is currently untested).
+Alternatively, rely on the next `SessionStart` `session-catchup`
+(`shared/hooks/ait_hooks/hooks/session_catchup.py` via
+`shared/hooks/dispatch.py`) run to sweep unmarked `.scratch/session-*`
+directories.
 
 ## Manifest schema
 
@@ -106,16 +109,17 @@ Status lifecycle: `harvested` → `candidate` → `promoted` | `pruned`
 
 ## Evaluating artifacts (SessionStart)
 
-At SessionStart (`session-catchup.sh` → `ait-harvest.py catchup`,
-Claude Code), entries past `pruneAfter` (harvested + 30 days) whose status is not
+At `SessionStart` (`session-catchup` — `shared/hooks/ait_hooks/hooks/session_catchup.py`
+via `shared/hooks/dispatch.py` → `~/.aitools/bin/ait-harvest.py catchup`),
+entries past `pruneAfter` (harvested + 30 days) whose status is not
 `promoted`/`pruned` are re-classified: referenced in git history under
 `harvesting/` → `candidate`; otherwise → `pruned`. Pruning only changes the
 manifest status; the file stays in `harvesting/` until removed by hand.
 There is no "keep" flag and no 7-day rule yet (the criteria in aitools
 `reference/artifact-harvesting.md` section 3 are ahead of the code).
 `meta.lastAudit` is updated when anything changes. No KPI is shipped.
-On harnesses where `session-catchup.sh` does not run automatically (such
-as Antigravity), invoke `ait-harvest.py catchup --cwd <repo>` manually.
+On harnesses where `session-catchup` is not yet deployed or active,
+invoke `ait-harvest.py catchup --cwd <repo>` manually.
 
 ## Promoting an artifact
 

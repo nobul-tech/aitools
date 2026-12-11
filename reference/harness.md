@@ -15,6 +15,14 @@ guides for any specific component (see implementing artifacts).
 **Audience**: Any agent working within the harness, framework
 adoption work.
 
+v1.2 (2026-12-11, mission `1d6c-41-w4-retire-legacy-hooks`): updates
+Components and Deployed harness (`~/.aitools`) for the single-source
+cross-harness Python hook engine (`shared/hooks/` `tree` -> `~/.aitools/hooks/`
+with `.aitools-hooks-manifest` and retired-hook cleanup, removing legacy
+project-scope hook-source and user-scope hook-dir references), native harness
+hook configs registered by `register-hooks.py`, and all five `bin/` CLIs
+(`harness-db.py`, `read-session.py`, `read-session-full.py`, `ait-harvest.py`,
+`register-hooks.py`).
 v1.1 (2026-12-11, mission `1d6c-32-w4-1-antigravity-plugin-refs`): updates
 Components and Deployed harness (`~/.aitools`) for all 7 deployed directories
 (adding `antigravity/` from `shared/antigravity/`), co-fixes the missing
@@ -40,11 +48,14 @@ skills we build, hooks we configure, instructions content we author,
 settings we set. Exists at two deployment scopes:
 - Project (`.claude/rules/`, `.claude/skills/`, `.claude/commands/`,
   `.cursor/rules/`, project `CLAUDE.md`) — conventions for this repo
-- User (`~/.claude/rules/`, `~/.claude/skills/`, `~/.claude/hooks/`,
-  user `CLAUDE.md`, user settings; `~/.cursor/rules/`, `~/.cursor/skills/`,
-  `~/.cursor/mcp.json`; `~/.gemini/config/plugins/aitools/` and
-  `~/.gemini/config/mcp_config.json` for Antigravity) — preferences and
-  governance that follow the developer across all projects
+- User (`~/.aitools/hooks/` plus native harness hook configs registered by
+  `register-hooks.py`; `~/.claude/rules/`, `~/.claude/skills/`, user
+  `CLAUDE.md`, `~/.claude/settings.json`; `~/.cursor/rules/`,
+  `~/.cursor/skills/`, `~/.cursor/hooks.json`, `~/.cursor/mcp.json`;
+  `~/.gemini/config/plugins/aitools/`, `~/.gemini/config/hooks.json`, and
+  `~/.gemini/config/mcp_config.json` for Antigravity; plus Tier-2 hook
+  configs when those harnesses are installed) — preferences and governance
+  that follow the developer across all projects
 
 aitools' own project rules and skills (`.claude/rules/`, `.claude/skills/`)
 are not deployed to user scope: Claude Code loads them only in sessions
@@ -156,13 +167,14 @@ after Step 5 ran the writer, so it runs once per install; row OK
 |-------------|-------------------|--------|---------------|
 | `reference/` | `reference/` | tree (relative paths kept) | none (one source) |
 | `registries/` | `registries/` | tree | none (one source) |
-| `hooks/` | `shared/hooks/`, `.claude/hooks/` | flat (top-level files) | file name |
+| `hooks/` | `shared/hooks/` only | tree (relative paths kept) | none (one source) |
 | `skills/` | `shared/skills/` only | one directory per skill | skill directory name |
 | `rules/` | `shared/rules/` only | flat (top-level `*.md`) | file name |
 | `antigravity/` | `shared/antigravity/` | tree (relative paths kept) | none (one source) |
-| `bin/` | `scripts/harness-db.py`, `read-session.py`, `read-session-full.py` | flat | none (fixed list) |
+| `bin/` | `scripts/harness-db.py`, `read-session.py`, `read-session-full.py`, `ait-harvest.py`, `register-hooks.py` | flat | none (fixed list) |
 | `rules/.aitools-rules-manifest` | written every run (sole owner) | `<file name><TAB><source>` per rule, sorted; first line `# aitools rules manifest v1` | -- |
 | `skills/.aitools-skills-manifest` | written every run (sole owner) | `<skill name><TAB><source>` per skill, sorted; first line `# aitools skills manifest v1` | -- |
+| `hooks/.aitools-hooks-manifest` | written every run (sole owner) | `<rel-path><TAB><source>` per hook file, sorted; first line `# aitools hooks manifest v1` (`shared/hooks` or `retired`) | -- |
 
 **Antigravity bootstrap plugin (`~/.aitools/antigravity/`)**: PR #222
 (`v0.92.0`) shipped the `<2 KB` local Antigravity plugin payload under
@@ -190,11 +202,13 @@ The fan-out consumers read the manifest and prune retired names.
 ### Conflict handling
 
 - **First source wins.** Sources are read in the order above. The first
-  source that has a unit (a file name for rules and hooks, a directory
-  name for skills) deploys it; the same unit in a later source is
-  skipped. Only `hooks/` has two sources today; rules and skills have one,
-  so a rule or skill of the same name in aitools `.claude/` or the
-  dotprofile is not a duplicate (it is not read at all).
+  source that has a unit (a file name for rules, a directory name for
+  skills) deploys it; the same unit in a later source is skipped. Every
+  deployed directory (`reference/`, `registries/`, `hooks/`, `skills/`,
+  `rules/`, `antigravity/`) has a single source today (`shared/` for
+  hooks, rules, skills, and antigravity), so a rule, skill, or hook of
+  the same name in aitools `.claude/` or the dotprofile is not a
+  duplicate (it is not read at all).
 - **Each skipped duplicate is an error**: one `write_error "harness
   files"` per duplicate, WHAT naming the skipped duplicate and its source,
   REASON naming the source that kept the name (first source wins;
@@ -211,15 +225,16 @@ The fan-out consumers read the manifest and prune retired names.
 - **Git-tracked files only**, in every source (`git ls-files`). Untracked
   and ignored files, including the `*.bak.*` backups an adopt leaves in
   the repo, are never deployed. A source directory outside a git work
-  tree is an error and is skipped. A missing source directory (for
-  example `.claude/hooks/`) is logged as info.
+  tree is an error and is skipped. A missing source directory is logged
+  as info and skipped.
 - **`*.bak.*` names are never deployed**, even when tracked: that is the
   library's backup naming (`backup_file()`).
-- **Nested files in a flat source** (rules, hooks), non-`.md` files in a
-  rules source, and files outside a skill directory are skipped with a
-  detail log line; they are not reported as conflicts. A skill directory
-  whose name starts with `.` or contains `.bak.` is not deployed either
-  (the skills manifest's name rule).
+- **Nested files in a flat source** (rules), hidden or `*.bak.*` path
+  segments in `shared/hooks/`, non-`.md` files in a rules source, and
+  files outside a skill directory are skipped with a detail log line;
+  they are not reported as conflicts. A skill directory whose name
+  starts with `.` or contains `.bak.` is not deployed either (the skills
+  manifest's name rule).
 - **Order, not content, picks the winner.** Two copies with identical
   content are still a duplicate; a later copy is never preferred because
   it is newer.
@@ -239,11 +254,14 @@ The fan-out consumers read the manifest and prune retired names.
   `@scripts/aitools-lib.sh` / `Get-AntigravityEnabledPluginInfo` in
   `@scripts/aitools-lib.ps1`) so skills owned by other enabled Antigravity
   plugins are skipped rather than shadowed.
-- **No deletion, except retired rules and skills.** A file in `~/.aitools`
-  with no source (a renamed or removed source, a file the user added) is
-  preserved and logged on every run. The exceptions are a rule the rules
-  manifest retires and a skill directory the skills manifest retires (next
-  sections): each is backed up and removed.
+- **No deletion, except retired rules, skills, and hooks.** A file in
+  `~/.aitools` with no source (a renamed or removed source, a file the
+  user added) is preserved and logged on every run. The exceptions are a
+  rule retired by `.aitools-rules-manifest`, a skill directory retired by
+  `.aitools-skills-manifest`, and a hook file retired by
+  `.aitools-hooks-manifest` (each is backed up and removed by
+  `deploy-harness`, next sections; `.aitools-*-manifest` files and
+  `hooks/.deployed-harnesses.json` are excluded from the preserved scan).
 - **Backups live next to deployed files** (`<file>.bak.<timestamp>`, by
   the library). Anything that copies out of `~/.aitools` skips `*.bak.*`.
 - **Trailing newlines are normalized**: a deployed copy ends with exactly
@@ -327,8 +345,8 @@ read it to learn each rule's source and which rules to retire.
 
 deploy-harness writes `~/.aitools/skills/.aitools-skills-manifest` after the
 deploy loop (sole owner; temp file then move), the same way as the rules
-manifest; one planner and one writer serve both kinds
-(`harness_manifest_plan` / `Get-HarnessManifestPlan`,
+manifest; one planner and one writer serve all three kinds (`rules`,
+`skills`, and `hooks`: `harness_manifest_plan` / `Get-HarnessManifestPlan`,
 `write_harness_manifest` / `Write-HarnessManifest` in
 `@scripts/deploy-harness.sh` / `.ps1`).
 
@@ -359,8 +377,9 @@ manifest; one planner and one writer serve both kinds
 - **A skill that moves into `shared/skills/`** (e.g. from `.claude/skills/`)
   changes its manifest source to `shared` and is not retired; one that
   moves out of `shared/skills/` (into `.claude/skills/`) is retired.
-- **Preserved scan** ignores both manifests, their temp files and every
-  path with a `*.bak.*` component (retired-skill backups).
+- **Preserved scan** ignores all three manifests (`rules`, `skills`, `hooks`),
+  their temp files, `hooks/.deployed-harnesses.json`, and every path with a
+  `*.bak.*` component (retired-skill backups).
 - **Consumers**: the library's `fanout_harness_skills()` in
   `@scripts/aitools-lib.sh` / `Invoke-HarnessSkillsFanout` in
   `@scripts/aitools-lib.ps1`, called by `setup-user-claude` (`claude
@@ -371,6 +390,32 @@ manifest; one planner and one writer serve both kinds
   its own copy of a retired skill to `<DEST>.bak.<UTC>/<name>/` beside its
   skills directory, not inside it (a backup inside would still load as a
   skill). Detail: `@reference/skills.md`.
+
+### Hooks manifest and retired hooks
+
+deploy-harness writes `~/.aitools/hooks/.aitools-hooks-manifest` after the
+deploy loop (sole owner; temp file then move), using the same planner and
+writer as rules and skills (`harness_manifest_plan` /
+`Get-HarnessManifestPlan`, `write_harness_manifest` /
+`Write-HarnessManifest` in `@scripts/deploy-harness.sh` / `.ps1`).
+
+- **Format v1**: UTF-8, LF, no BOM, first line `# aitools hooks manifest v1`,
+  then `<rel-path><TAB><source>` sorted by relative POSIX path (byte order).
+  Source written: `shared/hooks` or `retired`; previous entries with legacy
+  `shared`, `aitools`, or `dotprofile` sources are retired when no longer
+  present under `shared/hooks/`. Paths with `\`, leading/trailing/double `/`,
+  hidden segments (`.foo`), or `.bak.` segments are invalid and ignored with
+  a warning.
+- **Retiring**: a previously deployed hook file absent from `shared/hooks/`
+  is backed up (`<file>.bak.<UTC>`) and removed from `~/.aitools/hooks/` by
+  `retire_hook_file` (`@scripts/deploy-harness.sh`) / `Remove-RetiredHook`
+  (`@scripts/deploy-harness.ps1`), logging `retired: hooks/<rel-path>`.
+- **Registration & preserved scan**: `scripts/setup-user-hooks.sh` / `.ps1`
+  registers deployed hooks from `~/.aitools/hooks/` into each installed
+  harness's native config via `~/.aitools/bin/register-hooks.py` (which
+  records active harnesses in `~/.aitools/hooks/.deployed-harnesses.json`).
+  Both `.aitools-hooks-manifest` and `.deployed-harnesses.json` are excluded
+  from the preserved-files scan.
 
 ## Harness Onboarding Checklist
 

@@ -161,8 +161,8 @@ class TestClaudeCodeAdapter(unittest.TestCase):
             )
 
     def test_ingress_tool_capabilities_and_grok_compat_keys(self) -> None:
-        # Bash & PowerShell -> shell
-        for tool in ("Bash", "PowerShell"):
+        # Bash, PowerShell & run_terminal_command -> shell
+        for tool in ("Bash", "PowerShell", "run_terminal_command"):
             ev = self.adapter.parse_input(
                 {
                     "session_id": "s1",

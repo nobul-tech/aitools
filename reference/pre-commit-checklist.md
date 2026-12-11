@@ -120,22 +120,16 @@ If `shared/claude-shared.md` was modified, also update the user repo template
 (`<userRepoPath>/claude/CLAUDE.md`) with the same changes. The user repo copy
 takes priority at runtime -- a stale copy means dev/repo deployments miss the update.
 
-## 13. Deploy template logic sync
+## 13. Deploy template logic sync (retired)
 
-If the commit modifies `scripts/setup-user-claude.*`, `scripts/setup-user-cursor.*`,
-`scripts/setup-user-mcp.*`, or `scripts/setup-user-hooks.*` AND does NOT modify
-`scripts/build-deploy.sh`, this is a **warning** (not a block). All four checked
-`setup-user-*` pairs (as well as `scripts/setup-user-antigravity.*`, which is not
-in step 13's match list) are now pure-extract at build time in `scripts/build-deploy.sh`
-— `setup-user-hooks.*` delegates hook registration to `~/.aitools/bin/register-hooks.py`
-with no duplicated hook-embedding or `REGS_JSON` logic — so the warning means
-"verify extraction markers still match `scripts/build-deploy.sh`, rebuild under an
-isolated HOME, and check pre-push step 7". See `.claude/rules/deploy-paths.md`
-"Scripts with deploy templates".
-
-This check is a heuristic -- not all `scripts/` changes need `build-deploy.sh` updates
-(e.g., comments or internal body edits inside the existing extraction markers).
-Changes to extraction markers, new helper dependencies, or flag interfaces do.
+Always SKIP (`retired: all setup-user-* scripts are pure extract in
+build-deploy.sh`). All `setup-user-*` pairs — including `setup-user-hooks.*`
+since PR `#227` (`HAK-9`, which delegates hook registration to
+`~/.aitools/bin/register-hooks.py` with no duplicated hook-embedding or
+`REGS_JSON` logic) — are pure-extracted by `# --- BEGIN ... ---` /
+`# --- END ... ---` markers in `scripts/build-deploy.sh`. Missing or altered
+extraction markers fail `build-deploy.sh` loudly during `check-pre-push`
+step 7. See `.claude/rules/deploy-paths.md` "Scripts with deploy templates".
 
 ## 14. Build prerequisite framework
 

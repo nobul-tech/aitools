@@ -11,8 +11,8 @@
 # 43642017937; PR #164; reference/script-standards-detail.md "Pipelines into
 # grep -q under pipefail").
 #
-# Isolation: the cases copy this checkout's scripts/, shared/hooks/*.sh,
-# tests/lib/platform-lib.sh and this suite into a temp repo root (the check
+# Isolation: the cases copy this checkout's scripts/, shared/hooks/*.sh and
+# shared/hooks/legacy/*.sh, tests/lib/platform-lib.sh and this suite into a temp repo root (the check
 # takes REPO_ROOT from its own location, so the copied check scans the copy),
 # plant files under the copy's scripts/ and tests/, and run the copied check
 # with HOME and AITOOLS_LOG_DIR inside the temp dir. Nothing outside the temp
@@ -127,12 +127,15 @@ listed() {
 
 # --- Fixture -------------------------------------------------------------------
 # A temp repo root with this checkout's scripts/, shared/hooks/*.sh,
-# tests/lib/platform-lib.sh and this suite
+# shared/hooks/legacy/*.sh, tests/lib/platform-lib.sh and this suite
 FIX="$TMP_ROOT/repo"
-mkdir -p "$FIX/shared/hooks" "$FIX/tests/lib" "$FIX/tests/check-script-compliance" "$FIX/tests/zz-planted"
+mkdir -p "$FIX/shared/hooks/legacy" "$FIX/tests/lib" "$FIX/tests/check-script-compliance" "$FIX/tests/zz-planted"
 cp -R "$ROOT/scripts" "$FIX/scripts"
 for h in "$ROOT"/shared/hooks/*.sh; do
     if [ -f "$h" ]; then cp "$h" "$FIX/shared/hooks/"; fi
+done
+for h in "$ROOT"/shared/hooks/legacy/*.sh; do
+    if [ -f "$h" ]; then cp "$h" "$FIX/shared/hooks/legacy/"; fi
 done
 cp "$ROOT/tests/lib/platform-lib.sh" "$FIX/tests/lib/platform-lib.sh"
 cp "$ROOT/tests/check-script-compliance/test-step7-grepq.sh" "$FIX/tests/check-script-compliance/test-step7-grepq.sh"

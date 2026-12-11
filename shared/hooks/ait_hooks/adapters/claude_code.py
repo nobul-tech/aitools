@@ -87,7 +87,7 @@ _DEFAULT_CAPABILITY_MATCHERS: dict[str, str] = {
 
 _POST_TOOL_USE_ALLOWED_TOKENS = frozenset({"Write", "Edit"})
 
-_SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
+_SHELL_TOOLS = frozenset({"Bash", "PowerShell", "run_terminal_command"})
 _FILE_READ_TOOLS = frozenset({"Read", "read_file"})
 _FILE_WRITE_TOOLS = frozenset({"Write", "Edit", "write", "search_replace"})
 _FILE_SEARCH_TOOLS = frozenset({"Grep", "Glob", "grep"})

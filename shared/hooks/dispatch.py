@@ -123,6 +123,16 @@ def _write_stderr_safe(err_stream: IO[str], text: str) -> None:
         pass
 
 
+def _ensure_utf8_stream(stream: IO[str]) -> None:
+    """Ensure default stdio streams emit UTF-8 (prevents Windows cp1252 mojibake)."""
+    reconfig = getattr(stream, "reconfigure", None)
+    if callable(reconfig):
+        try:
+            reconfig(encoding="utf-8", errors="replace")
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -137,8 +147,16 @@ def main(
 
     environ = env if env is not None else os.environ
     in_stream = stdin if stdin is not None else getattr(sys.stdin, "buffer", sys.stdin)
-    out_stream = stdout if stdout is not None else sys.stdout
-    err_stream = stderr if stderr is not None else sys.stderr
+    if stdout is None:
+        _ensure_utf8_stream(sys.stdout)
+        out_stream = sys.stdout
+    else:
+        out_stream = stdout
+    if stderr is None:
+        _ensure_utf8_stream(sys.stderr)
+        err_stream = sys.stderr
+    else:
+        err_stream = stderr
     hooks_root = Path(args.hooks_root) if args.hooks_root else Path(__file__).resolve().parent
 
     # 1. Dedup Gate (HAK-5 / Review Focus #2)

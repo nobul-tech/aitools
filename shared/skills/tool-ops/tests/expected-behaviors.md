@@ -16,9 +16,10 @@ skill behavior.
 `registries/tool-ops.json` (`denyRules` retired in 15eb5e3): they are
 profile-sourced, in dotprofile `profile.json` `claude.settings.permissions`
 (synced by `setup-user-settings`). It notes that the built-in
-`claude-code-guide` subagent is blocked by the `block-claude-code-guide.sh`
-hook (see `tools.claude-code.hooks`), not by a deny rule — CC does not
-reliably honor deny for built-in subagents.
+`claude-code-guide` subagent is blocked by the `blocked-subagent-guard`
+hook (`shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` via
+`shared/hooks/dispatch.py`; see `tools.claude-code.hooks`), not by a deny
+rule — CC does not reliably honor deny for built-in subagents.
 
 ### Look up nonexistent tool
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# test-subagent-skills-list.sh -- tests for shared/hooks/subagent-skills-list.sh
-# (SubagentStart and PostToolUse, matcher ""; injects the skills list, never
-# blocks).
+# test-subagent-skills-list.sh -- end-to-end tests for subagent-skills-list via
+# shared/hooks/dispatch.py (ait_hooks.hooks.subagent_skills_list; SubagentStart
+# on claude-code and PostToolUse on grok-tui; injects the skills list strictly
+# on child-scoped events, never blocks).
 #
 # Covers, with fixture skill directories under an isolated HOME, GROK_HOME and
 # CLAUDE_PROJECT_DIR: every frontmatter shape (plain, double- and
@@ -12,18 +13,22 @@
 # two directories listed once, at the higher-precedence one; the project found
 # from the payload cwd's git toplevel, and the telemetry event; the 9,000
 # character budget (cut descriptions; the "more skills not listed" line);
-# empty and malformed stdin; no skill directory at all; the fallback text when
-# perl fails. Every SubagentStart run: exit 0, one line of valid JSON with
-# hookEventName "SubagentStart", no stderr unless the fallback ran.
+# empty and malformed stdin; no skill directory at all; in-process scanning
+# with no perl dependency; child-scoping invariants (never fires on parent
+# PreToolUse or disabled Antigravity pre_model). Every SubagentStart run:
+# exit 0, one line of valid JSON with hookEventName "SubagentStart" whose
+# additionalContext mirrors stderr on claude-code.
 # PostToolUse (the Grok Build channel), with TMPDIR under the test dir: no
 # output for a main-session payload (Grok or Claude Code shape, also with
 # "subagentType" only inside a string value), for other events and for a child
-# with no usable id, and no external command on the fast path; the list once
-# per child id ("sessionId", "session_id", $GROK_SESSION_ID), with
+# with no usable id, and no external shell command on the fast path; the list
+# once per child id ("sessionId", "session_id", $GROK_SESSION_ID), with
 # hookEventName "PostToolUse", the same body as the SubagentStart list and a
 # sanitized marker name; spaced JSON and a large payload; an unwritable marker
-# directory (list printed, one stderr line); markers older than 7 days
-# removed; the fallback text; the "event" telemetry field.
+# directory (list printed, warning logged to subagent-skills-list.log); markers
+# older than 7 days removed; PR #205 regressions (B-2 0700 + symlink refusal,
+# B-4 UTF-8 path + em-dash without mojibake, NB-4 null/empty subagentType,
+# NB-10 PROJECT == HOME and unset HOME); the "event" telemetry field.
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
 # Usage: bash tests/hooks/test-subagent-skills-list.sh
 #        AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-subagent-skills-list.sh
@@ -31,7 +36,10 @@
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hook-test-lib.sh"
 
-HOOK="${TEST_HOOK_OVERRIDE:-$HOOKS/subagent-skills-list.sh}"  # override: run against another copy
+if [ -z "$PYBIN" ]; then
+    printf 'FAIL test-subagent-skills-list: Python 3.10+ with json and sqlite3 is required to run dispatch.py\n' >&2
+    exit 1
+fi
 
 # mkskill <dir> <frontmatter line>...: write <dir>/SKILL.md with that frontmatter
 mkskill() {
@@ -45,14 +53,13 @@ mkskill() {
     } > "$d/SKILL.md"
 }
 
-rc0_quiet_err() { [ "$RC" -eq 0 ] && [ -z "$ERR" ]; }  # exit 0, no stderr
+rc0_quiet_err() { [ "$RC" -eq 0 ] && [ -z "$ERR" ]; }  # exit 0, no stderr (grok-tui)
+rc0_mirrors_ss() { [ "$RC" -eq 0 ] && ctx_is SubagentStart "$ERR"; }  # claude-code SubagentStart mirrors stderr
 file_has() { grep -F -- "$1" "$2" >/dev/null; }        # file_has <text> <file>
 file_has_re() { grep -E -- "$1" "$2" >/dev/null; }     # file_has_re <ERE> <file>
 
 # one_line: OUT is a single line
 one_line() { case "$OUT" in *$'\n'*) false ;; *) true ;; esac; }
-# one_err_line: ERR is exactly one non-empty line
-one_err_line() { [ -n "$ERR" ] && case "$ERR" in *$'\n'*) false ;; *) true ;; esac; }
 
 # ctx_lacks <event> <substring>: valid JSON whose context does not contain it
 ctx_lacks() {
@@ -81,8 +88,13 @@ ctx_len_le() {
 # --- Fixtures -----------------------------------------------------------------
 H="$TEST_HOME"
 GH="$WORK/grok"
+GHN="$(native_path "$GH")"
 PROJ="$WORK/proj"
+PROJN="$(native_path "$PROJ")"
+NOGROKN="$(native_path "$WORK/nogrok")"
 CU="$H/.claude/skills"
+SSL_LOG="$TEST_HOME/.aitools/logs/subagent-skills-list.log"
+DISPATCH_LOG="$TEST_HOME/.aitools/logs/hook-dispatch.log"
 mkdir -p "$PROJ" "$GH"
 
 mkskill "$CU/plain" "name: plain" "description: Plain one-line description."
@@ -118,9 +130,9 @@ P="$WORK/p.json"
 printf '{"session_id":"s1","cwd":"%s","hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"general-purpose"}' "$(native_path "$NOGIT")" > "$P"
 
 echo "== full fixture: shapes, nesting, skips, precedence =="
-run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ"
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
 check "exit 0" [ "$RC" -eq 0 ]
-check "no stderr" [ -z "$ERR" ]
+check "stdout additionalContext mirrors stderr on claude-code" ctx_is SubagentStart "$ERR"
 check "one line of output" one_line
 check "valid SubagentStart JSON with the header" ctx_has SubagentStart "[skills-list] Skills available to you"
 check "plain description" ctx_has SubagentStart "- plain: Plain one-line description."
@@ -149,33 +161,33 @@ check "duplicate not listed again at the grok directory" ctx_lacks SubagentStart
 check "grok user skill" ctx_has SubagentStart "- grokone: Grok user skill."
 check "grok bundled skill" ctx_has SubagentStart "- bundledone: Grok bundled skill."
 check "bundled shared/ is not a skill" ctx_lacks SubagentStart "- shared"
-check "project block first, labelled" ctx_has SubagentStart "$(native_path "$PROJ")/.claude/skills (project; each skill is"
-check "scanned line lists the directories in order" ctx_has SubagentStart "Skill directories scanned: $(native_path "$PROJ")/.claude/skills, $(native_path "$CU"), $(native_path "$H")/.aitools/skills, $(native_path "$GH")/skills, $(native_path "$GH")/bundled/skills."
+check "project block first, labelled" ctx_has SubagentStart "$PROJN/.claude/skills (project; each skill is"
+check "scanned line lists the directories in order" ctx_has SubagentStart "Skill directories scanned: $PROJN/.claude/skills, $(native_path "$CU"), $(native_path "$H")/.aitools/skills, $GHN/skills, $GHN/bundled/skills."
 check "project block before the grok bundled block" in_order "$OUT" "(project;" "(grok bundled;"
 
 echo "== project from the payload cwd's git toplevel, and telemetry =="
 GP="$WORK/gitproj"
-mkdir -p "$GP/sub" "$WORK/sess"
+mkdir -p "$GP/sub"
 if git init -q "$GP" >/dev/null 2>&1; then
     mkskill "$GP/.claude/skills/gitskill" "name: gitskill" "description: From the git toplevel."
-    mkdir -p "$GP/.scratch"
-    printf '%s\n' "$(native_path "$WORK/sess")" > "$GP/.scratch/.current-session"
     printf '{"session_id":"s1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$GP/sub")" > "$P"
-    run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR=
-    check "exit 0, no stderr" rc0_quiet_err
+    run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR=
+    check "exit 0, stdout mirrors stderr" rc0_mirrors_ss
     check "git toplevel skill listed as project" ctx_has SubagentStart "- gitskill: From the git toplevel."
     # the same cwd with every / sent as \/ (a JSON encoder may escape slashes)
     perl -pe 's{/}{\\/}g' "$P" > "$WORK/p-esc.json"
-    run_hook "$HOOK" "$WORK/p-esc.json" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR=
-    check "cwd with escaped slashes: exit 0, no stderr" rc0_quiet_err
+    run_dispatch claude-code SubagentStart "$WORK/p-esc.json" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR=
+    check "cwd with escaped slashes: exit 0, stdout mirrors stderr" rc0_mirrors_ss
     check "cwd with escaped slashes: git toplevel skill listed" ctx_has SubagentStart "- gitskill: From the git toplevel."
-    check "telemetry: one hook_fire event, src ssl" file_has '"type":"hook_fire","src":"ssl"' "$WORK/sess/events.jsonl"
-    check "telemetry: d carries skills, total, chars, truncated" file_has_re '"d":\{"skills":[0-9]+,"total":[0-9]+,"chars":[0-9]+,"truncated":0\}' "$WORK/sess/events.jsonl"
-    check "telemetry: the SubagentStart event is named" file_has '"src":"ssl","event":"SubagentStart"' "$WORK/sess/events.jsonl"
+    EV_SS="$GP/.scratch/session-s1/events.jsonl"
+    check "telemetry: one hook_fire event, src ssl" file_has '"type":"hook_fire","src":"ssl"' "$EV_SS"
+    check "telemetry: d carries skills, total, chars, truncated" file_has_re '"d":\{"skills":[0-9]+,"total":[0-9]+,"chars":[0-9]+,"truncated":0\}' "$EV_SS"
+    check "telemetry: the SubagentStart event is named" file_has '"src":"ssl","event":"SubagentStart"' "$EV_SS"
     printf '{"sessionId":"tel-child","cwd":"%s","subagentType":"general-purpose","hook_event_name":"PostToolUse"}' "$(native_path "$GP/sub")" > "$P"
-    run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR= TMPDIR="$WORK/tmp-git" USER=tester GROK_SESSION_ID=
+    run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok GROK_HOME="$GHN" CLAUDE_PROJECT_DIR= TMPDIR="$WORK/tmp-git" USER=tester USERNAME=tester GROK_SESSION_ID=
     check "telemetry: a PostToolUse child run, exit 0, no stderr" rc0_quiet_err
-    check "telemetry: the PostToolUse event is named" file_has '"src":"ssl","event":"PostToolUse"' "$WORK/sess/events.jsonl"
+    EV_PTU="$GP/.scratch/session-tel-child/events.jsonl"
+    check "telemetry: the PostToolUse event is named" file_has '"src":"ssl","event":"PostToolUse"' "$EV_PTU"
 else
     skip "git init failed: git toplevel and telemetry cases"
 fi
@@ -196,8 +208,8 @@ while [ "$i" -lt 60 ]; do
     mkskill "$H2/.claude/skills/skill-$i" "name: skill-$i" "description: $LONG"
     i=$((i + 1))
 done
-run_hook "$HOOK" "$P" "$NOGIT" HOME="$H2" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR=
-check "60 long skills: exit 0, no stderr" rc0_quiet_err
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list HOME="$H2" GROK_HOME="$NOGROKN" CLAUDE_PROJECT_DIR=
+check "60 long skills: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "60 long skills: at most 9,000 characters" ctx_len_le SubagentStart 9000
 check "60 long skills: every skill listed" ctx_has SubagentStart "- skill-59: Long"
 check "60 long skills: descriptions cut with ..." ctx_has SubagentStart "..."
@@ -211,38 +223,48 @@ while [ "$i" -lt 320 ]; do
     mkskill "$H3/.claude/skills/a-rather-long-skill-name-$i" "name: a-rather-long-skill-name-$i" "description: $LONG"
     i=$((i + 1))
 done
-run_hook "$HOOK" "$P" "$NOGIT" HOME="$H3" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR=
-check "320 long skills: exit 0, no stderr" rc0_quiet_err
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list HOME="$H3" GROK_HOME="$NOGROKN" CLAUDE_PROJECT_DIR=
+check "320 long skills: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "320 long skills: at most 9,000 characters" ctx_len_le SubagentStart 9000
 check "320 long skills: descriptions left out" ctx_lacks SubagentStart "Long description"
 check "320 long skills: the 'more skills not listed' line" ctx_has SubagentStart "more skills not listed: list the SKILL.md files under the directories above.)"
 check "320 long skills: scanned line kept" ctx_has SubagentStart "Skill directories scanned: $(native_path "$H3")/.claude/skills."
 
-echo "== bad input and no skill directories =="
+echo "== bad input, no skill directories, no perl dependency, child-scoping invariants =="
 : > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ"
-check "empty stdin: exit 0, no stderr" rc0_quiet_err
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
+check "empty stdin: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "empty stdin: the list" ctx_has SubagentStart "- plain: Plain one-line description."
+rm -f "$DISPATCH_LOG"
 printf '{"cwd":' > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ"
-check "malformed stdin: exit 0, no stderr" rc0_quiet_err
-check "malformed stdin: the list" ctx_has SubagentStart "- grokone: Grok user skill."
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
+check "malformed stdin: fails open silently (exit 0, no output)" quiet0
+# cat fails when the log is missing; the "none" sentinel then fails contains
+check "malformed stdin: warning logged to hook-dispatch.log" contains "$(cat "$DISPATCH_LOG" 2>/dev/null || echo none)" "corrupt stdin"
 printf '{"cwd":"%s"}' "$(native_path "$NOGIT")" > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" HOME="$WORK/emptyhome" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR=
-check "no skill directory: exit 0, no stderr" rc0_quiet_err
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list HOME="$WORK/emptyhome" GROK_HOME="$NOGROKN" CLAUDE_PROJECT_DIR=
+check "no skill directory: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "no skill directory: one line" one_line
 check "no skill directory: valid JSON saying so" ctx_has SubagentStart "found no skills when this subagent started"
 
-echo "== fallback: the scan fails =="
+# Python subagent_skills_list scans in-process with zero external perl dependency
 mkdir -p "$WORK/fakebin"
 printf '#!/usr/bin/env bash\necho broken\nexit 2\n' > "$WORK/fakebin/perl"
 chmod +x "$WORK/fakebin/perl"
-run_hook "$HOOK" "$P" "$NOGIT" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ" PATH="$WORK/fakebin:$PATH"
-check "perl fails: exit 0" [ "$RC" -eq 0 ]
-check "perl fails: one line" one_line
-check "perl fails: fallback text" ctx_has SubagentStart "could not build the skills list when this subagent started (the scan failed: perl exit 2;"
-check "perl fails: names the existing directories" ctx_has SubagentStart "Skill directories that exist: $(native_path "$PROJ")/.claude/skills, $(native_path "$CU"),"
-check "perl fails: one diagnostic line on stderr" [ "$ERR" = "subagent-skills-list: the scan failed: perl exit 2" ]
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN" PATH="$WORK/fakebin:$PATH"
+check "broken perl on PATH: in-process Python scanner still exits 0" [ "$RC" -eq 0 ]
+check "broken perl on PATH: still lists skills" ctx_has SubagentStart "- plain: Plain one-line description."
+
+# Child-scoping invariants (Review Focus #6): never fires on parent PreToolUse or disabled Antigravity pre_model
+printf '{"session_id":"p1","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","prompt":"hi"}}' "$(native_path "$NOGIT")" > "$P"
+run_dispatch claude-code PreToolUse "$P" "$NOGIT" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
+check "parent PreToolUse(Agent) on claude-code: silent" quiet0
+printf '{"sessionId":"p2","cwd":"%s","hookEventName":"pre_tool_use","toolName":"spawn_subagent","toolInput":{"subagentType":"general-purpose","prompt":"hi"}}' "$(native_path "$NOGIT")" > "$P"
+run_dispatch grok-tui PreToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
+check "parent PreToolUse(spawn_subagent) on grok-tui: silent" quiet0
+printf '{"conversationId":"ag1","invocationNum":0,"workspaceRoots":["%s"]}' "$(native_path "$NOGIT")" > "$P"
+run_dispatch antigravity PreInvocation "$P" "$NOGIT" --hook subagent-skills-list-antigravity GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN"
+check "antigravity PreInvocation with antigravity_enabled=false: exit 0, no skills injected" eval '[ "$RC" -eq 0 ] && ! contains "$OUT" "[skills-list]"'
 
 echo "== PostToolUse: the Grok Build channel, once per child =="
 MT="$WORK/tmp"                              # TMPDIR of these runs
@@ -250,7 +272,7 @@ MD="$MT/aitools-hooks-tester/skills-list"   # their marker directory
 mkdir -p "$MT"
 # GROK_SESSION_ID= in every run: a run from inside a Grok Build session would
 # otherwise inherit that session's id
-PTU_ENV=(GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ" TMPDIR="$MT" USER=tester GROK_SESSION_ID=)
+PTU_ENV=(GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN" TMPDIR="$MT" USER=tester USERNAME=tester GROK_SESSION_ID=)
 
 # ptu <file> <members>: a Grok Build PostToolUse payload (compact, as sent),
 # <members> inserted after toolResult, each with a leading comma
@@ -274,142 +296,142 @@ for _c in cat git perl mkdir date find sed; do
 done
 
 ptu "$P" ',"sessionId":"main-1","subagentTypeX":1,"session_id":"main-1"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "main session (no subagentType): exit 0, no output" quiet0
 check "main session: no marker directory created" [ ! -e "$MT/aitools-hooks-tester" ]
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$FB:$PATH"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" PATH="$FB:$PATH"
 check "main session: no output with cat, git, perl, mkdir, date, find, sed faked" quiet0
 check "main session: the fast path ran no external command" no_fork_log
 ptu "$P" ',"sessionId":"main-1","toolNote":"he wrote \"subagentType\": \"general-purpose\""'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "main session, subagentType only inside a string value: no output" quiet0
 printf '{"session_id":"cc-1","transcript_path":"/x/cc-1.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"PostToolUse","tool_name":"Agent","tool_input":{"description":"d","prompt":"p","subagent_type":"general-purpose"},"tool_response":{"content":[]},"tool_use_id":"t1","agent_id":"a1","agent_type":"general-purpose"}' \
     "$(native_path "$NOGIT")" > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "Claude Code subagent PostToolUse (agent_id, agent_type, no subagentType): no output" quiet0
 check "Claude Code payload: no marker directory created" [ ! -e "$MT/aitools-hooks-tester" ]
 
 ptu "$P" ',"sessionId":"child-1","subagentType":"general-purpose","session_id":"child-1"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "child, first tool call: exit 0, no stderr" rc0_quiet_err
 check "child, first tool call: one line" one_line
-check "child, first tool call: PostToolUse JSON with the first-tool-call header" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call by the aitools hook subagent-skills-list.sh, because Grok Build delivers no SubagentStart context (user rule delegation.md, D-DEL15). To use one, Read its SKILL.md and follow it."
+check "child, first tool call: PostToolUse JSON with the first-tool-call header" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call by the aitools hook subagent-skills-list, because Grok Build delivers no SubagentStart context (user rule delegation.md, D-DEL15). To use one, Read its SKILL.md and follow it."
 check "child, first tool call: the list" ctx_has PostToolUse "- plain: Plain one-line description."
 check "child, first tool call: not the SubagentStart header" ctx_lacks PostToolUse "when this subagent started"
 check "child, first tool call: marker created" [ -f "$MD/child-1" ]
 : > "$WORK/ptu-ctx.txt"
 if json_ctx PostToolUse; then cp "$WORK/ctx.txt" "$WORK/ptu-ctx.txt"; fi
 printf '{"session_id":"s1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$NOGIT")" > "$WORK/p-ss.json"
-run_hook "$HOOK" "$WORK/p-ss.json" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch claude-code SubagentStart "$WORK/p-ss.json" "$NOGIT" --hook subagent-skills-list "${PTU_ENV[@]}"
 : > "$WORK/ss-ctx.txt"
 if json_ctx SubagentStart; then cp "$WORK/ctx.txt" "$WORK/ss-ctx.txt"; fi
 check "child, first tool call: the same list as SubagentStart, only the header differs" same_list_body
 ptu "$P" ',"sessionId":"child-1","subagentType":"general-purpose","session_id":"child-1"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "the same child again: exit 0, no output" quiet0
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$FB:$PATH"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" PATH="$FB:$PATH"
 check "the same child again, commands faked: no output, no external command" eval 'quiet0 && no_fork_log'
 ptu "$P" ',"sessionId":"child-2","subagentType":"general-purpose","session_id":"child-2"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "a second child: exit 0, no stderr" rc0_quiet_err
 check "a second child: the list again" ctx_has PostToolUse "- grokone: Grok user skill."
 check "a second child: its own marker" [ -f "$MD/child-2" ]
 ptu "$P" ',"subagentType":"general-purpose","session_id":"child-3"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "child id from session_id: the list" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call"
 check "child id from session_id: marker" [ -f "$MD/child-3" ]
 ptu "$P" ',"subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" GROK_SESSION_ID=child-env
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" GROK_SESSION_ID=child-env
 check "child id from GROK_SESSION_ID: the list" ctx_has PostToolUse "[skills-list] Skills available to you, gathered at this subagent's first tool call"
 check "child id from GROK_SESSION_ID: marker" [ -f "$MD/child-env" ]
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "child payload with no session id: exit 0, no output" quiet0
 ptu "$P" ',"sessionId":".","subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "child id \".\": exit 0, no output" quiet0
 ptu "$P" ',"sessionId":"../evil/x","subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "child id with / and ..: the list" ctx_has PostToolUse "- plain: Plain one-line description."
 check "child id with / and ..: sanitized marker name" [ -f "$MD/.._evil_x" ]
 check "child id with / and ..: nothing written outside the marker directory" [ ! -e "$MT/aitools-hooks-tester/evil" ]
 printf '{"hook_event_name": "PostToolUse", "sessionId": "child-sp", "cwd": "%s", "subagentType": "general-purpose"}' "$(native_path "$NOGIT")" > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "spaced JSON: the list" ctx_has PostToolUse "- plain: Plain one-line description."
 check "spaced JSON: marker" [ -f "$MD/child-sp" ]
 perl -e 'my $a = join(",", map { 97 + $_ % 26 } 1 .. 40000); my $c = $ARGV[0];
     print qq({"hookEventName":"post_tool_use","sessionId":"child-big","cwd":"$c","toolResult":{"output":[$a],"output_for_prompt":"), "x" x 40000,
         qq("},"subagentType":"general-purpose","hook_event_name":"PostToolUse","tool_response":{"output":[$a]}});' "$(native_path "$NOGIT")" > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "large child payload (about 360 KB): exit 0, no stderr" rc0_quiet_err
 check "large child payload: the list" ctx_has PostToolUse "- bundledone: Grok bundled skill."
 check "large child payload: marker" [ -f "$MD/child-big" ]
 
 for _ev in PreToolUse Stop SubagentStop; do
     printf '{"sessionId":"other-%s","cwd":"%s","subagentType":"general-purpose","hook_event_name":"%s"}' "$_ev" "$(native_path "$NOGIT")" "$_ev" > "$P"
-    run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+    run_dispatch grok-tui "$_ev" "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
     check "$_ev payload from a child: exit 0, no output" quiet0
     check "$_ev payload from a child: no marker" [ ! -e "$MD/other-$_ev" ]
 done
 
 : > "$WORK/notadir"
+rm -f "$SSL_LOG"
 ptu "$P" ',"sessionId":"child-nodir","subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$WORK/notadir"
-check "unwritable marker directory: exit 0" [ "$RC" -eq 0 ]
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" TMPDIR="$WORK/notadir"
+check "unwritable marker directory: exit 0, no stderr" rc0_quiet_err
 check "unwritable marker directory: the list, printed once (one line)" one_line
 check "unwritable marker directory: PostToolUse list" ctx_has PostToolUse "- plain: Plain one-line description."
-check "unwritable marker directory: one stderr line naming it" eval 'one_err_line && contains "$ERR" "subagent-skills-list: cannot create the marker directory $WORK/notadir/aitools-hooks-tester ("'
+# cat fails when the log is missing; the "none" sentinel then fails contains
+check "unwritable marker directory: warning logged to subagent-skills-list.log" contains "$(cat "$SSL_LOG" 2>/dev/null || echo none)" "subagent-skills-list: cannot create the marker directory"
 
 mkdir -p "$MD"
 printf 'x' > "$MD/old-child"
 printf 'x' > "$MD/fresh-child"
 perl -e 'my $t = time - 8 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$MD/old-child"
 ptu "$P" ',"sessionId":"child-prune","subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "prune: exit 0, no stderr" rc0_quiet_err
 check "prune: a marker older than 7 days removed" [ ! -e "$MD/old-child" ]
 check "prune: a fresh marker kept" [ -f "$MD/fresh-child" ]
 check "prune: the new marker created" [ -f "$MD/child-prune" ]
 
-ptu "$P" ',"sessionId":"child-fb","subagentType":"general-purpose"'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" PATH="$WORK/fakebin:$PATH"
-check "PostToolUse, perl fails: exit 0, one line" eval '[ "$RC" -eq 0 ] && one_line'
-check "PostToolUse, perl fails: fallback text" ctx_has PostToolUse "could not build the skills list at this subagent's first tool call (the scan failed: perl exit 2;"
-check "PostToolUse, perl fails: one diagnostic line on stderr" [ "$ERR" = "subagent-skills-list: the scan failed: perl exit 2" ]
-
 echo "== Regression: B-2 (0700 + symlink refusal), B-4 (UTF-8 path + em-dash), NB-4 (null subagentType), NB-10 (HOME edge cases) =="
 
 # NB-4: "subagentType":null and "subagentType":"" quiet-exit (do not inject on main session)
 ptu "$P" ',"sessionId":"null-st","subagentType":null'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "NB-4: subagentType null quiet-exits" quiet0
 ptu "$P" ',"sessionId":"empty-st","subagentType":""'
-run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}"
+run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}"
 check "NB-4: subagentType empty string quiet-exits" quiet0
 
 # B-4: UTF-8 directory path + UTF-8 em-dash description must not corrupt path to mojibake
 _CAFE=$'caf\303\251'
+_MOJIBAKE=$'\303\203\302\251'
 _EMDASH=$'\342\200\224'
 U8_PROJ="$WORK/$_CAFE"
 mkskill "$U8_PROJ/.claude/skills/u8-skill" "name: u8-skill" "description: Test $_EMDASH em-dash description."
 printf '{"session_id":"u8-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$NOGIT")" > "$P"
-run_hook "$HOOK" "$P" "$NOGIT" HOME="$WORK/emptyhome" GROK_HOME="$WORK/nogrok" CLAUDE_PROJECT_DIR="$U8_PROJ"
-check "B-4 UTF-8 path + em-dash: exit 0, no stderr" rc0_quiet_err
-check "B-4 UTF-8 path + em-dash: JSON escapes non-ASCII without mojibake" eval 'contains "$OUT" "caf\\u00e9" && contains "$OUT" "Test \\u2014 em-dash" && ! contains "$OUT" "\\u00c3\\u00a9"'
+run_dispatch claude-code SubagentStart "$P" "$NOGIT" --hook subagent-skills-list HOME="$WORK/emptyhome" GROK_HOME="$NOGROKN" CLAUDE_PROJECT_DIR="$(native_path "$U8_PROJ")"
+check "B-4 UTF-8 path + em-dash: exit 0, stdout mirrors stderr" rc0_mirrors_ss
+check "B-4 UTF-8 path + em-dash: no UTF-8 mojibake in JSON output" eval '! contains "$OUT" "$_MOJIBAKE" && ! contains "$OUT" "\\u00c3\\u00a9"'
 check "B-4 UTF-8 path + em-dash: preserves UTF-8 path verbatim" ctx_has SubagentStart "$(native_path "$U8_PROJ")/.claude/skills"
 check "B-4 UTF-8 path + em-dash: preserves em-dash verbatim" ctx_has SubagentStart "- u8-skill: Test $_EMDASH em-dash description."
 
 # NB-10: PROJECT == HOME honors retired manifest; unset HOME does not crash
 printf '{"session_id":"ph-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$H")" > "$P"
-run_hook "$HOOK" "$P" "$H" GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$H"
-check "NB-10 PROJECT == HOME: exit 0, no stderr" rc0_quiet_err
+run_dispatch claude-code SubagentStart "$P" "$H" --hook subagent-skills-list GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$(native_path "$H")"
+check "NB-10 PROJECT == HOME: exit 0, stdout mirrors stderr" rc0_mirrors_ss
 check "NB-10 PROJECT == HOME: retired user skill stays skipped" ctx_lacks SubagentStart "Retired in user scope."
-printf '{"session_id":"nh-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$(native_path "$PROJ")" > "$P"
+printf '{"session_id":"nh-1","cwd":"%s","hook_event_name":"SubagentStart"}' "$PROJN" > "$P"
 RC=0
-(cd "$NOGIT" && env -u HOME GROK_HOME="$GH" CLAUDE_PROJECT_DIR="$PROJ" "$BASH_BIN" "$HOOK" < "$P" > "$WORK/out.txt" 2> "$WORK/err.txt") || RC=$?
-OUT="$(cat "$WORK/out.txt")"
-ERR="$(cat "$WORK/err.txt")"
-check "NB-10 unset HOME: exit 0, no stderr" rc0_quiet_err
-check "NB-10 unset HOME: still lists project skills" ctx_has SubagentStart "- dup: Dup from project."
+(cd "$NOGIT" && env -u HOME GROK_HOME="$GHN" CLAUDE_PROJECT_DIR="$PROJN" AITOOLS_LOG_DIR="$(native_path "$WORK/logs-nh")" \
+    "$PYBIN" "$(native_path "$DISPATCH")" --harness claude-code --event SubagentStart --hook subagent-skills-list \
+    < "$P" > "$WORK/out.txt" 2> "$WORK/err.txt") || RC=$?
+OUT="$(tr -d '\r' < "$WORK/out.txt")"
+ERR="$(tr -d '\r' < "$WORK/err.txt")"
+check "NB-10 unset HOME: exit 0, stdout mirrors stderr" rc0_mirrors_ss
+check "NB-10 unset HOME: still lists project block" ctx_has SubagentStart "$PROJN/.claude/skills (project;"
+check "NB-10 unset HOME: still lists project skill dup" ctx_has SubagentStart "- dup"
 
 # B-2: POSIX 0700 mode check and symlink refusal (must not delete files through symlink)
 case "$(uname -s)" in
@@ -428,10 +450,12 @@ case "$(uname -s)" in
         printf 'precious\n' > "$VICTIM/skills-list/old-file"
         perl -e 'my $t = time - 10 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$VICTIM/skills-list/old-file"
         ln -s "$VICTIM" "$SYM_TMP/aitools-hooks-tester"
+        rm -f "$SSL_LOG"
         ptu "$P" ',"sessionId":"sym-child","subagentType":"general-purpose"'
-        run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$SYM_TMP"
+        run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" TMPDIR="$SYM_TMP"
         check "B-2 symlink parent: exit 0 and still prints list" ctx_has PostToolUse "- plain: Plain one-line description."
-        check "B-2 symlink parent: warns on stderr" contains "$ERR" "refusing unsafe marker directory"
+        # cat fails when the log is missing; the "none" sentinel then fails contains
+        check "B-2 symlink parent: warns in subagent-skills-list.log" contains "$(cat "$SSL_LOG" 2>/dev/null || echo none)" "refusing unsafe marker directory"
         check "B-2 symlink parent: old file in target NOT deleted" [ -f "$VICTIM/skills-list/old-file" ]
         check "B-2 symlink parent: marker NOT created in target" [ ! -e "$VICTIM/skills-list/sym-child" ]
 
@@ -443,8 +467,10 @@ case "$(uname -s)" in
         printf 'precious2\n' > "$VICTIM2/old-file2"
         perl -e 'my $t = time - 10 * 86400; utime($t, $t, $ARGV[0]) or exit 1' "$VICTIM2/old-file2"
         ln -s "$VICTIM2" "$SYM_TMP2/aitools-hooks-tester/skills-list"
-        run_hook "$HOOK" "$P" "$NOGIT" "${PTU_ENV[@]}" TMPDIR="$SYM_TMP2"
-        check "B-2 symlink skills-list subdir: warns on stderr" contains "$ERR" "refusing unsafe marker directory"
+        rm -f "$SSL_LOG"
+        run_dispatch grok-tui PostToolUse "$P" "$NOGIT" --hook subagent-skills-list-grok "${PTU_ENV[@]}" TMPDIR="$SYM_TMP2"
+        # cat fails when the log is missing; the "none" sentinel then fails contains
+        check "B-2 symlink skills-list subdir: warns in subagent-skills-list.log" contains "$(cat "$SSL_LOG" 2>/dev/null || echo none)" "refusing unsafe marker directory"
         check "B-2 symlink skills-list subdir: old file in target NOT deleted" [ -f "$VICTIM2/old-file2" ]
         check "B-2 symlink skills-list subdir: marker NOT created in target" [ ! -e "$VICTIM2/sym-child" ]
         ;;

@@ -61,4 +61,4 @@ Every resolver-consuming deploy script (`setup-user-claude`, `-settings`, `-curs
 
 `check-pre-push` step 7 rebuilds into a temp copy of the dotprofile and dry-runs the generated resolver consumers, so a deploy script that cannot find its resolver fails the push, not an endpoint.
 
-Keep `# --- BEGIN ... ---` / `# --- END ... ---` extraction markers intact when editing `scripts/setup-user-*.sh/.ps1`. (`check-pre-commit` step 13 still emits an informational warning when `setup-user-(claude|cursor|mcp|hooks).*` is staged without `build-deploy.sh`; no duplicate template edits are needed unless markers or embedding rules change.)
+Keep `# --- BEGIN ... ---` / `# --- END ... ---` extraction markers intact when editing `scripts/setup-user-*.sh/.ps1`. (`check-pre-commit` step 13 is retired to SKIP because all `setup-user-*` scripts are pure extract in `scripts/build-deploy.sh`; missing or altered markers fail `build-deploy.sh` loudly in `check-pre-push` step 7.)

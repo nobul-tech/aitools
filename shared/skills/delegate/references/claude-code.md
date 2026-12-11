@@ -50,20 +50,25 @@ invent a mapping from the Claude Code names below.
   `SKILL.md` path to read by hand if one will not load.
 - **Immediate blocker / `WRITE_BLOCKED` channel.** `SendMessage` to the
   delegating agent (and record again in the AAR).
-- **Hooks checking prompts.** Two hooks check the eight elements, in observe
-  mode, and remind you to load `/delegate`: `delegation-duty-guard`
-  (`PreToolUse` on `Agent`, the prompt) and `workflow-delegation-guard`
-  (`PreToolUse` on `Workflow`, each `agent()` prompt of the script). Their
-  output, with the missing elements, reaches Claude as `additionalContext`.
-- **Standing-order hook specifics.** `standing-order-guard.sh` blocks
-  `cat`/`head`/`tail`/`sed`/`awk` outside a pipeline (read-only
-  `sed -n 'Np' file` is allowed; use `Read`), `;` inside `pwsh -Command` (use
-  `pwsh -File`), `&&`, `||`, `;`, `$(...)`, backticks, 4+ line commands, and
-  globs in `rm`. To wait, use the `Monitor` tool or a scratch script with an
-  until-loop; never a foreground `sleep`.
-- **Scratch limit.** aitools caps the scratch short name at 10 characters;
-  truncate `<slug>` so `session-<agentid>-<slug>` fits (e.g.,
-  `session-38dc-subtx`).
+- **Hooks checking prompts.** Two hooks (dispatched via
+  `shared/hooks/dispatch.py`) check the eight elements, in observe mode, and
+  remind you to load `/delegate`: `delegation-duty-guard`
+  (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `PreToolUse` on
+  `Agent`/`Task`, the prompt) and `workflow-delegation-guard`
+  (`shared/hooks/legacy/workflow-delegation-guard.sh`, `PreToolUse` on
+  `Workflow`/`Execute`, each `agent()` prompt of the script). Their output,
+  with the missing elements, reaches Claude as `additionalContext`.
+- **Standing-order hook specifics.** `standing-order-guard`
+  (`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via
+  `shared/hooks/dispatch.py`) blocks `cat`/`head`/`tail`/`sed`/`awk` outside a
+  pipeline (read-only `sed -n 'Np' file` is allowed; use `Read`), `;` inside
+  `pwsh -Command` (use `pwsh -File`), `&&`, `||`, `;`, `$(...)`, backticks,
+  4+ line commands, and globs in `rm`. To wait, use the `Monitor` tool or a
+  scratch script with an until-loop; never a foreground `sleep`.
+- **Scratch directory naming.** Scratch directory names under
+  `<worktree>/.scratch/session-<id>/` are used **verbatim** (full `<id>` or
+  mission name, e.g., `session-38dc-1-subtx` — **no 10-character cap**; see
+  `/scratch`).
 - **Commit attribution.** End commit messages with the session's attribution
   line (`Co-Authored-By: ...`) from your current instructions.
 
