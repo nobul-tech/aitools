@@ -103,7 +103,7 @@ fi
 # ---------------------------------------------------------------------------
 settings_file="$HOME/.claude/settings.json"
 hook_present=false
-if [ -f "$settings_file" ] && grep -q 'session-archive' "$settings_file" 2>/dev/null; then
+if [ -f "$settings_file" ] && grep -qE 'session-archive|dispatch\.py.*--event[[:space:]]+SessionEnd' "$settings_file" 2>/dev/null; then
     hook_present=true
 fi
 
@@ -375,7 +375,7 @@ fi
 # ---------------------------------------------------------------------------
 # 17. Hook verification
 # ---------------------------------------------------------------------------
-if [ -f "$settings_file" ] && grep -q 'session-archive' "$settings_file" 2>/dev/null; then
+if [ -f "$settings_file" ] && grep -qE 'session-archive|dispatch\.py.*--event[[:space:]]+SessionEnd' "$settings_file" 2>/dev/null; then
     if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH" ]; then
         step_pass "17" "Hook verification"
     else
@@ -386,11 +386,179 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 17b. Hook schema validation (deployed settings.json)
+# 17b. Hook schema validation (deployed multi-harness hook configs)
 # ---------------------------------------------------------------------------
-# Catches type mismatches: prompt-type hooks need "prompt" field, command-type
-# need "command" field. A wrong schema breaks ALL hooks on Claude Code launch.
-if [ -f "$settings_file" ] && command -v node &>/dev/null; then
+# Reads ~/.aitools/hooks/.deployed-harnesses.json when present (falling back to
+# ~/.claude/settings.json when absent) and validates every deployed harness's
+# native hook config for valid JSON + harness-specific schema.
+deployed_harnesses_file="$HOME/.aitools/hooks/.deployed-harnesses.json"
+agy_config_dir="$(antigravity_config_dir)"
+_pp17b_py=""
+if command -v python3 >/dev/null 2>&1; then
+    _pp17b_py="python3"
+elif command -v python >/dev/null 2>&1; then
+    _pp17b_py="python"
+fi
+
+if [ ! -f "$deployed_harnesses_file" ] && [ ! -f "$settings_file" ]; then
+    step_skip "17b" "Hook schema validation" "no deployed hook configs found"
+elif [ -n "$_pp17b_py" ]; then
+    schema_rc=0
+    schema_out=$("$_pp17b_py" -c '
+import json, os, sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+settings_file = Path(sys.argv[2])
+deployed_file = Path(sys.argv[3])
+agy_dir = Path(sys.argv[4])
+
+errs = []
+checked = []
+
+harnesses = []
+if deployed_file.is_file():
+    try:
+        marker = json.loads(deployed_file.read_text(encoding="utf-8"))
+        if not isinstance(marker, dict) or not isinstance(marker.get("harnesses"), list):
+            errs.append(".deployed-harnesses.json: expected object with harnesses[] list")
+        else:
+            harnesses = [h for h in marker["harnesses"] if isinstance(h, str) and h.strip()]
+    except Exception as exc:
+        errs.append(f".deployed-harnesses.json parse error: {exc}")
+if not harnesses and settings_file.is_file():
+    harnesses = ["claude-code"]
+
+def validate_claude(path: Path) -> None:
+    if not path.is_file():
+        errs.append(f"claude-code: missing {path}")
+        return
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errs.append(f"claude-code parse error: {exc}")
+        return
+    if not isinstance(s, dict):
+        errs.append("claude-code: root must be JSON object")
+        return
+    hooks = s.get("hooks") or {}
+    if not isinstance(hooks, dict):
+        errs.append("claude-code: hooks must be an object")
+        return
+    for event, rules in hooks.items():
+        if not isinstance(rules, list):
+            errs.append(f"claude-code {event}: expected array")
+            continue
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            for h in (rule.get("hooks") or []):
+                if not isinstance(h, dict):
+                    continue
+                if h.get("type") == "command" and not h.get("command"):
+                    errs.append(f"claude-code {event}: type=command but no command field")
+                if h.get("type") == "prompt" and not h.get("prompt"):
+                    errs.append(f"claude-code {event}: type=prompt but no prompt field")
+                if h.get("type") == "prompt" and h.get("command"):
+                    errs.append(f"claude-code {event}: type=prompt has command field (should use prompt field)")
+    checked.append("claude-code")
+
+def validate_antigravity(path: Path) -> None:
+    if not path.is_file():
+        errs.append(f"antigravity: missing {path}")
+        return
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errs.append(f"antigravity parse error: {exc}")
+        return
+    if not isinstance(s, dict):
+        errs.append("antigravity: hooks.json root must be JSON object")
+        return
+    for group_name, group_val in s.items():
+        if not isinstance(group_val, dict):
+            errs.append(f"antigravity {group_name}: expected object")
+            continue
+        for ev, items in group_val.items():
+            if ev == "enabled":
+                continue
+            if not isinstance(items, list):
+                errs.append(f"antigravity {group_name}.{ev}: expected array")
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    errs.append(f"antigravity {group_name}.{ev}: entry must be object")
+                    continue
+                if "hooks" in item:
+                    if not isinstance(item["hooks"], list):
+                        errs.append(f"antigravity {group_name}.{ev}: hooks must be array")
+                        continue
+                    for h in item["hooks"]:
+                        if not isinstance(h, dict) or (h.get("type") == "command" and not h.get("command")):
+                            errs.append(f"antigravity {group_name}.{ev}: command handler missing command")
+                elif item.get("type") == "command" and not item.get("command"):
+                    errs.append(f"antigravity {group_name}.{ev}: command handler missing command")
+    checked.append("antigravity")
+
+def validate_cursor(path: Path) -> None:
+    if not path.is_file():
+        errs.append(f"cursor: missing {path}")
+        return
+    try:
+        s = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errs.append(f"cursor parse error: {exc}")
+        return
+    if not isinstance(s, dict):
+        errs.append("cursor: hooks.json root must be JSON object")
+        return
+    if "version" not in s or not isinstance(s.get("hooks"), dict):
+        errs.append("cursor: hooks.json must contain version and hooks object")
+        return
+    for ev, handlers in s["hooks"].items():
+        if not isinstance(handlers, list):
+            errs.append(f"cursor {ev}: expected array")
+            continue
+        for h in handlers:
+            if not isinstance(h, dict) or not h.get("command"):
+                errs.append(f"cursor {ev}: handler missing command")
+    checked.append("cursor")
+
+path_map = {
+    "grok-tui": home / ".grok" / "hooks" / "aitools.json",
+    "codex": home / ".codex" / "hooks.json",
+    "gemini-cli": home / ".gemini" / "settings.json",
+}
+for hid in harnesses:
+    if hid == "claude-code":
+        validate_claude(settings_file)
+    elif hid == "antigravity":
+        validate_antigravity(agy_dir / "hooks.json")
+    elif hid == "cursor":
+        validate_cursor(home / ".cursor" / "hooks.json")
+    elif hid in path_map:
+        p = path_map[hid]
+        if p.is_file():
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                if not isinstance(d, dict):
+                    errs.append(f"{hid}: root must be JSON object")
+                else:
+                    checked.append(hid)
+            except Exception as exc:
+                errs.append(f"{hid} parse error: {exc}")
+
+if errs:
+    print("; ".join(errs))
+    sys.exit(1)
+print(", ".join(checked) if checked else "valid")
+' "$HOME" "$settings_file" "$deployed_harnesses_file" "$agy_config_dir" 2>&1) || schema_rc=$?
+    if [ "$schema_rc" -ne 0 ]; then
+        step_fail "17b" "Hook schema validation" "$schema_out"
+    else
+        step_pass "17b" "Hook schema validation" "$schema_out"
+    fi
+elif [ -f "$settings_file" ] && command -v node &>/dev/null; then
     schema_errors=$(node -e "
 const fs = require('fs');
 try {
@@ -414,10 +582,10 @@ try {
     if [ -n "$schema_errors" ]; then
         step_fail "17b" "Hook schema validation" "$schema_errors"
     else
-        step_pass "17b" "Hook schema validation"
+        step_pass "17b" "Hook schema validation" "claude-code (node fallback)"
     fi
 else
-    step_skip "17b" "Hook schema validation" "settings.json missing or node unavailable"
+    step_skip "17b" "Hook schema validation" "python and node unavailable"
 fi
 
 # ---------------------------------------------------------------------------

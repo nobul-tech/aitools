@@ -67,7 +67,7 @@ fi
 # 3. Secret scan
 # ---------------------------------------------------------------------------
 push_diff=$(git diff origin/main..HEAD 2>/dev/null || true)
-secret_pattern='(password|secret|api_key|api-key|apikey|token|bearer|private_key|AWS_ACCESS|ANTHROPIC_API)[\s]*[=:]'
+secret_pattern='(password|secret|api_key|api-key|apikey|token|bearer|private_key|AWS_ACCESS|ANTHROPIC_API)[[:space:]]*[=:]'
 secrets_found=$(echo "$push_diff" | grep -iE "^\+.*$secret_pattern" || true)
 if [ -z "$secrets_found" ]; then
     step_pass "3" "Secret scan"
@@ -183,7 +183,7 @@ fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2) + "\n");
         # syntax error. "resolver missing" in the output or the run summary is the
         # B8a failure. The claude script must also report its profile source.
         d7_smoke=""
-        for d7_s in setup-user-claude.sh setup-user-settings.sh setup-user-cursor.sh; do
+        for d7_s in setup-user-claude.sh setup-user-settings.sh setup-user-cursor.sh setup-user-hooks.sh; do
             d7_sum="$d7_tmp/smoke-summary"
             : > "$d7_sum"
             d7_s_rc=0

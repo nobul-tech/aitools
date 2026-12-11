@@ -1,34 +1,29 @@
 #!/usr/bin/env bash
-# setup-user-hooks.sh — Deploys Claude Code hooks to ~/.claude/settings.json
-# Safe to re-run — merges the `hooks` key without clobbering existing settings.
+# setup-user-hooks.sh -- Register multi-harness aitools hooks from ~/.aitools/hooks/ (macOS/Linux)
+# Safe to re-run -- read-then-merge with backups, idempotent when configs are up to date.
+# Platform: macOS/Linux. On Windows, use setup-user-hooks.ps1.
+# Tool registry metadata: managed via the /tool-registry skill.
 #
-# Hook deployment + registration are GENERATED from shared/hooks/hooks-manifest.json
-# (the single source of truth). Adding a hook = one manifest entry; no edits to this
-# script. This closes the recurring "deployed but not registered" / parallel-list-drift
-# incident class (RCA: .scratch investigation 2026-06-20; issue #7 / plan §5).
+# Unified aitools-lib wrapper over ~/.aitools/bin/register-hooks.py (Q-HAK-2, HAK-9).
+# Deterministic deployment order (Q-HAK-4): deploy-harness MUST run first to populate
+# ~/.aitools/hooks/hooks-manifest.json and ~/.aitools/bin/register-hooks.py; if any
+# prerequisite is missing, this script records an ERROR via write_error and exits 1
+# without touching any harness config file.
 #
-# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
-#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
-#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
-# Preserved: permissions, enabledPlugins, all other fields
+# Managed fields (read-then-merge; all other keys and user hooks preserved):
+#   - Claude Code (~/.claude/settings.json): aitools-managed command handlers under hooks.*
+#   - Antigravity (~/.gemini/config/hooks.json, single global target per RFI 1d6c-19):
+#       aitools-* hook groups only (never creates ~/.gemini/config, never touches
+#       config.json or mcp_config.json, never writes plugin-root hooks.json)
+#   - Cursor (~/.cursor/hooks.json): version and aitools-managed entries under hooks.*
+#   - Legacy ~/.claude/hooks/: backs up and removes only manifest retired/migrated files;
+#       user-created hooks are preserved and offered for dotprofile adoption interactively.
+# Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
 #
-# Claude preferences (autoMemoryEnabled/alwaysThinkingEnabled/effortLevel) and all
-# other non-hook settings are profile-sourced and synced by setup-user-settings.
-# See reference/user-repo.md, shared/hooks/hooks-manifest.json, and shared/hooks/ for details.
+# Usage: setup-user-hooks.sh [--dry-run] [--force] [--harness <csv>|--harnesses <csv>] [--help]
 
 # --- BEGIN hooks body (extracted by build-deploy) ---
 set -euo pipefail
-
-# --- Flag parsing ---
-DRY_RUN=false
-FORCE=false
-for arg in "$@"; do
-    case "$arg" in
-        --dry-run) DRY_RUN=true ;;
-        --force)   FORCE=true ;;
-    esac
-done
-[ "${AITOOLS_DRY_RUN:-}" = "1" ] && DRY_RUN=true
 
 # --- Shared library ---
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
@@ -41,218 +36,312 @@ case "$(uname -s)" in
         exit 1 ;;
 esac
 
+# --- Flag parsing ---
+DRY_RUN=false
+FORCE=false
+HARNESS_ARG="auto"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dry-run)
+            DRY_RUN=true
+            shift ;;
+        --force)
+            FORCE=true
+            shift ;;
+        --harness|--harnesses)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                write_error "claude hooks" "bad arguments" "missing value for $1 (see --help)"
+                exit 1
+            fi
+            HARNESS_ARG="$2"
+            shift 2 ;;
+        --harness=*)
+            HARNESS_ARG="${1#--harness=}"
+            if [ -z "$HARNESS_ARG" ]; then
+                write_error "claude hooks" "bad arguments" "missing value for --harness (see --help)"
+                exit 1
+            fi
+            shift ;;
+        --harnesses=*)
+            HARNESS_ARG="${1#--harnesses=}"
+            if [ -z "$HARNESS_ARG" ]; then
+                write_error "claude hooks" "bad arguments" "missing value for --harnesses (see --help)"
+                exit 1
+            fi
+            shift ;;
+        --help|-h)
+            perl -ne 'next if $. == 1; last unless /^#/; next if /^# --- (?:BEGIN|END) /; s/^# ?//; print' "${BASH_SOURCE[0]}"
+            exit 0 ;;
+        *)
+            write_error "claude hooks" "bad arguments" "unknown option: $1 (see --help)"
+            exit 1 ;;
+    esac
+done
+[ "${AITOOLS_DRY_RUN:-}" = "1" ] && DRY_RUN=true
+[ "${AITOOLS_FORCE:-}" = "1" ] && FORCE=true
+if [ "$FORCE" = "true" ]; then export AITOOLS_FORCE=1; fi
 [ "$DRY_RUN" = "true" ] && log "[DRY RUN] Preview mode -- no files will be written"
 
-# --- Require node for JSON manipulation ---
-if ! command -v node &>/dev/null; then
-    write_error "claude hooks" "hooks not deployed" "node not found (run aitools install)"
+# --- Deterministic deployment order check (Q-HAK-4) ---
+HOOKS_ROOT="$HOME/.aitools/hooks"
+MANIFEST_PATH="$HOOKS_ROOT/hooks-manifest.json"
+REGISTER_SCRIPT="$HOME/.aitools/bin/register-hooks.py"
+
+if [ ! -d "$HOOKS_ROOT" ]; then
+    write_error "claude hooks" "deploy-harness must run before setup-user-hooks" "missing hooks directory: $(display_path "$HOOKS_ROOT")"
+    exit 1
+fi
+if [ ! -f "$MANIFEST_PATH" ]; then
+    write_error "claude hooks" "deploy-harness must run before setup-user-hooks" "missing hook manifest: $(display_path "$MANIFEST_PATH")"
+    exit 1
+fi
+if [ ! -f "$REGISTER_SCRIPT" ]; then
+    write_error "claude hooks" "deploy-harness must run before setup-user-hooks" "missing registration engine: $(display_path "$REGISTER_SCRIPT")"
     exit 1
 fi
 
-# --- BEGIN hook deployment (replaced by build-deploy) ---
-# --- Resolve repo path + manifest ---
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-# Manifest = single source of truth for which hooks exist + how they register.
-MANIFEST="$REPO_DIR/shared/hooks/hooks-manifest.json"
-if [ ! -f "$MANIFEST" ]; then
-    write_error "claude hooks" "hooks not deployed" "hook manifest not found: $MANIFEST"
-    exit 1
-fi
-
-# node's stderr for the manifest reads goes to a temp file (stdout is the data),
-# so a failed read carries its reason (reference/logging.md 8.3).
-MANIFEST_ERR=""
-# 2>/dev/null: a mktemp failure is checked on the next line (fallback /dev/null)
-if ! MANIFEST_ERR=$(mktemp 2>/dev/null); then MANIFEST_ERR=""; fi
-if [ -z "$MANIFEST_ERR" ] || [ ! -f "$MANIFEST_ERR" ]; then
-    log_detail "mktemp failed -- node's stderr for the manifest reads is not captured"
-    MANIFEST_ERR=/dev/null
-fi
-# manifest_err_text -- print what node wrote to stderr (nothing when not captured)
-manifest_err_text() {
-    if [ "$MANIFEST_ERR" != "/dev/null" ]; then printf '%s' "$(<"$MANIFEST_ERR")"; fi
-}
-# manifest_fail WHAT RC -- record a failed manifest read with node's stderr as its
-# reason, remove the temp file and end the script with status 1
-manifest_fail() {
-    local reason
-    reason=$(error_reason "$(manifest_err_text)" "$2")
-    if [ "$MANIFEST_ERR" != "/dev/null" ]; then rm -f "$MANIFEST_ERR"; fi
-    write_error "claude hooks" "$1" "$reason"
-    exit 1
-}
-
-# User repo: home of user-created (non-manifest) hooks only (SD-2, incident #80).
-# Manifest hooks have one version, in shared/hooks; a dotprofile copy is never
-# deployed (it would freeze the hook on this machine and diverge from the MDM
-# path, which embeds shared/hooks only).
-# `|| true`: key is absent until 'aitools user init' runs; without the guard,
-# set -e silently aborts. An empty result is handled below (no dotprofile).
-USER_REPO_PATH=$(read_config_key "$HOME/.aitools/config.json" "userRepoPath") || true
-DOTPROFILE_HOOKS=""
-if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH/claude/hooks" ]; then
-    DOTPROFILE_HOOKS="$USER_REPO_PATH/claude/hooks"
-fi
-
-# Resolve hook source: shared/hooks, then scripts/ (for deploy-only .py helpers
-# like ait-harvest.py that live in scripts/). Same order as build-deploy.sh's
-# embed loops, so the dev and MDM paths deploy the same file.
-resolve_hook() {
-    local hook_name="$1"
-    if [ -f "$REPO_DIR/shared/hooks/$hook_name" ]; then
-        printf '%s\n' "$REPO_DIR/shared/hooks/$hook_name"
-    elif [ -f "$REPO_DIR/scripts/$hook_name" ]; then
-        printf '%s\n' "$REPO_DIR/scripts/$hook_name"
-    else
-        printf '%s\n' "$REPO_DIR/shared/hooks/$hook_name"
-    fi
-}
-
-# Files to deploy = registered hooks + deploy-only helpers, from the manifest.
-# A file registered under several events is deployed once (first occurrence,
-# manifest order), so an interactive run reviews it once.
-# Captured with its exit code (a process substitution would lose a failed read).
-list_rc=0
-HOOK_LIST=$(node -e '
-const fs = require("fs");
-const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-const files = [...new Set([...m.hooks.map(h => h.file), ...((m.deploy) || [])])];
-console.log(files.join("\n"));
-' "$MANIFEST" 2>"$MANIFEST_ERR") || list_rc=$?
-if [ "$list_rc" -ne 0 ]; then manifest_fail "hook manifest unreadable" "$list_rc"; fi
-HOOK_FILES=()
-while IFS= read -r _f; do
-    if [ -n "$_f" ]; then HOOK_FILES+=("$_f"); fi
-done <<< "$HOOK_LIST"
-
-if [ "${#HOOK_FILES[@]}" -eq 0 ]; then
-    if [ "$MANIFEST_ERR" != "/dev/null" ]; then rm -f "$MANIFEST_ERR"; fi
-    write_error "claude hooks" "hooks not deployed" "manifest lists no hooks"
-    exit 1
-fi
-
-# Registration list (event/file/matcher) from the manifest -- passed to the node
-# merge block as an argv. build-deploy embeds this statically for the
-# self-contained MDM path, so the node block is identical dev and deploy.
-# The exit code is captured (a bare assignment would abort under set -e with no row).
-regs_rc=0
-REGS_JSON=$(node -e '
-const fs = require("fs");
-const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-console.log(JSON.stringify(m.hooks.map(h => ({event: h.event, file: h.file, matcher: h.matcher || ""}))));
-' "$MANIFEST" 2>"$MANIFEST_ERR") || regs_rc=$?
-if [ "$regs_rc" -ne 0 ] || [ -z "$REGS_JSON" ]; then
-    # An empty list with exit 0 gives the reason "no output (exit 0)"
-    manifest_fail "registration list not built" "$regs_rc"
-fi
-if [ "$MANIFEST_ERR" != "/dev/null" ]; then rm -f "$MANIFEST_ERR"; fi
-
-# Existence check (resolve every manifest file before deploying any).
-for hook_name in "${HOOK_FILES[@]}"; do
-    src=$(resolve_hook "$hook_name")
-    if [ ! -f "$src" ]; then
-        write_error "claude hooks" "hooks not deployed" "hook script not found: $src"
-        exit 1
-    fi
-    # A dotprofile copy of a manifest hook is ignored (SD-2): say so, so the
-    # user can delete it instead of believing their edit is live. One warning
-    # per copy, named.
-    if [ -n "$DOTPROFILE_HOOKS" ] && [ -f "$DOTPROFILE_HOOKS/$hook_name" ]; then
-        write_warn "claude hooks" "dotprofile copy of $hook_name ignored -- delete $(display_path "$DOTPROFILE_HOOKS/$hook_name")"
-    fi
-done
-
-# Adopt target for manifest hooks: the file the hook is deployed from --
-# shared/hooks/<name>, or scripts/<name> for deploy-only helpers (resolve_hook).
-# Never the dotprofile (SD-2, incident #80). The library writes it.
-
-
-HOOKS_CHANGED=false
-
-if [ "$DRY_RUN" = "true" ]; then
-    for hook_name in "${HOOK_FILES[@]}"; do
-        src=$(resolve_hook "$hook_name")
-        log "[DRY RUN] Would deploy hook: $(display_path "$src") -> $(display_path "$HOME/.claude/hooks/$hook_name")"
-    done
-    # Stale hook cleanup preview
-    for stale_hook in surfacing-duty-stop.sh estimate-refresh-stop.sh intent-sentinel-stop.sh; do
-        if [ -f "$HOME/.claude/hooks/$stale_hook" ]; then
-            log "[DRY RUN] Would remove stale hook: $stale_hook"
+# --- Resolve absolute Python 3.10+ interpreter ---
+_resolve_python310() {
+    local name cand resolved rc
+    for name in python3 python; do
+        cand=""
+        # 2>/dev/null: command-existence probe with explicit fallback
+        cand=$(command -v "$name" 2>/dev/null) || cand=""
+        [ -n "$cand" ] || continue
+        resolved=""
+        rc=0
+        # 2>/dev/null: version probe failure checked immediately via $rc
+        resolved=$("$cand" -c 'import os, sys; sys.exit(1) if sys.version_info < (3, 10) else print(os.path.realpath(sys.executable))' 2>/dev/null) || rc=$?
+        if [ "$rc" -eq 0 ] && [ -n "$resolved" ] && [ -f "$resolved" ]; then
+            printf '%s\n' "$resolved"
+            return 0
         fi
     done
+    return 1
+}
+
+PYTHON_EXE=""
+if ! PYTHON_EXE=$(_resolve_python310); then
+    write_error "claude hooks" "python 3.10+ required for hook registration" "no Python 3.10+ interpreter found on PATH"
+    exit 1
+fi
+log_detail "Using Python 3.10+ interpreter: $PYTHON_EXE"
+
+# --- Antigravity presence detection (PR #213 aitools-lib helpers) ---
+# Never creates ~/.gemini/config and never touches config.json or mcp_config.json.
+AGY_CONFIG_DIR="$(antigravity_config_dir)"
+if antigravity_is_installed; then
+    log "Antigravity detected (config dir: $(display_path "$AGY_CONFIG_DIR"))"
 else
-    mkdir -p "$HOME/.claude/hooks"
+    log_detail "Antigravity not detected ($(display_path "$AGY_CONFIG_DIR"))"
+fi
 
-    deploy_tracker_init
+# Map harness ID to end-of-run summary tool name
+_hook_tool_name() {
+    case "$1" in
+        claude-code) printf 'claude hooks' ;;
+        *)           printf '%s hooks' "$1" ;;
+    esac
+}
 
-    for hook_name in "${HOOK_FILES[@]}"; do
-        hook_src=$(resolve_hook "$hook_name")
-        hook_dst="$HOME/.claude/hooks/$hook_name"
+# --- Invoke ~/.aitools/bin/register-hooks.py ---
+REG_SUMMARY=""
+# 2>/dev/null: mktemp failure is checked immediately on the next line
+if ! REG_SUMMARY=$(mktemp 2>/dev/null); then REG_SUMMARY=""; fi
+if [ -z "$REG_SUMMARY" ] || [ ! -f "$REG_SUMMARY" ]; then
+    write_error "claude hooks" "hook registration failed" "cannot create temp file for registration summary"
+    exit 1
+fi
 
-        deploy_managed_file "$(cat "$hook_src")" "$hook_dst" "claude hooks" "$hook_name" "$hook_src"
+REG_ARGS=(
+    "$REGISTER_SCRIPT"
+    "--hooks-root" "$HOOKS_ROOT"
+    "--python" "$PYTHON_EXE"
+    "--harnesses" "$HARNESS_ARG"
+    "--summary-file" "$REG_SUMMARY"
+)
+if [ "$DRY_RUN" = "true" ]; then REG_ARGS+=("--dry-run"); fi
+if [ "$FORCE" = "true" ]; then REG_ARGS+=("--force"); fi
 
-        case "$MANAGED_FILE_RESULT" in
-            created|updated|"accept & adopt")
-                # accept & adopt: the library also wrote the source file in the
-                # repo; a merge rewrote the deployed hook, so keep it executable.
-                ch_rc=0
-                ch_out=$(chmod +x "$hook_dst" 2>&1) || ch_rc=$?
-                if [ "$ch_rc" -ne 0 ]; then
-                    write_error "claude hooks" "chmod +x $hook_name failed" "$(error_reason "$ch_out" "$ch_rc")"
-                fi
-                HOOKS_CHANGED=true
-                ;;
-            skipped|verified|failed)
-                # The library recorded a skipped (warning) or failed (error)
-                # deploy once; the tracker writes the OK status and DETAIL only.
-                ;;
+reg_rc=0
+reg_out=$(AITOOLS_ANTIGRAVITY_CONFIG_DIR="$AGY_CONFIG_DIR" "$PYTHON_EXE" "${REG_ARGS[@]}" 2>&1) || reg_rc=$?
+
+# Parse structured JSON summary via validated Python 3.10+ (zero node dependency)
+PARSED_ROWS=""
+parse_rc=0
+PARSED_ROWS=$("$PYTHON_EXE" -c '
+import json, sys
+
+sep = "\x1f"
+def clean(val):
+    return str(val).replace("\r", " ").replace("\n", " ").replace(sep, " ").strip()
+
+def tool_for_msg(msg):
+    low = msg.lower()
+    if low.startswith("antigravity:"):
+        return "antigravity hooks"
+    if low.startswith("cursor:"):
+        return "cursor hooks"
+    if low.startswith("grok-tui:"):
+        return "grok-tui hooks"
+    if low.startswith("codex:"):
+        return "codex hooks"
+    if low.startswith("gemini-cli:"):
+        return "gemini-cli hooks"
+    return "claude hooks"
+
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+if not isinstance(data, dict):
+    sys.exit(2)
+
+dry = "1" if data.get("dry_run") else "0"
+harnesses = data.get("harnesses") or {}
+for hid, info in harnesses.items():
+    if not isinstance(info, dict):
+        continue
+    status = clean(info.get("status") or "")
+    cfg = clean(info.get("config_path") or "")
+    print(sep.join(["HARNESS", clean(hid), status, cfg, dry]))
+
+for name in (data.get("removed") or []):
+    print(sep.join(["REMOVED", "claude hooks", clean(name), dry, ""]))
+
+for act in (data.get("actions") or []):
+    print(sep.join(["ACTION", "claude hooks", clean(act), dry, ""]))
+
+for warn in (data.get("warnings") or []):
+    w = clean(warn)
+    print(sep.join(["WARN", tool_for_msg(w), w, "", ""]))
+
+for err in (data.get("errors") or []):
+    e = clean(err)
+    print(sep.join(["ERROR", tool_for_msg(e), e, "", ""]))
+' "$REG_SUMMARY" 2>/dev/null) || parse_rc=$?
+
+rm -f "$REG_SUMMARY"
+
+if [ "$parse_rc" -ne 0 ]; then
+    write_error "claude hooks" "hook registration failed (exit $reg_rc)" "$(error_reason "$reg_out" "$reg_rc")"
+else
+    _reg_error_count=0
+    while IFS=$'\x1f' read -r rec_kind rec_a rec_b rec_c rec_d; do
+        [ -n "$rec_kind" ] || continue
+        case "$rec_kind" in
+            HARNESS)
+                _htool="$(_hook_tool_name "$rec_a")"
+                _hdisp=""
+                if [ -n "$rec_c" ]; then _hdisp="$(display_path "$rec_c")"; fi
+                case "$rec_b" in
+                    added|updated|verified)
+                        if [ "$rec_d" = "1" ]; then
+                            log "[DRY RUN] $rec_a hooks ($rec_b): $_hdisp"
+                            write_summary OK "$_htool" "dry-run: $rec_b"
+                        else
+                            log_ok "$rec_a hooks $rec_b: $_hdisp"
+                            write_summary OK "$_htool" "$rec_b"
+                        fi ;;
+                    skipped)
+                        log "$rec_a hooks skipped${_hdisp:+ ($_hdisp)}"
+                        write_summary OK "$_htool" "n/a (skipped)" ;;
+                    error)
+                        log_detail "register-hooks: $rec_a reported error status" ;;
+                    *)
+                        log_detail "register-hooks: $rec_a status=$rec_b" ;;
+                esac ;;
+            REMOVED)
+                if [ "$rec_c" = "1" ]; then
+                    log "[DRY RUN] Would back up and remove legacy hook: $rec_b"
+                else
+                    log_ok "Removed legacy hook: $rec_b"
+                    write_summary DETAIL "claude hooks" "removed legacy: $rec_b"
+                fi ;;
+            ACTION)
+                case "$rec_b" in
+                    *"/hooks"*)
+                        write_summary ACTION "" "$rec_b" ;;
+                    *)
+                        log_detail "register-hooks: $rec_b" ;;
+                esac ;;
+            WARN)
+                write_warn "$rec_a" "$rec_b" ;;
+            ERROR)
+                write_error "$rec_a" "hook registration failed" "$rec_b"
+                _reg_error_count=$((_reg_error_count + 1)) ;;
         esac
-        deploy_tracker_record "$MANAGED_FILE_RESULT" "claude hooks" "$hook_name"
-    done
+    done <<< "$PARSED_ROWS"
 
-    deploy_tracker_summary "claude hooks"
+    if [ "$reg_rc" -ne 0 ] && [ "$_reg_error_count" -eq 0 ]; then
+        write_error "claude hooks" "hook registration failed (exit $reg_rc)" "$(error_reason "$reg_out" "$reg_rc")"
+    fi
+fi
 
-    # --- Stale hook cleanup ---
-    # Remove hook files previously deployed but no longer managed (deleted from
-    # shared/hooks/ in commit e070043). Registration cleanup is handled in the
-    # node merge block via removeHookEntry.
-    STALE_HOOKS="surfacing-duty-stop.sh estimate-refresh-stop.sh intent-sentinel-stop.sh"
-    for stale_hook in $STALE_HOOKS; do
-        stale_path="$HOME/.claude/hooks/$stale_hook"
-        if [ -f "$stale_path" ]; then
-            rm -f "$stale_path"
-            log_ok "Removed stale hook: $stale_hook"
-            HOOKS_CHANGED=true
+# --- Reverse discovery for unmanaged ~/.claude/hooks/*.sh ---
+# Preserves user-created hooks and offers dotprofile adoption interactively.
+# Skips dry-run, .bak.* backups, manifest retired/migrated/subprocess filenames,
+# and hooks already present in <userRepoPath>/claude/hooks/.
+if [ "$DRY_RUN" != "true" ] && [ -d "$HOME/.claude/hooks" ]; then
+    # `|| true`: key is absent until 'aitools user init' runs; empty result handled below
+    USER_REPO_PATH=$(read_config_key "$HOME/.aitools/config.json" "userRepoPath") || true
+    DOTPROFILE_HOOKS=""
+    if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH/claude/hooks" ]; then
+        DOTPROFILE_HOOKS="$USER_REPO_PATH/claude/hooks"
+    fi
+
+    if [ -n "$USER_REPO_PATH" ]; then
+        # Load retired, migrated_legacy, and subprocess script basenames from hooks-manifest.json
+        MANAGED_NAMES=""
+        _mn_rc=0
+        # 2>/dev/null: manifest already validated; failure checked immediately via $_mn_rc
+        MANAGED_NAMES=$("$PYTHON_EXE" -c '
+import json, os, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    m = json.load(fh)
+names = set()
+for k in ("retired", "migrated_legacy"):
+    for item in (m.get(k) or []):
+        if isinstance(item, str) and item.strip():
+            names.add(os.path.basename(item.strip()))
+for h in (m.get("hooks") or []):
+    if isinstance(h, dict):
+        s = h.get("script")
+        if isinstance(s, str) and s.strip():
+            names.add(os.path.basename(s.strip()))
+for n in sorted(names):
+    print(n)
+' "$MANIFEST_PATH" 2>/dev/null) || _mn_rc=$?
+        if [ "$_mn_rc" -ne 0 ]; then
+            log_detail "reverse-discovery: could not extract managed names from manifest (exit $_mn_rc)"
         fi
-        for bak in "$HOME/.claude/hooks/${stale_hook}.bak."*; do
-            if [ -f "$bak" ]; then
-                rm -f "$bak"
-                log "Removed stale backup: $(basename "$bak")"
+
+        _is_manifest_hook_name() {
+            local candidate="$1" line
+            while IFS= read -r line; do
+                [ -n "$line" ] || continue
+                if [ "$line" = "$candidate" ]; then return 0; fi
+            done <<< "$MANAGED_NAMES"
+            return 1
+        }
+
+        for hook_file in "$HOME/.claude/hooks"/*.sh; do
+            [ -f "$hook_file" ] || continue
+            hook_name=$(basename "$hook_file")
+
+            case "$hook_name" in
+                *.bak.*) continue ;;
+            esac
+            if _is_manifest_hook_name "$hook_name"; then
+                continue
             fi
-        done
-    done
+            if [ -n "$DOTPROFILE_HOOKS" ] && [ -f "$DOTPROFILE_HOOKS/$hook_name" ]; then
+                continue
+            fi
 
-    # --- Reverse discovery ---
-    # Scan deployed hooks for user-created hooks not in shared or dotprofile.
-    for hook_file in "$HOME/.claude/hooks"/*.sh; do
-        [ -f "$hook_file" ] || continue
-        hook_name=$(basename "$hook_file")
-
-        [ -f "$REPO_DIR/shared/hooks/$hook_name" ] && continue
-        if [ -n "$DOTPROFILE_HOOKS" ] && [ -f "$DOTPROFILE_HOOKS/$hook_name" ]; then
-            continue
-        fi
-
-        if [ -n "$USER_REPO_PATH" ]; then
             log "Found user-created hook: $hook_name"
             # tty_interactive + read_menu_choice (incident #81, GitHub #29): a
             # non-terminal stdin never prompts. read_menu_choice prints the
-            # prompt, lowercases the answer (so `A` adopts, as in the PS1
-            # twin), logs it at detail, and re-asks on an empty or unrecognised
-            # answer; only EOF takes the default, [s]kip -- the choice that
-            # writes nothing (this menu has no overwrite option).
+            # prompt, lowercases the answer, logs it at detail, and re-asks on
+            # an empty or unrecognised answer; only EOF takes [s]kip.
             if tty_interactive; then
                 printf '\n  User-created hook detected: %s\n' "$hook_name" > /dev/tty
                 printf '  [a]dopt to dotprofile  [s]kip\n' > /dev/tty
@@ -260,11 +349,6 @@ else
                 read_menu_choice choice "a adopt s skip" "s" "skip" "adopt hook $hook_name" "  > "
                 case "$choice" in
                     a|adopt)
-                        # Net-new user hook -> dotprofile only (not a managed
-                        # shared/ hook). Same helper for consistent backups. The
-                        # library records each failure once under --tool; a
-                        # failure it did not record (no file adopted) is
-                        # recorded here.
                         _errors_before=$ERRORS
                         if ! adopt_managed_file --tool "claude hooks" "$hook_file" "$USER_REPO_PATH/claude/hooks/$hook_name"; then
                             if [ "$ERRORS" -eq "$_errors_before" ]; then
@@ -276,290 +360,15 @@ else
                         log "Skipped adoption of $hook_name"
                         ;;
                     *)
-                        # Unreachable: read_menu_choice returns only a VALID
-                        # answer. Skip (writes nothing) and say so.
                         write_warn "claude hooks" "unexpected answer \"$choice\" at adopt hook $hook_name -- adoption skipped"
                         ;;
                 esac
             else
                 log "Non-interactive: skipped adoption prompt for $hook_name"
             fi
-        fi
-    done
+        done
+    fi
 fi
-# --- END hook deployment (replaced by build-deploy) ---
-
-# --- Merge hooks + preferences into ~/.claude/settings.json ---
-# Registrations are GENERATED from the manifest (event, file, matcher) -- the node
-# block loops mergeHookEntry + validation over every manifest entry. No per-hook
-# *_CMD vars or positional argv.
-SETTINGS_FILE="$HOME/.claude/settings.json"
-mkdir -p "$HOME/.claude"
-
-# node does not write settings.json itself: it writes the merged JSON to a staging
-# file and validates it there; the shell then backs settings.json up (backup_file,
-# config-file-safety.md "Backup before overwrite") and copies the staged file in, so
-# a backup is made only when the file changes and invalid content is never
-# written. node's stderr goes to a temp file: a crash then carries its reason.
-# Both temp files are made here, not above: build-deploy replaces the hook
-# deployment section and extracts this one.
-MERGE_STAGE=""
-MERGE_ERR=""
-# 2>/dev/null: a mktemp failure is checked below (the staging file is required;
-# node's stderr falls back to /dev/null)
-if ! MERGE_STAGE=$(mktemp 2>/dev/null); then MERGE_STAGE=""; fi
-if ! MERGE_ERR=$(mktemp 2>/dev/null); then MERGE_ERR=""; fi
-if [ -z "$MERGE_ERR" ] || [ ! -f "$MERGE_ERR" ]; then
-    log_detail "mktemp failed -- node's stderr for the settings merge is not captured"
-    MERGE_ERR=/dev/null
-fi
-if [ -z "$MERGE_STAGE" ] || [ ! -f "$MERGE_STAGE" ]; then
-    if [ "$MERGE_ERR" != "/dev/null" ]; then rm -f "$MERGE_ERR"; fi
-    write_error "claude hooks" "settings.json hooks not merged" "cannot create a temp file for the merged settings"
-    exit 1
-fi
-
-# node prints diagnostics on stdout as MSG:/WARN:/DETAIL:/REASON: lines (logged
-# below; a REASON: line is the reason of the error that follows) and the status
-# as the first unprefixed line; its exit code is captured (validation exits 1).
-merge_rc=0
-MERGE_RESULT=$(node -e "
-$SORT_KEYS_JS
-const fs = require('fs');
-const path = require('path');
-const settingsFile = process.argv[1];
-const regsJson = process.argv[2];
-const dryRun = process.argv[3] === 'true';
-const force = process.argv[4] === 'true';
-const stageFile = process.argv[5];
-const home = process.env.HOME || process.env.USERPROFILE;
-
-// --- Registrations from the manifest (computed in bash -> REGS_JSON argv) ---
-const regs = JSON.parse(regsJson).map(r => ({
-    event: r.event,
-    hookId: r.file,
-    matcher: r.matcher || '',
-    cmd: 'bash \"' + path.join(home, '.claude', 'hooks', r.file) + '\"'
-}));
-
-// Claude preferences (autoMemoryEnabled / alwaysThinkingEnabled / effortLevel)
-// are NOT managed here -- they are profile-sourced and synced by
-// setup-user-settings. This script manages only the \`hooks\` key.
-
-// --- Read existing settings.json ---
-let settings = {};
-let corrupt = false;
-let corruptReason = '';
-try {
-    settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-} catch (e) {
-    if (e.code !== 'ENOENT') {
-        // Recorded once, below: an error, or a warning under --force
-        corrupt = true;
-        corruptReason = String(e.message).replace(/\\s+/g, ' ');
-        console.log('REASON: ' + corruptReason);
-    }
-}
-const beforeKeys = Object.keys(settings);
-
-// --- Merge hooks ---
-if (!settings.hooks) settings.hooks = {};
-
-// Ensure exactly one entry for a hookId in an event array (update/add/dedupe).
-function mergeHookEntry(eventName, hookId, matcher, cmd, hookType) {
-    hookType = hookType || 'command';
-    if (!Array.isArray(settings.hooks[eventName])) settings.hooks[eventName] = [];
-    const arr = settings.hooks[eventName];
-    let found = false;
-    for (const rule of arr) {
-        if (rule.hooks && rule.hooks.some(h => h.command && h.command.includes(hookId))) {
-            if (!found) {
-                rule.hooks.forEach(h => {
-                    if (h.command && h.command.includes(hookId)) {
-                        h.command = cmd;
-                        h.type = hookType;
-                    }
-                });
-                rule.matcher = matcher;
-                found = true;
-            }
-        }
-    }
-    if (!found) {
-        arr.push({ matcher, hooks: [{ type: hookType, command: cmd }] });
-    }
-    let seen = false;
-    settings.hooks[eventName] = arr.filter(rule => {
-        const isMatch = rule.hooks && rule.hooks.some(h => h.command && h.command.includes(hookId));
-        if (isMatch) {
-            if (seen) return false;
-            seen = true;
-        }
-        return true;
-    });
-}
-
-// Remove all entries for a hookId from an event array.
-function removeHookEntry(eventName, hookId) {
-    if (!Array.isArray(settings.hooks[eventName])) return;
-    settings.hooks[eventName] = settings.hooks[eventName].filter(rule => {
-        return !(rule.hooks && rule.hooks.some(h => h.command && h.command.includes(hookId)));
-    });
-    if (settings.hooks[eventName].length === 0) {
-        delete settings.hooks[eventName];
-    }
-}
-
-// Remove stale hooks (deleted from shared/hooks/ in commit e070043).
-removeHookEntry('Stop', 'surfacing-duty-stop.sh');
-removeHookEntry('Stop', 'estimate-refresh-stop.sh');
-removeHookEntry('Stop', 'intent-sentinel-stop.sh');
-
-// Register every manifest hook (generated -- no hardcoded list).
-for (const r of regs) mergeHookEntry(r.event, r.hookId, r.matcher, r.cmd);
-
-// --- Clobber detection ---
-const managedKeys = ['hooks'];
-const afterKeys = Object.keys(settings);
-const lostKeys = beforeKeys.filter(k => !afterKeys.includes(k));
-
-if (dryRun) {
-    console.log('MSG: [DRY RUN] ' + settingsFile + ': merge');
-    console.log('MSG:   Managed fields: ' + managedKeys.join(', '));
-    if (lostKeys.length > 0) console.log('WARN: [DRY RUN] CLOBBER: would lose: ' + lostKeys.join(', '));
-    if (corrupt) console.log('WARN: [DRY RUN] File is corrupt -- --force required');
-    console.log('MSG:   Registered hooks: ' + regs.length);
-    console.log('dry-run');
-} else if (corrupt && !force) {
-    console.log('DETAIL: ' + settingsFile + ' is corrupt. Use --force to overwrite, or fix manually.');
-    console.log('error-corrupt');
-} else if (lostKeys.length > 0 && !force) {
-    console.log('REASON: would lose: ' + lostKeys.join(', '));
-    console.log('error-clobber');
-} else {
-    // --force writes that lose data stay warnings (reference/logging.md 8.3)
-    if (corrupt) console.log('WARN: settings.json was invalid JSON (' + corruptReason + ') -- overwritten (--force)');
-    if (lostKeys.length > 0) console.log('WARN: fields dropped (--force): ' + lostKeys.join(', '));
-    // Preserve key order on write (no sort); sortKeys is used only for the
-    // order-independent unchanged comparison so reordering alone never rewrites.
-    const newJson = JSON.stringify(settings, null, 2) + '\n';
-    let existingJson = '';
-    try { existingJson = fs.readFileSync(settingsFile, 'utf8'); } catch(e) { /* file may not exist */ }
-    // A corrupt file (rewritten under --force) is never equal to the merge and is
-    // not parsed again (it would throw).
-    const existingNorm = (existingJson && !corrupt) ? JSON.stringify(sortKeys(JSON.parse(existingJson))) : '';
-    const mergedNorm = JSON.stringify(sortKeys(settings));
-    if (mergedNorm === existingNorm) {
-        console.log('unchanged');
-    } else {
-        // Written to the staging file and validated there; the shell backs
-        // settings.json up and copies it in.
-        fs.writeFileSync(stageFile, newJson);
-
-        const _v = JSON.parse(fs.readFileSync(stageFile, 'utf8'));
-        const _required = ['hooks'];
-        const _missing = _required.filter(k => !(k in _v));
-        if (_missing.length) { console.log('REASON: validation failed: missing ' + _missing.join(', ')); process.exit(1); }
-
-        // Validate: every manifest hook registered exactly once (generated check).
-        for (const r of regs) {
-            const c = (_v.hooks[r.event] || []).filter(rule => rule.hooks && rule.hooks.some(h => h.command && h.command.includes(r.hookId))).length;
-            if (c !== 1) { console.log('REASON: validation failed: expected 1 ' + r.event + ' ' + r.hookId + ' hook, got ' + c); process.exit(1); }
-        }
-
-        // Validate hook schema: command-type must have command field,
-        // prompt-type must have prompt field (not command). (v0.60 incident guard.)
-        for (const [event, rules] of Object.entries(_v.hooks || {})) {
-            for (const rule of (rules || [])) {
-                for (const h of (rule.hooks || [])) {
-                    if (h.type === 'command' && !h.command) {
-                        console.log('REASON: validation failed: ' + event + ' hook has type \"command\" but no command field');
-                        process.exit(1);
-                    }
-                    if (h.type === 'prompt') {
-                        if (!h.prompt) {
-                            console.log('REASON: validation failed: ' + event + ' hook has type \"prompt\" but no prompt field.');
-                            process.exit(1);
-                        }
-                        if (h.command) {
-                            console.log('REASON: validation failed: ' + event + ' hook has type \"prompt\" with a command field.');
-                            process.exit(1);
-                        }
-                    }
-                }
-            }
-        }
-
-        console.log('write');
-    }
-}
-" "$SETTINGS_FILE" "$REGS_JSON" "$DRY_RUN" "$FORCE" "$MERGE_STAGE" 2>"$MERGE_ERR") || merge_rc=$?
-
-# Log node's prefixed diagnostics; the first unprefixed line is the status. The
-# first REASON: line is the reason of the error recorded below.
-MERGE_STATUS=""
-MERGE_REASON=""
-while IFS= read -r line; do
-    case "$line" in
-        "MSG: "*)    log "${line#MSG: }" ;;
-        "WARN: "*)   write_warn "claude hooks" "${line#WARN: }" ;;
-        "DETAIL: "*) log_detail "settings-merge: ${line#DETAIL: }" ;;
-        "REASON: "*) if [ -z "$MERGE_REASON" ]; then MERGE_REASON="${line#REASON: }"; fi ;;
-        "CHANGED: "*) ;;
-        *) if [ -z "$MERGE_STATUS" ]; then MERGE_STATUS="$line"; fi ;;
-    esac
-done <<< "$MERGE_RESULT"
-MERGE_ERR_TEXT=""
-if [ "$MERGE_ERR" != "/dev/null" ]; then
-    MERGE_ERR_TEXT=$(<"$MERGE_ERR")
-    rm -f "$MERGE_ERR"
-fi
-# A non-zero node exit (validation, uncaught error) overrides the status.
-if [ "$merge_rc" -ne 0 ]; then MERGE_STATUS="error-exit"; fi
-
-case "$MERGE_STATUS" in
-    write)
-        # Back up only now that the file changes; then copy the validated
-        # content in and check that the file holds it.
-        backup_file "$SETTINGS_FILE"
-        cp_rc=0
-        cp_out=$(cp "$MERGE_STAGE" "$SETTINGS_FILE" 2>&1) || cp_rc=$?
-        if [ "$cp_rc" -ne 0 ]; then
-            write_error "claude hooks" "could not write $(display_path "$SETTINGS_FILE")" "$(error_reason "$cp_out" "$cp_rc")"
-        elif ! cmp -s "$MERGE_STAGE" "$SETTINGS_FILE"; then
-            write_error "claude hooks" "could not write $(display_path "$SETTINGS_FILE")" "the written file differs from the merged settings"
-        else
-            log_ok "Hooks deployed to $(display_path "$SETTINGS_FILE")"
-            HOOKS_CHANGED=true
-        fi
-        ;;
-    unchanged)
-        log_ok "Settings unchanged: $(display_path "$SETTINGS_FILE")"
-        ;;
-    dry-run)
-        log "[DRY RUN] Would merge settings"
-        ;;
-    error-corrupt)
-        write_error "claude hooks" "settings.json is corrupt -- use --force to overwrite" "$MERGE_REASON"
-        ;;
-    error-clobber)
-        write_error "claude hooks" "merge would lose fields -- use --force to proceed" "$MERGE_REASON"
-        ;;
-    error-exit)
-        # A validation failure: node's REASON: line (same WHAT as the .ps1). A
-        # crash: its stderr, and the exit code in WHAT.
-        if [ -n "$MERGE_REASON" ]; then
-            write_error "claude hooks" "settings.json hooks merge failed" "$MERGE_REASON"
-        else
-            write_error "claude hooks" "settings.json hooks merge failed (node exit $merge_rc)" "$(error_reason "$MERGE_ERR_TEXT" "$merge_rc")"
-        fi
-        ;;
-    *)
-        write_error "claude hooks" "settings.json hooks merge failed" "$(error_reason "$MERGE_RESULT" "$merge_rc")"
-        ;;
-esac
-rm -f "$MERGE_STAGE"
-
 # --- END hooks body (extracted by build-deploy) ---
 
 # --- BEGIN exit (extracted by build-deploy) ---

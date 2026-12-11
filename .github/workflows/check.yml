@@ -506,9 +506,9 @@ jobs:
 
       - name: Check deploy drift
         run: |
-          # Exclude files that embed user-specific data (profile.json, user rules):
+          # Exclude files that differ from the frozen aitools/deploy/ baseline:
           #   setup-user-claude.sh/.ps1 — embeds CLAUDE.md template + user rules
-          #   setup-user-hooks.sh/.ps1  — embeds claude preferences
+          #   setup-user-hooks.sh/.ps1  — pure-extract wrapper over ~/.aitools/hooks (frozen baseline predates manifest v2.0)
           #   setup-user-skills.sh/.ps1 — embeds skill content
           #   setup-user-cursor.sh/.ps1 — embeds cursor rules
           drift=$(git diff -- deploy/ \
@@ -881,6 +881,8 @@ jobs:
 
       - name: Check deploy drift
         run: |
+          # Exclude profile-dependent files and setup-user-hooks.* (pure-extract wrapper
+          # over ~/.aitools/hooks; frozen baseline predates manifest v2.0 refactor).
           drift=$(git diff -- deploy/ \
             ':!deploy/setup-user-claude.sh' ':!deploy/setup-user-claude.ps1' \
             ':!deploy/setup-user-hooks.sh' ':!deploy/setup-user-hooks.ps1' \
@@ -1409,6 +1411,8 @@ jobs:
       - name: Check deploy drift
         shell: bash
         run: |
+          # Exclude profile-dependent files and setup-user-hooks.* (pure-extract wrapper
+          # over ~/.aitools/hooks; frozen baseline predates manifest v2.0 refactor).
           drift=$(git diff -- deploy/ \
             ':!deploy/setup-user-claude.sh' ':!deploy/setup-user-claude.ps1' \
             ':!deploy/setup-user-hooks.sh' ':!deploy/setup-user-hooks.ps1' \

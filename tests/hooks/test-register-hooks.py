@@ -9,9 +9,9 @@ Intent:
     execution (Review Focus #2), Claude Code PostToolUse Write|Edit gating
     (Review Focus #6), read-then-merge with backups and idempotent verification,
     legacy ~/.claude/hooks/ migration, --dry-run, and corrupt JSON handling.
-    Scope: Tests for scripts/register-hooks.py and shared/hooks/hooks-manifest.json.
-    NOT setup-user-hooks.{sh,ps1} wrappers or build-deploy.sh (Task 13).
-    Audience: Wave 3 Task 12 implementers, CI across macOS/Linux/Windows, and reviewers.
+    Scope: Tests for scripts/register-hooks.py, shared/hooks/hooks-manifest.json,
+    scripts/check-hook-parity.py, and scripts/setup-user-hooks.{sh,ps1} wrappers.
+    Audience: Wave 3 Task 12 & Task 13 implementers, CI across macOS/Linux/Windows, and reviewers.
 
 Usage:
     python3 tests/hooks/test-register-hooks.py -v   (python on Windows)
@@ -822,6 +822,272 @@ class TestRegisterHooks(unittest.TestCase):
             self.assertNotIn(hid, src_text, f"register-hooks.py must not hardcode hook id {hid!r}")
         for fname in manifest["retired"] + manifest["migrated_legacy"]:
             self.assertNotIn(fname, src_text, f"register-hooks.py must not hardcode legacy file {fname!r}")
+
+
+def _setup_wrapper_env(
+    test_home: Path,
+    *,
+    summary_file: Path,
+    log_dir: Path,
+    extra: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build an isolated env for invoking scripts/setup-user-hooks.{sh,ps1}."""
+    env = dict(os.environ)
+    for var in (
+        "AITOOLS_DRY_RUN",
+        "AITOOLS_FORCE",
+        "AITOOLS_ANTIGRAVITY_CONFIG_DIR",
+        "AITOOLS_USER_REPO_PATH",
+        "AITOOLS_PROFILE_FILE",
+        "AITOOLS_MACHINE_ALIAS",
+    ):
+        env.pop(var, None)
+    py_dir = str(Path(sys.executable).resolve().parent)
+    cur_path = env.get("PATH", "")
+    env["PATH"] = f"{py_dir}{os.pathsep}{cur_path}" if cur_path else py_dir
+    env["HOME"] = str(test_home)
+    env["USERPROFILE"] = str(test_home)
+    env["AITOOLS_SUMMARY_FILE"] = str(summary_file)
+    env["AITOOLS_LOG_DIR"] = str(log_dir)
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _run_setup_user_hooks(
+    args: list[str],
+    test_home: Path,
+    *,
+    summary_file: Path,
+    log_dir: Path,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run the platform-native scripts/setup-user-hooks wrapper under isolated TEST_HOME."""
+    env = _setup_wrapper_env(test_home, summary_file=summary_file, log_dir=log_dir, extra=extra_env)
+    if os.name == "nt":
+        ps_args: list[str] = []
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--dry-run":
+                ps_args.append("-DryRun")
+            elif a == "--force":
+                ps_args.append("-Force")
+            elif a in ("--harness", "--harnesses") and i + 1 < len(args):
+                ps_args.extend(["-Harness", args[i + 1]])
+                i += 1
+            elif a.startswith("--harness="):
+                ps_args.extend(["-Harness", a.split("=", 1)[1]])
+            elif a.startswith("--harnesses="):
+                ps_args.extend(["-Harness", a.split("=", 1)[1]])
+            elif a in ("--help", "-h"):
+                ps_args.append("-Help")
+            else:
+                ps_args.append(a)
+            i += 1
+        cmd = [
+            "pwsh",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(REPO_ROOT / "scripts" / "setup-user-hooks.ps1"),
+            *ps_args,
+        ]
+    else:
+        cmd = ["bash", str(REPO_ROOT / "scripts" / "setup-user-hooks.sh"), *args]
+    return subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+
+
+class TestTask13SetupAndParity(unittest.TestCase):
+    """Task 13 tests: check-hook-parity v2, fail-fast ordering (Q-HAK-4), and wrapper e2e."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="ait-t13-")
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_check_hook_parity_passes_on_manifest_v2(self) -> None:
+        cmd = [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "check-hook-parity.py"),
+            str(MANIFEST_PATH),
+            str(REPO_ROOT / "scripts" / "setup-user-hooks.sh"),
+            str(REPO_ROOT / "scripts" / "setup-user-hooks.ps1"),
+            str(REPO_ROOT / "scripts" / "build-deploy.sh"),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"check-hook-parity.py failed (rc={proc.returncode}):\nstdout={proc.stdout}\nstderr={proc.stderr}",
+        )
+
+        # Negative check: planted hardcoded hook filename in build-deploy.sh must fail exit 1
+        bad_bd = self.root / "bad-build-deploy.sh"
+        bad_bd.write_text(
+            'HOOKS_MANIFEST="hooks-manifest.json"\nBAD="standing-order-guard.sh"\n',
+            encoding="utf-8",
+        )
+        proc_bad = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "check-hook-parity.py"),
+                str(MANIFEST_PATH),
+                str(REPO_ROOT / "scripts" / "setup-user-hooks.sh"),
+                str(REPO_ROOT / "scripts" / "setup-user-hooks.ps1"),
+                str(bad_bd),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(proc_bad.returncode, 1)
+        self.assertIn("standing-order-guard.sh", proc_bad.stdout)
+
+    def test_setup_user_hooks_fails_fast_when_aitools_hooks_missing(self) -> None:
+        """Q-HAK-4: deterministic ordering -- exit 1 with ERROR and zero writes when prerequisites missing."""
+        seed_bytes = b'{\n  "custom": "do-not-touch"\n}\n'
+
+        # Case 1: ~/.aitools/hooks/ directory completely absent
+        home1 = self.root / "home_no_hooks"
+        (home1 / ".claude").mkdir(parents=True)
+        settings1 = home1 / ".claude" / "settings.json"
+        settings1.write_bytes(seed_bytes)
+        sum1 = self.root / "sum1.txt"
+        proc1 = _run_setup_user_hooks([], home1, summary_file=sum1, log_dir=self.root / "logs1")
+        self.assertEqual(proc1.returncode, 1, f"stdout={proc1.stdout}\nstderr={proc1.stderr}")
+        sum1_text = sum1.read_text(encoding="utf-8") if sum1.is_file() else ""
+        combined1 = proc1.stdout + "\n" + proc1.stderr + "\n" + sum1_text
+        self.assertIn("deploy-harness must run before setup-user-hooks", combined1)
+        self.assertIn("ERROR|claude hooks|deploy-harness must run before setup-user-hooks|", sum1_text)
+        self.assertEqual(settings1.read_bytes(), seed_bytes)
+
+        # Case 2: ~/.aitools/hooks/ exists and register-hooks.py exists, but hooks-manifest.json missing
+        home2 = self.root / "home_no_manifest"
+        (home2 / ".claude").mkdir(parents=True)
+        (home2 / ".aitools" / "hooks").mkdir(parents=True)
+        (home2 / ".aitools" / "bin").mkdir(parents=True)
+        shutil.copy2(SCRIPT_PATH, home2 / ".aitools" / "bin" / "register-hooks.py")
+        settings2 = home2 / ".claude" / "settings.json"
+        settings2.write_bytes(seed_bytes)
+        sum2 = self.root / "sum2.txt"
+        proc2 = _run_setup_user_hooks([], home2, summary_file=sum2, log_dir=self.root / "logs2")
+        self.assertEqual(proc2.returncode, 1, f"stdout={proc2.stdout}\nstderr={proc2.stderr}")
+        sum2_text = sum2.read_text(encoding="utf-8") if sum2.is_file() else ""
+        self.assertIn("ERROR|claude hooks|deploy-harness must run before setup-user-hooks|", sum2_text)
+        self.assertEqual(settings2.read_bytes(), seed_bytes)
+
+        # Case 3: ~/.aitools/hooks/hooks-manifest.json exists, but ~/.aitools/bin/register-hooks.py missing
+        home3 = self.root / "home_no_reg"
+        (home3 / ".claude").mkdir(parents=True)
+        _stage_hooks_root(home3 / ".aitools" / "hooks")
+        settings3 = home3 / ".claude" / "settings.json"
+        settings3.write_bytes(seed_bytes)
+        sum3 = self.root / "sum3.txt"
+        proc3 = _run_setup_user_hooks([], home3, summary_file=sum3, log_dir=self.root / "logs3")
+        self.assertEqual(proc3.returncode, 1, f"stdout={proc3.stdout}\nstderr={proc3.stderr}")
+        sum3_text = sum3.read_text(encoding="utf-8") if sum3.is_file() else ""
+        self.assertIn("ERROR|claude hooks|deploy-harness must run before setup-user-hooks|", sum3_text)
+        self.assertEqual(settings3.read_bytes(), seed_bytes)
+
+    def test_setup_user_hooks_end_to_end_and_dry_run(self) -> None:
+        """End-to-end setup-user-hooks.{sh,ps1}: --dry-run (0 writes), live multi-harness, idempotent rerun."""
+        home = self.root / "home_e2e"
+        hooks_root = home / ".aitools" / "hooks"
+        bin_dir = home / ".aitools" / "bin"
+        _stage_hooks_root(hooks_root)
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPT_PATH, bin_dir / "register-hooks.py")
+
+        # Prepare detected Tier-1 harness dirs and legacy/custom ~/.claude/hooks/
+        (home / ".gemini" / "config").mkdir(parents=True)
+        (home / ".cursor").mkdir(parents=True)
+        legacy_dir = home / ".claude" / "hooks"
+        legacy_dir.mkdir(parents=True)
+        custom_hook = legacy_dir / "my-custom-hook.sh"
+        custom_hook.write_text("#!/bin/sh\necho custom\n", encoding="utf-8")
+        legacy_hook = legacy_dir / "standing-order-guard.sh"
+        legacy_hook.write_text("#!/bin/sh\necho legacy\n", encoding="utf-8")
+
+        # 1. --dry-run: exit 0, zero writes, legacy hook untouched
+        sum_dry = self.root / "sum_dry.txt"
+        proc_dry = _run_setup_user_hooks(
+            ["--dry-run"], home, summary_file=sum_dry, log_dir=self.root / "logs_dry"
+        )
+        self.assertEqual(
+            proc_dry.returncode,
+            0,
+            f"dry-run failed: stdout={proc_dry.stdout}\nstderr={proc_dry.stderr}",
+        )
+        self.assertFalse((home / ".claude" / "settings.json").exists())
+        self.assertFalse((home / ".gemini" / "config" / "hooks.json").exists())
+        self.assertFalse((home / ".cursor" / "hooks.json").exists())
+        self.assertFalse((hooks_root / ".deployed-harnesses.json").exists())
+        self.assertTrue(legacy_hook.is_file())
+        self.assertTrue(custom_hook.is_file())
+
+        # 2. Live run: registers Claude Code, Antigravity, Cursor; migrates legacy; preserves custom
+        sum_live = self.root / "sum_live.txt"
+        proc_live = _run_setup_user_hooks(
+            [], home, summary_file=sum_live, log_dir=self.root / "logs_live"
+        )
+        self.assertEqual(
+            proc_live.returncode,
+            0,
+            f"live run failed: stdout={proc_live.stdout}\nstderr={proc_live.stderr}",
+        )
+        cc_path = home / ".claude" / "settings.json"
+        agy_path = home / ".gemini" / "config" / "hooks.json"
+        cur_path = home / ".cursor" / "hooks.json"
+        deployed_path = hooks_root / ".deployed-harnesses.json"
+
+        self.assertTrue(cc_path.is_file())
+        self.assertTrue(agy_path.is_file())
+        self.assertTrue(cur_path.is_file())
+        self.assertTrue(deployed_path.is_file())
+        self.assertFalse((home / ".gemini" / "config" / "plugins" / "aitools" / "hooks.json").exists())
+
+        deployed = json.loads(deployed_path.read_text(encoding="utf-8"))
+        self.assertEqual(set(deployed["harnesses"]), {"claude-code", "antigravity", "cursor"})
+
+        # Legacy migrated + backed up; unmanaged user hook preserved
+        self.assertFalse(legacy_hook.exists())
+        self.assertEqual(len(list(legacy_dir.glob("standing-order-guard.sh.bak.*"))), 1)
+        self.assertTrue(custom_hook.is_file())
+        self.assertEqual(custom_hook.read_text(encoding="utf-8"), "#!/bin/sh\necho custom\n")
+
+        sum_live_text = sum_live.read_text(encoding="utf-8")
+        self.assertIn("OK|claude hooks|", sum_live_text)
+        self.assertIn("OK|antigravity hooks|", sum_live_text)
+        self.assertIn("OK|cursor hooks|", sum_live_text)
+
+        # 3. Second live run: idempotent (verified, exit 0)
+        sum_rerun = self.root / "sum_rerun.txt"
+        proc_rerun = _run_setup_user_hooks(
+            [], home, summary_file=sum_rerun, log_dir=self.root / "logs_rerun"
+        )
+        self.assertEqual(
+            proc_rerun.returncode,
+            0,
+            f"rerun failed: stdout={proc_rerun.stdout}\nstderr={proc_rerun.stderr}",
+        )
+        sum_rerun_text = sum_rerun.read_text(encoding="utf-8")
+        self.assertIn("OK|claude hooks|verified", sum_rerun_text)
+        self.assertIn("OK|antigravity hooks|verified", sum_rerun_text)
+        self.assertIn("OK|cursor hooks|verified", sum_rerun_text)
 
 
 if __name__ == "__main__":

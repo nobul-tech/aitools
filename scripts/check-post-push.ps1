@@ -137,7 +137,7 @@ if (Test-Path $settingsFile) {
     $settingsContent = Get-Content $settingsFile -Raw -ErrorAction SilentlyContinue
     # Null guard: if file is unreadable (locked/corrupt), treat as not configured
     # rather than reporting misleading "not configured" vs "cannot read" distinction
-    if ($settingsContent -match 'session-archive') { $hookPresent = $true }
+    if ($settingsContent -match 'session-archive|dispatch\.py.*--event\s+SessionEnd') { $hookPresent = $true }
 }
 if ($hookPresent) {
     if (-not $script:UserRepoPath -or -not (Test-Path $script:UserRepoPath)) {
@@ -419,43 +419,161 @@ if ($hookPresent) {
 }
 
 # ---------------------------------------------------------------------------
-# 17b. Hook schema validation (deployed settings.json)
+# 17b. Hook schema validation (deployed multi-harness hook configs)
 # ---------------------------------------------------------------------------
-# Catches type mismatches: prompt-type hooks need "prompt" field, command-type
-# need "command" field. A wrong schema breaks ALL hooks on Claude Code launch.
-if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+# Reads ~/.aitools/hooks/.deployed-harnesses.json when present (falling back to
+# ~/.claude/settings.json when absent) and validates every deployed harness's
+# native hook config with native PowerShell ConvertFrom-Json (no Git Bash).
+$deployedHarnessesFile = Join-Path (Join-Path (Join-Path $HOME ".aitools") "hooks") ".deployed-harnesses.json"
+$agyConfigDir = Get-AntigravityConfigDir
+$hasDeployedMarker = Test-Path -LiteralPath $deployedHarnessesFile -PathType Leaf
+$hasSettingsFile = Test-Path -LiteralPath $settingsFile -PathType Leaf
+
+if (-not $hasDeployedMarker -and -not $hasSettingsFile) {
+    StepSkip "17b" "Hook schema validation" "no deployed hook configs found"
+} else {
     $schemaErrors = @()
-    try {
-        $sObj = Get-Content -LiteralPath $settingsFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-        if ($sObj.hooks) {
-            foreach ($evProp in $sObj.hooks.PSObject.Properties) {
-                $evName = $evProp.Name
-                foreach ($rule in @($evProp.Value)) {
-                    if ($null -eq $rule -or -not $rule.hooks) { continue }
-                    foreach ($h in @($rule.hooks)) {
-                        if ($h.type -eq "command" -and -not $h.command) {
-                            $schemaErrors += "${evName}: type=command but no command field"
+    $checkedHarnesses = @()
+    $targetHarnesses = @()
+
+    if ($hasDeployedMarker) {
+        try {
+            $markerObj = Get-Content -LiteralPath $deployedHarnessesFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($null -eq $markerObj -or -not ($markerObj.PSObject.Properties.Name -contains "harnesses")) {
+                $schemaErrors += ".deployed-harnesses.json: expected object with harnesses[] list"
+            } else {
+                foreach ($hItem in @($markerObj.harnesses)) {
+                    if ($hItem -is [string] -and $hItem.Trim()) {
+                        $targetHarnesses += $hItem.Trim()
+                    }
+                }
+            }
+        } catch {
+            $schemaErrors += ".deployed-harnesses.json parse error: $($_.Exception.Message)"
+        }
+    }
+    if ($targetHarnesses.Count -eq 0 -and $hasSettingsFile) {
+        $targetHarnesses = @("claude-code")
+    }
+
+    foreach ($hid in $targetHarnesses) {
+        switch ($hid) {
+            "claude-code" {
+                if (-not (Test-Path -LiteralPath $settingsFile -PathType Leaf)) {
+                    $schemaErrors += "claude-code: missing $settingsFile"
+                    break
+                }
+                try {
+                    $sObj = Get-Content -LiteralPath $settingsFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                    if ($sObj.hooks) {
+                        foreach ($evProp in $sObj.hooks.PSObject.Properties) {
+                            $evName = $evProp.Name
+                            foreach ($rule in @($evProp.Value)) {
+                                if ($null -eq $rule -or -not $rule.hooks) { continue }
+                                foreach ($h in @($rule.hooks)) {
+                                    if ($h.type -eq "command" -and -not $h.command) {
+                                        $schemaErrors += "claude-code ${evName}: type=command but no command field"
+                                    }
+                                    if ($h.type -eq "prompt" -and -not $h.prompt) {
+                                        $schemaErrors += "claude-code ${evName}: type=prompt but no prompt field"
+                                    }
+                                    if ($h.type -eq "prompt" -and $h.command) {
+                                        $schemaErrors += "claude-code ${evName}: type=prompt has command field (should use prompt field)"
+                                    }
+                                }
+                            }
                         }
-                        if ($h.type -eq "prompt" -and -not $h.prompt) {
-                            $schemaErrors += "${evName}: type=prompt but no prompt field"
+                    }
+                    $checkedHarnesses += "claude-code"
+                } catch {
+                    $schemaErrors += "claude-code parse error: $($_.Exception.Message)"
+                }
+            }
+            "antigravity" {
+                $agyHooksPath = Join-Path $agyConfigDir "hooks.json"
+                if (-not (Test-Path -LiteralPath $agyHooksPath -PathType Leaf)) {
+                    $schemaErrors += "antigravity: missing $agyHooksPath"
+                    break
+                }
+                try {
+                    $aObj = Get-Content -LiteralPath $agyHooksPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                    foreach ($grpProp in $aObj.PSObject.Properties) {
+                        $grpName = $grpProp.Name
+                        $grpVal = $grpProp.Value
+                        if ($null -eq $grpVal -or -not ($grpVal -is [PSCustomObject])) {
+                            $schemaErrors += "antigravity ${grpName}: expected object"
+                            continue
                         }
-                        if ($h.type -eq "prompt" -and $h.command) {
-                            $schemaErrors += "${evName}: type=prompt has command field (should use prompt field)"
+                        foreach ($evProp in $grpVal.PSObject.Properties) {
+                            if ($evProp.Name -eq "enabled") { continue }
+                            foreach ($item in @($evProp.Value)) {
+                                if ($null -eq $item) { continue }
+                                if ($item.PSObject.Properties.Name -contains "hooks") {
+                                    foreach ($h in @($item.hooks)) {
+                                        if ($h.type -eq "command" -and -not $h.command) {
+                                            $schemaErrors += "antigravity ${grpName}.$($evProp.Name): command handler missing command"
+                                        }
+                                    }
+                                } elseif ($item.type -eq "command" -and -not $item.command) {
+                                    $schemaErrors += "antigravity ${grpName}.$($evProp.Name): command handler missing command"
+                                }
+                            }
                         }
+                    }
+                    $checkedHarnesses += "antigravity"
+                } catch {
+                    $schemaErrors += "antigravity parse error: $($_.Exception.Message)"
+                }
+            }
+            "cursor" {
+                $curHooksPath = Join-Path (Join-Path $HOME ".cursor") "hooks.json"
+                if (-not (Test-Path -LiteralPath $curHooksPath -PathType Leaf)) {
+                    $schemaErrors += "cursor: missing $curHooksPath"
+                    break
+                }
+                try {
+                    $cObj = Get-Content -LiteralPath $curHooksPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                    if (-not ($cObj.PSObject.Properties.Name -contains "version") -or $null -eq $cObj.hooks) {
+                        $schemaErrors += "cursor: hooks.json must contain version and hooks object"
+                    } else {
+                        foreach ($evProp in $cObj.hooks.PSObject.Properties) {
+                            foreach ($h in @($evProp.Value)) {
+                                if ($null -eq $h -or -not $h.command) {
+                                    $schemaErrors += "cursor $($evProp.Name): handler missing command"
+                                }
+                            }
+                        }
+                    }
+                    $checkedHarnesses += "cursor"
+                } catch {
+                    $schemaErrors += "cursor parse error: $($_.Exception.Message)"
+                }
+            }
+            default {
+                $otherPath = switch ($hid) {
+                    "grok-tui"   { Join-Path (Join-Path (Join-Path $HOME ".grok") "hooks") "aitools.json" }
+                    "codex"      { Join-Path (Join-Path $HOME ".codex") "hooks.json" }
+                    "gemini-cli" { Join-Path (Join-Path $HOME ".gemini") "settings.json" }
+                    default      { $null }
+                }
+                if ($otherPath -and (Test-Path -LiteralPath $otherPath -PathType Leaf)) {
+                    try {
+                        $null = Get-Content -LiteralPath $otherPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                        $checkedHarnesses += $hid
+                    } catch {
+                        $schemaErrors += "${hid} parse error: $($_.Exception.Message)"
                     }
                 }
             }
         }
-    } catch {
-        $schemaErrors += "parse error: $($_.Exception.Message)"
     }
+
     if ($schemaErrors.Count -gt 0) {
         StepFail "17b" "Hook schema validation" ($schemaErrors -join "; ")
     } else {
-        StepPass "17b" "Hook schema validation"
+        $checkedDetail = if ($checkedHarnesses.Count -gt 0) { $checkedHarnesses -join ", " } else { "valid" }
+        StepPass "17b" "Hook schema validation" $checkedDetail
     }
-} else {
-    StepSkip "17b" "Hook schema validation" "settings.json missing"
 }
 
 # ---------------------------------------------------------------------------
