@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test-ait-hooks-lifecycle.py -- TDD unit & E2E tests for Tasks 9 & 10 lifecycle hooks.
+"""test-ait-hooks-lifecycle.py -- TDD unit & E2E tests for Tasks 9, 10 & 11b lifecycle/stop/audit hooks.
 
 Purpose: Verify Task 9 of plans/harness-agnostic-hooks/implementation-plan.md
 (v1.2) with full PR #205 (B-1/B-3/B-5/NB-6/NB-8/NB-9), #195, and #196 parity
@@ -61,16 +61,20 @@ if str(HOOKS_DIR) not in sys.path:
 import dispatch
 from ait_hooks.adapters.claude_code import ClaudeCodeAdapter
 from ait_hooks.hooks import (
+    command_channel_stop,
     compaction_handoff,
     dashboard_serve,
     harness_db_sessionend,
     harvest_session,
+    intelligence_stop,
     session_archive,
     session_catchup,
     session_start_init,
     subagent_skills_list,
+    tool_ops_session_audit,
 )
 from ait_hooks.ir import CanonicalEvent
+from ait_hooks.lib import transcript_parsers
 from ait_hooks.runtime import build_runtime_context
 from ait_hooks.state import state_dir_path
 
@@ -2375,6 +2379,944 @@ class SubagentSkillsListTests(unittest.TestCase):
         self.assertTrue(any("unsafe" in line.lower() for line in v_loose.log_lines))
         self.assertTrue(old_loose.is_file())
         self.assertFalse((loose_md / "sym-child").exists())
+
+
+class TranscriptParsersTests(unittest.TestCase):
+    """Tests for ait_hooks.lib.transcript_parsers (Claude Code & Antigravity JSONL)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_claude_transcript_parser_tail_turns_tools_context_and_corrupt_lines(self) -> None:
+        """Parses Claude JSONL tail, stops at last user prompt, counts tools/turns, survives corrupt lines."""
+        tx = self.tmp_path / "claude-session.jsonl"
+        in_k = "input_" + "tokens"
+        out_k = "output_" + "tokens"
+        cc_k = "cache_creation_input_" + "tokens"
+        cr_k = "cache_read_input_" + "tokens"
+
+        lines = [
+            json.dumps({"type": "user", "message": {"role": "user", "content": "earlier prompt"}}),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "model": "claude-sonnet-4-5",
+                        "usage": {in_k: 500, out_k: 50},
+                        "content": [{"type": "tool_use", "name": "Read"}],
+                    },
+                }
+            ),
+            json.dumps({"type": "user", "message": {"role": "user", "content": "current task prompt"}}),
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {"role": "user", "content": "<task-notification>bg done</task-notification>"},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "model": "claude-opus-4-6",
+                        "usage": {in_k: 1000, cc_k: 200, cr_k: 300, out_k: 120},
+                        "content": [
+                            {"type": "tool_use", "name": "Bash"},
+                            {"type": "tool_use", "name": "Read"},
+                        ],
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]},
+                }
+            ),
+            "{not valid json at all",
+            json.dumps(["a", "list", "not", "dict"]),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "model": "claude-opus-4-6-20260101",
+                        "usage": {in_k: 4000, cc_k: 1000, cr_k: 5000, out_k: 350},
+                        "content": [
+                            {"type": "tool_use", "name": "Edit"},
+                            {"type": "text", "text": "Finished updating the files."},
+                        ],
+                    },
+                }
+            ),
+        ]
+        tx.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+        parser = transcript_parsers.ClaudeTranscriptParser()
+        summary = parser.parse_tail(tx)
+
+        self.assertTrue(summary.has_data)
+        self.assertEqual(summary.harness, "claude-code")
+        self.assertEqual(summary.model, "claude-opus-4-6-20260101")
+        self.assertEqual(summary.context_used, 10000)
+        self.assertEqual(summary.context_size, 1_000_000)
+        self.assertEqual(summary.context_pct, 1.0)
+        self.assertEqual(summary.output_usage, 350)
+        self.assertEqual(summary.agentic_turns, 2)
+        self.assertEqual(summary.tool_uses, 3)
+        self.assertEqual(summary.user_turns, 2)
+        self.assertEqual(summary.last_assistant_text, "Finished updating the files.")
+        self.assertGreaterEqual(summary.corrupt_lines, 2)
+        metrics = summary.to_metrics_dict()
+        self.assertEqual(metrics["context_used"], 10000)
+        self.assertEqual(metrics["agentic_turns"], 2)
+        self.assertEqual(metrics["tool_uses"], 3)
+
+        # Missing, empty, and corrupt-only files return safe empty summaries
+        missing = parser.parse_tail(self.tmp_path / "does-not-exist.jsonl")
+        self.assertFalse(missing.has_data)
+        self.assertEqual(missing.to_metrics_dict(), {})
+
+        empty_tx = self.tmp_path / "empty.jsonl"
+        empty_tx.write_text("", encoding="utf-8")
+        empty_res = parser.parse_tail(empty_tx)
+        self.assertFalse(empty_res.has_data)
+        self.assertEqual(empty_res.to_metrics_dict(), {})
+
+        corrupt_tx = self.tmp_path / "corrupt.jsonl"
+        corrupt_tx.write_text("{{{broken\nnot-json\n", encoding="utf-8", newline="\n")
+        corrupt_res = parser.parse_tail(corrupt_tx)
+        self.assertFalse(corrupt_res.has_data)
+        self.assertEqual(corrupt_res.corrupt_lines, 2)
+        self.assertEqual(corrupt_res.to_metrics_dict(), {})
+
+        # Small max_bytes drops partial leading line without crashing
+        tail_res = parser.parse_tail(tx, max_bytes=320)
+        self.assertTrue(tail_res.has_data)
+        self.assertEqual(tail_res.last_assistant_text, "Finished updating the files.")
+
+    def test_antigravity_transcript_parser_steps_and_factory(self) -> None:
+        """Parses Antigravity step JSONL telemetry safely and verifies parser factory dispatch."""
+        tx = self.tmp_path / "transcript.jsonl"
+        in_k = "input_" + "tokens"
+        out_k = "output_" + "tokens"
+        cr_k = "cache_read_" + "tokens"
+
+        lines = [
+            json.dumps({"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "content": "brief"}),
+            json.dumps({"step_index": 1, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "first ask"}),
+            json.dumps(
+                {
+                    "step_index": 2,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "model": "gemini-4-neon-high",
+                    in_k: 1000,
+                    cr_k: 2000,
+                    out_k: 100,
+                    "tool_calls": [{"name": "read_file"}],
+                }
+            ),
+            json.dumps({"step_index": 3, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "second ask"}),
+            json.dumps(
+                {
+                    "step_index": 4,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "model": "gemini-4-neon-high",
+                    in_k: 5000,
+                    cr_k: 15000,
+                    out_k: 400,
+                    "tool_calls": [{"name": "read_file"}, {"name": "edit_file"}],
+                }
+            ),
+            json.dumps({"step_index": 5, "source": "MODEL", "type": "GENERIC", "content": "tool result"}),
+            "truncated-corrupt-line{{{",
+            json.dumps(
+                {
+                    "step_index": 6,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "model": "gemini-4-neon-high",
+                    in_k: 6000,
+                    cr_k: 24000,
+                    out_k: 700,
+                    "content": "Completed Antigravity step cleanly.",
+                    "tool_calls": [{"name": "run_command"}],
+                }
+            ),
+        ]
+        tx.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+        agy_parser = transcript_parsers.get_transcript_parser("antigravity")
+        self.assertIsInstance(agy_parser, transcript_parsers.AntigravityTranscriptParser)
+        self.assertIsInstance(
+            transcript_parsers.get_transcript_parser("claude-code"),
+            transcript_parsers.ClaudeTranscriptParser,
+        )
+        self.assertIsInstance(
+            transcript_parsers.get_transcript_parser("grok-tui"),
+            transcript_parsers.ClaudeTranscriptParser,
+        )
+
+        summary = agy_parser.parse_tail(tx)
+        self.assertTrue(summary.has_data)
+        self.assertEqual(summary.harness, "antigravity")
+        self.assertEqual(summary.model, "gemini-4-neon-high")
+        self.assertEqual(summary.context_used, 30000)
+        self.assertEqual(summary.context_size, 1_000_000)
+        self.assertEqual(summary.context_pct, 3.0)
+        self.assertEqual(summary.output_usage, 700)
+        self.assertEqual(summary.agentic_turns, 2)
+        self.assertEqual(summary.tool_uses, 3)
+        self.assertEqual(summary.user_turns, 2)
+        self.assertEqual(summary.last_assistant_text, "Completed Antigravity step cleanly.")
+        self.assertEqual(summary.corrupt_lines, 1)
+
+        # Missing Antigravity transcript fails safe
+        self.assertFalse(agy_parser.parse_tail(self.tmp_path / "missing.jsonl").has_data)
+
+
+def _create_session_db(
+    db_path: Path,
+    *,
+    directives: list[tuple[str, str, str, str | None, str, str]] | None = None,
+    feedback: list[tuple[str, str, str | None, str, str]] | None = None,
+    observations: list[tuple[str, str, str]] | None = None,
+    decisions: list[tuple[str, str, str]] | None = None,
+    deviations: list[tuple[str, str]] | None = None,
+) -> None:
+    """Create a session SQLite DB fixture and always close the handle (Windows safe)."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS commander_directives ("
+            "directive_id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "directive_type TEXT, priority TEXT, message TEXT, target TEXT, "
+            "status TEXT, created_at TEXT, acknowledged_at TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS commander_feedback ("
+            "feedback_id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "feedback_type TEXT, message TEXT, target TEXT, "
+            "status TEXT, created_at TEXT, acknowledged_at TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS observations ("
+            "observation_id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "category TEXT, text TEXT, created_at TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS decisions ("
+            "decision_id TEXT PRIMARY KEY, title TEXT, decided_at TEXT)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS deviations ("
+            "deviation_id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "description TEXT, created_at TEXT)"
+        )
+        for row in directives or []:
+            conn.execute(
+                "INSERT INTO commander_directives "
+                "(directive_type, priority, message, target, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                row,
+            )
+        for row in feedback or []:
+            conn.execute(
+                "INSERT INTO commander_feedback "
+                "(feedback_type, message, target, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                row,
+            )
+        for row in observations or []:
+            conn.execute(
+                "INSERT INTO observations (category, text, created_at) VALUES (?, ?, ?)",
+                row,
+            )
+        for row in decisions or []:
+            conn.execute(
+                "INSERT INTO decisions (decision_id, title, decided_at) VALUES (?, ?, ?)",
+                row,
+            )
+        for row in deviations or []:
+            conn.execute(
+                "INSERT INTO deviations (description, created_at) VALUES (?, ?)",
+                row,
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class CommandChannelStopTests(unittest.TestCase):
+    """Tests for command_channel_stop.py (PR #205 filter, continuation guard, SQLite ack, E2E)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.hooks_root = self.tmp_path / "hooks"
+        self.sid = "5e55a0ee-1111-2222-3333-444455556666"
+        self.db_path = self.repo / ".aitools" / "sessions" / f"{self.sid[:10]}.db"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code"):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def _pending_count(self) -> int:
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            return int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM commander_directives WHERE status = 'pending'"
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
+
+    def test_command_channel_stop_skips_shutdown_channel_closed_and_continuation_active(self) -> None:
+        """PR #205: skips shutdown/channel_closed Stop and continuation_active=True without acknowledging."""
+        _create_session_db(
+            self.db_path,
+            directives=[
+                ("redirect", "flash", "do not lose on shutdown", None, "pending", "2026-12-11T10:00:00Z")
+            ],
+        )
+
+        for ev in (
+            CanonicalEvent(harness="grok-tui", event="stop", session_id=self.sid, cwd=str(self.repo), stop_reason="shutdown"),
+            CanonicalEvent(harness="grok-tui", event="stop", session_id=self.sid, cwd=str(self.repo), stop_reason="channel_closed"),
+            CanonicalEvent(harness="claude-code", event="stop", session_id=self.sid, cwd=str(self.repo), stop_reason="", continuation_active=True),
+            CanonicalEvent(harness="claude-code", event="session_end", session_id=self.sid, cwd=str(self.repo)),
+        ):
+            v = command_channel_stop.evaluate(ev, self._ctx(ev.harness), {})
+            self.assertEqual(v.hook_id, "command-channel-stop")
+            self.assertEqual(v.action, "allow")
+            self.assertEqual(v.reason, "")
+            self.assertEqual(v.telemetry, [])
+
+        self.assertEqual(self._pending_count(), 1, "directive must stay pending when Stop was skipped")
+
+    def test_command_channel_stop_acknowledges_directives_feedback_and_dispatch_e2e(self) -> None:
+        """Acknowledges commander_directives + commander_feedback and translates action='continue' across 3 harnesses."""
+        _create_session_db(
+            self.db_path,
+            directives=[
+                ("redirect", "flash", "halt wave 3", "task11", "pending", "2026-12-11T10:00:00Z"),
+                ("priority", "priority", "check windows paths", None, "pending", "2026-12-11T10:00:01Z"),
+            ],
+            feedback=[
+                ("correction", "use stdlib only", "parsers", "submitted", "2026-12-11T10:00:02Z"),
+            ],
+        )
+
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="stop",
+            session_id=self.sid,
+            cwd=str(self.repo),
+            stop_reason="end_turn",
+        )
+        verdict = command_channel_stop.evaluate(ev, self._ctx("claude-code"), {})
+        self.assertEqual(verdict.hook_id, "command-channel-stop")
+        self.assertEqual(verdict.action, "continue")
+        self.assertIn("=== COMMANDER DIRECTIVE(S) ===", verdict.reason)
+        self.assertIn("[FLASH] REDIRECT (re: task11): halt wave 3", verdict.reason)
+        self.assertIn("[PRIORITY] PRIORITY: check windows paths", verdict.reason)
+        self.assertIn("CORRECTION (re: parsers): use stdlib only", verdict.reason)
+        self.assertIn("=== END DIRECTIVES -- Address these before continuing ===", verdict.reason)
+        self.assertEqual(
+            verdict.telemetry,
+            [{"type": "command_channel", "src": "ccs", "d": {"count": 3}}],
+        )
+        self.assertEqual(self._pending_count(), 0)
+
+        # Second call with no remaining pending rows returns clean allow
+        v2 = command_channel_stop.evaluate(ev, self._ctx("claude-code"), {})
+        self.assertEqual(v2.action, "allow")
+        self.assertEqual(v2.reason, "")
+
+        # E2E dispatch translation across Claude Code, Antigravity, and Cursor
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "command-channel-stop",
+                    "event": "stop",
+                    "group": "stop",
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.command_channel_stop",
+                }
+            ],
+        )
+
+        # 1. Claude Code: exit 2 + stderr
+        _create_session_db(
+            self.db_path,
+            directives=[("redirect", "flash", "cc directive", None, "pending", "2026-12-11T10:01:00Z")],
+        )
+        rc_cc, out_cc, err_cc = _run_dispatch(
+            harness="claude-code",
+            native_event="Stop",
+            payload={"session_id": self.sid, "cwd": str(self.repo), "stop_hook_active": False},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cc, 2)
+        self.assertEqual(out_cc, "")
+        self.assertIn("[FLASH] REDIRECT: cc directive", err_cc)
+
+        # 2. Antigravity: exit 0 + {"decision":"continue","reason":...}
+        _create_session_db(
+            self.db_path,
+            directives=[("redirect", "flash", "agy directive", None, "pending", "2026-12-11T10:02:00Z")],
+        )
+        rc_agy, out_agy, err_agy = _run_dispatch(
+            harness="antigravity",
+            native_event="Stop",
+            payload={"conversationId": self.sid, "workspacePaths": [str(self.repo)], "continuationActive": False},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_agy, 0)
+        self.assertEqual(err_agy, "")
+        parsed_agy = json.loads(out_agy)
+        self.assertEqual(parsed_agy["decision"], "continue")
+        self.assertIn("[FLASH] REDIRECT: agy directive", parsed_agy["reason"])
+        self.assertNotIn("followup_message", parsed_agy)
+
+        # 3. Cursor: exit 0 + {"followup_message":...}
+        _create_session_db(
+            self.db_path,
+            directives=[("redirect", "flash", "cur directive", None, "pending", "2026-12-11T10:03:00Z")],
+        )
+        rc_cur, out_cur, err_cur = _run_dispatch(
+            harness="cursor",
+            native_event="stop",
+            payload={"conversation_id": self.sid, "workspace_roots": [str(self.repo)], "continuation_active": False},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cur, 0)
+        self.assertEqual(err_cur, "")
+        parsed_cur = json.loads(out_cur)
+        self.assertIn("[FLASH] REDIRECT: cur directive", parsed_cur["followup_message"])
+        self.assertNotIn("decision", parsed_cur)
+
+    def test_command_channel_stop_graceful_on_missing_corrupt_or_unsafe_db(self) -> None:
+        """Missing DB, corrupt DB file, and unsafe session IDs return clean allow without crashing."""
+        # Missing DB
+        ev_miss = CanonicalEvent(harness="claude-code", event="stop", session_id=self.sid, cwd=str(self.repo))
+        v_miss = command_channel_stop.evaluate(ev_miss, self._ctx("claude-code"), {})
+        self.assertEqual(v_miss.action, "allow")
+        self.assertEqual(v_miss.log_lines, [])
+
+        # Unsafe session ID
+        ev_bad = CanonicalEvent(harness="claude-code", event="stop", session_id="../escape", cwd=str(self.repo))
+        v_bad = command_channel_stop.evaluate(ev_bad, self._ctx("claude-code"), {})
+        self.assertEqual(v_bad.action, "allow")
+
+        # Corrupt DB file
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path.write_bytes(b"not a valid sqlite database file")
+        v_corrupt = command_channel_stop.evaluate(ev_miss, self._ctx("claude-code"), {})
+        self.assertEqual(v_corrupt.action, "allow")
+        self.assertTrue(v_corrupt.log_lines)
+
+
+class IntelligenceStopTests(unittest.TestCase):
+    """Tests for intelligence_stop.py (PR #205 filter, transcript parsers, ro SQLite, marker, E2E)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.hooks_root = self.tmp_path / "hooks"
+        self.sid = "1a2b3c4d5e-1111-2222-3333-444455556666"
+        self.sess_dir = self.repo / ".scratch" / f"session-{self.sid}"
+        self.sess_dir.mkdir(parents=True)
+        self.db_path = self.repo / ".aitools" / "sessions" / f"{self.sid[:10]}.db"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code", ev: CanonicalEvent | None = None):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            event=ev,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def test_intelligence_stop_skips_shutdown_and_continuation_active(self) -> None:
+        """PR #205: skips shutdown/channel_closed Stop and continuation_active=True without writing marker."""
+        _create_session_db(
+            self.db_path,
+            observations=[("operational_learning", "never lose intel on shutdown", "2026-12-11T10:00:00Z")],
+        )
+        marker = self.sess_dir / ".intelligence-last-check"
+
+        for ev in (
+            CanonicalEvent(harness="grok-tui", event="stop", session_id=self.sid, cwd=str(self.repo), stop_reason="shutdown"),
+            CanonicalEvent(harness="grok-tui", event="stop", session_id=self.sid, cwd=str(self.repo), stop_reason="channel_closed"),
+            CanonicalEvent(harness="claude-code", event="stop", session_id=self.sid, cwd=str(self.repo), continuation_active=True),
+        ):
+            v = intelligence_stop.evaluate(ev, self._ctx(ev.harness, ev), {})
+            self.assertEqual(v.hook_id, "intelligence-stop")
+            self.assertEqual(v.action, "allow")
+            self.assertEqual(v.reason, "")
+            self.assertEqual(v.telemetry, [])
+            self.assertFalse(marker.exists(), "marker must not be written when Stop is skipped")
+
+    def test_intelligence_stop_transcript_and_db_ro_and_dispatch_e2e(self) -> None:
+        """Tail-parses Claude/Antigravity transcripts, queries DB ro, advances marker, and translates E2E."""
+        _create_session_db(
+            self.db_path,
+            observations=[("operational_learning", "close sqlite handles on Windows", "2026-12-11T10:00:00Z")],
+            decisions=[("D-WIN1", "Use contextlib.closing", "2026-12-11T10:00:01Z")],
+            deviations=[("Skipped manual check", "2026-12-11T10:00:02Z")],
+        )
+        in_k = "input_" + "tokens"
+        out_k = "output_" + "tokens"
+        cr_k = "cache_read_" + "tokens"
+
+        agy_tx = self.tmp_path / "agy-tx.jsonl"
+        agy_tx.write_text(
+            "\n".join(
+                [
+                    json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "run"}),
+                    json.dumps(
+                        {
+                            "step_index": 1,
+                            "source": "MODEL",
+                            "type": "PLANNER_RESPONSE",
+                            "model": "gemini-4-neon-high",
+                            in_k: 4000,
+                            cr_k: 6000,
+                            out_k: 250,
+                            "tool_calls": [{"name": "read_file"}],
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        ev_agy = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=self.sid,
+            cwd=str(self.repo),
+            transcript_path=str(agy_tx),
+            stop_reason="",
+        )
+        v1 = intelligence_stop.evaluate(ev_agy, self._ctx("antigravity", ev_agy), {})
+        self.assertEqual(v1.hook_id, "intelligence-stop")
+        self.assertEqual(v1.action, "continue")
+        self.assertTrue(v1.reason.startswith("[INTEL] "))
+        self.assertIn("obs-1: close sqlite handles on Windows", v1.reason)
+        self.assertIn("D-WIN1: Use contextlib.closing", v1.reason)
+        self.assertIn("dev-1: Skipped manual check", v1.reason)
+        self.assertTrue((self.sess_dir / ".intelligence-last-check").is_file())
+        self.assertEqual(len(v1.telemetry), 1)
+        self.assertEqual(v1.telemetry[0]["type"], "intelligence_stop")
+        self.assertEqual(v1.telemetry[0]["d"]["context_used"], 10000)
+        self.assertEqual(v1.telemetry[0]["d"]["agentic_turns"], 1)
+        self.assertEqual(v1.telemetry[0]["d"]["tool_uses"], 1)
+        self.assertEqual(v1.telemetry[0]["d"]["intel_count"], 3)
+
+        # Second call after marker updated -> no new intel -> clean allow
+        v2 = intelligence_stop.evaluate(ev_agy, self._ctx("antigravity", ev_agy), {})
+        self.assertEqual(v2.action, "allow")
+        self.assertEqual(v2.reason, "")
+
+        # E2E dispatch translation on Claude Code, Antigravity, and Cursor
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "intelligence-stop",
+                    "event": "stop",
+                    "group": "stop",
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.intelligence_stop",
+                }
+            ],
+        )
+        marker = self.sess_dir / ".intelligence-last-check"
+
+        # 1. Claude Code: exit 2 + [INTEL] on stderr
+        marker.unlink()
+        rc_cc, out_cc, err_cc = _run_dispatch(
+            harness="claude-code",
+            native_event="Stop",
+            payload={"session_id": self.sid, "cwd": str(self.repo), "transcript_path": ""},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cc, 2)
+        self.assertEqual(out_cc, "")
+        self.assertIn("[INTEL]", err_cc)
+        self.assertIn("D-WIN1: Use contextlib.closing", err_cc)
+
+        # 2. Antigravity: exit 0 + {"decision":"continue","reason":"[INTEL]..."}
+        marker.unlink()
+        rc_agy, out_agy, err_agy = _run_dispatch(
+            harness="antigravity",
+            native_event="Stop",
+            payload={"conversationId": self.sid, "workspacePaths": [str(self.repo)], "transcriptPath": str(agy_tx)},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_agy, 0)
+        self.assertEqual(err_agy, "")
+        parsed_agy = json.loads(out_agy)
+        self.assertEqual(parsed_agy["decision"], "continue")
+        self.assertIn("[INTEL]", parsed_agy["reason"])
+
+        # 3. Cursor: exit 0 + {"followup_message":"[INTEL]..."}
+        marker.unlink()
+        rc_cur, out_cur, err_cur = _run_dispatch(
+            harness="cursor",
+            native_event="stop",
+            payload={"conversation_id": self.sid, "workspace_roots": [str(self.repo)]},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cur, 0)
+        self.assertEqual(err_cur, "")
+        parsed_cur = json.loads(out_cur)
+        self.assertIn("[INTEL]", parsed_cur["followup_message"])
+
+    def test_intelligence_stop_graceful_on_missing_or_corrupt_db(self) -> None:
+        """Missing or corrupt DB and transcript never crash intelligence_stop."""
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="stop",
+            session_id=self.sid,
+            cwd=str(self.repo),
+            transcript_path=str(self.tmp_path / "missing.jsonl"),
+        )
+        v_miss = intelligence_stop.evaluate(ev, self._ctx("claude-code", ev), {})
+        self.assertEqual(v_miss.action, "allow")
+        self.assertEqual(v_miss.reason, "")
+
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path.write_bytes(b"corrupt-db-bytes")
+        marker = self.sess_dir / ".intelligence-last-check"
+        if marker.exists():
+            marker.unlink()
+        v_corrupt = intelligence_stop.evaluate(ev, self._ctx("claude-code", ev), {})
+        self.assertEqual(v_corrupt.action, "allow")
+        self.assertTrue(v_corrupt.log_lines)
+        self.assertFalse(marker.exists(), "marker must not advance when DB read fails")
+
+
+class ToolOpsSessionAuditTests(unittest.TestCase):
+    """Tests for registry-driven tool_ops_session_audit.py (PR #205 filter, clean non-git CWD, O4)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.sid = "audit-sess-0001"
+        self.sess_dir = self.repo / ".scratch" / f"session-{self.sid}"
+        self.sess_dir.mkdir(parents=True)
+        (self.repo / ".scratch" / ".current-session").write_text(
+            str(self.sess_dir) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        self.hooks_root = self.tmp_path / "hooks"
+        self.hooks_root.mkdir()
+        # Create a thin dispatch.py wrapper inside fixture hooks_root that delegates to real dispatch.py
+        (self.hooks_root / "dispatch.py").write_text(
+            "import sys\n"
+            f"sys.path.insert(0, {str(HOOKS_DIR)!r})\n"
+            "import dispatch\n"
+            "sys.exit(dispatch.main())\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "blocked-subagent-guard",
+                    "event": "pre_tool_use",
+                    "group": "guards",
+                    "capabilities": ["subagent"],
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.blocked_subagent_guard",
+                    "mode": "enforce",
+                },
+                {
+                    "id": "standing-order-guard",
+                    "event": "pre_tool_use",
+                    "group": "guards",
+                    "capabilities": ["shell"],
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.standing_order_guard",
+                    "mode": "enforce",
+                },
+            ],
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code", ev: CanonicalEvent | None = None):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            event=ev,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def _write_registry(self, data: dict[str, Any]) -> Path:
+        reg_path = self.home / ".aitools" / "registries" / "tool-ops.json"
+        reg_path.parent.mkdir(parents=True, exist_ok=True)
+        reg_path.write_text(json.dumps(data, indent=2), encoding="utf-8", newline="\n")
+        return reg_path
+
+    def test_tool_ops_session_audit_skips_child_session_end(self) -> None:
+        """PR #205: skips Grok child SessionEnd (subagent_context_type != '') with zero side effects."""
+        self._write_registry({"tools": {"claude-code": {"verifications": []}}})
+        ev_child = CanonicalEvent(
+            harness="grok-tui",
+            event="session_end",
+            session_id="child-audit-1",
+            cwd=str(self.repo),
+            subagent_context_type="general-purpose",
+        )
+        v = tool_ops_session_audit.evaluate(ev_child, self._ctx("grok-tui", ev_child), {})
+        self.assertEqual(v.hook_id, "tool-ops-session-audit")
+        self.assertEqual(v.action, "allow")
+        self.assertEqual(v.log_lines, [])
+        self.assertFalse((self.home / ".aitools" / "logs" / "tool-ops-audit.jsonl").exists())
+
+    def test_tool_ops_session_audit_verifications_clean_cwd_no_fake_hook_block_and_o4_log(self) -> None:
+        """Runs registry verifications against dispatch.py from non-git CWD, writes zero fake hook_block
+        events into repo events.jsonl, and logs pass/fail audit entries to ~/.aitools/logs/tool-ops-audit.jsonl (O4)."""
+        self._write_registry(
+            {
+                "tools": {
+                    "claude-code": {
+                        "verifications": [
+                            {
+                                "type": "mock-json-pipe",
+                                "target": "block-claude-code-guide.sh",
+                                "cases": [
+                                    {
+                                        "input": {
+                                            "tool_name": "Agent",
+                                            "tool_input": {"subagent_type": "claude-code-guide"},
+                                        },
+                                        "expectExit": 0,
+                                        "expectStdout": "permissionDecision.*deny",
+                                    },
+                                    {
+                                        "input": {
+                                            "tool_name": "Agent",
+                                            "tool_input": {"subagent_type": "general-purpose"},
+                                        },
+                                        "expectExit": 0,
+                                        "expectStdout": None,
+                                    },
+                                ],
+                            },
+                            {
+                                "type": "isolated-canary-turn",
+                                "target": "non-probe-entry",
+                                "cases": [{"input": "manual"}],
+                            },
+                        ]
+                    }
+                }
+            }
+        )
+
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="session_end",
+            session_id=self.sid,
+            cwd=str(self.repo),
+        )
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.repo)
+            with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.repo)}):
+                v = tool_ops_session_audit.evaluate(ev, self._ctx("claude-code", ev), {})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(v.hook_id, "tool-ops-session-audit")
+        self.assertEqual(v.action, "allow")
+
+        audit_log = self.home / ".aitools" / "logs" / "tool-ops-audit.jsonl"
+        self.assertTrue(audit_log.is_file(), "O4: audit log must live in ~/.aitools/logs/tool-ops-audit.jsonl")
+        self.assertFalse((self.home / ".claude" / "hooks" / "logs" / "tool-ops-audit.jsonl").exists())
+
+        records = [json.loads(line) for line in audit_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(records), 1)
+        rec = records[0]
+        self.assertTrue(rec["timestamp"].endswith("Z"))
+        self.assertEqual(rec["harness"], "claude-code")
+        self.assertEqual(rec["session_id"], self.sid)
+        self.assertEqual(rec["test_pass"], 2)
+        self.assertEqual(rec["test_fail"], 0)
+        self.assertEqual(rec["test_skip"], 1)
+
+        # Synthetic probes MUST NOT write fake hook_block events to repo events.jsonl
+        events_file = self.sess_dir / "events.jsonl"
+        if events_file.exists():
+            self.assertNotIn('"hook_block"', events_file.read_text(encoding="utf-8"))
+
+        # Control proof: running the same probe directly inside the repo DOES emit hook_block
+        proc_ctrl = subprocess.run(
+            [
+                sys.executable,
+                str(self.hooks_root / "dispatch.py"),
+                "--harness",
+                "claude-code",
+                "--event",
+                "PreToolUse",
+                "--hook",
+                "blocked-subagent-guard",
+                "--hooks-root",
+                str(self.hooks_root),
+            ],
+            input=json.dumps(
+                {"cwd": str(self.repo), "tool_name": "Agent", "tool_input": {"subagent_type": "claude-code-guide"}}
+            ).encode("utf-8"),
+            cwd=str(self.repo),
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(proc_ctrl.returncode, 0)
+        self.assertTrue(events_file.is_file())
+        self.assertIn('"hook_block"', events_file.read_text(encoding="utf-8"))
+
+        # Probe failure case recorded accurately as test_fail=1
+        self._write_registry(
+            {
+                "tools": {
+                    "claude-code": {
+                        "verifications": [
+                            {
+                                "type": "mock-json-pipe",
+                                "target": "blocked-subagent-guard",
+                                "cases": [
+                                    {
+                                        "input": {
+                                            "tool_name": "Agent",
+                                            "tool_input": {"subagent_type": "general-purpose"},
+                                        },
+                                        "expectExit": 2,
+                                        "expectStdout": "MUST_NOT_MATCH",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            }
+        )
+        tool_ops_session_audit.evaluate(ev, self._ctx("claude-code", ev), {})
+        records2 = [json.loads(line) for line in audit_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(records2), 2)
+        self.assertEqual(records2[1]["test_pass"], 0)
+        self.assertEqual(records2[1]["test_fail"], 1)
+
+    def test_tool_ops_session_audit_missing_corrupt_registry_and_grok_mapping(self) -> None:
+        """Handles missing/corrupt registry safely (never falls back to repo checkout) and maps grok-tui -> grok-build."""
+        # Plant repo-local registries/tool-ops.json (must NOT be read; deployed copy only!)
+        repo_reg = self.repo / "registries" / "tool-ops.json"
+        repo_reg.parent.mkdir(parents=True, exist_ok=True)
+        repo_reg.write_text(json.dumps({"tools": {"claude-code": {"verifications": []}}}), encoding="utf-8")
+
+        ev = CanonicalEvent(harness="claude-code", event="session_end", session_id=self.sid, cwd=str(self.repo))
+        v_miss = tool_ops_session_audit.evaluate(ev, self._ctx("claude-code", ev), {})
+        self.assertEqual(v_miss.action, "allow")
+        self.assertTrue(v_miss.log_lines)
+        self.assertFalse((self.home / ".aitools" / "logs" / "tool-ops-audit.jsonl").exists())
+
+        # Corrupt deployed registry JSON
+        reg_path = self.home / ".aitools" / "registries" / "tool-ops.json"
+        reg_path.parent.mkdir(parents=True, exist_ok=True)
+        reg_path.write_text("{corrupt json!!!", encoding="utf-8")
+        v_corrupt = tool_ops_session_audit.evaluate(ev, self._ctx("claude-code", ev), {})
+        self.assertEqual(v_corrupt.action, "allow")
+        self.assertTrue(v_corrupt.log_lines)
+        self.assertFalse((self.home / ".aitools" / "logs" / "tool-ops-audit.jsonl").exists())
+
+        # grok-tui harness maps to tools["grok-build"]
+        self._write_registry(
+            {
+                "tools": {
+                    "grok-build": {
+                        "verifications": [
+                            {
+                                "type": "mock-json-pipe",
+                                "target": "standing-order-guard.sh",
+                                "harness": "claude-code",
+                                "cases": [
+                                    {
+                                        "input": {"tool_name": "Bash", "tool_input": {"command": "git status"}},
+                                        "expectExit": 0,
+                                        "expectStdout": None,
+                                    },
+                                    {
+                                        "input": {"tool_name": "Bash", "tool_input": {"command": "git status && git log"}},
+                                        "expectExit": 2,
+                                        "expectStderr": "&&",
+                                    },
+                                ],
+                            }
+                        ]
+                    }
+                }
+            }
+        )
+        ev_grok = CanonicalEvent(harness="grok-tui", event="session_end", session_id="grok-s1", cwd=str(self.repo))
+        v_grok = tool_ops_session_audit.evaluate(ev_grok, self._ctx("grok-tui", ev_grok), {})
+        self.assertEqual(v_grok.action, "allow")
+        audit_log = self.home / ".aitools" / "logs" / "tool-ops-audit.jsonl"
+        rec = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(rec["harness"], "grok-tui")
+        self.assertEqual(rec["tool_key"], "grok-build")
+        self.assertEqual(rec["test_pass"], 2)
+        self.assertEqual(rec["test_fail"], 0)
 
 
 if __name__ == "__main__":
