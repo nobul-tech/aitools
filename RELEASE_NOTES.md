@@ -12,6 +12,28 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.89.0 -- Multi-harness planning, mission-control, and optimize-plan skills (2026-12-11)
+
+Not tagged. Branch `feature/1d6c-26-w2-1-planning-mc` (Wave 2 Task 6 / `PR-W2-1`, mission `1d6c-26-w2-1-planning-mc` of session `83f8be3d`). Modernizes `/planning`, `/mission-control`, and `/optimize-plan` for multi-harness support across Claude Code, Grok Build, and Antigravity 2.0, removes a raw incident registry JSON filename leak from `/planning`, and adds live-verified Antigravity transcript monitoring and agent-control FRAGORD guidance.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | High | `shared/skills/planning/SKILL.md`: replaced raw incident registry JSON filename leak in `Session flow` with `open incidents via /incident skill` (enforcing `governed-data-access.md`; zero raw registry paths remain) |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 2 | `shared/skills/planning/SKILL.md` + `shared/skills/planning/tests/expected-behaviors.md`: generalized frontmatter, session resume, context checks, model window tiers (`1M+`, `~200k`, `<=100k`), harness model arguments, and verbatim edit wording (`target/replacement text`) across Claude Code, Grok Build, and Antigravity; added Antigravity to `Subagent context gap`, qualified `Glob`/`Grep` cross-repo denial to Claude Code alongside Antigravity's `read_file` 800-line / 46,080-byte cap and `research`/`browser` sandboxes, documented always-async `invoke_subagent`/`run_workflow`, updated `Delegation duty` (including `subagent-first.md`, `delegation-read-list.md`, and mandatory `send_message` hand-back) and multi-harness nesting caps, added `## Cross-references`, and updated expected behaviors |
+| 3 | `shared/skills/mission-control/SKILL.md`: replaced Claude-only Pattern 2 activity extraction and `Finding mission transcripts` with a 3-harness layout (Claude Code `last-activity.py`; Antigravity `brain/<conversationId>/.system_generated/logs/transcript.jsonl` + `logAbsoluteUri` + live-verified `jq` `step_index`/`type`/`created_at` check; Grok Build `$AGENT_TRANSCRIPTS/...` + `jq`/Python/Perl — documenting that `read-session.py` parses Claude Code JSONL only and does not parse Antigravity or Grok Build JSONL); added Antigravity `manage_subagents`/`manage_task`/`send_message` and Grok Build `SendToAgent` FRAGORD mechanics, updated Pre-flight step 6, and added multi-harness cross-references |
+| 4 | `shared/skills/optimize-plan/SKILL.md`: generalized `Context-window awareness` to model window tiers (`1M+`, `~200k`, `<=100k`) and multi-harness context indicators, and added a `ByteOffset`/`StartLine` full-read continuation reminder in Step 1 |
+
+**Verified on:** macOS (`nobul-mac`, Darwin arm64): live-tested Antigravity `jq -r '"\(.step_index) \(.type) \(.created_at)"'` snippet against real main-session and subagent `transcript.jsonl` files, plus `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (including Step 16: zero raw registry paths), and `bash scripts/check-pre-push.sh`. Documentation/skills only; no scripts modified.
+
+---
+
 ## v0.83.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
 
 Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
