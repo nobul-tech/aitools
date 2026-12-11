@@ -469,13 +469,17 @@ try {
     # --- JSON field review: a differing field, then a field only in LOCAL ---
     if ($haveNode) {
         Setup-Dmf "dmf-json-reask"; W "repo/c.json" '{"a":1,"b":2}'; W "dest/c.json" '{"a":9,"b":2,"z":0}'
-        Run-Dmf "repo/c.json" "dest/c.json" "repo/c.json" -InputText "`no`no`ns`n"
-        Check "json review: a: empty re-asks, then o; z (only in LOCAL): o re-asks, then s -> skipped" (DmfIs "skipped")
+        Run-Dmf "repo/c.json" "dest/c.json" "repo/c.json" -InputText "`no`nq`ns`n"
+        Check "json review: a: empty re-asks, then o; z (only in LOCAL): q re-asks, then s -> skipped" (DmfIs "skipped")
         Check "json review: a overwritten, z kept in LOCAL, the repo unchanged" ((JsonIs "dest/c.json" '{"a":1,"b":2,"z":0}') -and (JsonIs "repo/c.json" '{"a":1,"b":2}'))
-        Check "json review: one hint '  please type one of o/a/s/x' (field a)" ((Occ "  please type one of o/a/s/x" (Console)) -eq 1)
-        Check "json review: one hint '  please type one of a/s/x' (field z: no overwrite)" ((Occ "  please type one of a/s/x" (Console)) -eq 1)
+        Check "json review: two hints '  please type one of o/a/s/x' (fields a and z)" ((Occ "  please type one of o/a/s/x" (Console)) -eq 2)
+        Check "json review: field z shows remove-from-local overwrite option" ((Occ "  [o]verwrite : remove from local (not in source)" (Console)) -eq 1)
         Check "json review: field a answers logged" ((Has '[detail] menu answer (json item: a): "" -> not one of o/a/s/x, asked again' (Log)) -and (Has '[detail] menu answer (json item: a): "o" -> o' (Log)))
-        Check "json review: field z answers logged" ((Has '[detail] menu answer (json item: z): "o" -> not one of a/s/x, asked again' (Log)) -and (Has '[detail] menu answer (json item: z): "s" -> s' (Log)))
+        Check "json review: field z answers logged" ((Has '[detail] menu answer (json item: z): "q" -> not one of o/a/s/x, asked again' (Log)) -and (Has '[detail] menu answer (json item: z): "s" -> s' (Log)))
+
+        Setup-Dmf "dmf-json-local-overwrite"; W "repo/c.json" '{"a":1}'; W "dest/c.json" '{"a":1,"z":0}'
+        Run-Dmf "repo/c.json" "dest/c.json" "repo/c.json" -InputText "o`n"
+        Check "json review: LOCAL-only [o] removes key from LOCAL, repo unchanged" ((DmfIs "updated") -and (JsonIs "dest/c.json" '{"a":1}') -and (JsonIs "repo/c.json" '{"a":1}') -and (Has '[detail] menu answer (json item: z): "o" -> o' (Log)))
     } else {
         Write-Output "SKIP JSON review cases (node not on PATH)"; $script:skip++
     }
@@ -494,11 +498,11 @@ try {
         Check "EOF at a JSON field: overwrite (o), the repo unchanged" ((DmfIs "updated") -and (JsonIs "dest/c.json" '{"a":1,"b":2}') -and (JsonIs "repo/c.json" '{"a":1,"b":2}'))
         Check "EOF at a JSON field: warning and 'EOF -> o' logged, no hint" ((Has "[warn] No input at prompt (EOF) -- defaulting to overwriting from source" (Log)) -and (Has "[detail] menu answer (json item: a): EOF -> o" (Log)) -and (Occ "please type one of" (Console)) -eq 0)
 
-        # A field only in LOCAL ([a/s/x], no overwrite): EOF -> s (skip)
+        # A field only in LOCAL ([o/a/s/x], safe EOF default): EOF -> s (skip)
         Setup-Dmf "eof-json-local"; W "repo/c.json" '{"a":1}'; W "dest/c.json" '{"a":1,"z":0}'
         Run-Dmf "repo/c.json" "dest/c.json" "repo/c.json" -InputText ""
         Check "EOF at a JSON field only in LOCAL: skip (s), LOCAL and the repo unchanged" ((DmfIs "skipped") -and (JsonIs "dest/c.json" '{"a":1,"z":0}') -and (JsonIs "repo/c.json" '{"a":1}'))
-        Check "EOF at a JSON field only in LOCAL: [a/s/x] asked, warning and 'EOF -> s' logged" (((Occ "  choice [a/s/x]: " (Console)) -eq 1) -and (Has "[warn] No input at prompt (EOF) -- defaulting to skipping (only in local)" (Log)) -and (Has "[detail] menu answer (json item: z): EOF -> s" (Log)))
+        Check "EOF at a JSON field only in LOCAL: [o/a/s/x] asked, warning and 'EOF -> s' logged" (((Occ "  choice [o/a/s/x]: " (Console)) -eq 1) -and (Has "[warn] No input at prompt (EOF) -- defaulting to skipping (only in local)" (Log)) -and (Has "[detail] menu answer (json item: z): EOF -> s" (Log)))
 
         # The settings sync (settings.json <-> profile.json): EOF -> o
         Setup-Dmf "eof-sync"

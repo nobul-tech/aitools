@@ -299,6 +299,31 @@ check "guard-stale-cleanup: user-modified a11y-debugging kept with warning" \
     "[ -f '$H/.gemini/config/plugins/aitools/skills/a11y-debugging/SKILL.md' ] && grep -q '^WARN|antigravity skills|Kept a11y-debugging:' '$C/summary'"
 
 # =========================================================================
+# 4f. plugin.json deploys read-only (MANAGED_NO_REVIEW=true): zero prompts,
+#     removed keys dropped, backup kept, zero warnings (Incident #185)
+# =========================================================================
+setup_case plugin-json-readonly
+stage_harness "$H"
+mkdir -p "$H/.gemini/config"
+run_script
+printf '{"name":"aitools","version":"0.0.1","deprecated":true}\n' > "$H/.gemini/config/plugins/aitools/plugin.json"
+: > "$C/logs/deploy.log"
+PTY="$ROOT/tests/managed-files/pty-run.py"
+if command -v python3 >/dev/null 2>&1 && [ -f "$PTY" ]; then
+    : > "$C/summary"
+    env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_ANTIGRAVITY_CONFIG_DIR \
+        HOME="$H" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+        python3 "$PTY" --input 'a\n' --log "$C/out" -- "$TB" "$SCRIPT"
+    CASE_RC=$?
+else
+    run_script
+fi
+check "plugin-json-readonly: exit 0, zero menus, source wins verbatim (deprecated key gone)" \
+    "[ '$CASE_RC' = 0 ] && ! grep -q 'choice \[' '$C/out' && cmp -s '$ROOT/shared/antigravity/plugin.json' '$H/.gemini/config/plugins/aitools/plugin.json' && ! grep -q '\"deprecated\"' '$H/.gemini/config/plugins/aitools/plugin.json'"
+check "plugin-json-readonly: backup kept, read-only logged, zero warnings" \
+    "ls '$H/.gemini/config/plugins/aitools/'plugin.json.bak.* >/dev/null 2>&1 && grep -qF 'read-only copy: source wins, backup kept' '$C/logs/deploy.log' && ! grep -q '^WARN|' '$C/summary'"
+
+# =========================================================================
 # 5. --dry-run test
 # =========================================================================
 setup_case dryrun

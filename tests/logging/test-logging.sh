@@ -806,6 +806,7 @@ local_json='{
 printf '%s\n' "$local_json" > "$X_DIR/x.json"
 deploy_managed_file '{"a": 5, "b": 2, "c": 3}' "$X_DIR/x.json" "json tool" "x.json"
 printf 'NI=%s W=%s\n' "$MANAGED_FILE_RESULT" "$WARNINGS"
+cp "$X_DIR/x.json" "$X_DIR/x-ni.json"
 cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-ni.txt"
 : > "$AITOOLS_SUMMARY_FILE"
 printf '%s\n' "$local_json" > "$X_DIR/x.json"
@@ -844,11 +845,11 @@ if command -v node >/dev/null 2>&1; then
     xrun
     check "JSON field review, non-interactive: one warning per overwritten field under TOOL; a local-only field kept" \
         "grep -q 'NI=updated W=2' '$C/out' && [ \"\$(cat '$C/summary-ni.txt')\" = 'WARN|json tool|Divergence in x.json: a -- overwriting from source (non-interactive)
-WARN|json tool|Divergence in x.json: c -- overwriting from source (non-interactive)' ] && grep -q '\"z\": 9' '$C/x.json'"
+WARN|json tool|Divergence in x.json: c -- overwriting from source (non-interactive)' ] && grep -q '\"z\": 9' '$C/x-ni.json'"
     check "JSON field review, non-interactive: the warning is logged at warn" \
         "grep -q '\[warn\] Divergence in x.json: a -- overwriting from source (non-interactive)' '$C/logs/deploy.log'"
-    check "JSON field review, --force: info, no warning, no record" \
-        "grep -q 'FORCE=updated W=2' '$C/out' && [ ! -s '$C/summary-force.txt' ] && grep -q '\[info\] Divergence in x.json: a -- overwriting from source (--force)' '$C/logs/deploy.log'"
+    check "JSON field review, --force: info, no warning, no record, local-only removed" \
+        "grep -q 'FORCE=updated W=2' '$C/out' && [ ! -s '$C/summary-force.txt' ] && grep -q '\[info\] Divergence in x.json: a -- overwriting from source (--force)' '$C/logs/deploy.log' && grep -q '\[info\] Divergence in x.json: z -- removing from local (--force)' '$C/logs/deploy.log' && ! grep -q '\"z\": 9' '$C/x.json'"
     check "settings sync, non-interactive: an overwritten leaf is one warning under TOOL" \
         "grep -q 'SYNC=updated W=3' '$C/out' && [ \"\$(cat '$C/summary-sync.txt')\" = 'WARN|claude settings|Divergence in theme -- overwriting from profile.json (non-interactive)' ]"
     check "settings sync: a live file created from the profile -> no warning" \

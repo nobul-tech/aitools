@@ -445,7 +445,33 @@ if $HAVE_PTY; then
     check "json per-field: overwrite a, adopt b, skip c, adopt LOCAL-only z" \
         "[ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/dest/c.json')\" = '{\"a\":1,\"b\":8,\"c\":7,\"z\":0}' ] && [ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/repo/c.json')\" = '{\"a\":1,\"b\":8,\"c\":3,\"z\":0}' ]"
     check "json per-field: precedence -> accept & adopt" "[ \"\$(result)\" = 'accept & adopt' ]"
-    check "json LOCAL-only: no [o]verwrite offered" "grep -q 'choice \[a/s/x\]' '$C/out'"
+    check "json LOCAL-only: [o]verwrite offered with remove-from-local wording" \
+        "grep -q 'choice \[o/a/s/x\]' '$C/out' && grep -qF '[o]verwrite : remove from local (not in source)' '$C/out'"
+
+    setup_case json-local-only-overwrite
+    printf '{"a":1,"meta":{"v":"2.0"}}\n' > "$C/repo/c.json"
+    printf '{"a":9,"meta":{"v":"2.0","oldKey":1},"z":0}\n' > "$C/dest/c.json"
+    run_lib "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" "o\no\no\n"
+    check "json LOCAL-only [o]: removes top-level and nested local-only keys, valid JSON, backup kept" \
+        "[ \"\$(result)\" = updated ] && [ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/dest/c.json')\" = '{\"a\":1,\"meta\":{\"v\":\"2.0\"}}' ] && ls '$C/dest/'c.json.bak.* >/dev/null 2>&1"
+    check "json LOCAL-only [o]: displays remove wording and confirmation, repo untouched" \
+        "grep -qF '[o]verwrite : remove from local (not in source)' '$C/plain' && grep -qF '>> removed from local' '$C/plain' && [ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/repo/c.json')\" = '{\"a\":1,\"meta\":{\"v\":\"2.0\"}}' ]"
+    run_lib "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF"
+    check "json LOCAL-only [o]: next run verifies with zero prompts" "[ \"\$(result)\" = verified ]"
+
+    setup_case json-local-only-no-adopt
+    printf '{"a":1}\n' > "$C/src.json"
+    printf '{"a":1,"z":0}\n' > "$C/dest/c.json"
+    run_lib "C='$C' SRCF='$C/src.json' DEST='$C/dest/c.json' ADOPT=''; $DMF" "o\n"
+    check "json LOCAL-only without adopt target: offers [o/s/x] and [o] removes key" \
+        "[ \"\$(result)\" = updated ] && grep -qF 'choice [o/s/x]:' '$C/plain' && ! grep -qF '[a]dopt' '$C/plain' && [ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/dest/c.json')\" = '{\"a\":1}' ]"
+
+    setup_case json-local-only-force
+    printf '{"a":1}\n' > "$C/repo/c.json"
+    printf '{"a":9,"z":0}\n' > "$C/dest/c.json"
+    run_lib "export AITOOLS_FORCE=1; C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" "s\ns\n"
+    check "json LOCAL-only with --force: removes local-only key without menu or warning" \
+        "[ \"\$(result)\" = updated ] && ! grep -q 'choice \[' '$C/plain' && [ \"\$(node -e 'console.log(JSON.stringify(JSON.parse(require(\"fs\").readFileSync(process.argv[1]))))' '$C/dest/c.json')\" = '{\"a\":1}' ] && grep -qF 'removing from local (--force)' '$LOG' && ! grep -q '\[warn\]' '$LOG'"
 
     setup_case json-label-pty
     printf '{"a":1,"b":2}\n' > "$C/repo/c.json"; printf '{"a":9,"b":8,"z":0}\n' > "$C/dest/c.json"

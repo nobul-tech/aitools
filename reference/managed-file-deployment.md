@@ -193,7 +193,7 @@ One review per differing field (key path; a whole array is one field),
 showing the LOCAL and SOURCE values. With an adopt target:
 
 ```
-  [o]verwrite      : source value -> local
+  [o]verwrite      : source value -> local          (or: remove from local (not in source))
   [a]ccept & adopt : keep the local value -> write it to the repo now
   [s]kip           : leave this field unchanged; asked again next run
   [x]abort         : stop this script (exit 2)
@@ -201,10 +201,12 @@ showing the LOCAL and SOURCE values. With an adopt target:
 
 Without an adopt target, `[a]` is not offered. There is no `[m]erge` for
 JSON. Overwrite, adopt and skip apply to one field; abort applies to the
-script. The prompt lists the offered letters (`choice [o/a/s/x]`,
-`choice [o/s/x]`, `choice [a/s/x]` for a field only in LOCAL); as for text
-files, any other answer asks again and EOF takes the default (`o`, or `s`
-for a field only in LOCAL).
+script. The prompt lists the offered letters (`choice [o/a/s/x]` with an
+adopt target, `choice [o/s/x]` without one — including for a field only in
+LOCAL, where `[o]verwrite` displays `remove from local (not in source)` and
+deletes the key from LOCAL); as for text files, any other answer asks again
+and EOF takes the safe default (`o` for differing/source-only fields, `s`
+for a field only in LOCAL so accidental EOF never deletes local keys).
 
 ### Menu answers (`read_menu_choice` / `Read-MenuChoice`)
 
@@ -285,15 +287,22 @@ overwrite in this run; with no terminal, as a warning recorded under the
 tool name, because local edits were overwritten without a review (EOF has
 its own warning, above)
 (`@reference/logging.md` 8.3, "What is a warning"). For JSON, each differing
-field takes the SOURCE value; a field only in LOCAL stays in LOCAL.
+field takes the SOURCE value; a field only in LOCAL stays in LOCAL on
+non-interactive runs without `--force` (safe default), while explicit
+`--force` / `-Force` removes it (logged at `info`) so LOCAL strictly
+converges to SOURCE (RFI `1d6c-27`, Incident `#185`).
 
-**Read-only copies.** A caller marks LOCAL as a read-only copy (never edited
-there) with `MANAGED_NO_REVIEW=true` on the `deploy_managed_file` call /
-`-NoReview` on `Deploy-ManagedFile`. When it differs from SOURCE, SOURCE is
-written (backup kept) with no menu, in every run; adopt and merge are not
-offered, and JSON is written whole (no field review). The result is
-`updated`. Today's caller: deploy-harness, for `~/.aitools/reference/` and
-`~/.aitools/registries/`.
+**Read-only copies.** A caller marks LOCAL as a read-only copy or internal
+schema manifest (never edited there) with `MANAGED_NO_REVIEW=true` on the
+`deploy_managed_file` call / `-NoReview` on `Deploy-ManagedFile`. When it
+differs from SOURCE, SOURCE is written (backup kept) with no menu, in every
+run; adopt and merge are not offered, and JSON is written whole (no field
+review). The result is `updated`. Callers: `deploy-harness` for
+`~/.aitools/reference/`, `~/.aitools/registries/`,
+`~/.aitools/hooks/hooks-manifest.json`, and
+`~/.aitools/antigravity/plugin.json`; `setup-user-antigravity` for
+`~/.gemini/config/plugins/aitools/plugin.json` (RFI `1d6c-26`, Incident
+`#185`).
 
 `DRY_RUN=true` (`AITOOLS_DRY_RUN`) logs what would happen, writes nothing,
 and reports the file as `verified`.
@@ -566,9 +575,10 @@ Config Values" below.
   guard (when `~/.gemini/config` exists or `agy` CLI on PATH; never modifies
   `config.json`)
 - `setup-user-antigravity.sh/.ps1` — `~/.gemini/config/plugins/aitools/plugin.json`
-  via `deploy_managed_file` (Regime 1 field review; validates non-empty JSON
-  object with non-empty string `name`; never touches `config.json` or
-  `mcp_config.json`)
+  via `deploy_managed_file` with `MANAGED_NO_REVIEW=true` / `-NoReview`
+  (read-only internal manifest, whole-file overwrite with backup, zero review;
+  validates non-empty JSON object with non-empty string `name`; never touches
+  `config.json` or `mcp_config.json`)
 - `setup-user-cursor.sh/.ps1` — no longer writes `~/.cursor/cli-config.json`.
   An existing file is left unchanged
 - `setup-cursor-ide-mcp.sh/.ps1` — `~/.cursor/mcp.json` (MCP server configs)
@@ -666,8 +676,9 @@ The adopt target per content type is listed under each deployment type above.
 (Windows `%USERPROFILE%\.aitools`). Each file goes through
 `deploy_managed_file` / `Deploy-ManagedFile` with the tool name
 `harness files`; the adopt target is the repo file it was read from (except
-read-only `reference/` and `registries/`, which use `MANAGED_NO_REVIEW=true`
-/ `-NoReview`). Only git-tracked files are deployed. On a name conflict the
+read-only `reference/`, `registries/`, `hooks/hooks-manifest.json`, and
+`antigravity/plugin.json`, which use `MANAGED_NO_REVIEW=true` / `-NoReview`).
+Only git-tracked files are deployed. On a name conflict the
 first source wins and each skipped duplicate is one error under `harness files`
 (`write_error`, the reason naming the source that won).
 
@@ -762,10 +773,12 @@ path and resolved realpath) and embed it directly into each generated command:
 
 ## Hook Engine and Legacy Script Deployment Detail
 
-Hook files in `shared/hooks/**` (`dispatch.py`, `hooks-manifest.json`,
-`ait_hooks/**`, `legacy/workflow-delegation-guard.sh`) are deployed into
-`~/.aitools/hooks/` by `deploy-harness` via `deploy_managed_file`, with the
-same state machine as markdown files. The adopt target is the repo source,
+Hook files in `shared/hooks/**` (`dispatch.py`, `ait_hooks/**`,
+`legacy/workflow-delegation-guard.sh`) are deployed into `~/.aitools/hooks/`
+by `deploy-harness` via `deploy_managed_file`, with the same state machine as
+markdown files (`hooks-manifest.json` is deployed alongside them with
+`MANAGED_NO_REVIEW=true` / `-NoReview` as an internal schema manifest, backup
+kept, zero prompts). The adopt target for hook code files is the repo source,
 `shared/hooks/<rel>` in the aitools repo (absolute path), never the
 dotprofile repo: hooks are framework code maintained in the aitools repo, and
 a dotprofile copy would be ignored (SD-2, incident #80).
@@ -815,11 +828,14 @@ For a JSON file deployed from a JSON SOURCE through `deploy_managed_file`.
   one field). Each differing field is one review (menu above).
 - **SOURCE owns every field.** A field in SOURCE whose LOCAL value differs,
   or that LOCAL lacks, is a differing field.
-- **A field only in LOCAL** is kept in LOCAL and never written to SOURCE
-  without a review. With an adopt target it gets its own review (Q7,
-  approved 2026-10-21): `[a]ccept & adopt` (write the field to the repo
-  now) / `[s]kip` (keep it in LOCAL only) / `[x]abort`. There is no
-  overwrite: it would delete user data. Non-interactive keeps it in LOCAL.
+- **A field only in LOCAL** is never written to SOURCE without a review.
+  Interactively it gets its own review (updated by RFIs `1d6c-26`/`1d6c-27`,
+  Incident `#185`, superseding Q7's no-overwrite restriction):
+  `[o]verwrite : remove from local (not in source)` (deletes the key from
+  LOCAL via `delPath`), `[a]dopt` (when an adopt target exists — writes the
+  field to the repo now), `[s]kip` (keeps it in LOCAL only; also the safe
+  non-destructive EOF default), `[x]abort`. Prompt is `choice [o/a/s/x]`
+  with an adopt target or `choice [o/s/x]` without one.
 - **Adopted values** are written into `ADOPT_PATH` immediately, before the
   next file is reviewed. The field choices for one file are applied after
   its last field is reviewed; `[x]abort` on any field writes nothing.
@@ -829,8 +845,11 @@ For a JSON file deployed from a JSON SOURCE through `deploy_managed_file`.
   each parses, and each still has every top-level key of SOURCE (the
   required keys; Q8, approved 2026-10-21). On failure both are restored
   (`failed`).
-- Non-interactive: every differing field takes the SOURCE value; LOCAL-only
-  fields stay in LOCAL.
+- Non-interactive (without `--force`): every differing field takes the SOURCE
+  value; LOCAL-only fields stay in LOCAL (`keep`, no warning).
+- Explicit `--force` / `-Force`: every differing field takes the SOURCE value
+  AND every LOCAL-only field is removed (`overwrite`, logged at `info`) so
+  LOCAL strictly converges to SOURCE.
 
 ### Regime 2: profile mirror (`sync_managed_json`), unchanged
 
@@ -873,7 +892,8 @@ atomically written by `register-hooks.py` (read by `dedup.py`).
 | `~/.aitools/hooks/.deployed-harnesses.json` | Harness-managed (sole owner) | `register-hooks.py` registered harness list | (not adoptable) |
 | `~/.cursor/mcp.json` | Script-owned | hardcoded server configs | (not adoptable) |
 | `~/.gemini/config/mcp_config.json` | Script-owned (3-state plugin guard) | hardcoded + `profile.json` `mcp.chromeDevtoolsArgs` | (not adoptable) |
-| `~/.gemini/config/plugins/aitools/plugin.json` & other JSON deployed via `deploy_managed_file` | SOURCE owns every field | the repo JSON file (`shared/antigravity/plugin.json`, etc.) | `ADOPT_PATH` |
+| `~/.aitools/hooks/hooks-manifest.json`, `~/.aitools/antigravity/plugin.json`, `~/.gemini/config/plugins/aitools/plugin.json` | Read-only internal manifest (`MANAGED_NO_REVIEW=true` / `-NoReview`) | `shared/hooks/hooks-manifest.json`, `shared/antigravity/plugin.json` | (not adoptable) |
+| Other JSON deployed via `deploy_managed_file` | SOURCE owns every field (`review_json_fields`) | the repo JSON file | `ADOPT_PATH` |
 
 **Script-owned text: the rules, skills, and hooks manifests.**
 `deploy-harness` writes `~/.aitools/rules/.aitools-rules-manifest`,

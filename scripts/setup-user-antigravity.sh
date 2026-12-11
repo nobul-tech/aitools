@@ -5,9 +5,10 @@
 # Tool registry metadata: managed via the /tool-registry skill.
 #
 # Does three things (only when ~/.gemini/config exists -- never creates it):
-#   1. Deploys plugin.json and rules/aitools-bootstrap.md from ~/.aitools/antigravity/
-#      (fallback: <repo>/shared/antigravity/) into ~/.gemini/config/plugins/aitools/
-#      via deploy_managed_file (backup, diff review, validation).
+#   1. Deploys plugin.json (MANAGED_NO_REVIEW=true: read-only internal manifest,
+#      backup kept) and rules/aitools-bootstrap.md (diff review + adopt) from
+#      ~/.aitools/antigravity/ (fallback: <repo>/shared/antigravity/) into
+#      ~/.gemini/config/plugins/aitools/ via deploy_managed_file (backup, validation).
 #   2. Logs an informational notice if enabled chrome-devtools-plugin is behind
 #      scripts/vendored-skills.json (read-only).
 #   3. Fans out ~/.aitools/skills/* into ~/.gemini/config/plugins/aitools/skills/
@@ -137,7 +138,11 @@ else
                 continue
             fi
 
-            deploy_managed_file "$_ag_content" "$_ag_dest" "antigravity plugin" "$_ag_rel" "$_ag_adopt"
+            _ag_no_review=false
+            if [ "$_ag_rel" = "plugin.json" ]; then
+                _ag_no_review=true
+            fi
+            MANAGED_NO_REVIEW="$_ag_no_review" deploy_managed_file "$_ag_content" "$_ag_dest" "antigravity plugin" "$_ag_rel" "$_ag_adopt"
             _ag_res="$MANAGED_FILE_RESULT"
             case "$_ag_res" in
                 created|updated|verified|"accept & adopt"|skipped|failed) ;;

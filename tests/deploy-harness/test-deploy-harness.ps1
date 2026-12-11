@@ -382,6 +382,28 @@ try {
         Run-DH 'a\na\n'
         Check "read-only copies on a terminal: no menu, source wins, nothing adopted" ($rc -eq 0 -and (No-Menu) -and (Same "$R\reference\harness.md" "$(A)\reference\harness.md") -and (Same "$R\registries\r.json" "$(A)\registries\r.json") -and -not (GrepQ "$R\reference\harness.md" 'local edit'))
 
+        # Incident #185 regression: hooks-manifest.json v1.0 -> v2.0 upgrade (removed "deploy" key)
+        # and antigravity/plugin.json update run with -NoReview (zero prompts, backup kept,
+        # stale keys removed) while rules/aitools-bootstrap.md keeps interactive review.
+        Setup-Case hooks-manifest-v1-to-v2
+        New-Dirs @("$R\shared\antigravity\rules")
+        W "$R\shared\antigravity\plugin.json" ('{"name":"aitools","version":"0.100.0"}' + "`n")
+        W "$R\shared\antigravity\rules\aitools-bootstrap.md" "---`ntrigger: always_on`n---`nbootstrap`n"
+        W "$R\shared\hooks\hooks-manifest.json" ('{"meta":{"schemaVersion":"2.0"},"harnesses":{"claude-code":{}},"capabilities":{},"hooks":[],"retired":[],"migrated_legacy":[]}' + "`n")
+        Gitc @("-C", $R, "add", "shared/antigravity", "shared/hooks/hooks-manifest.json"); Gitc @("-C", $R, "commit", "-q", "-m", "manifest-v2")
+        Run-DH
+        W "$(A)\hooks\hooks-manifest.json" ('{"meta":{"schemaVersion":"1.0"},"hooks":[{"script":"old.sh"}],"deploy":["intelligence-stop.py","ait-harvest.py"]}' + "`n")
+        W "$(A)\antigravity\plugin.json" ('{"name":"aitools","version":"0.99.0","deprecated":true}' + "`n")
+        Fresh-Log
+        Run-DH 'a\na\n'
+        Check "manifest v1->v2 & plugin.json on a terminal: exit 0, zero menus, source wins verbatim" ($rc -eq 0 -and (No-Menu) -and (Same "$R\shared\hooks\hooks-manifest.json" "$(A)\hooks\hooks-manifest.json") -and -not (GrepQ "$(A)\hooks\hooks-manifest.json" '"deploy"') -and (Same "$R\shared\antigravity\plugin.json" "$(A)\antigravity\plugin.json") -and -not (GrepQ "$(A)\antigravity\plugin.json" '"deprecated"'))
+        Check "manifest v1->v2 & plugin.json: backups kept, read-only logged, zero warnings" ((HasPrefix "$(A)\hooks" "hooks-manifest.json.bak.") -and (HasPrefix "$(A)\antigravity" "plugin.json.bak.") -and (GrepC $LOG 'read-only copy: source wins, backup kept') -eq 2 -and -not (GrepQ $LOG '\[warn\]'))
+        Run-DH
+        Check "manifest v1->v2 & plugin.json: rerun verifies cleanly" ($rc -eq 0 -and (Row 'OK|harness files|19 verified'))
+        W "$(A)\antigravity\rules\aitools-bootstrap.md" "---`ntrigger: always_on`n---`nlocal bootstrap edit`n"
+        Run-DH 's\n'
+        Check "antigravity bootstrap rule still gets interactive review menu" ($rc -eq 0 -and -not (No-Menu) -and (GrepX "$(A)\antigravity\rules\aitools-bootstrap.md" 'local bootstrap edit'))
+
         Setup-Case skip
         Run-DH
         W "$(A)\skills\s2\SKILL.md" "local edit`n"

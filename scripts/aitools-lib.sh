@@ -2599,10 +2599,12 @@ _invoke_ai_merge() {
 # JSON files (DEST ending in .json; review_json_fields): node compares SOURCE
 # and LOCAL field by field (key path; a whole array is one field). Each
 # differing field is one prompt_json_field_review: [o]verwrite (SOURCE value
-# to LOCAL), [a]dopt (LOCAL value to the adopt target), [s]kip, [x]abort. No
-# merge. A field only in LOCAL stays in LOCAL: with an adopt target and a
-# terminal it gets [a]dopt / [s]kip / [x]abort (no overwrite); otherwise it is
-# kept without a prompt. Key order is preserved in both files. One result per
+# to LOCAL, or remove from LOCAL when only in LOCAL), [a]dopt (LOCAL value
+# to the adopt target), [s]kip, [x]abort. No merge. For a field only in
+# LOCAL: interactive offers [o/a/s/x] (or [o/s/x] without an adopt target)
+# with safe EOF default s (skip); --force removes it so LOCAL converges to
+# SOURCE; non-interactive without --force keeps it. Key order is preserved
+# in both files. One result per
 # file, by precedence: failed > accept & adopt > skipped > updated > verified.
 #
 # Failure: every file a step writes (LOCAL, and the adopt target for adopt or
@@ -3269,9 +3271,10 @@ try {
                 if (f.path.length === 0) adoptObj = clone(f.l);
                 else if (f.kind === 'source-only') delPath(adoptObj, f.path);
                 else setPath(adoptObj, f.path, clone(f.l));
-            } else if (c === 'overwrite' && f.kind !== 'local-only') {
+            } else if (c === 'overwrite') {
                 over++;
                 if (f.path.length === 0) newLocal = clone(f.s);
+                else if (f.kind === 'local-only') delPath(newLocal, f.path);
                 else setPath(newLocal, f.path, clone(f.s));
             } else if (f.kind === 'local-only' && c !== 'skip') {
                 kept++;
@@ -3332,18 +3335,24 @@ REVIEW_JSON_NODE_EOF
 
     # One review per differing field. fd 3 carries the plan so stdin stays the
     # terminal (tty_interactive tests stdin).
-    local adopt_ok=0 can_prompt=0
+    local adopt_ok=0 force_run=0 can_prompt=0
     if [ -n "$adopt_path" ]; then adopt_ok=1; fi
-    if [ "${AITOOLS_FORCE:-}" != "1" ] && [ "${FORCE:-}" != "true" ] && tty_interactive; then can_prompt=1; fi
+    if [ "${AITOOLS_FORCE:-}" = "1" ] || [ "${FORCE:-}" = "true" ]; then force_run=1; fi
+    if [ "$force_run" = "0" ] && tty_interactive; then can_prompt=1; fi
     : > "$work/choices.tsv"
     local idx kind key ldisp sdisp detail choice
     while IFS=$'\t' read -r idx kind key ldisp sdisp detail <&3; do
         [ -n "$idx" ] || continue
         if [ "$kind" = "local-only" ]; then
-            # A field only in LOCAL: [a]dopt / [s]kip / [x]abort, no overwrite.
-            # Without an adopt target or a terminal it is kept, no prompt.
-            if [ "$adopt_ok" = "1" ] && [ "$can_prompt" = "1" ]; then
-                prompt_json_field_review "$key" "$ldisp" "(not in source)" "source" "1" "local" "0" "$file_label" "" "$tool"
+            # A field only in LOCAL: interactive offers [o]verwrite (remove
+            # from local), [a]dopt (if adopt target), [s]kip, [x]abort (EOF -> s);
+            # --force removes it so LOCAL converges to SOURCE; non-interactive
+            # without --force keeps it safely.
+            if [ "$force_run" = "1" ]; then
+                log "Divergence in $file_label: $key -- removing from local (--force)"
+                choice="overwrite"
+            elif [ "$can_prompt" = "1" ]; then
+                prompt_json_field_review "$key" "$ldisp" "(not in source)" "source" "$adopt_ok" "local" "1" "$file_label" "" "$tool"
                 choice="$JSON_FIELD_REVIEW_RESULT"
             else
                 log_detail "$item: $key only in local -- kept"
@@ -4618,8 +4627,9 @@ _json_field_detail() {
 #   $4 = source label (e.g. "profile.json")
 #   $5 = adopt-allowed flag ("1" to offer adopt, else hidden)
 #   $6 = local label (default "settings.json")
-#   $7 = overwrite-allowed flag (default "1"; "0" for a field only in the
-#        local file: no [o]verwrite, and the default answer is skip)
+#   $7 = overwrite-allowed flag (default "1"; "0" hides [o]verwrite and sets
+#        the default answer to skip; when $3 is "(not in source)", [o]verwrite
+#        displays remove-from-local wording while keeping safe EOF default s)
 #   $8 = file label: names the file in the header ("" = the leaf alone)
 #   $9 = detail: element lines for an array field, joined by \x1f (the
 #        plan's detail column, review_json_fields); shown colour-coded instead
@@ -4641,8 +4651,10 @@ prompt_json_field_review() {
     local leaf="$1" current="$2" proposed="$3" source_label="${4:-profile.json}" adopt_allowed="${5:-1}"
     local local_label="${6:-settings.json}" overwrite_allowed="${7:-1}" file_label="${8:-}" detail="${9:-}"
     local tool="${10:-}"
+    local is_local_only=0
+    if [ "$proposed" = "(not in source)" ]; then is_local_only=1; fi
     local default_choice="overwrite" default_desc="overwriting from $source_label" what="$leaf"
-    if [ "$overwrite_allowed" != "1" ]; then
+    if [ "$overwrite_allowed" != "1" ] || [ "$is_local_only" = "1" ]; then
         default_choice="skip"; default_desc="skipping (only in $local_label)"
     fi
     if [ -n "$file_label" ]; then what="$file_label: $leaf"; fi
@@ -4674,7 +4686,11 @@ prompt_json_field_review() {
     fi
     printf '\n' > /dev/tty
     if [ "$overwrite_allowed" = "1" ]; then
-        printf '  [o]verwrite : %s value -> %s\n' "$source_label" "$local_label" > /dev/tty
+        if [ "$is_local_only" = "1" ]; then
+            printf '  [o]verwrite : remove from %s (not in %s)\n' "$local_label" "$source_label" > /dev/tty
+        else
+            printf '  [o]verwrite : %s value -> %s\n' "$source_label" "$local_label" > /dev/tty
+        fi
     fi
     if [ "$adopt_allowed" = "1" ]; then
         printf '  [a]dopt     : keep %s value -> write to %s\n' "$local_label" "$source_label" > /dev/tty
@@ -4684,15 +4700,20 @@ prompt_json_field_review() {
 
     # The offered letters, from the same flags as the menu lines. Only an
     # offered letter counts; an empty line or anything else asks again
-    # (read_menu_choice); EOF = the default (o, or s without overwrite).
+    # (read_menu_choice); EOF = the default (o, or s without overwrite / local-only).
     local valid="" default_letter="o" choice=""
-    if [ "$overwrite_allowed" = "1" ]; then valid="o "; else default_letter="s"; fi
+    if [ "$overwrite_allowed" = "1" ]; then valid="o "; fi
+    if [ "$overwrite_allowed" != "1" ] || [ "$is_local_only" = "1" ]; then default_letter="s"; fi
     if [ "$adopt_allowed" = "1" ]; then valid="${valid}a "; fi
     valid="${valid}s x"
     read_menu_choice choice "$valid" "$default_letter" "$default_desc" "json $what" \
         "  choice [$(printf '%s' "$valid" | tr ' ' '/')]: "
     case "$choice" in
-        o)  printf '  >> overwritten from %s\n' "$source_label" > /dev/tty
+        o)  if [ "$is_local_only" = "1" ]; then
+                printf '  >> removed from %s\n' "$local_label" > /dev/tty
+            else
+                printf '  >> overwritten from %s\n' "$source_label" > /dev/tty
+            fi
             JSON_FIELD_REVIEW_RESULT="overwrite" ;;
         a)  printf '  >> adopted: %s value kept -> %s\n' "$local_label" "$source_label" > /dev/tty
             JSON_FIELD_REVIEW_RESULT="adopt" ;;

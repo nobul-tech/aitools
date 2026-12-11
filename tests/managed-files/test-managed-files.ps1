@@ -264,6 +264,22 @@ try {
         Setup-Case "json-fields"; W "repo/c.json" '{"a":1,"b":2,"c":3}'; W "dest/c.json" '{"a":9,"b":8,"c":7,"z":0}'
         Run-Lib "`$src='$C/repo/c.json'; `$dest='$C/dest/c.json'; `$adopt='$C/repo/c.json'; $dmf" "o\na\ns\na\n"
         Check "json per-field: overwrite/adopt/skip + LOCAL-only adopt" ((JsonCompact "dest/c.json") -eq '{"a":1,"b":8,"c":7,"z":0}' -and (JsonCompact "repo/c.json") -eq '{"a":1,"b":8,"c":3,"z":0}' -and (Result) -eq "accept & adopt")
+        Check "json LOCAL-only: [o]verwrite offered with remove-from-local wording" ((Out).Contains("choice [o/a/s/x]") -and (Out).Contains("[o]verwrite : remove from local (not in source)"))
+
+        Setup-Case "json-local-only-overwrite"; W "repo/c.json" '{"a":1,"meta":{"v":"2.0"}}'; W "dest/c.json" '{"a":9,"meta":{"v":"2.0","oldKey":1},"z":0}'
+        Run-Lib "`$src='$C/repo/c.json'; `$dest='$C/dest/c.json'; `$adopt='$C/repo/c.json'; $dmf" "o\no\no\n"
+        Check "json LOCAL-only [o]: removes top-level and nested local-only keys, valid JSON, backup kept" ((Result) -eq "updated" -and (JsonCompact "dest/c.json") -eq '{"a":1,"meta":{"v":"2.0"}}' -and (@(Get-ChildItem "$C/dest" -Filter "c.json.bak.*").Count -ge 1))
+        Check "json LOCAL-only [o]: displays remove wording and confirmation, repo untouched" ((Out).Contains("[o]verwrite : remove from local (not in source)") -and (Out).Contains(">> removed from local") -and (JsonCompact "repo/c.json") -eq '{"a":1,"meta":{"v":"2.0"}}')
+        Run-Lib "`$src='$C/repo/c.json'; `$dest='$C/dest/c.json'; `$adopt='$C/repo/c.json'; $dmf"
+        Check "json LOCAL-only [o]: next run verifies with zero prompts" ((Result) -eq "verified")
+
+        Setup-Case "json-local-only-no-adopt"; W "src.json" '{"a":1}'; W "dest/c.json" '{"a":1,"z":0}'
+        Run-Lib "`$src='$C/src.json'; `$dest='$C/dest/c.json'; `$adopt=''; $dmf" "o\n"
+        Check "json LOCAL-only without adopt target: offers [o/s/x] and [o] removes key" ((Result) -eq "updated" -and (Out).Contains("choice [o/s/x]:") -and -not (Out).Contains("[a]dopt") -and (JsonCompact "dest/c.json") -eq '{"a":1}')
+
+        Setup-Case "json-local-only-force"; W "repo/c.json" '{"a":1}'; W "dest/c.json" '{"a":9,"z":0}'
+        Run-Lib "`$env:AITOOLS_FORCE='1'; `$src='$C/repo/c.json'; `$dest='$C/dest/c.json'; `$adopt='$C/repo/c.json'; $dmf" "s\ns\n"
+        Check "json LOCAL-only with --force: removes local-only key without menu or warning" ((Result) -eq "updated" -and -not (Out).Contains("choice [") -and (JsonCompact "dest/c.json") -eq '{"a":1}' -and (Log).Contains("removing from local (--force)") -and -not ((Log) -match "\[warn\]"))
 
         Setup-Case "readonly-copy-pty"; W "src.md" "new"; W "dest/a.md" "old"
         Run-Lib "`$src='$C/src.md'; `$dest='$C/dest/a.md'; `$adopt='$C/repo/a.md'; $dmfRo" "a\n"

@@ -357,6 +357,7 @@ $src = '{"a": 5, "b": 2, "c": 3}'
 Copy-Item -LiteralPath '{DIR}/local.json' -Destination '{DIR}/x.json'
 $res = Deploy-ManagedFile -Content $src -DestPath '{DIR}/x.json' -ToolName "json tool" -ItemName "x.json"
 Write-Output "NI=$res W=$($script:warnings)"
+Copy-Item -LiteralPath '{DIR}/x.json' -Destination '{DIR}/x-ni.json'
 Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-ni.txt'
 [IO.File]::WriteAllText($env:AITOOLS_SUMMARY_FILE, "")
 Copy-Item -LiteralPath '{DIR}/local.json' -Destination '{DIR}/x.json' -Force
@@ -395,9 +396,9 @@ Copy-Item -LiteralPath $env:AITOOLS_SUMMARY_FILE -Destination '{DIR}/summary-nes
         $niRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-ni.txt")) | Where-Object { $_ })
         $forceRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-force.txt")) | Where-Object { $_ })
         $syncRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-sync.txt")) | Where-Object { $_ })
-        Check "lib: JSON field review, non-interactive -- one warning per overwritten field under -ToolName; a local-only field kept" (($r.Out -match 'NI=updated W=2') -and (($niRecs -join '//') -ceq 'WARN|json tool|Divergence in x.json: a -- overwriting from source (non-interactive)//WARN|json tool|Divergence in x.json: c -- overwriting from source (non-interactive)') -and ([IO.File]::ReadAllText((Join-Path $r.Dir "x.json")) -match '"z": 9'))
+        Check "lib: JSON field review, non-interactive -- one warning per overwritten field under -ToolName; a local-only field kept" (($r.Out -match 'NI=updated W=2') -and (($niRecs -join '//') -ceq 'WARN|json tool|Divergence in x.json: a -- overwriting from source (non-interactive)//WARN|json tool|Divergence in x.json: c -- overwriting from source (non-interactive)') -and ([IO.File]::ReadAllText((Join-Path $r.Dir "x-ni.json")) -match '"z": 9'))
         Check "lib: JSON field review, non-interactive -- the warning is logged at warn" ($r.Log -match '\[warn\] Divergence in x\.json: a -- overwriting from source \(non-interactive\)')
-        Check "lib: JSON field review, -Force -- info, no warning, no record" (($r.Out -match 'FORCE=updated W=2') -and ($forceRecs.Count -eq 0) -and ($r.Log -match '\[info\] Divergence in x\.json: a -- overwriting from source \(--force\)'))
+        Check "lib: JSON field review, -Force -- info, no warning, no record, local-only removed" (($r.Out -match 'FORCE=updated W=2') -and ($forceRecs.Count -eq 0) -and ($r.Log -match '\[info\] Divergence in x\.json: a -- overwriting from source \(--force\)') -and ($r.Log -match '\[info\] Divergence in x\.json: z -- removing from local \(--force\)') -and -not ([IO.File]::ReadAllText((Join-Path $r.Dir "x.json")) -match '"z": 9'))
         Check "lib: settings sync, non-interactive -- an overwritten leaf is one warning under -Tool" (($r.Out -match 'SYNC=updated W=3') -and (($syncRecs -join '//') -ceq 'WARN|claude settings|Divergence in theme -- overwriting from profile.json (non-interactive)'))
         $newRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-new.txt")) | Where-Object { $_ })
         $orderRecs = @([IO.File]::ReadAllLines((Join-Path $r.Dir "summary-order.txt")) | Where-Object { $_ })

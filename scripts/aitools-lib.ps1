@@ -2608,10 +2608,12 @@ function Invoke-AiMerge {
 # JSON files (DestPath ending in .json; Review-JsonFields): node compares
 # SOURCE and LOCAL field by field (key path; a whole array is one field). Each
 # differing field is one Prompt-JsonFieldReview: [o]verwrite (SOURCE value to
-# LOCAL), [a]dopt (LOCAL value to the adopt target), [s]kip, [x]abort. No
-# merge. A field only in LOCAL stays in LOCAL: with an adopt target and a
-# console it gets [a]dopt / [s]kip / [x]abort (no overwrite); otherwise it is
-# kept without a prompt. Key order is preserved in both files. One result per
+# LOCAL, or remove from LOCAL when only in LOCAL), [a]dopt (LOCAL value to
+# the adopt target), [s]kip, [x]abort. No merge. For a field only in LOCAL:
+# interactive offers [o/a/s/x] (or [o/s/x] without an adopt target) with safe
+# EOF default s (skip); -Force removes it so LOCAL converges to SOURCE;
+# non-interactive without -Force keeps it. Key order is preserved in both
+# files. One result per
 # file, by precedence: failed > accept & adopt > skipped > updated > verified.
 #
 # Failure: every file a step writes (LOCAL, and the adopt target for adopt or
@@ -3288,9 +3290,10 @@ try {
                 if (f.path.length === 0) adoptObj = clone(f.l);
                 else if (f.kind === 'source-only') delPath(adoptObj, f.path);
                 else setPath(adoptObj, f.path, clone(f.l));
-            } else if (c === 'overwrite' && f.kind !== 'local-only') {
+            } else if (c === 'overwrite') {
                 over++;
                 if (f.path.length === 0) newLocal = clone(f.s);
+                else if (f.kind === 'local-only') delPath(newLocal, f.path);
                 else setPath(newLocal, f.path, clone(f.s));
             } else if (f.kind === 'local-only' && c !== 'skip') {
                 kept++;
@@ -3393,18 +3396,24 @@ function Review-JsonFields {
 
     # One review per differing field
     $adoptOk = if ($AdoptPath) { "1" } else { "0" }
-    $canPrompt = ($env:AITOOLS_FORCE -ne "1") -and (-not $Force) -and (Test-InteractiveConsole)
+    $forceRun = ($env:AITOOLS_FORCE -eq "1") -or [bool]$Force
+    $canPrompt = (-not $forceRun) -and (Test-InteractiveConsole)
     $choices = [System.Collections.Generic.List[string]]::new()
     foreach ($pl in $planLines) {
         $f = $pl -split "`t"
         $idx = $f[0]; $kind = $f[1]; $key = $f[2]; $lDisp = $f[3]; $sDisp = $f[4]
         $detail = if ($f.Count -gt 5) { $f[5] } else { "" }
         if ($kind -eq "local-only") {
-            # A field only in LOCAL: [a]dopt / [s]kip / [x]abort, no overwrite.
-            # Without an adopt target or a console it is kept, no prompt.
-            if ($adoptOk -eq "1" -and $canPrompt) {
+            # A field only in LOCAL: interactive offers [o]verwrite (remove
+            # from local), [a]dopt (if adopt target), [s]kip, [x]abort (EOF -> s);
+            # -Force removes it so LOCAL converges to SOURCE; non-interactive
+            # without -Force keeps it safely.
+            if ($forceRun) {
+                Log "Divergence in ${fileLabel}: $key -- removing from local (--force)"
+                $choice = "overwrite"
+            } elseif ($canPrompt) {
                 $choice = Prompt-JsonFieldReview -Leaf $key -Current $lDisp -Proposed "(not in source)" `
-                    -SourceLabel "source" -AdoptAllowed "1" -LocalLabel "local" -OverwriteAllowed "0" -FileLabel $fileLabel -Tool $ToolName
+                    -SourceLabel "source" -AdoptAllowed $adoptOk -LocalLabel "local" -OverwriteAllowed "1" -FileLabel $fileLabel -Tool $ToolName
             } else {
                 LogDetail "${item}: $key only in local -- kept"
                 $choice = "keep"
@@ -4676,8 +4685,9 @@ function Write-JsonFieldDetail([string]$What, [string]$Detail, [string]$LocalLab
 # prompt_json_field_review in aitools-lib.sh. One prompt per divergent
 # setting/rule. overwrite/adopt/skip are per-leaf; abort (x) exits (code 2).
 # -LocalLabel names the local file's side (default "settings.json").
-# -OverwriteAllowed "0" (a field only in the local file): no [o]verwrite, and
-# the default answer is skip.
+# -OverwriteAllowed "0" hides [o]verwrite and sets the default answer to skip;
+# when -Proposed is "(not in source)", [o]verwrite displays remove-from-local
+# wording while keeping safe EOF default s.
 # -FileLabel names the file in the header ("" = the leaf alone).
 # -Detail: element lines for an array field, joined by U+001F (the plan's
 # detail column, Review-JsonFields); shown colour-coded instead of the two
@@ -4707,9 +4717,10 @@ function Prompt-JsonFieldReview {
         [string]$Tool = ""
     )
 
+    $isLocalOnly = ($Proposed -ceq "(not in source)")
     $defaultChoice = "overwrite"
     $defaultDesc = "overwriting from $SourceLabel"
-    if ($OverwriteAllowed -ne "1") {
+    if ($OverwriteAllowed -ne "1" -or $isLocalOnly) {
         $defaultChoice = "skip"
         $defaultDesc = "skipping (only in $LocalLabel)"
     }
@@ -4740,7 +4751,11 @@ function Prompt-JsonFieldReview {
     }
     [Console]::WriteLine("")
     if ($OverwriteAllowed -eq "1") {
-        [Console]::WriteLine("  [o]verwrite : $SourceLabel value -> $LocalLabel")
+        if ($isLocalOnly) {
+            [Console]::WriteLine("  [o]verwrite : remove from $LocalLabel (not in $SourceLabel)")
+        } else {
+            [Console]::WriteLine("  [o]verwrite : $SourceLabel value -> $LocalLabel")
+        }
     }
     if ($AdoptAllowed -eq "1") {
         [Console]::WriteLine("  [a]dopt     : keep $LocalLabel value -> write to $SourceLabel")
@@ -4750,16 +4765,23 @@ function Prompt-JsonFieldReview {
 
     # The offered letters, from the same flags as the menu lines. Only an
     # offered letter counts; an empty line or anything else asks again
-    # (Read-MenuChoice); EOF = the default (o, or s without overwrite).
+    # (Read-MenuChoice); EOF = the default (o, or s without overwrite / local-only).
     $valid = @()
-    $defaultLetter = "o"
-    if ($OverwriteAllowed -eq "1") { $valid += "o" } else { $defaultLetter = "s" }
+    $defaultLetter = if ($OverwriteAllowed -ne "1" -or $isLocalOnly) { "s" } else { "o" }
+    if ($OverwriteAllowed -eq "1") { $valid += "o" }
     if ($AdoptAllowed -eq "1") { $valid += "a" }
     $valid += @("s", "x")
     $choice = Read-MenuChoice -Valid $valid -Default $defaultLetter -DefaultDesc $defaultDesc `
         -Context "json $what" -Prompt "  choice [$($valid -join '/')]: "
     switch ($choice) {
-        "o" { [Console]::WriteLine("  >> overwritten from $SourceLabel"); return "overwrite" }
+        "o" {
+            if ($isLocalOnly) {
+                [Console]::WriteLine("  >> removed from $LocalLabel")
+            } else {
+                [Console]::WriteLine("  >> overwritten from $SourceLabel")
+            }
+            return "overwrite"
+        }
         "a" { [Console]::WriteLine("  >> adopted: $LocalLabel value kept -> $SourceLabel"); return "adopt" }
         "x" { Invoke-ManagedAbort }
         default {
