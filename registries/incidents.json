@@ -7,7 +7,7 @@
       "scope": "Incident entries only. NOT the filing process (incident-governance.md rule). NOT the framework documentation (framework-incident-governance.md). NOT incident reference files (reference/incident-*.md)",
       "audience": "/incident skill, /audit skill, check scripts, hooks, agents checking whether a deficiency has already been filed"
     },
-    "lastUpdated": "2026-12-10"
+    "lastUpdated": "2026-12-11"
   },
   "incidents": [
     {
@@ -661,18 +661,18 @@
       ],
       "linked": "https://github.com/anthropics/claude-code/issues/29423",
       "referenceFile": null,
-      "observation": "Subagents launched via Task tool did not load .claude/rules/, CLAUDE.md, or ~/.claude/CLAUDE.md. Upstream limitation -- Task subagents are isolated processes with no rule inheritance.",
+      "observation": "Subagents launched via Task tool did not load .claude/rules/, CLAUDE.md, or ~/.claude/CLAUDE.md. Upstream limitation -- Task subagents are isolated processes with no rule inheritance. UPDATE 2026-12-11 (multi-harness): In Claude Code 2.1.325, Agent general-purpose subagents inherit CLAUDE.md and non-paths: rules from the session working directory (not a delegate worktree), while Explore/Plan omit them. In Antigravity 2.0, self subagents inherit native <user_rules> (including auto-loaded global and local plugin rules under ~/.gemini/config/plugins/, verified 2026-12-10 by probe 1d6c-11) but receive NO ~/.claude/* rules, CLAUDE.md, or ~/.claude/skills/*. In Grok Build 2.0.15, subagents load .claude/rules/*.md whole but receive no skills list natively.",
       "expected": "Subagents should inherit project rules and CLAUDE.md files to maintain governance context.",
       "impact": "Code-writing delegated to subagents in projects with cross-cutting rules produces ungoverned output. Coaching bullet is the only mitigation until upstream fixes.",
       "discoveryContext": "Session archive feature development. Audited: Task subagent behavior. Session: 2026-02-19.",
       "discipline": null,
       "frameworks": null,
-      "suggestedResolution": "Monitor #29423; re-check on CC version bumps (version-deps item #5). Coaching bullet warns against delegating code-writing to subagents.",
+      "suggestedResolution": "Monitor upstream Claude Code #29423 (version-deps item #5). Keep structural harness mitigations active across all runtimes: (1) explicit Option (b) read lists in delegation prompts and mission briefs (/delegate element 2, shared/rules/delegation.md; PR #209 feature/1d6c-9-subagent-first adds subagent-first and delegation-read-list rules); (2) runtime skills-list injection via shared/hooks/subagent-skills-list.sh (shipped in PR #205, v0.79.0; D-DEL15); (3) Antigravity local bootstrap plugin under ~/.gemini/config/plugins/aitools/ (verified by probe 1d6c-11, planned in Wave 2 Task 8).",
       "rootCause": "Upstream limitation -- Task subagents are isolated processes with no rule inheritance.",
-      "correctiveAction": "Added coaching bullet warning. Filed upstream issue #29423.",
-      "preventionLayer": "Prevention (coaching item)",
+      "correctiveAction": "Added coaching bullet warning and filed upstream issue #29423. Structural mitigations shipped/in-flight: delegation-duty element 2 + /delegate skill + delegation-duty-guard.sh; PR #205 (v0.79.0) shipped shared/hooks/subagent-skills-list.sh (D-DEL15); PR #209 (open, feature/1d6c-9-subagent-first) adds subagent-first and delegation-read-list shared rules; probe 1d6c-11 verified Antigravity <user_rules> bootstrap plugin auto-inheritance into self subagents (documented in reference/tool-ops-antigravity.md).",
+      "preventionLayer": "Prevention (delegation rule + /delegate element 2 + Antigravity bootstrap plugin design); Detection (delegation-duty-guard.sh observe + subagent-skills-list.sh)",
       "created": "2026-02-19",
-      "updated": "2026-03-15"
+      "updated": "2026-12-11"
     },
     {
       "id": 30,
@@ -1155,20 +1155,20 @@
         "shared/hooks/delegation-duty-guard.sh",
         "shared/hooks/standing-order-guard.sh"
       ],
-      "linked": "incident #48, incident #49",
+      "linked": "incident #48, incident #49, plans/harness-agnostic-hooks/implementation-plan.md (Task 8)",
       "referenceFile": null,
-      "observation": "A Verifier subagent (session 46ee1c2b) was launched without the Grep tool. Calling Grep returned 'No such tool available: Grep — search file contents with grep via the Bash tool instead.' Calling bash grep was then blocked by standing-order-guard.sh (lines 212-219: first-token grep|rg|egrep|fgrep outside a pipeline -> exit 2 'Use the Grep tool instead'). The two mechanisms point at each other: the platform says use bash grep, the hook says use the Grep tool. The subagent's only remaining way to search file contents was Read with offset/limit. A separate perl content search was also denied. The subagent completed its task only by reading line ranges manually. RECURRENCE 2026-10-21: the Grep tool was absent for delegate S3-Handoff-V (S3-Handoff-V-verification.md, lines 69, 82 and 169) and for mission commander S3-Ledger (session 10cf255a-c; its tool list has no Grep or Glob). In both sessions bash `grep` as the first token ran unblocked, so the hook dead-end described above no longer reproduces; the provisioning gap remains.",
+      "observation": "A Verifier subagent (session 46ee1c2b) was launched without the Grep tool. Calling Grep returned 'No such tool available: Grep — search file contents with grep via the Bash tool instead.' Calling bash grep was then blocked by standing-order-guard.sh (lines 212-219: first-token grep|rg|egrep|fgrep outside a pipeline -> exit 2 'Use the Grep tool instead'). The two mechanisms point at each other: the platform says use bash grep, the hook says use the Grep tool. The subagent's only remaining way to search file contents was Read with offset/limit. A separate perl content search was also denied. The subagent completed its task only by reading line ranges manually. RECURRENCE 2026-10-21: the Grep tool was absent for delegate S3-Handoff-V (S3-Handoff-V-verification.md, lines 69, 82 and 169) and for mission commander S3-Ledger (session 10cf255a-c; its tool list has no Grep or Glob). In both sessions bash `grep` as the first token ran unblocked, so the hook dead-end described above no longer reproduces; the provisioning gap remains. RECURRENCE / MULTI-HARNESS 2026-12-11 (Antigravity 2.0): Antigravity has NO native Grep or Glob tool at all in either main sessions or subagents (verified 2026-12-10 by probe 1d6c-1 item f; reference/tool-ops-antigravity.md 'Tool Equivalents'). Agents in Antigravity must use grep/find via run_command (simple commands, pipelines, or scratch scripts). If the harness-agnostic standing_order_guard.py blocks standalone grep/find on Antigravity, every Antigravity session will hit this exact dead-end.",
       "expected": "Delegation should never reduce a subagent's capability below the main agent's. The harness's own delegation discipline (delegation-duty-guard.sh, the SubagentStart context-injection layer) assumes subagents are full sensors. standing-order-guard.sh's 'use the Grep tool' feedback (line 216) presumes the Grep tool exists in every session, which is false for at least some subagent launches.",
       "impact": "Every subagent launched without the dedicated file-op tools is blind to content search: it cannot grep, and the guard blocks the bash fallback. This degrades audits, investigations, and verifications (same failure class as #49's incomplete-search finding) — a subagent silently produces less-complete results. Observed live; the Verifier only succeeded via manual Read paging, which does not scale to large files.",
       "discoveryContext": "Surfaced while a Verifier subagent verified handoff-46ee1c2b-1.md. Hit the Grep-absent / hook-block contradiction live, then again on a denied perl search. User directed framing this as a delegation duty / pre-flight concern: 'when we launch agents in our harness we never want to dumb down their permissions.' Audited: shared/hooks/standing-order-guard.sh (lines 212-219), shared/hooks/hooks-manifest.json (delegation-duty-guard, block-claude-code-guide on Agent matcher), .claude/skills/incident/SKILL.md. Related to #48 and #49 (subagent provisioning gaps). Session: 2026-06-20.",
       "discipline": "Capability-based security",
       "frameworks": "Principle of least privilege, inverted — the failure is UNDER-provisioning a delegate below the delegator. Delegation should grant the capabilities the task requires; the harness's pre-flight (SubagentStart / delegation-duty-guard) is the natural enforcement point for a capability floor.",
-      "suggestedResolution": "Treat this as a delegation duty / pre-flight check: the harness must launch subagents with a toolset no narrower than the delegator's — never 'dumb down' permissions when delegating. Options: (1) Make the Agent-launch path (delegation-duty-guard.sh / the launch convention) assert a capability floor that includes the dedicated file-op tools (Read/Edit/Write/Grep/Glob). (2) Add a SubagentStart pre-flight that detects a missing dedicated tool and either restores it or warns. (3) As a secondary safety net, soften standing-order-guard.sh's grep/find/sed feedback so that when the dedicated tool is unavailable the bash fallback is allowed rather than dead-ended (hooks cannot easily introspect the toolset, so this is a fallback, not the primary fix). Primary fix is provisioning, per user direction.",
+      "suggestedResolution": "Treat this as a delegation duty / pre-flight check: the harness must launch subagents with a toolset no narrower than the delegator's — never 'dumb down' permissions when delegating. Options: (1) Make the Agent-launch path (delegation-duty-guard.sh / the launch convention) assert a capability floor that includes the dedicated file-op tools (Read/Edit/Write/Grep/Glob). (2) Add a SubagentStart pre-flight that detects a missing dedicated tool and either restores it or warns. (3) As a secondary safety net, soften standing-order-guard.sh's grep/find/sed feedback so that when the dedicated tool is unavailable the bash fallback is allowed rather than dead-ended (hooks cannot easily introspect the toolset, so this is a fallback, not the primary fix). Primary fix is provisioning, per user direction. (4) For Antigravity and the harness-agnostic hook migration (plans/harness-agnostic-hooks/implementation-plan.md Task 8, standing_order_guard.py): allow grep/find on runtimes that lack native Grep/Glob (such as Antigravity) via harness capability checks rather than assuming Grep/Glob exist everywhere.",
       "rootCause": null,
       "correctiveAction": null,
       "preventionLayer": null,
       "created": "2026-06-20",
-      "updated": "2026-10-21"
+      "updated": "2026-12-11"
     },
     {
       "id": 54,
@@ -2110,29 +2110,6 @@
       "updated": "2026-10-21"
     },
     {
-      "id": 93,
-      "title": "Framework registry 'Tool operations' entry lists reference/tool-ops.json as an artifact, a file removed in v0.69.0",
-      "status": "open",
-      "severity": "low",
-      "affected": [
-        "registries/framework-registry.json"
-      ],
-      "linked": null,
-      "referenceFile": null,
-      "observation": "registries/framework-registry.json:183 lists reference/tool-ops.json under 'Tool operations'; the file was removed from reference/ in v0.69.0 (RELEASE_NOTES.md:285) and lives at registries/tool-ops.json. Supplementary: the 'Tool lifecycle' entry (:52-67) was last updated 2026-03-15. The S4 draft's second half ('does not list the decision-tree artifacts') is dropped: those artifacts exist only as drafts.",
-      "expected": ".claude/rules/frameworks.md (the framework registry is the source of truth for implementing artifacts); RELEASE_NOTES.md:261 (v0.69.0 consolidation under registries/).",
-      "impact": "Agents checking framework coverage via /frameworks are pointed at a missing file for the Tool operations framework.",
-      "discoveryContext": "Found by mission S5-Tools (I-05) (session 360aa8f3-8, 2026-10-20/21) and consolidated by S4-Review, which de-duplicated it against incidents #1-#86 (origin/main 26c37b2 registries/incidents.json). Audited: registries/framework-registry.json, ls registries/. Citations re-verified by S3-Ledger (mission LEDGER, session 10cf255a-c) against origin/main c8573ed on 2026-10-21; file:line references added. Re-checked by S3-Incidents (session 10cf255a-c) against origin/main db4b3c5 on 2026-10-21: outside the mission folders, only reference/tool-ops-claude-code.md, scripts/setup-user-hooks.sh/.ps1, shared/hooks/standing-order-guard.sh and shared/skills/delegate/SKILL.md changed between c8573ed and db4b3c5 (git diff --stat), and this entry cites none of their line numbers.",
-      "discipline": null,
-      "frameworks": null,
-      "suggestedResolution": "Via /frameworks: repoint :183 to the registry (S2-Layout PR-a fixes it with the other stale paths, handoff C.1); refresh 'Tool lifecycle' when the M2 artifacts exist. Same class as #59 and #115.",
-      "rootCause": null,
-      "correctiveAction": null,
-      "preventionLayer": null,
-      "created": "2026-10-21",
-      "updated": "2026-10-21"
-    },
-    {
       "id": 94,
       "title": "managed-file-deployment.md and its Cursor mirror cite a tool-lifecycle.md section 'Deployment pattern updates' that exists only in the Cursor mirror .cursor/rules/tool-lifecycle.mdc",
       "status": "open",
@@ -2936,18 +2913,18 @@
       ],
       "linked": "plans/governance-and-compliance-framework.md 'Hook Specifications'",
       "referenceFile": null,
-      "observation": ".claude/rules/incident-governance.md:217-224 lists SubagentStart (pre-built skill cache), PreToolUse on incidents.json (agent validator), PreToolUse on protected files (cross-reference reminder), PreToolUse on Edit/Write (error-suppression detection) and PreToolUse on Bash git commands (checklist reminder). shared/hooks/hooks-manifest.json registers 18 hooks: 4 SessionEnd, 4 SessionStart, PreToolUse on Bash (standing-order-guard.sh), on Read|Grep (glossary-skill-guard.sh) and on Agent (3), PostToolUse on Write|Edit (sh-file-fixup.sh), 4 Stop. There is no SubagentStart entry and no PreToolUse entry on Write or Edit. standing-order-guard.sh has no git checklist reminder: `git` is on its first-token allowlist and exits 0 (:199-202 on db4b3c5; grep -i checklist: no hits).",
+      "observation": ".claude/rules/incident-governance.md:217-224 lists SubagentStart (pre-built skill cache), PreToolUse on incidents.json (agent validator), PreToolUse on protected files (cross-reference reminder), PreToolUse on Edit/Write (error-suppression detection) and PreToolUse on Bash git commands (checklist reminder). shared/hooks/hooks-manifest.json registers 18 hooks: 4 SessionEnd, 4 SessionStart, PreToolUse on Bash (standing-order-guard.sh), on Read|Grep (glossary-skill-guard.sh) and on Agent (3), PostToolUse on Write|Edit (sh-file-fixup.sh), 4 Stop. There is no SubagentStart entry and no PreToolUse entry on Write or Edit. standing-order-guard.sh has no git checklist reminder: `git` is on its first-token allowlist and exits 0 (:199-202 on db4b3c5; grep -i checklist: no hits). UPDATE 2026-12-11 (post-PR #205, v0.79.0): shared/hooks/subagent-skills-list.sh is now implemented and registered in shared/hooks/hooks-manifest.json on SubagentStart (Claude Code) and PostToolUse (Grok Build), dynamically iterating skill directories (D-DEL15). However, .claude/rules/incident-governance.md 'Hook specifications' still lists SubagentStart under 'Designed, not implemented' alongside the hooks that genuinely remain unbuilt (PreToolUse on incidents.json validator, PreToolUse on protected files — note the protected-file list itself was removed under D-DEL5 — PreToolUse on Edit/Write error-suppression detection, PreToolUse on Bash git checklist reminder, and Stop surfacing-duty reminder).",
       "expected": ".claude/rules/documentation-standards.md 'Specs vs state' (rules are specs; the /incident skill tracks out-of-spec code): a rule that describes an enforcement layer as present must match what is deployed, or mark it as planned.",
       "impact": "Agents trust that incidents.json writes are validated and that subagents receive the skill cache; neither happens, so malformed or duplicate-id entries and uninformed subagents go undetected.",
       "discoveryContext": "Found by mission S2-Layout (report section 7, finding 15; S2-Layout-B, S2-Layout-C E9; session 360aa8f3-8, 2026-10-21). Re-verified and drafted by S3-Ledger (mission LEDGER, session 10cf255a-c) on origin/main c8573ed, 2026-10-21. Audited: .claude/rules/incident-governance.md:215-228, shared/hooks/hooks-manifest.json (python3 listing of file/event/matcher). Re-checked by S3-Incidents (session 10cf255a-c) against origin/main db4b3c5 on 2026-10-21: outside the mission folders, only reference/tool-ops-claude-code.md, scripts/setup-user-hooks.sh/.ps1, shared/hooks/standing-order-guard.sh and shared/skills/delegate/SKILL.md changed between c8573ed and db4b3c5 (git diff --stat), and standing-order-guard.sh was re-read on db4b3c5 for this entry.",
       "discipline": null,
       "frameworks": null,
-      "suggestedResolution": "Mark each bullet as planned with its plan link, or remove it (protected rule: draft and present). Build the incidents.json validator first; it would also catch the duplicate-id risk in #122.",
+      "suggestedResolution": "Update .claude/rules/incident-governance.md 'Hook specifications' to move SubagentStart (shared/hooks/subagent-skills-list.sh, shipped in PR #205) into 'Implemented', remove the obsolete protected-file reminder (protected-file list removed under D-DEL5), and keep the remaining unbuilt hooks clearly marked as planned (tracked for Wave 4 Task 15a). Build the incidents.json validator first; it would also catch the duplicate-id risk in #122.",
       "rootCause": null,
       "correctiveAction": null,
       "preventionLayer": null,
       "created": "2026-10-21",
-      "updated": "2026-10-21"
+      "updated": "2026-12-11"
     },
     {
       "id": 127,
@@ -4173,6 +4150,30 @@
       "preventionLayer": "The reference section is the harness warning. It does not change the installed guide. The prevention that removes the gap is an upstream correction of the embedded user-guide.",
       "created": "2026-12-10",
       "updated": "2026-12-10"
+    },
+    {
+      "id": 184,
+      "title": "scripts/read-session.py and scripts/read-session-full.py fail to parse Antigravity JSONL transcripts",
+      "status": "open",
+      "severity": "medium",
+      "affected": [
+        "scripts/read-session.py",
+        "scripts/read-session-full.py"
+      ],
+      "linked": "incident #182",
+      "referenceFile": null,
+      "observation": "Running python3 scripts/read-session.py on a live Antigravity 2.0 session transcript (~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl, verified 2026-12-11 against session 83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c) prints 'No conversation exchanges found.' and exits 0; running scripts/read-session-full.py on the same file prints 'No entries match the filters.' and exits 0. In scripts/read-session.py:67-113 (extract_exchanges) and scripts/read-session-full.py:82-198 (extract_all), both scripts only match Claude Code JSONL schema: top-level type == 'user' or 'assistant' with nested message.content and top-level timestamp. Antigravity JSONL records use step_index, created_at, and uppercase step types (USER_INPUT, SYSTEM_MESSAGE, PLANNER_RESPONSE, etc.) with top-level content (plus truncated_fields pointing to transcript_full.jsonl).",
+      "expected": "shared/skills/delegate/SKILL.md 'Reading the commander's sessions' and 'Verifying what comes back' mandate reading parent and delegate transcripts with the deployed harness readers (~/.aitools/bin/read-session.py and read-session-full.py) rather than loading transcripts whole; reference/tool-ops-antigravity.md 'Loading the Harness' documents that read-session.py and read-session-full.py currently fail on Antigravity JSONL and require ad-hoc jq workarounds.",
+      "impact": "Every agent or delegate running in Antigravity that needs to read its parent's or commander's session transcript (to verify decisions, resolve ambiguities, or audit a subagent's work per /delegate) cannot use the standard harness readers and must craft ad-hoc jq queries against transcript.jsonl and transcript_full.jsonl. This breaks cross-harness parity for transcript reading, slows down mission verification, and increases the risk of missing truncated fields or subagent SYSTEM_MESSAGE prompts.",
+      "discoveryContext": "Surfaced during Antigravity adoption session 83f8be3d (sid4 1d6c, 2026-12-10/11) and audited in missions d039-4-registries-prs-audit and 1d6c-23-w1-4-registries (Wave 1 Task 5, PR-W1-4). Audited: scripts/read-session.py:53-115, scripts/read-session-full.py:67-199, reference/tool-ops-antigravity.md 'Loading the Harness' and 'Transcript query check', shared/skills/delegate/SKILL.md, and registries/incidents.json parsed in full (168 open, 14 closed, max_id 183; verified no existing incident covers Antigravity JSONL parsing in read-session*.py). Live reproduction verified 2026-12-11 on macOS against ~/.gemini/antigravity/brain/83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c/.system_generated/logs/transcript.jsonl.",
+      "discipline": null,
+      "frameworks": null,
+      "suggestedResolution": "Add format auto-detection (or an explicit --format claude|antigravity|grok flag with auto-detection default) to scripts/read-session.py and scripts/read-session-full.py so they parse Antigravity transcript.jsonl / transcript_full.jsonl (mapping USER_INPUT -> COMMANDER, SYSTEM_MESSAGE step 0 -> SYSTEM/delegation prompt, PLANNER_RESPONSE -> AGENT, created_at -> timestamp, and resolving truncated_fields from sibling transcript_full.jsonl when present). Alternative: factor shared JSONL format adapters into a helper module in scripts/ deployed to ~/.aitools/bin/ alongside both readers (which can also cover Grok Build JSONL transcripts noted in reference/tool-ops-grok-build.md and the --report mode in incident #182). Add regression tests with anonymized Antigravity JSONL fixtures under tests/.",
+      "rootCause": "Both scripts were written solely for Claude Code's session JSONL schema (type in {'user','assistant','progress'}, message.content, timestamp) before Antigravity and Grok Build were adopted by aitools.",
+      "correctiveAction": null,
+      "preventionLayer": null,
+      "created": "2026-12-11",
+      "updated": "2026-12-11"
     }
   ],
   "closed": [
@@ -4290,6 +4291,16 @@
       "rootCause": "Steps 2, 6 and 14 were written on 2026-02-26 (d5d1ddd), when build-deploy.sh generated the aitools deploy/. On 2026-06-14 (2c0fd32) build-deploy.sh moved its output to the dotprofile deploy/ and the aitools deploy/ froze (last content change bda38a2, the same day), but no step that read deploy/ was retargeted. The frozen tree parses and has LF endings, so the steps kept passing and nothing signalled that they no longer checked the build. The gap was then recorded as text (reference/post-push-checklist.md step 2 'an open gap', deploy-paths.md item 3, the M5-C2 follow-up) instead of being fixed, and no test pinned which directories the steps read.",
       "preventionLayer": "Prevention: no step of either check-post-push twin names the aitools deploy/ (step 2 is an unconditional SKIP; steps 6 and 14 glob the source directories only); check-pre-push step 7 is the one check of the generated scripts (an isolated rebuild on every push when a dotprofile is configured; it SKIPs without one and WARNs without node or Git Bash). Detection: tests/check-post-push/test-post-push-deploy-steps.sh in the macOS (bash 5 and /bin/bash 3.2), Linux and Windows CI jobs: problems planted in deploy/ must not change any result, the same problems in the sources must FAIL, and a static scan fails on any non-comment line of either twin that reads deploy/.",
       "updated": "2026-11-14"
+    },
+    {
+      "id": 93,
+      "title": "Framework registry 'Tool operations' entry lists reference/tool-ops.json as an artifact, a file removed in v0.69.0",
+      "closedIn": "v0.74.0 (PR #71, commit 6dc9c997) and v0.86.0 (branch docs/1d6c-23-w1-4-registries, mission 1d6c-23-w1-4-registries)",
+      "closedDate": "2026-12-11",
+      "correctiveAction": "PR #71 (commit 6dc9c997, v0.74.0, S2-Layout PR-a) replaced the stale reference/tool-ops.json path in registries/framework-registry.json ('Tool operations') with registries/tool-ops.json and added scripts/check-path-refs.py (pre-commit step 20). Mission 1d6c-23-w1-4-registries (v0.86.0, branch docs/1d6c-23-w1-4-registries) completed both parts of #93: removed the literal registries/tool-ops.json path from 'Tool operations' artifacts[] (retaining shared/skills/tool-ops/SKILL.md per /frameworks SKILL.md and .claude/rules/governed-data-access.md), added reference/tool-ops-antigravity.md, reference/tool-ops-grok-build.md, and reference/tool-ops-google-chrome.md, and refreshed 'Tool lifecycle' (adding shared/skills/tool-adopt/SKILL.md and updating reference/framework-tool-lifecycle.md). Verified: python3 scripts/check-path-refs.py (0 dead refs), scripts/check-pre-commit.sh step 16 (0 raw registry paths in rules/CLAUDE.md), and Python artifact-path existence verification across all 17 framework entries (0 missing, 0 stale, 0 raw registry paths).",
+      "rootCause": "v0.69.0 moved governed JSON files from reference/ to registries/ without updating registries/framework-registry.json, and no automated path-existence check existed at the time.",
+      "preventionLayer": "Detection: scripts/check-path-refs.py (pre-commit step 20, PR #71) blocks dead repo-relative paths in harness docs and scripts; pre-commit step 16 blocks raw registry filenames in rules and CLAUDE.md. Prevention: /frameworks SKILL.md requires verifying every artifact path exists on disk and referencing skills instead of raw JSON paths.",
+      "updated": "2026-12-11"
     }
   ]
 }
