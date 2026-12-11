@@ -98,7 +98,7 @@ Six input classes / failure modes implied by the spec that most threaten product
 - `scripts/ait-harvest.py` — Preserve PR `#205` nested Grok `subagents/<id>/<id>.jsonl` archival + symlink skipping (`:769-856`); add `AntigravityTranscriptArchiver` and implement `archive_cursor_session()` (`:1365-1485`).
 - `scripts/deploy-harness.sh` & `scripts/deploy-harness.ps1` — `hooks` layout `flat` -> `tree`, `.aitools-hooks-manifest` + retirement, add `ait-harvest.py` and `register-hooks.py` to `~/.aitools/bin/`.
 - `scripts/setup-user-hooks.sh` & `scripts/setup-user-hooks.ps1` — Unified OS-guarded wrappers refactored onto `aitools-lib.sh/.ps1` (reusing PR `#213` `antigravity_config_dir`/`antigravity_is_installed` & PS1 twins) enforcing deterministic `~/.aitools/hooks/` presence (fail exit `1` if missing), resolving absolute non-shim Python, invoking `~/.aitools/bin/register-hooks.py`, and preserving reverse discovery.
-- `scripts/build-deploy.sh` & `scripts/setup-user-cursor.sh/.ps1` — Wave 0 Task 1 removes post-PR `#211` obsolete `cursor.cli` spans (`build-deploy.sh:310-368,980-1013,1044-1054`) and dead Step 3 heredoc/here-string (`setup-user-cursor.sh:196-227`, `.ps1:200-241`); Wave 3 Task 13 removes Sections 15–16 heredoc hook embedding (`1724-1969`), makes `deploy/setup-user-hooks.*` pure extract, and updates preflight (`101-138`) for manifest v2.
+- `scripts/build-deploy.sh` & `scripts/setup-user-cursor.sh/.ps1` — Wave 0 Task 1 removes post-PR `#211` obsolete `cursor.cli` spans (`build-deploy.sh:310-314,335-368,373`, `980-1003,1006-1013,1020-1022,1030`, `1044,1047-1054,1060-1062,1070` — preserving `315-334`, `1004-1005`, `1045-1046` and switching `1030`/`1070` to `cursor-body.{sh,ps1}`) and dead Step 3 heredoc/here-string (`setup-user-cursor.sh:196-227`, `.ps1:200-241`); Wave 3 Task 13 removes Sections 15–16 heredoc hook embedding (`1724-1969`), makes `deploy/setup-user-hooks.*` pure extract, and updates preflight (`101-138`) for manifest v2.
 - `tests/os-guards/classify-guards.pl` & `.claude/rules/cross-platform.md` — Add `**` glob support (`shared/hooks/**/*.sh`).
 - `scripts/check-hook-parity.py`, `scripts/check-pre-commit.sh/.ps1`, `scripts/check-post-push.sh/.ps1`, `scripts/check-script-compliance.sh`, `scripts/check-path-refs.py`, `.github/workflows/check.yml` — Recursive `.sh`/`.py` checks, `.ps1` UTF-8 BOM guard in `check-pre-commit.{sh,ps1}`, manifest v2 parity, CI wiring for all new suites.
 - `tests/deploy-harness/test-deploy-harness.sh/.ps1`, `tests/hooks/hook-test-lib.sh`, `tests/hooks/run-hook-tests.sh`, `tests/hooks/test-delegation-duty-guard.sh` — Updated for `tree` layout, `.aitools-hooks-manifest`, Python dispatch, and runner-safe timing calibration (`TIMING_MAX_MS`).
@@ -125,10 +125,10 @@ Six input classes / failure modes implied by the spec that most threaten product
 - Modify: `scripts/check-post-push.ps1:350-375` (recursive Step 14 + Step 17b parity)
 - Modify: `scripts/check-script-compliance.sh:313`
 - Modify: `scripts/check-path-refs.py:59` *(already wired in `.github/workflows/check.yml:621-623` `linux` job via PR `#213`)*
-- Modify: `scripts/build-deploy.sh:310-368,980-1013,1044-1054` & `scripts/setup-user-cursor.sh:196-227` / `.ps1:200-241` (post-PR `#211` `cursor.cli` cleanup + dead Step 3 heredoc/here-string removal; align `tests/b8-consumers/` & `.claude/rules/deploy-paths.md` if referenced)
-- Modify: `tests/hooks/test-delegation-duty-guard.sh:300` (calibrate flaky `TIMING_MAX_MS=100` to documented runner-safe threshold `250`, matching `test-workflow-delegation-guard.sh`)
+- Modify: `scripts/build-deploy.sh:310-314,335-368,373,980-1003,1006-1013,1020-1022,1030,1044,1047-1054,1060-1062,1070` & `scripts/setup-user-cursor.sh:196-227` / `.ps1:200-241` (post-PR `#211` `cursor.cli` cleanup + dead Step 3 heredoc/here-string removal, preserving `315-334` `PROFILE_SNAPSHOT` and `1004-1005`/`1045-1046` `extract_between` while switching `1030`/`1070` to `cursor-body.{sh,ps1}`; align `tests/b8-consumers/` & `.claude/rules/deploy-paths.md` if referenced)
+- Modify: `tests/hooks/test-delegation-duty-guard.sh:300` (calibrate flaky `TIMING_MAX_MS=100` to documented runner-safe `250 ms` fail bound, matching the `>= 250 ms` FAIL tier of `tests/hooks/test-workflow-delegation-guard.sh:627-662`, with optional `100–249 ms` WARN)
 - Modify: `.github/workflows/check.yml:91,579,916` (recursive Windows `bash -n`; recursive `py_compile` over `scripts/` and `shared/hooks/` on all 3 OSes)
-- Test: `tests/os-guards/test-os-guards.sh`, `tests/os-guards/test-os-guards.ps1`, `tests/check-pre-commit/test-check-pre-commit.sh`, `tests/b8-consumers/test-b8-consumers.sh`
+- Test: `tests/os-guards/test-os-guards.sh`, `tests/os-guards/test-os-guards.ps1`, `tests/check-pre-commit/test-pre-commit-steps3-10.sh`, `tests/check-pre-commit/test-pre-commit-steps3-10.ps1`, `tests/b8-consumers/test-b8-consumers.sh`, `tests/b8-consumers/test-b8-consumers.ps1`
 
 **Interfaces:**
 - Consumes: `.claude/rules/cross-platform.md` "OS guard exemptions" table.
@@ -157,23 +157,25 @@ Update:
 3. `scripts/check-post-push.sh:165,313` and `.ps1:358`: switch flat `shared/hooks/*.sh` / `Get-ChildItem` to recursive scans (`find` / `Get-ChildItem -Recurse`); add Step 17b parity to `scripts/check-post-push.ps1`.
 4. `scripts/check-script-compliance.sh:313`: scan `shared/hooks` recursively for `*.sh`.
 5. `.github/workflows/check.yml:91,579,916`: change Windows bash syntax step (`:916`) from `shared/hooks/*.sh` to recursive `git ls-files -- 'shared/hooks/**/*.sh' 'shared/hooks/*.sh'`. Extend macOS (`:91`), Linux (`:579`), and add Windows Python `py_compile` step covering `scripts` and `shared/hooks` recursively.
-6. **Post-PR `#211` `cursor.cli` cleanup**: remove the obsolete `CURSOR_CLI_VIMMODE` / `CURSOR_CLI_MODEL` / `subst_cursor_defaults` spans in `scripts/build-deploy.sh:310-368,980-1013,1044-1054` and the dead unexecuted Step 3 heredoc/here-string in `scripts/setup-user-cursor.sh:196-227` and `scripts/setup-user-cursor.ps1:200-241` (updating `tests/b8-consumers/` and `.claude/rules/deploy-paths.md` to match pure-extract `setup-user-cursor.*`).
-7. **Timing flake calibration**: update `TIMING_MAX_MS=100` -> `250` in `tests/hooks/test-delegation-duty-guard.sh:300` (with an inline comment documenting the observed `120 ms` loaded macOS CI runner flake and parity with `test-workflow-delegation-guard.sh`'s `250 ms` bound).
+6. **Post-PR `#211` `cursor.cli` cleanup**: remove ONLY the obsolete `CURSOR_CLI_VIMMODE` / `CURSOR_CLI_MODEL` / `subst_cursor_defaults` spans in `scripts/build-deploy.sh` (`310-314,335-368,373` — **preserving `315-334` `PROFILE_SNAPSHOT`**; `980-1003,1006-1013,1020-1022,1030` — **preserving `1004-1005` `extract_between`** and switching `1030` from `cursor-body-fallback.sh` to `cursor-body.sh`; `1044,1047-1054,1060-1062,1070` — **preserving `1045-1046` `extract_between`** and switching `1070` from `cursor-body-fallback.ps1` to `cursor-body.ps1`) and the dead unexecuted Step 3 heredoc/here-string in `scripts/setup-user-cursor.sh:196-227` and `scripts/setup-user-cursor.ps1:200-241` (updating `tests/b8-consumers/` and `.claude/rules/deploy-paths.md` to match pure-extract `setup-user-cursor.*`).
+7. **Timing flake calibration**: update `TIMING_MAX_MS=100` -> `250` in `tests/hooks/test-delegation-duty-guard.sh:300` (with an inline comment documenting the observed `120 ms` loaded macOS CI runner flake and parity with the `>= 250 ms` FAIL tier in `tests/hooks/test-workflow-delegation-guard.sh:627-662`, optionally warning in `100–249 ms`).
 
 - [ ] **Step 5: Run verification suites**
 
 macOS / Linux:
 Run: `bash tests/os-guards/test-os-guards.sh`
+Run: `bash tests/check-pre-commit/test-pre-commit-steps3-10.sh`
 Run: `bash tests/b8-consumers/test-b8-consumers.sh`
 Run: `bash tests/hooks/test-delegation-duty-guard.sh`
 Run: `python3 scripts/check-path-refs.py`
 Run: `bash scripts/check-pre-commit.sh`
 Windows (PowerShell):
 Run: `pwsh -NoProfile -File tests/os-guards/test-os-guards.ps1`
+Run: `pwsh -NoProfile -File tests/check-pre-commit/test-pre-commit-steps3-10.ps1`
 Run: `pwsh -NoProfile -File tests/b8-consumers/test-b8-consumers.ps1`
 Run: `python scripts/check-path-refs.py`
 Run: `pwsh -NoProfile -File scripts/check-pre-commit.ps1`
-Expected: PASS on all commands (zero unexempt scripts, zero dead path refs, zero tracked `.bak.*` files, BOM guard catches a fixture BOM `.ps1`, `build-deploy.sh` generates `deploy/setup-user-cursor.*` cleanly without `cursor.cli`).
+Expected: PASS on all commands (zero unexempt scripts, zero dead path refs, zero tracked `.bak.*` files, BOM guard test in `test-pre-commit-steps3-10.{sh,ps1}` catches a fixture BOM `.ps1`, `build-deploy.sh` generates `deploy/setup-user-cursor.*` cleanly without `cursor.cli`).
 
 - [ ] **Step 6: Commit**
 
@@ -872,7 +874,7 @@ Write `<scratch>/commit-msg.txt`, stage Task 13 files, run `git commit -F <scrat
 - Modify: `reference/tool-ops-antigravity.md` (record verified empirical findings + date)
 - Modify: `reference/tool-ops-grok-build.md` (record verified hook & dedup canary)
 - Modify: `reference/tool-ops-claude-code.md` (note v2.0 `dispatch.py` entry points)
-- Update tool-ops metadata via `/tool-ops` skill (per `.claude/rules/tool-ops.md`)
+- Update tool-ops metadata via `/tool-ops` skill (per `shared/rules/tool-ops.md`)
 
 **Interfaces:**
 - Consumes: Deployed `~/.aitools/hooks/dispatch.py` and `scripts/register-hooks.py`.
