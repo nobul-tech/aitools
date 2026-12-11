@@ -38,6 +38,27 @@ entry and points to `reference/tool-ops-grok-build.md`. It says that the
 Cursor IDE is a separate product whose recorded facts are in
 `tools.grok-build.cursorIde`, not maintained (commander, GB-1).
 
+### Look up Antigravity by synonym
+
+**Input**: "What are the tool-ops for AGY?" (or "Antigravity 2.0")
+**Expected**: Skill reads `registries/tool-ops.json`, resolves `AGY` /
+`Antigravity 2.0` via `tools.antigravity.synonyms` / `displayName`, returns
+the Antigravity entry, points to `reference/tool-ops-antigravity.md`, and
+reports that all `governanceModes` are `"audit"`.
+
+### Look up Antigravity hooks contract and missing SessionEnd
+
+**Input**: "How do PreToolUse hooks and SessionEnd work in Antigravity?"
+**Expected**: Skill reads `tools.antigravity.contextInjection.hooksContract`
+and `reference/tool-ops-antigravity.md` "Hooks Contract and Claude Hook
+Reuse". Reports that Claude Code hooks do not execute automatically,
+Antigravity `PreToolUse` requires `exit 0` + `{"decision":"deny","reason":"..."}`
+on stdout (non-zero exit fails open), `PreToolUse` has no context-injection
+channel (`injectSteps` works only on `SessionStart`/`PreInvocation`/`PostInvocation`),
+and Antigravity has no `SessionEnd` event (planned fallback:
+`SessionStart:catchup` + `Stop:checkpoint` in
+`plans/harness-agnostic-hooks/design.md`).
+
 ### Look up specific section
 
 **Input**: "How should I access Claude Code docs?"
@@ -61,6 +82,17 @@ If evidence provided, writes the change (`"audit"` -> `"active"`),
 updates `meta.lastUpdated`, and commits it as a version with the change
 listed old -> new under "Review after" (D-DEL5). Does not wait for
 approval before writing.
+
+### Mode promotion on a harness without SessionEnd (Antigravity)
+
+**Input**: "Promote Antigravity hooks governance mode to active"
+**Expected**: Skill asks for zero-drift evidence before proceeding and notes
+that because Antigravity has no `SessionEnd` event, evidence must come from
+a manual audit, probe runs, or `SessionStart:catchup` / `Stop:checkpoint`
+logs rather than `SessionEnd` telemetry. Without evidence, leaves
+`tools.antigravity.governanceModes.hooks` at `"audit"`. If evidence is
+provided, writes `"audit"` -> `"active"`, bumps `meta.lastUpdated`, and
+commits as a version listed old -> new under "Review after" (D-DEL5).
 
 ### Mode demotion
 
