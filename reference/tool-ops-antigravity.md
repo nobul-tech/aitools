@@ -4,15 +4,22 @@
 aitools harness in Antigravity — rule and skill loading, tool
 equivalents, delegation and subagent behavior, transcript reading, scratch
 handling, hook contracts, commit attribution, and known gaps. **Scope**:
-Antigravity operational behavior, verification evidence, and Claude
+Antigravity operational behavior, verification evidence, quick tool mapping,
+bootstrap plugin deployment, hooks contract alignment, and Claude
 Code-to-Antigravity mappings only. NOT install or upgrade methods (the
 `/tool-registry` skill). NOT per-tool governance modes or structured metadata
 (the `/tool-ops` skill). NOT the delegation practice itself (the `/delegate`
-skill and `shared/rules/delegation.md`). NOT harness-agnostic hook design or
-deployment (tracked separately). **Audience**: Every agent running in
+skill and `shared/rules/delegation.md`). NOT harness-agnostic hook engine
+internals (`plans/harness-agnostic-hooks/design.md`). **Audience**: Every agent running in
 Antigravity across any repo, delegating agents writing Antigravity prompts and
 briefs, and maintainers updating harness docs or adapters.
 
+v1.1 (2026-12-11, mission `1d6c-22-w1-1-tool-ops`): adds top-of-file Quick Tool
+Mapping with the actual-tool-list safeguard, zero-`<skills>`-pollution note in
+the 7/9 global rule auto-load matrix, Bootstrap Plugin Deployment (`1d6c-11`,
+RFI `1d6c-9`), and `1d6c-10` hooks contract alignment (`dispatch.py` engine,
+`PreInvocation` `.pending-context.jsonl` queue, `SessionStart:catchup` +
+`Stop:checkpoint`, 4 Wave 4 canary unknowns, Windows `# UNVERIFIED` paths).
 v1.0 (2026-12-10). Verified on macOS (`Darwin arm64`, Antigravity 2.0, session
 `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`, sid4 `1d6c`, probes
 `1d6c-1-probe-subagent` and `1d6c-11-bootstrap-probe`). Windows and Linux
@@ -24,6 +31,29 @@ Antigravity behavior: untested.
 - **D** — Documented in Antigravity's built-in `agy-customizations` skill
   (`SKILL.md`, `docs/rules.md`, `docs/skills.md`, `docs/hooks.md`).
 - **U** — Untested / unknown.
+
+## Quick Tool Mapping
+
+> **Safeguard:** *Trust your actual tool list over any table — including this
+> one — when they disagree.*
+
+Fast lookup for Antigravity 2.0 tools (detailed operational notes and missing
+tools are in "Tool Equivalents" below):
+
+| Action | Antigravity 2.0 tool | Claude Code equivalent | Status |
+|---|---|---|---|
+| Read file (800 lines / 46,080 B cap) | `read_file` | `Read` | T |
+| Write / create file | `write_file` | `Write` | T |
+| Edit file (target/replacement) | `edit_file` | `Edit` | T |
+| Run shell command (`zsh` on macOS) | `run_command` | `Bash` | T |
+| Track checklist / live status | `update_steps` / `update_focus` | Todo / status UI | T |
+| Ask user multiple-choice question | `ask_question` | `AskUserQuestion` | D |
+| Launch subagent | `invoke_subagent` | `Agent` | T |
+| Run Python multi-agent workflow | `run_workflow` | `Workflow` | D |
+| Message / hand back to agent | `send_message` | `SendMessage` | T |
+| List or kill subagents / tasks | `manage_subagents` / `manage_task` | `ListAgents` / `TaskStop` | D |
+| Call MCP tool (e.g. `chrome-devtools-mcp`) | `call_mcp_tool` | MCP tool call | T |
+| Web search (fallback only) | `search_web` | `WebSearch` / `WebFetch` | D |
 
 ## Loading the Harness
 
@@ -74,9 +104,43 @@ Observed mechanics (T, probe `1d6c-11`):
 - **Injection order**: `user_global` (`~/.gemini/GEMINI.md`,
   `~/.gemini/config/AGENTS.md`, `~/.gemini/config/GEMINI.md`) -> plugin
   `rules/` (sorted by plugin dir then filename) -> `~/.gemini/config/rules/`.
+- **Zero `<skills>` pollution**: none of the 9 rule canaries appeared in
+  `<skills>` (the 58 skills in the session remained unchanged).
 - **Untested (`U`)**: `<user_rules>` inheritance in `research` and `browser`
-  subagents; Windows `%USERPROFILE%\.gemini\config` paths; global `hooks.json`
-  and `skills/` auto-load under `~/.gemini/config/`.
+  subagents; Windows `%USERPROFILE%\.gemini\config` paths (`# UNVERIFIED`);
+  global `hooks.json` and `skills/` auto-load under `~/.gemini/config/`.
+
+### Bootstrap Plugin Deployment
+
+Target deployment architecture for delivering the aitools bootstrap rule in
+Antigravity (commander decision RFI `1d6c-9`, based on probe `1d6c-11`;
+**planned — not yet shipped on `main`**):
+
+- **Source -> staging -> target**:
+  `shared/antigravity/` (`plugin.json` + `rules/aitools-bootstrap.md` with `trigger: always_on`) <!-- path-ref: ignore (planned: Wave 2 Task 8, RFI 1d6c-9) -->
+  -> `deploy-harness` stages to `~/.aitools/antigravity/` ->
+  `scripts/setup-user-antigravity.sh/.ps1` <!-- path-ref: ignore (planned: Wave 2 Task 8, RFI 1d6c-9) -->
+  deploys to `~/.gemini/config/plugins/aitools/`.
+- **Presence-guarded & `config.json`-safe**: if `~/.gemini/config` (macOS/Linux;
+  Windows `%USERPROFILE%\.gemini\config` is `# UNVERIFIED` until empirically
+  tested on Windows) does not exist, the setup script reports
+  `OK antigravity n/a (not installed)` and does **not** create
+  `~/.gemini/config/`. The deployer never edits `~/.gemini/config/config.json`:
+  local plugins under `~/.gemini/config/plugins/` auto-enable on discovery.
+- **`<2 KB` pointer rationale**: Antigravity caps each rule file at **24,000
+  bytes** (truncated on line boundaries) and enforces a **20,000-token
+  aggregate `defaultRulesBudget`** across always-on/global rules (over-budget
+  rules demote to path pointers). Mirroring the full ~194 KB `~/.claude/` +
+  `<repo>/.claude/` rule tree directly would exceed the budget; a `<2 KB`
+  pointer rule stays safely under budget and instructs agents to load the full
+  Option (b) files via `read_file`.
+- **Single target & collision avoidance**: deploy to the plugin path only —
+  never simultaneously to `~/.gemini/config/rules/aitools-bootstrap.md`
+  (Antigravity deduplicates by resolved file path, so two distinct files would
+  double-inject). The bootstrap plugin omits `skills`, `mcpServers`, and
+  plugin-level `hooks.json` so it cannot collide with Antigravity's built-in
+  `chrome-devtools-plugin` / `a11y-debugging` skills or double-fire hooks
+  registered in `~/.gemini/config/hooks.json`.
 
 ### Delegate Read Depth (Option b)
 
@@ -165,13 +229,17 @@ Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c
   commands only), `shared/hooks/delegation-duty-guard.sh`,
   `shared/hooks/glossary-skill-guard.sh`, and `shared/hooks/sh-file-fixup.sh`
   (LF line endings and `+x` bit on `.sh` files).
-- **Native `hooks.json` contract** (D: `agy-customizations/docs/hooks.md`):
-  - **Location**: `.agents/hooks.json` (workspace) or `~/.gemini/config/hooks.json`
-    (global; auto-load unverified).
+- **Native `hooks.json` contract** (D: `agy-customizations/docs/hooks.md`,
+  `antigravity.google/docs/hooks.md` read 2026-12-10; `plans/harness-agnostic-hooks/design.md` §2):
+  - **Location**: `~/.gemini/config/hooks.json` (primary global target for
+    aitools per RFI `1d6c-19`, NOT `antigravity-cli/settings.json`; Windows
+    `%USERPROFILE%\.gemini\config\hooks.json` `# UNVERIFIED`; live auto-load
+    unverified locally) or `.agents/hooks.json` (workspace).
   - **Events**: `SessionStart`, `PreToolUse`, `PostToolUse`, `PreInvocation`,
     `PostInvocation`, `Stop`. **No `SessionEnd` event.**
   - **Handlers**: `type: "command"` only (run synchronously via `sh -c` on Unix,
-    `cmd /c` on Windows; default timeout 30 s). No HTTP or prompt hooks.
+    `cmd /c` on Windows; default timeout 30 s; CWD is the directory containing
+    `hooks.json` — use stdin `cwd`). No HTTP or prompt hooks.
   - **Input schema**: camelCase protojson on stdin (`conversationId`,
     `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `cwd`,
     `hookEventName`, `toolCall.id`, `toolCall.name`, `toolCall.args` — e.g.
@@ -179,8 +247,10 @@ Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c
   - **Output and failure semantics**: strict protojson on stdout. To block a
     tool call in `PreToolUse`, exit `0` and print
     `{"decision":"deny","reason":"..."}` on stdout (`"allow"`, `"deny"`,
-    `"ask"`, `"force_ask"`, optional shallow `overwrite`). User and workspace
-    hooks **fail open** on non-zero exit, invalid JSON, timeout, or
+    `"ask"`, `"force_ask"`, optional shallow `overwrite`). Context injection
+    (`injectSteps`) is supported on `SessionStart`, `PreInvocation`, and
+    `PostInvocation` **only** — NOT on `PreToolUse` or `PostToolUse`. User and
+    workspace hooks **fail open** on non-zero exit, invalid JSON, timeout, or
     unrecognized `decision` (user/workspace `PreToolUse` still honors an
     explicit valid `decision` while ignoring unknown keys, whereas
     `PreInvocation` and other events fail open on unknown top-level keys);
@@ -198,6 +268,45 @@ Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c
     behind an input/output adapter translating camelCase `toolCall` to
     snake_case `tool_input` and translating exit `2` to exit `0` with
     `{"decision":"deny","reason":"..."}` on stdout.
+
+### Planned Harness-Agnostic Hook Engine (`1d6c-10`)
+
+Architecture ratified in `plans/harness-agnostic-hooks/design.md` v1.1
+(**planned — not yet shipped on `main`**):
+
+- **Canonical Python 3.10+ stdlib engine**:
+  `shared/hooks/dispatch.py` + `shared/hooks/ait_hooks/` <!-- path-ref: ignore (planned: Wave 3 Task 12, plans/harness-agnostic-hooks/design.md) -->
+  deployed via `~/.aitools/hooks/` and registered in
+  `~/.gemini/config/hooks.json` by
+  `scripts/register-hooks.py` <!-- path-ref: ignore (planned: Wave 3 Task 12, plans/harness-agnostic-hooks/design.md) -->
+  (invoked by unified `scripts/setup-user-hooks.sh/.ps1`).
+- **Observe-mode context queue (`HAK-4`)**: because Antigravity `PreToolUse`
+  has no context-injection channel, observe-mode context records write to
+  `<session_dir>/.pending-context.jsonl` (or
+  `<artifactDirectoryPath>/scratch/.pending-context.jsonl` outside a git repo)
+  and drain on the next `PreInvocation` via
+  `injectSteps: [{"systemMessage": {"systemMessage": "..."}}]` (turn-level
+  notices gate on `invocationNum == 0`).
+- **Missing `SessionEnd` fallback (`HAK-4`)**: transcript archiving and scratch
+  harvesting run on `SessionStart:catchup` (plus manual `aitools harvest`), and
+  Antigravity `Stop` (`fullyIdle: true`) runs a lightweight idempotent
+  `harness-db.py` checkpoint (`Stop:checkpoint`) with no git network I/O.
+- **Rollout mode (`HAK-11`)**: every Antigravity `PreToolUse` hook starts in
+  `"observe"` mode for 1+ week per `.claude/rules/hook-rollout.md`.
+- **Empirical canary unknowns (4 Antigravity items from Task 14 of `plans/harness-agnostic-hooks/design.md` §7 — `U` until verified)**:
+  1. Global `~/.gemini/config/hooks.json` live loading on macOS (documented in
+     `antigravity.google/docs/hooks.md`, untested locally).
+  2. `PreToolUse(invoke_subagent)` stdin `toolCall.args` shape
+     (`{Subagents: [...]}` in live docs vs flat `{TypeName, Role, Prompt, ...}`
+     in live Antigravity 2.0 tool declarations).
+  3. `PostToolUse` `overwriteResult` acceptance under strict protojson (local
+     `agy-customizations/docs/hooks.md` documents it; live
+     `antigravity.google/docs/hooks.md` documents `{}` only).
+  4. Whether `PreToolUse` fires before `run_workflow` and `swarm` (absent from
+     live docs "Supported tools").
+- **Windows platform paths (`# UNVERIFIED`)**: `%USERPROFILE%\.gemini\config`
+  and `%USERPROFILE%\.gemini\config\hooks.json` (`cmd /c`) remain unverified
+  until empirically tested on Windows.
 
 ## Git Commits and Attribution
 
@@ -309,4 +418,7 @@ context, and to return its report via `send_message` to the parent's
 - Claude Code operational reference: `reference/tool-ops-claude-code.md`
 - Grok Build (agent CLI / former Cursor CLI) operational reference:
   `reference/tool-ops-grok-build.md`
+- Google Chrome (`chrome-devtools-mcp`) operational reference:
+  `reference/tool-ops-google-chrome.md`
+- Harness-agnostic hooks design: `plans/harness-agnostic-hooks/design.md`
 - Hook manifest: `shared/hooks/hooks-manifest.json`

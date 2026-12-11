@@ -12,6 +12,30 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.85.0 -- Antigravity tool-ops v1.1, reference index, and /tool-ops schema reconciliation (2026-12-11)
+
+Not tagged. PR #214 from branch `docs/1d6c-22-w1-1-tool-ops` (Wave 1 `PR-W1-1`, mission `1d6c-22-w1-1-tool-ops`).
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `/tool-ops` registry (`tools.antigravity`): reconciled with PR #210's schema (`displayName`, `synonyms` including `AGY`/`agy`/`Antigravity 2.0`/`Antigravity IDE`/`Antigravity CLI`, `formerKeys`, `reference`, `scope`, structured `versionDeps`), updated `nativeRuleLocations` with `1d6c-11` verified 7/9 paths and planned RFI `1d6c-9` bootstrap plugin, aligned `hooksContract` with `1d6c-10` (`plans/harness-agnostic-hooks/design.md` v1.1, RFI `1d6c-19`), kept all `governanceModes` at `"audit"`, and bumped `meta.lastUpdated` to `2026-12-11` |
+| 2 | `/tool-ops` registry (`tools.grok-build` & `tools.claude-code`): scrubbed stale `"PR #205 (open, not merged)"` wording now that PR #205 (`v0.79.0`) is merged on `main`, achieved 26/26 manifest hook parity (`subagent-skills-list.sh`, `compaction-handoff.sh` including `SessionStart` `compact`, and widened `workflow-delegation-guard.sh` matcher `Workflow\|Execute` across both `grok-build` and `claude-code`), and added `<project>/.agents/skills` and `$GROK_HOME/bundled/skills` to `contextInjection.skills` |
+| 3 | `shared/skills/tool-ops/SKILL.md` and `shared/skills/tool-ops/tests/expected-behaviors.md`: broadened frontmatter description and `Where the files live` to multi-harness (Claude Code, Grok Build, Antigravity), documented Antigravity synonym resolution and all four per-tool ops references, added an 8-row Antigravity operational lookup router, added a no-`SessionEnd` audit-evidence note under `Governance mode changes`, and added 3 Antigravity expected-behavior test cases |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 4 | `reference/tool-ops-antigravity.md` v1.1: added top-of-file Quick Tool Mapping with the *"Trust your actual tool list over any table — including this one — when they disagree"* safeguard, added zero-`<skills>`-pollution note to the 7/9 global rule auto-load matrix (`1d6c-11`), added `### Bootstrap Plugin Deployment` (RFI `1d6c-9`), and aligned `### Hooks Contract` with `1d6c-10` (`dispatch.py`, `PreInvocation` `.pending-context.jsonl` queue, `SessionStart:catchup` + `Stop:checkpoint`, 4 Task 14 empirical canary unknowns, Windows `# UNVERIFIED` paths) |
+| 5 | `reference/README.md`: indexed `tool-ops-antigravity.md` plus missing `artifact-manifests.md`, `managed-configuration.md`, and `managed-context.md`, and removed raw registry JSON filename from the deprecated `tool-registry.md` row per `.claude/rules/governed-data-access.md` |
+| 6 | Cross-linked `reference/tool-ops-antigravity.md` and added top-of-file Quick Tool Mapping (+ safeguard) in `reference/tool-ops-grok-build.md` v2.8 (also scrubbed stale PR #205 / pending `baf2-7` notes since PR #205 `v0.79.0` and PR #211 `v0.80.0` merged on `main`) and `reference/tool-ops-claude-code.md`, and added Antigravity `chrome-devtools-plugin` / `--isolated` concurrency notes + sibling cross-links in `reference/tool-ops-google-chrome.md` |
+
+**Verified on:** macOS (`Darwin arm64`): `python3 -m json.tool registries/tool-ops.json`, `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (Step 16: 0 raw registry paths), `bash scripts/check-pre-push.sh`, independent PR review (`b600-1-review-pr214`, `APPROVE`), and GitHub Actions CI.
+
+---
+
 ## v0.84.0 -- Chrome DevTools v1.16.0 vendor refresh + unified Antigravity/Claude MCP config (2026-12-11)
 
 Not tagged. Wave 1 `PR-W1-5` from branch `feature/1d6c-21-mcp-chrome-devtools` (mission `1d6c-21-mcp-and-chrome-devtools`, Antigravity session `83f8be3d`). Commander RFIs `1d6c-21`, `1d6c-23`, `1d6c-24`, `1d6c-25`.
