@@ -114,7 +114,7 @@ function Setup-Case([string]$Name) {
         WriteLf "$R/scripts/$s.sh" ('#!/usr/bin/env bash' + "`n" + 'printf "%s\n" "' + $s + '" >> "$HOME/calls"' + "`n" + "exit 0`n")
         WriteLf "$R/scripts/$s.ps1" ('Add-Content -Path (Join-Path $env:USERPROFILE "calls") -Value "' + $s + '"' + "`n" + "exit 0`n")
     }
-    foreach ($f in @("harness-db.py", "read-session.py", "read-session-full.py", "ait-harvest.py")) {
+    foreach ($f in @("harness-db.py", "read-session.py", "read-session-full.py", "ait-harvest.py", "register-hooks.py")) {
         WriteLf "$R/scripts/$f" ("#!/usr/bin/env python3`nprint(`"$f`")`n")
     }
     WriteLf "$R/reference/harness.md" "# Harness`n`nsource text`n"
@@ -251,7 +251,7 @@ try {
     Check "ps loop: writer runs once (inside deploy-harness)" `
         ((CountLines "$H/writer-calls") -eq 1 -and (CountMatch '^called $' "$H/writer-calls") -eq 1)
     Check "ps loop: deploy-harness first, then the 7 scripts" `
-        ((Calls) -ceq $loopStubs -and (Row 'OK|harness files|8 added'))
+        ((Calls) -ceq $loopStubs -and (Row 'OK|harness files|9 added'))
     Check "ps loop: deploy-harness lines relayed to deploy.jsonl" ((ReadText "$C/logs/deploy.jsonl").Contains('"script":"deploy-harness"'))
 
     # The manifest-is-a-directory error is deploy-harness's own error, recorded
@@ -267,14 +267,14 @@ try {
     Setup-Case ps-step
     Run-Ps step
     Check "ps step: returns 0, one OK row" `
-        ((OutHasLine 'STEP rc=0') -and (Row 'OK|harness files|8 added') -and (CountMatch '\|harness files\|' "$C/summary") -eq 1)
-    Check "ps step: bin deployed" ((Test-Path -LiteralPath "$H/.aitools/bin/harness-db.py" -PathType Leaf) -and (Test-Path -LiteralPath "$H/.aitools/bin/ait-harvest.py" -PathType Leaf))
+        ((OutHasLine 'STEP rc=0') -and (Row 'OK|harness files|9 added') -and (CountMatch '\|harness files\|' "$C/summary") -eq 1)
+    Check "ps step: bin deployed" ((Test-Path -LiteralPath "$H/.aitools/bin/harness-db.py" -PathType Leaf) -and (Test-Path -LiteralPath "$H/.aitools/bin/ait-harvest.py" -PathType Leaf) -and (Test-Path -LiteralPath "$H/.aitools/bin/register-hooks.py" -PathType Leaf))
     Check "ps step (no SkipConfig): writer runs once inside deploy-harness" ((CountLines "$H/writer-calls") -eq 1)
 
     Setup-Case ps-step-skip
     Run-Ps step "" "-SkipConfig"
     Check "ps step -SkipConfig: returns 0, writer not run, OK config.json n/a (written by installer)" `
-        ((OutHasLine 'STEP rc=0') -and (IsEmpty "$H/writer-calls") -and (Row 'OK|config.json|n/a (written by installer)') -and (Row 'OK|harness files|8 added'))
+        ((OutHasLine 'STEP rc=0') -and (IsEmpty "$H/writer-calls") -and (Row 'OK|config.json|n/a (written by installer)') -and (Row 'OK|harness files|9 added'))
 
     Setup-Case ps-step-err
     Add-HarnessError

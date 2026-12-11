@@ -98,44 +98,85 @@ if [ "$_skill_count" -eq 0 ]; then
     exit 1
 fi
 log "Found $_skill_count skill(s) in shared/skills/"
-# Hook + helper preflight: file list derived from hooks-manifest.json (single
-# source of truth -- no hardcoded hook filenames in this script; see issue #9).
-# Resolution mirrors the embed loops: shared/hooks/ first, then scripts/ (the
-# manifest 'deploy' helpers may live in either).
+# Hook runtime + manifest v2.0 preflight: verify hooks-manifest.json (schemaVersion 2.0),
+# dispatch.py, register-hooks.py, and every manifest module/script target under shared/hooks/
+# (single source of truth -- no hardcoded hook filenames or hook IDs; see issue #9 & HAK-9).
 HOOKS_MANIFEST="$SHARED_DIR/hooks/hooks-manifest.json"
 if [ ! -f "$HOOKS_MANIFEST" ]; then
     log_error "Required manifest not found: $HOOKS_MANIFEST"
     exit 1
 fi
-# node is required to build: manifest parsing here, the dotprofile lookup below,
-# and the hook embed loops all shell out to node. A node-less machine has never
-# been able to build (the dotprofile lookup needs node, so the build skipped);
-# keep that a graceful skip (exit 0) so 'aitools' continues to the installer
-# step that installs node. The silent-failure case this preflight closes is node
-# PRESENT but the manifest unparseable -- that is handled (exit 1) just below.
+if [ ! -f "$SHARED_DIR/hooks/dispatch.py" ]; then
+    log_error "Required hook dispatcher not found: $SHARED_DIR/hooks/dispatch.py"
+    exit 1
+fi
+if [ ! -f "$SCRIPTS_DIR/register-hooks.py" ]; then
+    log_error "Required hook registration engine not found: $SCRIPTS_DIR/register-hooks.py"
+    exit 1
+fi
+# node is required to build: manifest parsing here and the dotprofile/profile
+# snapshot below shell out to node. A node-less machine has never been able to
+# build; keep that a graceful skip (exit 0) so 'aitools' continues to the
+# installer step that installs node. The silent-failure case this preflight
+# closes is node PRESENT but the manifest unparseable or missing targets (exit 1).
 if ! command -v node >/dev/null 2>&1; then
     write_warn "build-deploy" "node not found -- deploy build skipped (node is installed by 'aitools install')"
     exit 0
 fi
-# The hook and helper file list; the embed loops below reuse it (one parse).
-# A file registered under several events is listed once (first occurrence,
-# manifest order), so each generated script embeds and deploys it once.
 _mf_rc=0
-_manifest_files=$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log([...new Set([...m.hooks.map(h=>h.file),...(m.deploy||[])])].join("\n"))' "$HOOKS_MANIFEST" 2> "$BUILD_TMP/manifest.err") || _mf_rc=$?
+_manifest_targets=$(node -e '
+const fs = require("fs");
+const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+if (!m || typeof m !== "object" || !m.meta || m.meta.schemaVersion !== "2.0") {
+    console.error("unsupported hooks-manifest.json schemaVersion (expected 2.0)");
+    process.exit(1);
+}
+if (!Array.isArray(m.hooks) || m.hooks.length === 0) {
+    console.error("hooks-manifest.json has no hooks[] entries");
+    process.exit(1);
+}
+const seen = new Set();
+const out = [];
+for (const h of m.hooks) {
+    if (!h || typeof h !== "object") {
+        console.error("invalid hook entry in hooks-manifest.json");
+        process.exit(1);
+    }
+    let rel = "";
+    if (h.runner === "subprocess") {
+        if (typeof h.script !== "string" || !h.script.trim()) {
+            console.error("subprocess hook entry missing script: " + (h.id || "<unknown>"));
+            process.exit(1);
+        }
+        rel = h.script.trim();
+    } else {
+        if (typeof h.module !== "string" || !h.module.trim()) {
+            console.error("hook entry missing module: " + (h.id || "<unknown>"));
+            process.exit(1);
+        }
+        rel = h.module.trim().replace(/\./g, "/") + ".py";
+    }
+    if (!seen.has(rel)) {
+        seen.add(rel);
+        out.push(rel);
+    }
+}
+console.log(out.join("\n"));
+' "$HOOKS_MANIFEST" 2> "$BUILD_TMP/manifest.err") || _mf_rc=$?
 if [ "$_mf_rc" -ne 0 ]; then
     write_error "build-deploy" "cannot parse $HOOKS_MANIFEST" "$(error_reason "$(cat "$BUILD_TMP/manifest.err")" "$_mf_rc")"
     exit 1
 fi
 _hook_count=0
-while IFS= read -r _hook_file; do
-    [ -n "$_hook_file" ] || continue
-    if [ ! -f "$SHARED_DIR/hooks/$_hook_file" ] && [ ! -f "$SCRIPTS_DIR/$_hook_file" ]; then
-        log_error "Manifest-listed hook file not found: $_hook_file (searched shared/hooks/ and scripts/)"
+while IFS= read -r _hook_rel; do
+    [ -n "$_hook_rel" ] || continue
+    if [ ! -f "$SHARED_DIR/hooks/$_hook_rel" ]; then
+        log_error "Manifest-listed hook target not found: shared/hooks/$_hook_rel"
         exit 1
     fi
     _hook_count=$((_hook_count + 1))
-done <<< "$_manifest_files"
-log "Preflight OK: $_hook_count hook/helper file(s) from hooks-manifest.json"
+done <<< "$_manifest_targets"
+log "Preflight OK: $_hook_count manifest v2.0 hook target(s) verified from hooks-manifest.json"
 
 # Cursor AGENTS mirror (repo runtime — requires .aitools/channel/relay.md; not in deploy/)
 if [ ! -f "$SCRIPTS_DIR/sync-relay-to-cursor-agents.py" ]; then
@@ -1663,126 +1704,27 @@ DEPLOY_SKILL_PS1_FUNC
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
-# 15. deploy/setup-user-hooks.sh (extracted from scripts/ + embedded hooks)
+# 15. deploy/setup-user-hooks.sh (pure extract; reads ~/.aitools/hooks/ and ~/.aitools/bin/register-hooks.py)
 # ============================================================
-log "Generating deploy/setup-user-hooks.sh (extracted + embedded hooks)"
+log "Generating deploy/setup-user-hooks.sh (pure extract)"
 
 {
     echo '#!/usr/bin/env bash'
     echo "$HEADER_COMMENT_BASH"
     cat <<'BLOCK'
-# setup-user-hooks.sh -- Deploys Claude Code hooks to ~/.claude/settings.json
-# Self-contained: hook scripts are embedded below. No repo needed.
-# Safe to re-run -- merges the `hooks` key without clobbering existing settings.
+# setup-user-hooks.sh -- Register multi-harness aitools hooks from ~/.aitools/hooks/ (macOS/Linux)
+# Self-contained wrapper: deploy-harness MUST run first to populate ~/.aitools/hooks/
+# and ~/.aitools/bin/register-hooks.py (Q-HAK-4). Safe to re-run.
 #
-# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
-#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
-#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
-# Preserved: permissions, enabledPlugins, all other fields (prefs synced by setup-user-settings)
+# Managed fields: aitools-managed hooks across detected Tier-1 harnesses (Claude Code,
+# Antigravity global ~/.gemini/config/hooks.json, Cursor ~/.cursor/hooks.json).
+# Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
 #
-# Hooks deployed: every hook registered in shared/hooks/hooks-manifest.json
-# at build time (embedded below), plus its deploy-only helper scripts.
+# Usage: setup-user-hooks.sh [--dry-run] [--force] [--harness <csv>|--harnesses <csv>] [--help]
 
 BLOCK
-    # Extract: set -euo pipefail, flag parsing, logging, OS guard, DRY_RUN, require node
     extract_between "$SCRIPTS_DIR/setup-user-hooks.sh" \
-        '^# --- BEGIN hooks body' '^# --- BEGIN hook deployment'
-
-    # REPLACE: hook deployment (deploy embeds scripts via heredoc instead of cp from repo)
-    cat <<'BLOCK'
-# --- Deploy embedded hook scripts to ~/.claude/hooks/ (generated from manifest) ---
-# Every manifest file (registered hooks and deploy-only helpers) is written and
-# made executable, as scripts/setup-user-hooks.sh does; a user-created hook in
-# the directory is never touched (.claude/rules/hook-lifecycle.md). Each failed
-# step is one error with its cause (the command's own stderr), and the next
-# hook is deployed (reference/logging.md 8.3).
-HOOKS_DIR="$HOME/.claude/hooks"
-
-# _mdm_hook_written NAME RC -- after the write of hook NAME (RC its exit code):
-# one error when the write failed, else chmod +x (one error when that fails),
-# else the ok line. Never fails, so the next hook is always deployed.
-_mdm_hook_written() {
-    local name="$1" rc="$2" dst="$HOOKS_DIR/$1" ch_out ch_rc=0 err
-    if [ "$rc" -ne 0 ]; then
-        # bash prefixes a failed redirection with "<script>: line N: "; the
-        # cause after it is what the panel line has room for
-        err=$(cat "$_hook_err")
-        err="${err#*: line [0-9]*: }"
-        write_error "claude hooks" "cannot write hook $name" "$(error_reason "$err" "$rc")"
-        return 0
-    fi
-    ch_out=$(chmod +x "$dst" 2>&1) || ch_rc=$?
-    if [ "$ch_rc" -ne 0 ]; then
-        write_error "claude hooks" "chmod +x $name failed" "$(error_reason "$ch_out" "$ch_rc")"
-        return 0
-    fi
-    log_ok "Deployed hook: $dst"
-}
-
-if [ "$DRY_RUN" = "true" ]; then
-    log "[DRY RUN] Would deploy hooks to $HOOKS_DIR"
-else
-    # stderr of each step goes to this temp file, read back as the error's
-    # reason. Without one (mktemp failed) the reason is the exit code.
-    _hook_err=$(mktemp 2>/dev/null) || _hook_err=/dev/null
-    _hook_rc=0
-    mkdir -p "$HOOKS_DIR" 2>"$_hook_err" || _hook_rc=$?
-    if [ "$_hook_rc" -ne 0 ]; then
-        write_error "claude hooks" "cannot create $(display_path "$HOOKS_DIR")" "$(error_reason "$(cat "$_hook_err")" "$_hook_rc")"
-    else
-BLOCK
-    # Embed each hook + helper from the manifest (single source of truth): the
-    # list the preflight parsed and checked ($_manifest_files).
-    # Heredoc per file with a unique delimiter derived from the filename, in a
-    # group whose stderr is captured, so a failed write is checked (set -e would
-    # otherwise end the script with no record).
-    while IFS= read -r _hookfile; do
-        [ -n "$_hookfile" ] || continue
-        if [ -f "$SHARED_DIR/hooks/$_hookfile" ]; then
-            _src="$SHARED_DIR/hooks/$_hookfile"
-        elif [ -f "$SCRIPTS_DIR/$_hookfile" ]; then
-            _src="$SCRIPTS_DIR/$_hookfile"
-        else
-            # Unreachable after the manifest preflight; fail loudly (never skip)
-            # so a future edit to one side cannot reintroduce a silent drop.
-            # exit leaves the { } | inline_lib_bash subshell; pipefail + set -e
-            # then abort the build.
-            log_error "Hook source not found for embed: $_hookfile" >&2
-            exit 1
-        fi
-        _delim="__EMB_$(echo "$_hookfile" | tr 'a-z.-' 'A-Z__')__"
-        echo "    _hook_rc=0"
-        echo "    { cat > \"\$HOOKS_DIR/$_hookfile\" <<'${_delim}'"
-        cat "$_src"
-        # Guarantee the delimiter lands on its own line even when the source hook
-        # lacks a trailing newline (POSIX-incomplete file) -- otherwise the heredoc
-        # never closes and the generated script is unparseable.
-        [ -n "$(tail -c1 "$_src")" ] && echo ""
-        echo "$_delim"
-        echo "    } 2>\"\$_hook_err\" || _hook_rc=\$?"
-        echo "    _mdm_hook_written \"$_hookfile\" \"\$_hook_rc\""
-    done <<< "$_manifest_files"
-    cat <<'BLOCK'
-    fi
-    if [ "$_hook_err" != /dev/null ]; then rm -f "$_hook_err"; fi
-fi
-BLOCK
-    # Embed REGS_JSON (registration list) at build time from the manifest, so the
-    # self-contained deploy script needs no manifest at runtime. The node merge
-    # block reads it from argv -- identical to the dev path.
-    _REGS=$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(m.hooks.map(h=>({event:h.event,file:h.file,matcher:h.matcher||""}))))' "$SHARED_DIR/hooks/hooks-manifest.json")
-    echo ""
-    echo "# Registration list embedded from hooks-manifest.json at build time."
-    echo "REGS_JSON='$_REGS'"
-    echo ""
-
-    # Extract: merge section (settings.json hooks merge, mergeHookEntry, clobber,
-    # validation) + case statement. Prefs are no longer handled here -- they are
-    # profile-sourced and synced by setup-user-settings.
-    extract_between "$SCRIPTS_DIR/setup-user-hooks.sh" \
-        '^# --- END hook deployment' '^# --- END hooks body'
-
-    # Extract: exit footer
+        '^# --- BEGIN hooks body' '^# --- END hooks body'
     extract_between "$SCRIPTS_DIR/setup-user-hooks.sh" \
         '^# --- BEGIN exit' '^# --- END exit'
 } | inline_lib_bash > "$DEPLOY_DIR/setup-user-hooks.sh"
@@ -1791,121 +1733,26 @@ chmod +x "$DEPLOY_DIR/setup-user-hooks.sh"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
-# 16. deploy/setup-user-hooks.ps1 (extracted from scripts/ + embedded hooks)
+# 16. deploy/setup-user-hooks.ps1 (pure extract; reads ~/.aitools/hooks/ and ~/.aitools/bin/register-hooks.py)
 # ============================================================
-log "Generating deploy/setup-user-hooks.ps1 (extracted + embedded hooks)"
-
-# The $regs lines, read before the generator group so a node failure is one
-# error with its reason, not a silent empty list (A2 G2 X5)
-_ps_regs_rc=0
-_PS_REGS=$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));for(const h of m.hooks){console.log("    [pscustomobject]@{ event = \""+h.event+"\"; file = \""+h.file+"\"; matcher = \""+(h.matcher||"")+"\" }")}' "$HOOKS_MANIFEST" 2> "$BUILD_TMP/node.err") || _ps_regs_rc=$?
-if [ "$_ps_regs_rc" -ne 0 ]; then
-    write_error "build-deploy" "cannot read the hook registrations from $HOOKS_MANIFEST" "$(error_reason "$(cat "$BUILD_TMP/node.err")" "$_ps_regs_rc")"
-    exit 1
-fi
+log "Generating deploy/setup-user-hooks.ps1 (pure extract)"
 
 {
     echo "$HEADER_COMMENT_PS1"
     cat <<'BLOCK'
-# setup-user-hooks.ps1 -- Deploys Claude Code hooks to ~/.claude/settings.json
-# Self-contained: hook scripts are embedded below. No repo needed.
-# Safe to re-run -- merges the `hooks` key without clobbering existing settings.
+# setup-user-hooks.ps1 -- Register multi-harness aitools hooks from ~/.aitools/hooks/ (Windows)
+# Self-contained wrapper: deploy-harness MUST run first to populate ~/.aitools/hooks/
+# and ~/.aitools/bin/register-hooks.py (Q-HAK-4). Safe to re-run.
 #
-# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
-#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
-#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
-# Preserved: permissions, enabledPlugins, all other fields (prefs synced by setup-user-settings)
+# Managed fields: aitools-managed hooks across detected Tier-1 harnesses (Claude Code,
+# Antigravity global %USERPROFILE%\.gemini\config\hooks.json, Cursor %USERPROFILE%\.cursor\hooks.json).
+# Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
 #
-# Hooks deployed: every hook registered in shared/hooks/hooks-manifest.json
-# at build time (embedded below), plus its deploy-only helper scripts.
-#
-# Note: Hook scripts are bash-only (Claude Code hooks always run in bash on
-# both platforms). This PS1 script only deploys the hook configuration.
+# Usage: setup-user-hooks.ps1 [-DryRun] [-Force] [-Harness <csv>] [-Help]
 
 BLOCK
-    # Extract: param(), logging, OS guard, ConvertPSObjectToHashtable, DRY_RUN
     extract_between "$SCRIPTS_DIR/setup-user-hooks.ps1" \
-        '^# --- BEGIN hooks body' '^# --- BEGIN hook deployment' --crlf
-
-    # REPLACE: hook deployment (deploy embeds scripts via here-string + manifest-driven $regs)
-    printf '# --- Deploy embedded hook scripts to ~/.claude/hooks/ (generated from manifest) ---\r\n'
-    printf '$claudeDir = Join-Path $env:USERPROFILE ".claude"\r\n'
-    printf '$hooksDir = Join-Path $claudeDir "hooks"\r\n'
-    printf '\r\n'
-    printf '$hookFiles = @{}\r\n'
-    # Embed each hook + helper from the manifest (single source of truth): the
-    # list the preflight parsed and checked ($_manifest_files).
-    while IFS= read -r _hookfile; do
-        [ -n "$_hookfile" ] || continue
-        if [ -f "$SHARED_DIR/hooks/$_hookfile" ]; then
-            _src="$SHARED_DIR/hooks/$_hookfile"
-        elif [ -f "$SCRIPTS_DIR/$_hookfile" ]; then
-            _src="$SCRIPTS_DIR/$_hookfile"
-        else
-            # Unreachable after the manifest preflight; fail loudly (never skip)
-            # so a future edit to one side cannot reintroduce a silent drop.
-            # exit leaves the { } pipeline subshell; pipefail + set -e then abort
-            # the build.
-            log_error "Hook source not found for PS1 embed: $_hookfile" >&2
-            exit 1
-        fi
-        printf '$hookFiles["%s"] = @'"'"'\r\n' "$_hookfile"
-        perl -pe 's/\r?\n$/\r\n/' "$_src"
-        # Guarantee the here-string terminator ('@) lands on its own line even when
-        # the source hook lacks a trailing newline.
-        [ -n "$(tail -c1 "$_src")" ] && printf '\r\n'
-        printf ''"'"'@\r\n'
-        printf '\r\n'
-    done <<< "$_manifest_files"
-    # Each failed step is one error with its cause (the exception), and the
-    # next hook is deployed: the same records as the .sh (reference/logging.md 8.3).
-    printf 'if ($DryRun) {\r\n'
-    printf '    Log "[DRY RUN] Would deploy hooks to ~/.claude/hooks/"\r\n'
-    printf '} else {\r\n'
-    printf '    $hooksDirReady = $true\r\n'
-    printf '    if (-not (Test-Path -LiteralPath $hooksDir -PathType Container)) {\r\n'
-    printf '        try {\r\n'
-    printf '            # No -Force: a file of that name is an error (as mkdir -p in the .sh), not overwritten\r\n'
-    printf '            New-Item -ItemType Directory -Path $hooksDir -ErrorAction Stop | Out-Null\r\n'
-    printf '        } catch {\r\n'
-    printf '            Write-AitError "claude hooks" "cannot create $hooksDir" (Get-AitErrorReason -ErrorRecord $_)\r\n'
-    printf '            $hooksDirReady = $false\r\n'
-    printf '        }\r\n'
-    printf '    }\r\n'
-    printf '    if ($hooksDirReady) {\r\n'
-    printf '        foreach ($hName in $hookFiles.Keys) {\r\n'
-    printf '            $hDest = Join-Path $hooksDir $hName\r\n'
-    printf '            try {\r\n'
-    printf '                $hResolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($hDest)\r\n'
-    printf '                [System.IO.File]::WriteAllText($hResolved, $hookFiles[$hName], [System.Text.UTF8Encoding]::new($false))\r\n'
-    printf '            } catch {\r\n'
-    printf '                Write-AitError "claude hooks" "cannot write hook $hName" (Get-AitErrorReason -ErrorRecord $_)\r\n'
-    printf '                continue\r\n'
-    printf '            }\r\n'
-    printf '            LogOk "Deployed hook: $hDest"\r\n'
-    printf '        }\r\n'
-    printf '    }\r\n'
-    printf '}\r\n'
-    printf '\r\n'
-    # Embed $regs (registration list) at build time from the manifest, so the
-    # self-contained deploy script needs no manifest at runtime.
-    printf '# Registration list embedded from hooks-manifest.json at build time.\r\n'
-    printf '$regs = @(\r\n'
-    while IFS= read -r _line; do
-        [ -n "$_line" ] || continue
-        printf '%s\r\n' "$_line"
-    done <<< "$_PS_REGS"
-    printf ')\r\n'
-
-    printf '\r\n'
-
-    # Extract: merge section (settings.json hooks merge, MergeHookEntry, clobber,
-    # validation). Prefs are no longer handled here -- they are profile-sourced
-    # and synced by setup-user-settings.
-    extract_between "$SCRIPTS_DIR/setup-user-hooks.ps1" \
-        '^# --- END hook deployment' '^# --- END hooks body' --crlf
-
-    # Extract: exit footer
+        '^# --- BEGIN hooks body' '^# --- END hooks body' --crlf
     extract_between "$SCRIPTS_DIR/setup-user-hooks.ps1" \
         '^# --- BEGIN exit' '^# --- END exit' --crlf
 } | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-hooks.ps1"

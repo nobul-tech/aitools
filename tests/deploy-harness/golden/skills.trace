@@ -1,5 +1,5 @@
 == first rc=0
-OK|harness files|17 added
+OK|harness files|18 added
 -- manifest
 # aitools skills manifest v1
 s1	shared
@@ -39,7 +39,7 @@ s3	aitools
 == withdrawn rc=0
 DETAIL|harness files|retired: skills/d1
 DETAIL|harness files|retired: skills/s3
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 d1	retired
@@ -62,7 +62,7 @@ s3	retired
 ./s3.bak.TS
 ./s3.bak.TS/SKILL.md
 == move rc=0
-OK|harness files|1 added, 17 verified
+OK|harness files|1 added, 18 verified
 -- manifest
 # aitools skills manifest v1
 d1	retired
@@ -88,7 +88,7 @@ s3	shared
 ./s3/SKILL.md
 == retire rc=0
 DETAIL|harness files|retired: skills/s2
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 d1	retired
@@ -113,7 +113,7 @@ s3	shared
 ./s3.bak.TS/SKILL.md
 ./s3/SKILL.md
 == rerun rc=0
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 d1	retired
@@ -138,7 +138,7 @@ s3	shared
 ./s3.bak.TS/SKILL.md
 ./s3/SKILL.md
 == copydeploy rc=0
-OK|harness files|2 added, 17 verified
+OK|harness files|2 added, 18 verified
 -- manifest
 # aitools skills manifest v1
 <BN>	shared
@@ -172,7 +172,7 @@ s3	shared
 == copyretire rc=0
 DETAIL|harness files|retired: skills/<BN>
 DETAIL|harness files|retired: skills/nomd
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 <BN>	retired
@@ -220,7 +220,7 @@ WARN|harness files|Skills manifest <TMP>/skills/home/.aitools/skills/.aitools-sk
 WARN|harness files|Skills manifest <TMP>/skills/home/.aitools/skills/.aitools-skills-manifest: line ignored: x.bak.1<TAB>shared
 WARN|harness files|Skills manifest <TMP>/skills/home/.aitools/skills/.aitools-skills-manifest: line ignored: a/b<TAB>shared
 WARN|harness files|Skills manifest <TMP>/skills/home/.aitools/skills/.aitools-skills-manifest: line ignored: ok<TAB>bogus
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 s1	shared
@@ -261,7 +261,7 @@ zz	retired
 ./zz
 == header rc=0
 WARN|harness files|Skills manifest <TMP>/skills/home/.aitools/skills/.aitools-skills-manifest: the first line is not "# aitools skills manifest v1" -- nothing retired this run
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 s1	shared
@@ -302,7 +302,7 @@ s3	shared
 == mfdir rc=1
 ERROR|harness files|rules manifest not written|<TMP>/skills/home/.aitools/rules/.aitools-rules-manifest is a directory
 ERROR|harness files|skills manifest not written|<TMP>/skills/home/.aitools/skills/.aitools-skills-manifest is a directory
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 -- tree
 .
@@ -339,7 +339,7 @@ OK|harness files|17 verified
 ./s3/SKILL.md
 ./zz
 == mfdirgone rc=0
-OK|harness files|17 verified
+OK|harness files|18 verified
 -- manifest
 # aitools skills manifest v1
 s1	shared

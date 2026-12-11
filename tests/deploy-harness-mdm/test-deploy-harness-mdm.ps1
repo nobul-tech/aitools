@@ -522,6 +522,7 @@ try {
     }
     Check "first run: manifests written by MDM, same as dev, shared sources only" ((SameBytes (Join-Path $tmpRoot "eq-dev/$skm") (Join-Path $tmpRoot "eq-mdm/$skm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$rlm") (Join-Path $tmpRoot "eq-mdm/$rlm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$hkm") (Join-Path $tmpRoot "eq-mdm/$hkm")) -and (ManifestsShared @((Join-Path $tmpRoot "eq-mdm/$skm"), (Join-Path $tmpRoot "eq-mdm/$rlm"))) -and (HooksManifestShared (Join-Path $tmpRoot "eq-mdm/$hkm")))
     Check "first run: ait-harvest.py deployed to bin by dev and MDM" ((SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-dev/.aitools/bin/ait-harvest.py")) -and (SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-mdm/.aitools/bin/ait-harvest.py")))
+    Check "first run: register-hooks.py deployed to bin by dev and MDM" ((SameBytes (Join-Path $root "scripts/register-hooks.py") (Join-Path $tmpRoot "eq-dev/.aitools/bin/register-hooks.py")) -and (SameBytes (Join-Path $root "scripts/register-hooks.py") (Join-Path $tmpRoot "eq-mdm/.aitools/bin/register-hooks.py")))
     Check "first run: MDM needed no git" (NoFakeGit)
     Run-Case dev eq
     Run-Case mdm eq

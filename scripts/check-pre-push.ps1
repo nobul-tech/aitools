@@ -194,7 +194,7 @@ if (-not $script:UserRepoPath -or -not (Test-Path (Join-Path $script:UserRepoPat
             $env:AITOOLS_LOG_DIR = Join-Path $d7Tmp "logs"
             $env:AITOOLS_USER_REPO_PATH = $d7Dot
             $env:AITOOLS_SUMMARY_FILE = $d7Sum
-            foreach ($s in @("setup-user-claude.ps1", "setup-user-settings.ps1", "setup-user-cursor.ps1")) {
+            foreach ($s in @("setup-user-claude.ps1", "setup-user-settings.ps1", "setup-user-cursor.ps1", "setup-user-hooks.ps1")) {
                 [IO.File]::WriteAllText($d7Sum, "", (New-Object System.Text.UTF8Encoding($false)))
                 $sOut = & pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path (Join-Path $d7Dot "deploy") $s) -DryRun 2>&1 | Out-String
                 $sRc = $LASTEXITCODE

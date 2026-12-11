@@ -149,6 +149,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: register-hooks.py & manifest v2.0 tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-register-hooks.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -502,9 +506,9 @@ jobs:
 
       - name: Check deploy drift
         run: |
-          # Exclude files that embed user-specific data (profile.json, user rules):
+          # Exclude files that differ from the frozen aitools/deploy/ baseline:
           #   setup-user-claude.sh/.ps1 — embeds CLAUDE.md template + user rules
-          #   setup-user-hooks.sh/.ps1  — embeds claude preferences
+          #   setup-user-hooks.sh/.ps1  — pure-extract wrapper over ~/.aitools/hooks (frozen baseline predates manifest v2.0)
           #   setup-user-skills.sh/.ps1 — embeds skill content
           #   setup-user-cursor.sh/.ps1 — embeds cursor rules
           drift=$(git diff -- deploy/ \
@@ -698,6 +702,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: register-hooks.py & manifest v2.0 tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-register-hooks.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -873,6 +881,8 @@ jobs:
 
       - name: Check deploy drift
         run: |
+          # Exclude profile-dependent files and setup-user-hooks.* (pure-extract wrapper
+          # over ~/.aitools/hooks; frozen baseline predates manifest v2.0 refactor).
           drift=$(git diff -- deploy/ \
             ':!deploy/setup-user-claude.sh' ':!deploy/setup-user-claude.ps1' \
             ':!deploy/setup-user-hooks.sh' ':!deploy/setup-user-hooks.ps1' \
@@ -1085,6 +1095,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/hooks/test-ait-hooks-lifecycle.py
+
+      - name: register-hooks.py & manifest v2.0 tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-register-hooks.py
 
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}
@@ -1396,6 +1411,8 @@ jobs:
       - name: Check deploy drift
         shell: bash
         run: |
+          # Exclude profile-dependent files and setup-user-hooks.* (pure-extract wrapper
+          # over ~/.aitools/hooks; frozen baseline predates manifest v2.0 refactor).
           drift=$(git diff -- deploy/ \
             ':!deploy/setup-user-claude.sh' ':!deploy/setup-user-claude.ps1' \
             ':!deploy/setup-user-hooks.sh' ':!deploy/setup-user-hooks.ps1' \

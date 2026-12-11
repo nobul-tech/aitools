@@ -12,6 +12,43 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.97.0 -- Harness-Agnostic Hooks Wave 3: manifest v2.0, cross-platform register-hooks.py, unified aitools-lib setup-user-hooks & zero build-deploy.sh hook duplication (2026-12-11)
+
+Not tagged. Wave 3 (Tasks 12 & 13 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-35-w3-hooks-w3` (mission `1d6c-35-w3-hooks-w3`, Antigravity session `83f8be3d`). Keeps the 20 legacy `shared/hooks/*.sh` scripts and `shared/hooks/intelligence-stop.py` intact for Wave 4 Task 16 strangler-fig parity while relocating `workflow-delegation-guard.sh` to `shared/hooks/legacy/` and cutting hook registration + MDM builds over to manifest v2.0.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Upgraded `shared/hooks/hooks-manifest.json` from `schemaVersion` `"1.0"` to `"2.0"` (`HAK-8`): registers all 16 migrated Python hook modules + `legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`, `Workflow|Execute` matcher), maps capabilities across Tier-1 (`claude-code`, `antigravity`, `cursor`) and Tier-2 (`grok-tui`, `codex`, `gemini-cli`) harnesses, preserves Claude Code enforcement modes while setting every newly onboarded harness's `PreToolUse` checks to `"observe"` (`hook-rollout.md`), keeps `subagent-skills-list` strictly child-scoped (with `antigravity_enabled: false` on `pre_model` until Task 14 canary), gates Claude Code `PostToolUse` strictly to `Write|Edit`, and declares authoritative `retired[]` (`Q-HAK-1`) and `migrated_legacy[]` cleanup lists. |
+| 2 | Added cross-platform `scripts/register-hooks.py` (Python 3.10+ stdlib only, no OS guard, deployed to `~/.aitools/bin/register-hooks.py` via `scripts/deploy-harness.{sh,ps1}`): validates absolute non-shim Python 3.10+ (explicitly rejecting `WindowsApps`, `System32`, and `Sysnative` shims per Superpowers hardening), auto-detects Tier-1 harnesses without ever creating `~/.gemini/config`, writes Antigravity hooks exclusively to global `~/.gemini/config/hooks.json` (`RFI 1d6c-19`, never touching `config.json`, `mcp_config.json`, or plugin-root `hooks.json`), performs read-then-merge with `<file>.bak.<UTC>` backup (prune > 20) and post-write JSON validation, migrates retired/migrated files out of `~/.claude/hooks/` while preserving user-created hooks, writes `~/.aitools/hooks/.deployed-harnesses.json` for `dedup.py`, and emits a structured JSON summary. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | Refactored unified `scripts/setup-user-hooks.{sh,ps1}` onto `aitools-lib.{sh,ps1}` (`Q-HAK-2`): reuses PR `#213` Antigravity helpers (`antigravity_config_dir`/`antigravity_is_installed` and PowerShell twins), enforces deterministic deployment order by failing exit `1` via `write_error`/`Write-AitError` (`"deploy-harness must run before setup-user-hooks"`) without touching any config file when `~/.aitools/hooks/`, `hooks-manifest.json`, or `~/.aitools/bin/register-hooks.py` is absent (`Q-HAK-4`), resolves real absolute non-shim Python 3.10+, delegates registration to `~/.aitools/bin/register-hooks.py` (removing `setup-user-hooks.sh`'s `node` dependency), and preserves interactive reverse discovery with verified bash/PS1 menu parity. |
+| 4 | Removed the last duplicated setup template in `scripts/build-deploy.sh` (Sections 15–16 heredoc/here-string hook embedding and `_REGS`/`_PS_REGS` injection), replacing them with pure extract (`BEGIN/END hooks body` + `BEGIN/END exit`, shrinking the `setup-user-hooks.ps1` wrapper body to `15,362` bytes above inlined `aitools-lib.ps1`) and updating preflight to validate manifest v2.0 modules, `dispatch.py`, and `register-hooks.py` with zero literal hook filenames. |
+| 5 | Upgraded `scripts/check-hook-parity.py` for manifest v2.0 (validating schema, module/script existence, `dispatch.py`, manifest-driven `register-hooks.py` & `setup-user-hooks.{sh,ps1}`, and zero literal hook IDs/filenames in `build-deploy.sh`), upgraded `scripts/check-post-push.{sh,ps1}` Steps 5, 17, and 17b (multi-harness schema validation driven by `.deployed-harnesses.json`, native PowerShell in `.ps1`), added `setup-user-hooks.{sh,ps1}` to `scripts/check-pre-push.{sh,ps1}` Step 7 dry-run smoke checks, and wired `tests/hooks/test-register-hooks.py` (22 tests) across `macos`, `linux`, and `windows` in `.github/workflows/check.yml`. |
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 6 | Medium | Fixed BSD `grep -E` character-class bug at `scripts/check-pre-push.sh:70` (`[\s]*` -> `[[:space:]]*`) so Step 3 secret scanning works accurately on macOS BSD grep as well as GNU grep. |
+| 7 | Low | Relocated `shared/hooks/workflow-delegation-guard.sh` -> `shared/hooks/legacy/workflow-delegation-guard.sh` and updated its path in `tests/hooks/test-workflow-delegation-guard.sh`, `reference/framework-hook-rollout.md`, and `reference/tool-ops-claude-code.md` (zero dead path references). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/register-hooks.py` | Cross-platform Python 3.10+ stdlib multi-harness hook registration, backup, validation, and legacy `~/.claude/hooks/` migration engine |
+| `tests/hooks/test-register-hooks.py` | Cross-platform Python `unittest` suite covering manifest v2.0 invariants, `register-hooks.py` (incl. Review Focus #2/#3/#6), `check-hook-parity.py`, and `setup-user-hooks.{sh,ps1}` fail-fast & end-to-end runs (22 tests) |
+
+**Verified on:** macOS (`Darwin arm64`, `python3`, `pwsh`, `bash` 5 & `/bin/bash` 3.2, `perl`): `test-register-hooks.py` (22/22 OK), `test-ait-hooks-core.py` (18/18 OK), `test-ait-hooks-adapters.py` (15/15 OK), `test-ait-hooks-guards.py` (27/27 OK), `test-ait-hooks-lifecycle.py` (36/36 OK), `test-workflow-delegation-guard.sh` (113/113 PASS on Bash 5 & `/bin/bash` 3.2), `run-hook-tests.sh` (PASS), `check-hook-parity.py` (PASS, 23 hook entries), `test-deploy-harness.sh` (PASS), `test-deploy-harness-mdm.sh` (PASS), `test-build-deploy-backup.sh` (PASS), `test-hookin.sh` (PASS), `test-user-init.sh` (PASS), `test-pre-push-step7.sh` (PASS), `test-menu-parity.sh` (PASS), `test-os-guards.sh` (84/84 PASS), `check-script-compliance.sh` (14 PASS, 0 FAIL), `check-path-refs.py` (0 dead refs), `check-ci-suites.pl` (87/87 suites OK), `python3 -m py_compile` (OK), `.ps1` byte/AST audit on all 7 modified `.ps1` files (0 UTF-8 BOM, 0 bare LF/CR, `pwsh` AST `ParseFile` OK), `check-pre-commit.sh`, and `check-pre-push.sh` (incl. isolated Step 7 `build-deploy.sh` + dry-runs).
+
+---
+
 ## v0.96.0 -- Harness-Agnostic Hooks Wave 2: all 16 migrated Python hook modules, shared libs, multi-harness archivers & CI-wired tests (2026-12-11)
 
 Not tagged. Wave 3 Hooks Wave 2 (Tasks 8–11 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-34-w3-hooks-w2` (mission `1d6c-34-w3-hooks-w2`, Antigravity session `83f8be3d`). Implements all 16 canonical Python 3.10+ stdlib hook modules, shared delegation/transcript libraries, and Antigravity/Cursor transcript archivers while leaving legacy `shared/hooks/*.sh` (including `workflow-delegation-guard.sh`) and `shared/hooks/hooks-manifest.json` v1 untouched for strangler-fig parity until Wave 3.

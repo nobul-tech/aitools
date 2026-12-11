@@ -372,6 +372,8 @@ check "first run: manifests written by MDM, same as dev, shared sources only" \
     "cmp -s '$TMP_ROOT/eq-dev/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' && cmp -s '$TMP_ROOT/eq-dev/.aitools/rules/.aitools-rules-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest' && cmp -s '$TMP_ROOT/eq-dev/.aitools/hooks/.aitools-hooks-manifest' '$TMP_ROOT/eq-mdm/.aitools/hooks/.aitools-hooks-manifest' && perl -ne '\$bad = 1 if !/^#/ && !/\\tshared\\r?\$/; END { exit(\$bad ? 1 : 0) }' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest' && perl -ne '\$bad = 1 if !/^#/ && !/\\tshared\\/hooks\\r?\$/; END { exit(\$bad ? 1 : 0) }' '$TMP_ROOT/eq-mdm/.aitools/hooks/.aitools-hooks-manifest'"
 check "first run: ait-harvest.py deployed to bin by dev and MDM" \
     "cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-dev/.aitools/bin/ait-harvest.py' && cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-mdm/.aitools/bin/ait-harvest.py'"
+check "first run: register-hooks.py deployed to bin by dev and MDM" \
+    "cmp -s '$ROOT/scripts/register-hooks.py' '$TMP_ROOT/eq-dev/.aitools/bin/register-hooks.py' && cmp -s '$ROOT/scripts/register-hooks.py' '$TMP_ROOT/eq-mdm/.aitools/bin/register-hooks.py'"
 check "first run: MDM needed no git" "no_fake_git"
 run dev eq
 run mdm eq

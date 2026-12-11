@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-workflow-delegation-guard.sh -- tests for shared/hooks/workflow-delegation-guard.sh
+# test-workflow-delegation-guard.sh -- tests for shared/hooks/legacy/workflow-delegation-guard.sh
 # (PreToolUse, matcher Workflow; one eight-element score per agent() prompt).
 #
 # Covers (spec S3-Hook2-spec.md v1.0 section 10): smoke (Bash and Agent
@@ -39,7 +39,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HOOK="$REPO/shared/hooks/workflow-delegation-guard.sh"
+HOOK="$REPO/shared/hooks/legacy/workflow-delegation-guard.sh"
 DDG="$REPO/shared/hooks/delegation-duty-guard.sh"
 FX="$REPO/tests/hooks/fixtures/workflow"
 WORK="$(mktemp -d)"
