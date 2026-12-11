@@ -152,6 +152,25 @@ section6() {
     perl -ne 's/\r$//; $p = 1 if /^# 6\. /; $p = 0 if /^# 7\. /; print if $p' "$1" > "$2"
 }
 
+# section4b <script> <out>: step 4b (the "# 4b." to "# 5." heading span), CRLF removed
+section4b() {
+    perl -ne 's/\r$//; $p = 1 if /^# 4b\. /; $p = 0 if /^# 5\. /; print if $p' "$1" > "$2"
+}
+
+# has_bom <file>: the file starts with UTF-8 BOM (EF BB BF)
+has_bom() {
+    perl -e 'open my $fh, "<:raw", $ARGV[0] or exit 1; read($fh, my $b, 3); exit($b eq "\xEF\xBB\xBF" ? 0 : 1)' "$1"
+}
+
+# mk_repo4b <dir>: a git repo with a staged BOM .ps1 (CRLF) and a clean .ps1 (CRLF)
+mk_repo4b() {
+    mkdir -p "$1/scripts"
+    perl -e 'binmode STDOUT; print "\xEF\xBB\xBF# bom\r\nWrite-Output \"hi\"\r\n"' > "$1/scripts/bom.ps1"
+    perl -e 'binmode STDOUT; print "# clean\r\nWrite-Output \"ok\"\r\n"' > "$1/scripts/clean.ps1"
+    git -C "$1" init -q
+    git -C "$1" -c core.autocrlf=false -c core.safecrlf=false add -- scripts/bom.ps1 scripts/clean.ps1
+}
+
 # mk_repo6 <dir>: a git repo with deploy/x.sh and scripts/y.sh committed at
 # mode 100644 (git add --chmod=-x, so the mode does not depend on the file system)
 mk_repo6() {
@@ -202,7 +221,8 @@ step_warn() { printf 'WARN %s %s\n' "$1" "${3:-}" >> "$STEP_REC"; }
 step_skip() { printf 'SKIP %s %s\n' "$1" "${3:-}" >> "$STEP_REC"; }
 REPO_ROOT="$STEP_REPO"
 SCRIPT_DIR="$STEP_REPO/scripts"
-STAGED_FILES="scripts/setup-x.sh"
+STAGED_FILES="${STEP_STAGED:-scripts/setup-x.sh}"
+staged_ps1=$(printf '%s\n' "$STAGED_FILES" | grep '\.ps1$' || true)
 FIX_MODE="$STEP_FIX"
 cd "$REPO_ROOT"
 . "$STEP_SECTION"
@@ -244,6 +264,45 @@ EOF
         check "$label: exit 0" "[ $RC -eq 0 ]"
         step6_checks "$label" "$repo" "$mode" "$TMP_ROOT/rec6-sh-$mode"
     done
+
+    # Step 4b: .ps1 UTF-8 BOM guard (detects leading EF BB BF; strips under --fix preserving CRLF)
+    section4b "$SH_SCRIPT" "$TMP_ROOT/step4b.sh"
+    check "sh: the step 4b section was found" "grep -q '^# 4b\\. ' '$TMP_ROOT/step4b.sh'"
+    for mode in false true; do
+        repo="$TMP_ROOT/repo4b-sh-$mode"
+        mk_repo4b "$repo"
+        rm -f "$TMP_ROOT/rec4b-sh-$mode"
+        RC=0
+        HOME="$TMP_ROOT/home-sh-$mode" STEP_REC="$TMP_ROOT/rec4b-sh-$mode" \
+            STEP_REPO="$repo" STEP_FIX="$mode" STEP_SECTION="$TMP_ROOT/step4b.sh" \
+            STEP_STAGED="$(printf 'scripts/bom.ps1\nscripts/clean.ps1')" \
+            "$TB" "$TMP_ROOT/run.sh" > "$TMP_ROOT/out" 2>&1 || RC=$?
+        if [ "$mode" = true ]; then label="sh step 4b --fix"; else label="sh step 4b (no --fix)"; fi
+        check "$label: exit 0" "[ $RC -eq 0 ]"
+        if [ "$mode" = false ]; then
+            check "$label: fails naming bom.ps1 only" \
+                "grep -q '^FAIL 4b UTF-8 BOM in:.*scripts/bom.ps1' '$TMP_ROOT/rec4b-sh-$mode' && ! grep -q 'scripts/clean.ps1' '$TMP_ROOT/rec4b-sh-$mode'"
+            check "$label: bom.ps1 still has BOM" "has_bom '$repo/scripts/bom.ps1'"
+        else
+            check "$label: passes with (fixed BOM)" "rec_is '$TMP_ROOT/rec4b-sh-$mode' 'PASS 4b (fixed BOM)'"
+            check "$label: BOM stripped and CRLF preserved" "! has_bom '$repo/scripts/bom.ps1' && has_cr '$repo/scripts/bom.ps1'"
+            check "$label: staged blob has no BOM" \
+                "! git -C '$repo' show :scripts/bom.ps1 | perl -0777 -ne 'exit(/^\xEF\xBB\xBF/ ? 0 : 1)'"
+        fi
+    done
+    rm -f "$TMP_ROOT/rec4b-sh-clean" "$TMP_ROOT/rec4b-sh-none"
+    RC=0
+    HOME="$TMP_ROOT/home-sh-false" STEP_REC="$TMP_ROOT/rec4b-sh-clean" \
+        STEP_REPO="$TMP_ROOT/repo4b-sh-false" STEP_FIX=false STEP_SECTION="$TMP_ROOT/step4b.sh" \
+        STEP_STAGED="scripts/clean.ps1" \
+        "$TB" "$TMP_ROOT/run.sh" > "$TMP_ROOT/out" 2>&1 || RC=$?
+    check "sh step 4b (clean .ps1): PASS 4b" "[ $RC -eq 0 ] && grep -qxE 'PASS 4b ?' '$TMP_ROOT/rec4b-sh-clean'"
+    RC=0
+    HOME="$TMP_ROOT/home-sh-false" STEP_REC="$TMP_ROOT/rec4b-sh-none" \
+        STEP_REPO="$TMP_ROOT/repo4b-sh-false" STEP_FIX=false STEP_SECTION="$TMP_ROOT/step4b.sh" \
+        STEP_STAGED="scripts/setup-x.sh" \
+        "$TB" "$TMP_ROOT/run.sh" > "$TMP_ROOT/out" 2>&1 || RC=$?
+    check "sh step 4b (no .ps1 staged): SKIP 4b" "[ $RC -eq 0 ] && rec_is '$TMP_ROOT/rec4b-sh-none' 'SKIP 4b no .ps1 staged'"
 fi
 
 # --- static cases (perl over the text of both twins) -----------------------------

@@ -128,10 +128,7 @@ logic:
   inlined with the lib). `build-deploy.sh` adds only the profile/template source
   block (the live dotprofile on the machine wins, else the embedded build-time
   copies); no rules are embedded.
-- `setup-user-cursor.sh/.ps1` (M3 B5): the whole cursor body is extracted; only the
-  two preference defaults in the profile preferences block are replaced with the
-  build-time `profile.json` `cursor.cli` values (the fallback when the machine has
-  no dotprofile).
+- `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli` substitution retired with GB-19 / PR `#211`): the whole cursor body is pure-extracted verbatim with the profile resolver embedded.
 
 Every resolver-consuming deploy script (`setup-user-claude`, `-settings`,
 `-cursor`) resolves the dotprofile (`setup-user-claude` also this machine's
@@ -171,7 +168,7 @@ duplicated, and a missing or malformed pin fails the build.
 - `scripts/requirements-pywinpty.txt` → the pin, embedded in `deploy/setup-pywinpty.ps1`
   (used only when no pin file sits beside the script)
 - Every `scripts/deploy-harness.*` source (`reference/`, `registries/`,
-  `shared/hooks`, `.claude/hooks`, `shared/skills`, `shared/rules`, the bin <!-- path-ref: ignore (a deploy-harness source that may be absent) -->
+  `shared/hooks`, `shared/skills`, `shared/rules`, `shared/antigravity`, the bin
   CLIs) → its `git ls-files` list and contents, embedded as base64 at build
   time. Nothing from the dotprofile is in the harness snapshot
 

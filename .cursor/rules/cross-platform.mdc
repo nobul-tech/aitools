@@ -86,7 +86,7 @@ Every script gets a native variant for each platform. Crossing languages (e.g., 
 
 ### Hook portability
 
-Hooks (`shared/hooks/*.sh`) run in bash on macOS, Linux and Git Bash. Never `grep -P`, `find -printf`, or the chain `stat -f %m f || stat -c %Y f` (GNU `stat -f` means --file-system and corrupts the variable); dispatch on `uname -s`. All hooks use `set -euo pipefail`. Detail: `.claude/rules/cross-platform.md` "Hook portability".
+Hooks (`shared/hooks/**/*.sh`) run in bash on macOS, Linux and Git Bash. Never `grep -P`, `find -printf`, or the chain `stat -f %m f || stat -c %Y f` (GNU `stat -f` means --file-system and corrupts the variable); dispatch on `uname -s`. All hooks use `set -euo pipefail`. Detail: `.claude/rules/cross-platform.md` "Hook portability".
 
 ### PowerShell 7 baseline
 

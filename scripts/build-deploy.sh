@@ -307,11 +307,6 @@ log "Template fallback: $TEMPLATE_LABEL (tokens resolved at runtime)"
 JSON_PL="$SCRIPTS_DIR/aitools-json.pl"
 PROFILE_JSON="$_urp/profile.json"
 PROFILE_SNAPSHOT=""
-# Cursor CLI preferences are user-level (profile.json cursor.cli), not per machine.
-# They are the fallback values in the generated setup-user-cursor.*; a machine with
-# the dotprofile reads its live profile.json, as scripts/ does.
-CURSOR_CLI_VIMMODE=false
-CURSOR_CLI_MODEL="auto"
 if [ -f "$PROFILE_JSON" ]; then
     _pj_rc=0
     _pj_msg=$(perl "$JSON_PL" check "$PROFILE_JSON" 2>&1) || _pj_rc=$?
@@ -332,45 +327,10 @@ if [ -f "$PROFILE_JSON" ]; then
         write_error "build-deploy" "cannot snapshot $PROFILE_JSON" "the JSON engine printed no snapshot"
         exit 1
     fi
-    # type: exit 1 = absent or null (keep the default); other non-zero = engine error
-    _pj_rc=0
-    _pj_type=$(perl "$JSON_PL" type "$PROFILE_JSON" cursor cli vimMode 2> "$_pj_err") || _pj_rc=$?
-    if [ "$_pj_rc" -eq 0 ] && [ "$_pj_type" = "boolean" ]; then
-        CURSOR_CLI_VIMMODE=$(perl "$JSON_PL" get "$PROFILE_JSON" cursor cli vimMode 2> "$_pj_err") || _pj_rc=$?
-        if [ "$_pj_rc" -ne 0 ]; then
-            write_error "build-deploy" "cannot read cursor.cli.vimMode from $PROFILE_JSON" "$(error_reason "$(cat "$_pj_err")" "$_pj_rc")"
-            exit 1
-        fi
-    elif [ "$_pj_rc" -gt 1 ]; then
-        write_error "build-deploy" "cannot read cursor.cli.vimMode from $PROFILE_JSON" "$(error_reason "$(cat "$_pj_err")" "$_pj_rc")"
-        exit 1
-    fi
-    _pj_rc=0
-    _pj_type=$(perl "$JSON_PL" type "$PROFILE_JSON" cursor cli model 2> "$_pj_err") || _pj_rc=$?
-    if [ "$_pj_rc" -eq 0 ] && [ "$_pj_type" = "string" ]; then
-        _pj_model=$(perl "$JSON_PL" get "$PROFILE_JSON" cursor cli model 2> "$_pj_err") || _pj_rc=$?
-        if [ "$_pj_rc" -ne 0 ]; then
-            write_error "build-deploy" "cannot read cursor.cli.model from $PROFILE_JSON" "$(error_reason "$(cat "$_pj_err")" "$_pj_rc")"
-            exit 1
-        fi
-        # The value becomes code (a JS and a PowerShell string literal): only a
-        # plain model id is embedded.
-        # perl -0777: the whole value is read before the test (pipe-safe; an
-        # empty value is not a model id)
-        if printf '%s' "$_pj_model" | perl -0777 -ne 'exit(/\A[A-Za-z0-9._-]+\z/ ? 0 : 1)'; then
-            CURSOR_CLI_MODEL="$_pj_model"
-        else
-            write_warn "build-deploy" "cursor.cli.model in $PROFILE_JSON is not a plain model id (letters, digits, . _ -) -- the deploy fallback stays 'auto'"
-        fi
-    elif [ "$_pj_rc" -gt 1 ]; then
-        write_error "build-deploy" "cannot read cursor.cli.model from $PROFILE_JSON" "$(error_reason "$(cat "$_pj_err")" "$_pj_rc")"
-        exit 1
-    fi
     log "Profile snapshot: $PROFILE_JSON (fallback for machines without the dotprofile)"
 else
     write_warn "build-deploy" "No profile.json in $_urp -- the deploy scripts embed no profile snapshot"
 fi
-log "Cursor CLI fallback prefs: vimMode=$CURSOR_CLI_VIMMODE model=$CURSOR_CLI_MODEL"
 
 GENERATED=0
 
@@ -977,49 +937,16 @@ GENERATED=$((GENERATED + 1))
 # ============================================================
 log "Generating deploy/setup-user-cursor.sh"
 
-# The cursor body is extracted whole (the profile preferences block included, so a
-# machine with the dotprofile reads its live profile.json cursor.cli, as scripts/
-# does). Only the block's two default values are replaced with the build-time
-# profile values (the fallback for a machine without the dotprofile).
-# subst_cursor_defaults FILE BEGIN_RE END_RE VIM_OLD VIM_NEW MODEL_OLD MODEL_NEW:
-# replace, inside the BEGIN..END block, the line VIM_OLD with VIM_NEW and MODEL_OLD
-# with MODEL_NEW (whole lines, leading spaces kept); exit 3 unless each is replaced
-# exactly once.
-subst_cursor_defaults() {
-    perl -e '
-        my ($file, $b, $e, $vo, $vn, $mo, $mn) = @ARGV;
-        open my $fh, "<", $file or die "Cannot open $file: $!";
-        my ($nv, $nm) = (0, 0);
-        while (my $l = <$fh>) {
-            if ($l =~ /$b/ .. $l =~ /$e/) {
-                if ($l =~ /^(\s*)\Q$vo\E(\r?\n)\z/) { $l = "$1$vn$2"; $nv++ }
-                elsif ($l =~ /^(\s*)\Q$mo\E(\r?\n)\z/) { $l = "$1$mn$2"; $nm++ }
-            }
-            print $l;
-        }
-        exit(($nv == 1 && $nm == 1) ? 0 : 3);
-    ' "$@"
-}
-_cursor_rc=0
 extract_between "$SCRIPTS_DIR/setup-user-cursor.sh" \
     '^# --- BEGIN cursor body' '^# --- END cursor body' > "$BUILD_TMP/cursor-body.sh"
-subst_cursor_defaults "$BUILD_TMP/cursor-body.sh" '^// --- BEGIN profile preferences' '^// --- END profile preferences' \
-    "let vimMode = false;" "let vimMode = $CURSOR_CLI_VIMMODE;   // build-time fallback (profile.json cursor.cli)" \
-    "let modelId = 'auto';" "let modelId = '$CURSOR_CLI_MODEL';   // build-time fallback (profile.json cursor.cli)" \
-    > "$BUILD_TMP/cursor-body-fallback.sh" || _cursor_rc=$?
-if [ "$_cursor_rc" -ne 0 ]; then
-    log_error "setup-user-cursor.sh: the profile preferences defaults (let vimMode = false; / let modelId = 'auto';) were not found exactly once -- update build-deploy.sh"
-    exit 1
-fi
 
 {
     echo '#!/usr/bin/env bash'
     echo "$HEADER_COMMENT_BASH"
     cat <<'BLOCK'
 # setup-user-cursor.sh — Sets up Cursor CLI + dependencies on macOS/Linux
-# Self-contained (MDM-ready): the profile resolver is embedded below; the cursor.cli
-# preferences come from this machine's dotprofile when it has one, else from the
-# build-time values. Safe to re-run — checks each step and skips what's already done.
+# Self-contained (MDM-ready): the profile resolver is embedded below. Safe to
+# re-run — checks each step and skips what's already done.
 # Run deploy-harness.sh first: step 4 fans out ~/.aitools/rules, which it fills.
 #
 BLOCK
@@ -1027,7 +954,7 @@ BLOCK
     # cannot drift from the body below
     extract_span "$SCRIPTS_DIR/setup-user-cursor.sh" \
         '^# Does [a-z]+ things:' '^# --- BEGIN cursor body'
-    cat "$BUILD_TMP/cursor-body-fallback.sh"
+    cat "$BUILD_TMP/cursor-body.sh"
     # Exit footer
     extract_between "$SCRIPTS_DIR/setup-user-cursor.sh" \
         '^# --- BEGIN exit' '^# --- END exit'
@@ -1041,25 +968,15 @@ GENERATED=$((GENERATED + 1))
 # ============================================================
 log "Generating deploy/setup-user-cursor.ps1"
 
-_cursor_rc=0
 extract_between "$SCRIPTS_DIR/setup-user-cursor.ps1" \
     '^# --- BEGIN cursor body' '^# --- END cursor body' --crlf > "$BUILD_TMP/cursor-body.ps1"
-subst_cursor_defaults "$BUILD_TMP/cursor-body.ps1" '^# --- BEGIN profile preferences' '^# --- END profile preferences' \
-    '$vimMode = $false' "\$vimMode = \$$CURSOR_CLI_VIMMODE   # build-time fallback (profile.json cursor.cli)" \
-    '$modelId = "auto"' "\$modelId = \"$CURSOR_CLI_MODEL\"   # build-time fallback (profile.json cursor.cli)" \
-    > "$BUILD_TMP/cursor-body-fallback.ps1" || _cursor_rc=$?
-if [ "$_cursor_rc" -ne 0 ]; then
-    log_error "setup-user-cursor.ps1: the profile preferences defaults (\$vimMode = \$false / \$modelId = \"auto\") were not found exactly once -- update build-deploy.sh"
-    exit 1
-fi
 
 {
     echo "$HEADER_COMMENT_PS1"
     cat <<'BLOCK'
 # setup-user-cursor.ps1 — Sets up Cursor CLI + dependencies on Windows
-# Self-contained (MDM-ready): the profile resolver is embedded below; the cursor.cli
-# preferences come from this machine's dotprofile when it has one, else from the
-# build-time values. Safe to re-run — checks each step and skips what's already done.
+# Self-contained (MDM-ready): the profile resolver is embedded below. Safe to
+# re-run — checks each step and skips what's already done.
 # Run deploy-harness.ps1 first: step 4 fans out .aitools\rules, which it fills.
 #
 BLOCK
@@ -1067,7 +984,7 @@ BLOCK
     # cannot drift from the body below
     extract_span "$SCRIPTS_DIR/setup-user-cursor.ps1" \
         '^# Does [a-z]+ things:' '^# --- BEGIN cursor body' --crlf
-    cat "$BUILD_TMP/cursor-body-fallback.ps1"
+    cat "$BUILD_TMP/cursor-body.ps1"
     printf '%s\r\n' "$EMBED_CLEANUP_PS1"
     # Exit footer
     extract_between "$SCRIPTS_DIR/setup-user-cursor.ps1" \

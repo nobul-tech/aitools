@@ -389,7 +389,7 @@ try {
     Check "cursor (MDM): header ported from the source (both six things, rules scope)" ((GrepQ $cs '^# Does six things:') -and (GrepQ $cp '^# Does six things:') -and (GrepQ $cs 'Managed: one <name>.mdc per') -and (GrepQ $cp 'Managed: one <name>.mdc per') -and -not (GrepQ $cs 'Does three things'))
     Check "MDM: no adopt target (.sh and .ps1)" ((GrepQ $GSh '"$TOOL" "$item" ""  # MDM' -Fixed) -and -not (GrepQ $GSh '"$item" "$src"' -Fixed) -and (GrepQ $GPs '-AdoptPath ""  # MDM' -Fixed) -and -not (GrepQ $GPs '-AdoptPath $p.Src' -Fixed))
     Check "MDM: shared rules embedded (payload record)" ([bool](@(PerlLines $GPayload) | Where-Object { $_ -cmatch '^aitools/shared/rules/scratch\.md\t0\t\d+\t[0-9a-f]{64}$' }))
-    Check "MDM: no dotprofile, .claude/rules or .claude/skills record in the payload" (-not (GrepQ $GPayload '^(dotprofile/|aitools/\.claude/(rules|skills)/)'))
+    Check "MDM: no dotprofile, .claude/hooks, .claude/rules or .claude/skills record in the payload" (-not (GrepQ $GPayload '^(dotprofile/|aitools/\.claude/(hooks|rules|skills)/)'))
     Check "payload: data file beside the scripts, none inline" ((Test-Path -LiteralPath $GPayload -PathType Leaf) -and -not (GrepQ $GSh '^mdm_unpack ') -and -not (GrepQ $GPs '^Expand-MdmPayload ') -and (GrepQ $GSh '^MDM_PAYLOAD_SHA256=[0-9a-f]{64}$'))
 
     # SizeGateWarned DIR OUT LOG [SUMMARY] -- every generated .ps1 (200000) / .sh
@@ -515,8 +515,13 @@ try {
         }
         return $true
     }
-    $skm = ".aitools/skills/.aitools-skills-manifest"; $rlm = ".aitools/rules/.aitools-rules-manifest"
-    Check "first run: manifests written by MDM, same as dev, shared sources only" ((SameBytes (Join-Path $tmpRoot "eq-dev/$skm") (Join-Path $tmpRoot "eq-mdm/$skm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$rlm") (Join-Path $tmpRoot "eq-mdm/$rlm")) -and (ManifestsShared @((Join-Path $tmpRoot "eq-mdm/$skm"), (Join-Path $tmpRoot "eq-mdm/$rlm"))))
+    $skm = ".aitools/skills/.aitools-skills-manifest"; $rlm = ".aitools/rules/.aitools-rules-manifest"; $hkm = ".aitools/hooks/.aitools-hooks-manifest"
+    function HooksManifestShared([string]$File) {
+        foreach ($l in (PerlLines $File)) { if ($l -cnotmatch '^#' -and $l -cnotmatch '\tshared/hooks\r?$') { return $false } }
+        return $true
+    }
+    Check "first run: manifests written by MDM, same as dev, shared sources only" ((SameBytes (Join-Path $tmpRoot "eq-dev/$skm") (Join-Path $tmpRoot "eq-mdm/$skm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$rlm") (Join-Path $tmpRoot "eq-mdm/$rlm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$hkm") (Join-Path $tmpRoot "eq-mdm/$hkm")) -and (ManifestsShared @((Join-Path $tmpRoot "eq-mdm/$skm"), (Join-Path $tmpRoot "eq-mdm/$rlm"))) -and (HooksManifestShared (Join-Path $tmpRoot "eq-mdm/$hkm")))
+    Check "first run: ait-harvest.py deployed to bin by dev and MDM" ((SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-dev/.aitools/bin/ait-harvest.py")) -and (SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-mdm/.aitools/bin/ait-harvest.py")))
     Check "first run: MDM needed no git" (NoFakeGit)
     Run-Case dev eq
     Run-Case mdm eq

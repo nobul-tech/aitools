@@ -104,17 +104,18 @@ lang_scripts() {
 }
 
 # setup_case NAME: fixture aitools repo ($R), dotprofile ($D), HOME ($H) with config.json.
-# Deployed: reference 3, registries 1, hooks 2, skills 3 (s1: 2 files, s2), rules 2
-# (scratch, hook-lifecycle), bin 3 = 14 files. Never deployed (not harness
-# sources): .claude/skills/s3, .claude/rules/{p1,p2}.md,
+# Deployed: reference 3, registries 1, hooks 3 (h1.sh, hooks-manifest.json,
+# ait_hooks/ir.py), skills 3 (s1: 2 files, s2), rules 2 (scratch,
+# hook-lifecycle), bin 4 = 16 files. Never deployed (not harness sources):
+# .claude/hooks/*, .claude/skills/s3, .claude/rules/{p1,p2}.md,
 # the dotprofile claude/rules/user1.md.
 setup_case() {
     C="$TMP_ROOT/$1"; R="$C/repo"; D="$C/dot"; H="$C/home"
-    mkdir -p "$R/scripts" "$R/reference/evaluations" "$R/registries" "$R/shared/hooks" \
+    mkdir -p "$R/scripts" "$R/reference/evaluations" "$R/registries" "$R/shared/hooks/ait_hooks" \
         "$R/shared/skills/s1/tests" "$R/shared/skills/s2" "$R/.claude/skills/s3" \
         "$R/shared/rules" "$R/.claude/rules" "$D/claude/rules" "$H/.aitools" "$C/logs"
     lang_scripts
-    for f in harness-db.py read-session.py read-session-full.py; do
+    for f in harness-db.py read-session.py read-session-full.py ait-harvest.py; do
         printf '#!/usr/bin/env python3\nprint("%s")\n' "$f" > "$R/scripts/$f"
         chmod +x "$R/scripts/$f"
     done
@@ -125,6 +126,7 @@ setup_case() {
     printf '#!/usr/bin/env bash\necho hook\n' > "$R/shared/hooks/h1.sh"; chmod +x "$R/shared/hooks/h1.sh"
     printf 'old copy\n' > "$R/shared/hooks/h1.sh.bak.2026-01-01T000000Z"
     printf '{"hooks": []}\n' > "$R/shared/hooks/hooks-manifest.json"
+    printf '# canonical hook IR\n' > "$R/shared/hooks/ait_hooks/ir.py"
     printf 'skill one\n' > "$R/shared/skills/s1/SKILL.md"
     printf 'skill one test\n' > "$R/shared/skills/s1/tests/t.md"
     printf 'skill two\n' > "$R/shared/skills/s2/SKILL.md"
@@ -207,29 +209,30 @@ run_dh "" --
 check "first run: exit 0" "[ \"\$(rc)\" = 0 ]"
 check "first run: six directories exist" \
     "[ -d '$(A)/reference' ] && [ -d '$(A)/registries' ] && [ -d '$(A)/hooks' ] && [ -d '$(A)/rules' ] && [ -d '$(A)/skills' ] && [ -d '$(A)/bin' ]"
-check "first run: one OK row, 14 added" "row 'OK|harness files|14 added'"
+check "first run: one OK row, 16 added" "row 'OK|harness files|16 added'"
 check "first run: no ERROR row" "! grep -q '^ERROR|' '$C/summary'"
 check "first run: config writer called without flags" "perl -pe 's/\r//' '$H/writer-calls' | grep -x 'called ' >/dev/null"
 check "first run: reference tree kept (nested path)" "cmp -s '$R/reference/evaluations/e.md' '$(A)/reference/evaluations/e.md'"
 check "first run: registries deployed (JSON)" "cmp -s '$R/registries/r.json' '$(A)/registries/r.json'"
 check "first run: untracked file not deployed" "[ ! -e '$(A)/reference/untracked.md' ]"
 check "first run: tracked *.bak.* not deployed" "[ ! -e '$(A)/hooks/h1.sh.bak.2026-01-01T000000Z' ]"
-check "first run: hooks flat" "[ -f '$(A)/hooks/h1.sh' ] && [ -f '$(A)/hooks/hooks-manifest.json' ]"
+check "first run: hooks tree (top-level and nested ait_hooks/ir.py)" \
+    "[ -f '$(A)/hooks/h1.sh' ] && [ -f '$(A)/hooks/hooks-manifest.json' ] && cmp -s '$R/shared/hooks/ait_hooks/ir.py' '$(A)/hooks/ait_hooks/ir.py'"
 check "first run: skills are directories (all files)" \
     "[ -f '$(A)/skills/s1/SKILL.md' ] && [ -f '$(A)/skills/s1/tests/t.md' ] && [ -f '$(A)/skills/s2/SKILL.md' ]"
 check "first run: rules flat from shared/rules" \
     "[ -f '$(A)/rules/scratch.md' ] && [ -f '$(A)/rules/hook-lifecycle.md' ]"
 check "first run: .claude/skills, .claude/rules and dotprofile rules not deployed" \
     "[ ! -e '$(A)/skills/s3' ] && [ ! -e '$(A)/rules/p1.md' ] && [ ! -e '$(A)/rules/p2.md' ] && [ ! -e '$(A)/rules/user1.md' ]"
-check "first run: no .claude/rules, .claude/skills or dotprofile source looked at" \
-    "! grep -qE 'Source (\\.claude/(rules|skills)|dotprofile)' '$LOG' && ! grep -qi 'dotprofile' '$LOG'"
-check "first run: bin CLIs deployed" "[ -f '$(A)/bin/harness-db.py' ] && [ -f '$(A)/bin/read-session-full.py' ]"
+check "first run: no .claude/hooks, .claude/rules, .claude/skills or dotprofile source looked at" \
+    "! grep -qE 'Source (\\.claude/(hooks|rules|skills)|dotprofile)' '$LOG' && ! grep -qi 'dotprofile' '$LOG'"
+check "first run: bin CLIs deployed (including ait-harvest.py)" \
+    "[ -f '$(A)/bin/harness-db.py' ] && [ -f '$(A)/bin/read-session-full.py' ] && cmp -s '$R/scripts/ait-harvest.py' '$(A)/bin/ait-harvest.py'"
 # Only the .sh sets the executable bit (deploy-harness.ps1 header).
-check "first run sh: hooks and bin CLIs executable" "[ -x '$(A)/hooks/h1.sh' ] && [ -x '$(A)/bin/harness-db.py' ] && [ -x '$(A)/bin/read-session-full.py' ]"
-check "first run: missing .claude/hooks is info, not error" "grep -q '\[info\] Source .claude/hooks not found' '$LOG'"
+check "first run sh: hooks and bin CLIs executable" "[ -x '$(A)/hooks/h1.sh' ] && [ -x '$(A)/bin/harness-db.py' ] && [ -x '$(A)/bin/read-session-full.py' ] && [ -x '$(A)/bin/ait-harvest.py' ]"
 
 run_dh "" --
-check "rerun: exit 0, everything verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|14 verified'"
+check "rerun: exit 0, everything verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|16 verified'"
 check "rerun: no backups made" "[ -z \"\$(find '$(A)' -name '*.bak.*' -print)\" ]"
 
 printf 'local edit\n' > "$(A)/rules/scratch.md"
@@ -254,7 +257,7 @@ check "read-only copies: reference and registries overwritten from source" \
 check "read-only copies: backups kept" \
     "ls '$(A)/reference/'harness.md.bak.* >/dev/null 2>&1 && ls '$(A)/registries/'r.json.bak.* >/dev/null 2>&1"
 check "read-only copies: OK row (no warning), logged as read-only" \
-    "row 'OK|harness files|2 updated, 12 verified' && [ \"\$(grep -c 'read-only copy: source wins, backup kept' '$LOG')\" = 2 ] && ! grep -q '\[warn\]' '$LOG'"
+    "row 'OK|harness files|2 updated, 14 verified' && [ \"\$(grep -c 'read-only copy: source wins, backup kept' '$LOG')\" = 2 ] && ! grep -q '\[warn\]' '$LOG'"
 
 # ---------------------------------------------------------------------------
 # Interactive (pty): adopt, skip, abort, --force
@@ -274,7 +277,7 @@ if $HAVE_PTY; then
     check "adopt: DETAIL row" "grep -q '^DETAIL|harness files|accept & adopt: ' '$C/summary'"
     run_dh "" --
     check "adopt: next run verifies; repo backup not deployed" \
-        "row 'OK|harness files|14 verified' && [ -z \"\$(find '$(A)/rules' -name '*.bak.*' -print)\" ]"
+        "row 'OK|harness files|16 verified' && [ -z \"\$(find '$(A)/rules' -name '*.bak.*' -print)\" ]"
 
     setup_case readonly-pty
     run_dh "" --
@@ -291,7 +294,7 @@ if $HAVE_PTY; then
     # The library records the skip warning once (logging.md 8.2); deploy-harness
     # writes no second one and counts the skip in its OK status.
     check "skip: nothing written, one WARN row (the library's), skip in the OK status" \
-        "[ \"\$(rc)\" = 0 ] && grep -qx 'local edit' '$(A)/skills/s2/SKILL.md' && row 'WARN|harness files|skipped at review, local differs from source: skills/s2/SKILL.md' && [ \"\$(n_rows '^WARN|')\" = 1 ] && row 'OK|harness files|1 skipped, 13 verified'"
+        "[ \"\$(rc)\" = 0 ] && grep -qx 'local edit' '$(A)/skills/s2/SKILL.md' && row 'WARN|harness files|skipped at review, local differs from source: skills/s2/SKILL.md' && [ \"\$(n_rows '^WARN|')\" = 1 ] && row 'OK|harness files|1 skipped, 15 verified'"
 
     setup_case abort
     run_dh "" --
@@ -314,11 +317,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Conflicts: first source wins, one ERROR row per skipped duplicate, exit 1
+# Non-sources ignored: .claude/{hooks,rules,skills} and dotprofile are not harness sources
 # ---------------------------------------------------------------------------
-# Hooks still have two sources (shared/hooks, then .claude/hooks). Rules and
-# skills of the same name in .claude/ or the dotprofile are not sources: no
-# duplicate, nothing deployed from them.
+# Hooks, rules and skills come from shared/ only (no .claude/hooks, .claude/rules,
+# .claude/skills or dotprofile sources): duplicates there produce no error and are
+# never deployed.
 setup_case conflict
 mkdir -p "$R/.claude/hooks" "$R/.claude/skills/s1"
 printf '#!/usr/bin/env bash\necho project hook\n' > "$R/.claude/hooks/h1.sh"
@@ -330,13 +333,10 @@ printf 'dotprofile scratch rule\n' > "$D/claude/rules/scratch.md"
 printf 'dotprofile lifecycle\n' > "$D/claude/rules/Hook-Lifecycle.md"
 gitc -C "$D" add -A; gitc -C "$D" commit -q -m dups
 run_dh "" --
-check "conflict: exit 1" "[ \"\$(rc)\" = 1 ]"
-check "conflict: ERROR row per duplicate (hooks), none for .claude/ or dotprofile rules and skills" \
-    "row 'ERROR|harness files|duplicate hooks name h1.sh in .claude/hooks skipped|kept h1.sh from shared/hooks (first source wins)' && row 'ERROR|harness files|duplicate hooks name Hooks-Manifest.json in .claude/hooks skipped|kept hooks-manifest.json from shared/hooks (first source wins)' && [ \"\$(grep -c '^ERROR|' '$C/summary')\" = 2 ]"
-check "conflict: the error line names both sources" "grep -q '\[error\] duplicate hooks name h1.sh in .claude/hooks skipped: kept h1.sh from shared/hooks (first source wins)' '$LOG'"
-check "conflict: first source wins (hooks); shared rules and skills deployed" \
-    "cmp -s '$R/shared/hooks/h1.sh' '$(A)/hooks/h1.sh' && cmp -s '$R/shared/rules/scratch.md' '$(A)/rules/scratch.md' && cmp -s '$R/shared/rules/hook-lifecycle.md' '$(A)/rules/hook-lifecycle.md' && cmp -s '$R/shared/skills/s1/SKILL.md' '$(A)/skills/s1/SKILL.md'"
-check "conflict: case-insensitive duplicate not deployed" "grep -q '\"hooks\"' '$(A)/hooks/hooks-manifest.json' && ! ls '$(A)/hooks' | grep -x 'Hooks-Manifest.json' >/dev/null && ! ls '$(A)/rules' | grep -x 'Hook-Lifecycle.md' >/dev/null"
+check "conflict: exit 0 (no .claude/hooks, .claude/rules, .claude/skills or dotprofile duplicates)" "[ \"\$(rc)\" = 0 ] && ! grep -q '^ERROR|' '$C/summary'"
+check "conflict: shared hooks, rules and skills deployed untouched" \
+    "cmp -s '$R/shared/hooks/h1.sh' '$(A)/hooks/h1.sh' && cmp -s '$R/shared/hooks/ait_hooks/ir.py' '$(A)/hooks/ait_hooks/ir.py' && cmp -s '$R/shared/rules/scratch.md' '$(A)/rules/scratch.md' && cmp -s '$R/shared/rules/hook-lifecycle.md' '$(A)/rules/hook-lifecycle.md' && cmp -s '$R/shared/skills/s1/SKILL.md' '$(A)/skills/s1/SKILL.md'"
+check "conflict: .claude/hooks and dotprofile case variants not deployed" "grep -q '\"hooks\"' '$(A)/hooks/hooks-manifest.json' && ! ls '$(A)/hooks' | grep -x 'Hooks-Manifest.json' >/dev/null && ! ls '$(A)/rules' | grep -x 'Hook-Lifecycle.md' >/dev/null"
 check "conflict: other files still deployed" "[ -f '$(A)/skills/s2/SKILL.md' ] && [ -f '$(A)/skills/s1/tests/t.md' ]"
 
 # ---------------------------------------------------------------------------
@@ -344,7 +344,7 @@ check "conflict: other files still deployed" "[ -f '$(A)/skills/s2/SKILL.md' ] &
 # ---------------------------------------------------------------------------
 setup_case dryrun
 run_dh "" -- --dry-run
-check "dry run: exit 0, counts" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|dry-run: 14 create, 0 update'"
+check "dry run: exit 0, counts" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|dry-run: 16 create, 0 update'"
 check "dry run: no harness directory created" \
     "[ ! -e '$(A)/reference' ] && [ ! -e '$(A)/rules' ] && [ ! -e '$(A)/bin' ]"
 check "dry run: config writer called with --dry-run" "perl -pe 's/\r//' '$H/writer-calls' | grep -x 'called --dry-run' >/dev/null"
@@ -379,14 +379,14 @@ check "real writer, no bootstrap config: exit 1, the writer's one ERROR row" \
 setup_case nodot
 write_config "$C/no-such-dotprofile"
 run_dh "" --
-check "missing dotprofile: exit 0, 14 added, not mentioned" \
-    "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|14 added' && ! grep -qi 'dotprofile' '$LOG'"
+check "missing dotprofile: exit 0, 16 added, not mentioned" \
+    "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|16 added' && ! grep -qi 'dotprofile' '$LOG'"
 
 setup_case nogitdot
 rm -rf "$D/.git"
 run_dh "" --
 check "dotprofile not in git: exit 0, no ERROR row, its rules not deployed" \
-    "[ \"\$(rc)\" = 0 ] && ! grep -q '^ERROR|' '$C/summary' && row 'OK|harness files|14 added' && [ ! -e '$(A)/rules/user1.md' ]"
+    "[ \"\$(rc)\" = 0 ] && ! grep -q '^ERROR|' '$C/summary' && row 'OK|harness files|16 added' && [ ! -e '$(A)/rules/user1.md' ]"
 
 # ---------------------------------------------------------------------------
 # Rules manifest (~/.aitools/rules/.aitools-rules-manifest) and retired rules
@@ -787,6 +787,40 @@ echo $? > "$C/rc"
 perl -pi -e 's/\r//g' "$C/reader.out"
 check "reader $lang: X.MD and Mixed.Md valid; case-only duplicate and .bak. invalid" \
     "[ \"\$(rc)\" = 0 ] && cmp -s '$C/reader.expected' '$C/reader.out'"
+
+# ---------------------------------------------------------------------------
+# Hooks manifest (~/.aitools/hooks/.aitools-hooks-manifest) and retired hooks
+# ---------------------------------------------------------------------------
+HM() { printf '%s' "$H/.aitools/hooks/.aitools-hooks-manifest"; }
+hmf_is() {
+    { printf '# aitools hooks manifest v1\n'; printf '%s\n' "$@"; } > "$C/hmf.expected"
+    cmp -s "$C/hmf.expected" "$(HM)"
+}
+setup_case hooks-manifest
+mkdir -p "$(A)/hooks"
+printf '{"harnesses": ["claude-code"]}\n' > "$(A)/hooks/.deployed-harnesses.json"
+run_dh "" --
+check "hooks manifest: first run writes it (header, sorted, shared/hooks, nested path)" \
+    "[ \"\$(rc)\" = 0 ] && hmf_is 'ait_hooks/ir.py${T}shared/hooks' 'h1.sh${T}shared/hooks' 'hooks-manifest.json${T}shared/hooks'"
+check "hooks manifest: LF, no BOM" "! grep -q \$'\\r' '$(HM)' && head -c 3 '$(HM)' | grep '^# a' >/dev/null"
+check "hooks manifest: .aitools-hooks-manifest and .deployed-harnesses.json not reported as preserved" \
+    "! grep -q 'Preserved: .*aitools-hooks-manifest' '$LOG' && ! grep -q 'Preserved: .*deployed-harnesses.json' '$LOG' && [ ! -e '$(HM).tmp' ]"
+gitc -C "$R" rm -q shared/hooks/ait_hooks/ir.py; gitc -C "$R" commit -q -m retire-hook
+fresh_log
+run_dh "" --
+check "hooks manifest: removed nested file becomes retired (backed up, removed, DETAIL row)" \
+    "[ \"\$(rc)\" = 0 ] && hmf_is 'ait_hooks/ir.py${T}retired' 'h1.sh${T}shared/hooks' 'hooks-manifest.json${T}shared/hooks' && [ ! -e '$(A)/hooks/ait_hooks/ir.py' ] && ls '$(A)/hooks/ait_hooks/'ir.py.bak.* >/dev/null 2>&1 && row 'DETAIL|harness files|retired: hooks/ait_hooks/ir.py'"
+fresh_log
+run_dh "" --
+check "hooks manifest: retired line persists; no new backup, no row" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF 'ait_hooks/ir.py${T}retired' '$(HM)' && [ \"\$(ls '$(A)/hooks/ait_hooks/' | grep -c '^ir.py.bak')\" = 1 ] && ! has_row 'retired:'"
+mkdir -p "$R/shared/hooks/ait_hooks"
+printf '# restored hook IR\n' > "$R/shared/hooks/ait_hooks/ir.py"
+gitc -C "$R" add -A; gitc -C "$R" commit -q -m restore-hook
+fresh_log
+run_dh "" --
+check "hooks manifest: reappearing hook returns to shared/hooks and deploys" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF 'ait_hooks/ir.py${T}shared/hooks' '$(HM)' && grep -qx '# restored hook IR' '$(A)/hooks/ait_hooks/ir.py'"
 
 # ---------------------------------------------------------------------------
 # Arguments

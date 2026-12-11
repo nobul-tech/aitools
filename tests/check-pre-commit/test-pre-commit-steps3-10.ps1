@@ -162,6 +162,19 @@ function Test-NothingStagedUnderDeploy([string]$Repo) {
     return ($script:gitRc -eq 0 -and $o.Count -eq 0)
 }
 function Test-HasCr([string]$Path) { (Test-Path -LiteralPath $Path -PathType Leaf) -and ([IO.File]::ReadAllBytes($Path) -contains 13) }
+function Test-HasBom([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $b = [IO.File]::ReadAllBytes($Path)
+    return ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
+}
+function New-Repo4b([string]$Dir) {
+    New-Item -ItemType Directory -Path (Join-Path $Dir "scripts") -Force | Out-Null
+    $bomBytes = [byte[]]@(0xEF, 0xBB, 0xBF) + [Text.Encoding]::UTF8.GetBytes("# bom`r`nWrite-Output `"hi`"`r`n")
+    [IO.File]::WriteAllBytes((Join-Path $Dir "scripts/bom.ps1"), $bomBytes)
+    [IO.File]::WriteAllBytes((Join-Path $Dir "scripts/clean.ps1"), [Text.Encoding]::UTF8.GetBytes("# clean`r`nWrite-Output `"ok`"`r`n"))
+    Git-Fixture -C $Dir init -q
+    Git-Fixture -C $Dir -c core.autocrlf=false -c core.safecrlf=false add '--' scripts/bom.ps1 scripts/clean.ps1
+}
 
 # Save-Snapshot DIR OUT: every file under DIR with its SHA-256, ordinal order,
 # except .git/ (git status refreshes the index) and AppData/Local/Microsoft/PowerShell/
@@ -280,7 +293,8 @@ function StepSkip { param($n, $name, $d) Add-Content -Path $env:STEP_REC -Value 
 function InvokeGit { $out = & git @args 2>$null; $out }
 $script:RepoRoot = $env:STEP_REPO
 $scriptDir = Join-Path $env:STEP_REPO "scripts"
-$stagedFiles = @("scripts/setup-x.sh")
+$stagedFiles = if ($env:STEP_STAGED) { @($env:STEP_STAGED -split "`n" | Where-Object { $_ }) } else { @("scripts/setup-x.sh") }
+$stagedPs1 = @($stagedFiles | Where-Object { $_ -match '\.ps1$' })
 $Fix = ($env:STEP_FIX -eq "true")
 # The bash the pre-fix step 3 ran build-deploy.sh with: the PowerShell stub
 $gitBash = $env:STEP_BASH
@@ -288,10 +302,11 @@ Set-Location $script:RepoRoot
 . $env:STEP_SECTION
 
 '@
-function Invoke-Section([string]$Repo, [string]$HomeDir, [string]$Marker, [string]$Rec, [string]$Fix, [string]$Section) {
+function Invoke-Section([string]$Repo, [string]$HomeDir, [string]$Marker, [string]$Rec, [string]$Fix, [string]$Section, [string]$Staged = "") {
     $envs = @{
         HOME = (Mixed $HomeDir); USERPROFILE = (Mixed $HomeDir); M6B_MARKER = (Mixed $Marker); STEP_REC = (Mixed $Rec)
         STEP_REPO = (Mixed $Repo); STEP_FIX = $Fix; STEP_SECTION = (Mixed $Section); STEP_BASH = (Mixed $fakeBash)
+        STEP_STAGED = $Staged
     }
     return (Invoke-TestScript -FilePath $pwshExe -ArgumentList @("-NoProfile", "-NonInteractive", "-File", $runPs1) -Environment $envs -OutFile $outFile)
 }
@@ -408,6 +423,32 @@ try {
             Check "${label}: exit 0" ($rc -eq 0)
             Step6-Checks $label $repo $mode $rec
         }
+
+        # Step 4b: .ps1 UTF-8 BOM guard (detects leading EF BB BF; strips under -Fix preserving CRLF)
+        $step4b = Join-Path $tmpRoot "step4b.ps1"
+        Get-Section $ps1Script $step4b '^# 4b\. ' '^# 5\. '
+        Check "ps1: the step 4b section was found" (Has-Line $step4b '^# 4b\. ')
+        foreach ($mode in @("false", "true")) {
+            $repo = Join-Path $tmpRoot "repo4b-ps1-$mode"
+            New-Repo4b $repo
+            $rec = Join-Path $tmpRoot "rec4b-ps1-$mode"
+            $rc = Invoke-Section $repo (Join-Path $tmpRoot "home-ps1-$mode") (Join-Path $tmpRoot "marker4b-ps1-$mode") $rec $mode $step4b "scripts/bom.ps1`nscripts/clean.ps1"
+            $label = if ($mode -eq "true") { "ps1 step 4b -Fix" } else { "ps1 step 4b (no -Fix)" }
+            Check "${label}: exit 0" ($rc -eq 0)
+            if ($mode -eq "false") {
+                Check "${label}: fails naming bom.ps1 only" ((Has-Line $rec '^FAIL 4b UTF-8 BOM in:.*scripts/bom\.ps1') -and -not (Has-Line $rec 'scripts/clean\.ps1'))
+                Check "${label}: bom.ps1 still has BOM" (Test-HasBom (Join-Path $repo "scripts/bom.ps1"))
+            } else {
+                Check "${label}: passes with (fixed BOM)" (Test-RecIs $rec 'PASS 4b (fixed BOM)')
+                Check "${label}: BOM stripped and CRLF preserved" ((-not (Test-HasBom (Join-Path $repo "scripts/bom.ps1"))) -and (Test-HasCr (Join-Path $repo "scripts/bom.ps1")))
+            }
+        }
+        $recClean = Join-Path $tmpRoot "rec4b-ps1-clean"
+        $rcClean = Invoke-Section (Join-Path $tmpRoot "repo4b-ps1-false") (Join-Path $tmpRoot "home-ps1-false") (Join-Path $tmpRoot "marker4b-clean") $recClean "false" $step4b "scripts/clean.ps1"
+        Check "ps1 step 4b (clean .ps1): PASS 4b" ($rcClean -eq 0 -and (Has-Line $recClean '^PASS 4b ?$'))
+        $recNone = Join-Path $tmpRoot "rec4b-ps1-none"
+        $rcNone = Invoke-Section (Join-Path $tmpRoot "repo4b-ps1-false") (Join-Path $tmpRoot "home-ps1-false") (Join-Path $tmpRoot "marker4b-none") $recNone "false" $step4b "scripts/setup-x.sh"
+        Check "ps1 step 4b (no .ps1 staged): SKIP 4b" ($rcNone -eq 0 -and (Test-RecIs $recNone 'SKIP 4b no .ps1 staged'))
     }
 
     # --- static cases (perl over the text of both twins) -------------------------

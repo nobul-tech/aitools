@@ -162,7 +162,16 @@ echo ""
 # and no longer read (incident #176); check-pre-push step 7 builds the generated
 # scripts into a temporary dotprofile copy.
 sh_errors=0
-for f in "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT"/shared/hooks/*.sh; do
+step6_sh_files=()
+for f in "$REPO_ROOT"/scripts/*.sh; do
+    [ -f "$f" ] && step6_sh_files+=("$f")
+done
+if [ -d "$REPO_ROOT/shared/hooks" ]; then
+    while IFS= read -r f; do
+        [ -f "$f" ] && step6_sh_files+=("$f")
+    done < <(find "$REPO_ROOT/shared/hooks" -type f -name '*.sh' | LC_ALL=C sort)
+fi
+for f in "${step6_sh_files[@]}"; do
     [ -f "$f" ] || continue
     if ! bash -n "$f" 2>/dev/null; then
         echo "      FAIL: $f"
@@ -310,7 +319,16 @@ fi
 # Source scripts only: scripts/ and shared/hooks/ (the frozen aitools deploy/ is
 # not read, incident #176).
 crlf_count=0
-for f in "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT"/shared/hooks/*.sh; do
+step14_sh_files=()
+for f in "$REPO_ROOT"/scripts/*.sh; do
+    [ -f "$f" ] && step14_sh_files+=("$f")
+done
+if [ -d "$REPO_ROOT/shared/hooks" ]; then
+    while IFS= read -r f; do
+        [ -f "$f" ] && step14_sh_files+=("$f")
+    done < <(find "$REPO_ROOT/shared/hooks" -type f -name '*.sh' | LC_ALL=C sort)
+fi
+for f in "${step14_sh_files[@]}"; do
     [ -f "$f" ] || continue
     if grep -rl $'\r' "$f" >/dev/null 2>&1; then
         echo "      CRLF: $f"

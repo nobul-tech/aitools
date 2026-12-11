@@ -199,46 +199,8 @@ if (-not $DryRun) {
 
 # --- 3. cli-config.json (retired, GB-19) ---
 # The file is no longer managed. Grok Build reads ~/.grok/config.toml (step 6).
-# Nothing is written, backed up or recorded. The profile-preferences span below
-# stays byte-identical, exactly once, so build-deploy.sh can still substitute
-# its two default lines. The span is not executed.
+# Nothing is written, backed up or recorded.
 Log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged"
-$aitoolsProfilePreferences = @'
-# --- BEGIN profile preferences (replaced by build-deploy) ---
-# dotprofile (the one resolver, reference/user-repo.md "Resolution"; SD-7)
-# -> profile.json -> cursor.cli prefs. The rc is captured, not suppressed:
-# 0 found, 1 no dotprofile (shared-only mode: default preferences), 3 resolver
-# error (the library recorded it once: Write-AitError "dotprofile");
-# on 3 the merge is skipped rather than write defaults over the user's choices.
-$vimMode = $false
-$modelId = "auto"
-
-$urpRc = Resolve-UserRepoPath
-$userRepoPath = $script:AitLibUserRepoPath
-if ($urpRc -eq 0 -and $userRepoPath) {
-    $profilePath = Join-Path $userRepoPath "profile.json"
-    if (Test-Path $profilePath) {
-        try {
-            $pf = ConvertPSObjectToHashtable (Get-Content $profilePath -Raw -ErrorAction Stop | ConvertFrom-Json)
-            # Same checks as the .sh: a non-object cursor / cursor.cli is ignored
-            # (defaults), and only a bool vimMode / string model is taken
-            if ($pf.ContainsKey("cursor") -and $pf["cursor"] -is [hashtable] -and
-                $pf["cursor"].ContainsKey("cli") -and $pf["cursor"]["cli"] -is [hashtable]) {
-                $cli = $pf["cursor"]["cli"]
-                if ($cli.ContainsKey("vimMode") -and $cli["vimMode"] -is [bool]) { $vimMode = $cli["vimMode"] }
-                if ($cli.ContainsKey("model") -and $cli["model"] -is [string]) { $modelId = $cli["model"] }
-            }
-        } catch {
-            Write-AitWarn "cursor cli" "could not read profile preferences from ${profilePath}: $_ -- using the defaults"
-        }
-    } else {
-        LogDetail "cli-config: no profile.json in $userRepoPath -- default preferences"
-    }
-} elseif ($urpRc -ne 0 -and $urpRc -ne 1) {
-    $prefsUnresolved = $true
-}
-# --- END profile preferences (replaced by build-deploy) ---
-'@
 
 # --- 4. User rules fan-out: .aitools\rules -> .cursor\rules ---
 # Cursor (IDE and CLI) loads <dir>\.cursor\rules\**\*.mdc for the workspace and

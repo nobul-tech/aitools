@@ -86,19 +86,24 @@ jobs:
       - name: Validate Python script syntax
         run: |
           errors=0
-          for f in scripts/*.py; do
+          git ls-files -- 'scripts/*.py' 'shared/hooks/*.py' > /tmp/py-scripts.txt
+          if [ ! -s /tmp/py-scripts.txt ]; then
+            echo "::error::no Python scripts listed (git ls-files failed)"
+            exit 1
+          fi
+          while IFS= read -r f; do
             [ -f "$f" ] || continue
             if ! python3 -m py_compile "$f" 2>/tmp/py-syntax-err.txt; then
               echo "FAIL: $f"
               cat /tmp/py-syntax-err.txt
               errors=$((errors + 1))
             fi
-          done
+          done < /tmp/py-scripts.txt
           if [ "$errors" -gt 0 ]; then
             echo "::error::$errors Python file(s) failed syntax check"
             exit 1
           fi
-          echo "All .py files passed syntax validation"
+          echo "All .py files passed syntax validation ($(wc -l < /tmp/py-scripts.txt | tr -d ' ') files)"
 
       # "Every test suite is in CI" runs once, in the linux job: the check is
       # static (reads git ls-files and this file), so one copy is enough.
@@ -590,19 +595,24 @@ jobs:
       - name: Validate Python script syntax
         run: |
           errors=0
-          for f in scripts/*.py; do
+          git ls-files -- 'scripts/*.py' 'shared/hooks/*.py' > /tmp/py-scripts.txt
+          if [ ! -s /tmp/py-scripts.txt ]; then
+            echo "::error::no Python scripts listed (git ls-files failed)"
+            exit 1
+          fi
+          while IFS= read -r f; do
             [ -f "$f" ] || continue
             if ! python3 -m py_compile "$f" 2>/tmp/py-syntax-err.txt; then
               echo "FAIL: $f"
               cat /tmp/py-syntax-err.txt
               errors=$((errors + 1))
             fi
-          done
+          done < /tmp/py-scripts.txt
           if [ "$errors" -gt 0 ]; then
             echo "::error::$errors Python file(s) failed syntax check"
             exit 1
           fi
-          echo "All .py files passed syntax validation"
+          echo "All .py files passed syntax validation ($(wc -l < /tmp/py-scripts.txt | tr -d ' ') files)"
 
       - name: Every test suite is in CI
         if: ${{ !cancelled() }}
@@ -937,19 +947,24 @@ jobs:
         shell: bash
         run: |
           errors=0
-          for f in scripts/*.sh scripts/githooks/pre-commit deploy/*.sh shared/hooks/*.sh; do
+          git ls-files -- 'scripts/*.sh' 'scripts/githooks/pre-commit' 'deploy/*.sh' 'shared/hooks/*.sh' > /tmp/win-sh-scripts.txt
+          if [ ! -s /tmp/win-sh-scripts.txt ]; then
+            echo "::error::no shell scripts listed (git ls-files failed)"
+            exit 1
+          fi
+          while IFS= read -r f; do
             [ -f "$f" ] || continue
             if ! bash -n "$f" 2>/tmp/bash-syntax-err.txt; then
               echo "FAIL: $f"
               cat /tmp/bash-syntax-err.txt
               errors=$((errors + 1))
             fi
-          done
+          done < /tmp/win-sh-scripts.txt
           if [ "$errors" -gt 0 ]; then
             echo "::error::$errors bash file(s) failed syntax check"
             exit 1
           fi
-          echo "All .sh files passed syntax validation"
+          echo "All .sh files passed syntax validation ($(wc -l < /tmp/win-sh-scripts.txt | tr -d ' ') files)"
 
       - name: Validate PowerShell script syntax (native)
         shell: pwsh
@@ -973,6 +988,29 @@ jobs:
               exit 1
           }
           Write-Host "All .ps1 files passed syntax validation"
+
+      - name: Validate Python script syntax (native)
+        shell: pwsh
+        run: |
+          $errors = 0
+          $files = @(git ls-files -- 'scripts/*.py' 'shared/hooks/*.py' | Where-Object { $_ })
+          if ($files.Count -eq 0) {
+              Write-Error "no Python scripts listed (git ls-files failed)"
+              exit 1
+          }
+          foreach ($f in $files) {
+              if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+              python -m py_compile $f
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Host "FAIL: $f"
+                  $errors++
+              }
+          }
+          if ($errors -gt 0) {
+              Write-Error "$errors Python file(s) failed syntax check"
+              exit 1
+          }
+          Write-Host "All .py files passed syntax validation ($($files.Count) files)"
 
       # bootstrap.ps1 under Windows PowerShell 5.1 with stubbed git, winget,
       # installer and aitools.ps1: the installer and aitools.ps1 run under pwsh 7

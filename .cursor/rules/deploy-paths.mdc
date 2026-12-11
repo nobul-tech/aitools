@@ -46,7 +46,7 @@ One script pair has **duplicated setup logic** between `scripts/` and `build-dep
 These pairs are **pure extract** (body markers + `inline_lib_*`) — no duplicated logic:
 - `setup-user-mcp.sh/.ps1` and `setup-user-settings.sh/.ps1`. The settings.json merge formerly duplicated in `setup-user-mcp` was removed in the settings-sync refactor (`sync_managed_json` now owns settings.json).
 - `setup-user-claude.sh/.ps1` (M3 B5): template interpolation, footer, managed-file deploy and the rules and skills fan-outs are extracted from `scripts/` (the skills fan-out is the library's `fanout_harness_skills` / `Invoke-HarnessSkillsFanout`, inlined with the lib). `build-deploy.sh` adds only the profile/template source block (the live dotprofile on the machine wins, else the embedded build-time copies); no rules are embedded.
-- `setup-user-cursor.sh/.ps1` (M3 B5): the whole cursor body is extracted; only the two preference defaults in the profile preferences block are replaced with the build-time `profile.json` `cursor.cli` values (the fallback when the machine has no dotprofile).
+- `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli` substitution retired with GB-19 / PR `#211`): the whole cursor body is pure-extracted verbatim with the profile resolver embedded.
 
 Every resolver-consuming deploy script (`setup-user-claude`, `-settings`, `-cursor`) resolves the dotprofile (`setup-user-claude` also this machine's profile) when it runs, never at build time: no machine's values are interpolated into `deploy/`.
 
@@ -61,7 +61,7 @@ Every resolver-consuming deploy script (`setup-user-claude`, `-settings`, `-curs
 - `<userRepoPath>/profile.json` → its snapshot (`aitools-json.pl snapshot`: version, identity, cursor, profiles), the fallback when the machine has no dotprofile
 - `scripts/aitools-profile.sh/.ps1`, `scripts/aitools-lib.sh/.ps1`, `scripts/aitools-json.pl/.ps1` → copied at build time into the resolver-consuming deploy scripts and written to a temp dir at runtime (`AITOOLS_PROFILE_SH` / `AITOOLS_PROFILE_PS1`); a file the resolver loads that the embed does not carry fails the build
 - `scripts/requirements-pywinpty.txt` → the pin, embedded in `deploy/setup-pywinpty.ps1` (used only when no pin file sits beside the script)
-- Every `scripts/deploy-harness.*` source (`reference/`, `registries/`, `shared/hooks`, `.claude/hooks`, `shared/skills`, `shared/rules`, the bin CLIs) → its `git ls-files` list and contents, embedded as base64 at build time. Nothing from the dotprofile is in the harness snapshot <!-- path-ref: ignore (a deploy-harness source that may be absent) -->
+- Every `scripts/deploy-harness.*` source (`reference/`, `registries/`, `shared/hooks`, `shared/skills`, `shared/rules`, `shared/antigravity`, the bin CLIs) → its `git ls-files` list and contents, embedded as base64 at build time. Nothing from the dotprofile is in the harness snapshot
 
 `check-pre-push` step 7 rebuilds into a temp copy of the dotprofile and dry-runs the generated resolver consumers, so a deploy script that cannot find its resolver fails the push, not an endpoint.
 

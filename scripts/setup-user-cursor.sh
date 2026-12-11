@@ -195,36 +195,8 @@ fi
 
 # --- 3. cli-config.json (retired, GB-19) ---
 # The file is no longer managed. Grok Build reads ~/.grok/config.toml (step 6).
-# Nothing is written, backed up or recorded. The profile-preferences span below
-# stays byte-identical, exactly once, so build-deploy.sh can still substitute
-# its two default lines. The span is not executed.
+# Nothing is written, backed up or recorded.
 log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged"
-: <<'AITOOLS_PROFILE_PREFERENCES'
-// --- BEGIN profile preferences (replaced by build-deploy) ---
-// argv[4] = dotprofile path (resolve_user_repo_path), argv[5] = its rc.
-let vimMode = false;
-let modelId = 'auto';
-const userRepoPath = process.argv[4] || '';
-const urpRc = process.argv[5] || '0';
-if (urpRc !== '0' && urpRc !== '1') {
-    console.log('skipped-dotprofile');
-    process.exit(0);
-}
-if (userRepoPath) {
-    const pfPath = path.join(userRepoPath, 'profile.json');
-    try {
-        const pf = JSON.parse(fs.readFileSync(pfPath, 'utf8'));
-        if (pf.cursor && pf.cursor.cli) {
-            if (typeof pf.cursor.cli.vimMode === 'boolean') vimMode = pf.cursor.cli.vimMode;
-            if (typeof pf.cursor.cli.model === 'string') modelId = pf.cursor.cli.model;
-        }
-    } catch (e) {
-        if (e.code === 'ENOENT') console.log('DETAIL: no profile.json in ' + userRepoPath + ' -- default preferences');
-        else console.log('WARN: could not read profile preferences from ' + pfPath + ': ' + e.message + ' -- default preferences');
-    }
-}
-// --- END profile preferences (replaced by build-deploy) ---
-AITOOLS_PROFILE_PREFERENCES
 
 # --- 4. User rules fan-out: ~/.aitools/rules -> ~/.cursor/rules ---
 # Cursor (IDE and CLI) loads <dir>/.cursor/rules/**/*.mdc for the workspace and

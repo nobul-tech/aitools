@@ -248,8 +248,8 @@ check "MDM: no adopt target (.sh and .ps1)" \
     "grep -qF '\"\$TOOL\" \"\$item\" \"\"  # MDM' '$G/deploy-harness.sh' && ! grep -qF '\"\$item\" \"\$src\"' '$G/deploy-harness.sh' && grep -qF -- '-AdoptPath \"\"  # MDM' '$G/deploy-harness.ps1' && ! grep -qF -- '-AdoptPath \$p.Src' '$G/deploy-harness.ps1'"
 check "MDM: shared rules embedded (payload record)" \
     "perl -ne '\$f = 1 if /^aitools\\/shared\\/rules\\/scratch\\.md\\t0\\t\\d+\\t[0-9a-f]{64}\$/; END { exit(\$f ? 0 : 1) }' '$G/deploy-harness.payload'"
-check "MDM: no dotprofile, .claude/rules or .claude/skills record in the payload" \
-    "! grep -qE '^(dotprofile/|aitools/\\.claude/(rules|skills)/)' '$G/deploy-harness.payload'"
+check "MDM: no dotprofile, .claude/hooks, .claude/rules or .claude/skills record in the payload" \
+    "! grep -qE '^(dotprofile/|aitools/\\.claude/(hooks|rules|skills)/)' '$G/deploy-harness.payload'"
 check "payload: data file beside the scripts, none inline" \
     "[ -f '$G/deploy-harness.payload' ] && ! grep -q '^mdm_unpack ' '$G/deploy-harness.sh' && ! grep -q '^Expand-MdmPayload ' '$G/deploy-harness.ps1' && grep -q '^MDM_PAYLOAD_SHA256=[0-9a-f]\{64\}$' '$G/deploy-harness.sh'"
 # size_gate_warned DIR OUT LOG [SUMMARY] -- every generated .ps1 (200000) / .sh
@@ -369,7 +369,9 @@ check "first run: shared rule deployed by MDM" "cmp -s '$P1' '$TMP_ROOT/eq-mdm/.
 check "first run: dotprofile rules and skills deployed by neither path" \
     "[ ! -e '$TMP_ROOT/eq-mdm/.aitools/rules/user1.md' ] && [ ! -e '$TMP_ROOT/eq-dev/.aitools/rules/user1.md' ] && [ ! -e '$TMP_ROOT/eq-mdm/.aitools/skills/dskill' ] && [ ! -e '$TMP_ROOT/eq-dev/.aitools/skills/dskill' ]"
 check "first run: manifests written by MDM, same as dev, shared sources only" \
-    "cmp -s '$TMP_ROOT/eq-dev/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' && cmp -s '$TMP_ROOT/eq-dev/.aitools/rules/.aitools-rules-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest' && perl -ne '\$bad = 1 if !/^#/ && !/\\tshared\\r?\$/; END { exit(\$bad ? 1 : 0) }' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest'"
+    "cmp -s '$TMP_ROOT/eq-dev/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' && cmp -s '$TMP_ROOT/eq-dev/.aitools/rules/.aitools-rules-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest' && cmp -s '$TMP_ROOT/eq-dev/.aitools/hooks/.aitools-hooks-manifest' '$TMP_ROOT/eq-mdm/.aitools/hooks/.aitools-hooks-manifest' && perl -ne '\$bad = 1 if !/^#/ && !/\\tshared\\r?\$/; END { exit(\$bad ? 1 : 0) }' '$TMP_ROOT/eq-mdm/.aitools/skills/.aitools-skills-manifest' '$TMP_ROOT/eq-mdm/.aitools/rules/.aitools-rules-manifest' && perl -ne '\$bad = 1 if !/^#/ && !/\\tshared\\/hooks\\r?\$/; END { exit(\$bad ? 1 : 0) }' '$TMP_ROOT/eq-mdm/.aitools/hooks/.aitools-hooks-manifest'"
+check "first run: ait-harvest.py deployed to bin by dev and MDM" \
+    "cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-dev/.aitools/bin/ait-harvest.py' && cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-mdm/.aitools/bin/ait-harvest.py'"
 check "first run: MDM needed no git" "no_fake_git"
 run dev eq
 run mdm eq

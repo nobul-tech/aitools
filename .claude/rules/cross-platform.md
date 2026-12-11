@@ -161,7 +161,7 @@ the table below); a `.sh` suite is never run past its guard, and `uname`,
 |----------|---------|-----------|
 | Shared libraries | `aitools-lib.sh/.ps1`, `check-lib.sh/.ps1` | Dot-sourced, never invoked directly |
 | Init libraries | `init-logging.sh/.ps1` | Sourced for initialization |
-| Hooks | `shared/hooks/*.sh` | CC hooks run bash on all platforms |
+| Hooks | `shared/hooks/**/*.sh` | CC hooks run bash on all platforms |
 | Shell alias modules | `shared/shell/aliases.sh/.ps1` | Sourced into shell profiles |
 | Build scripts | `build-deploy.sh`, `build-package.sh` (approved, commander 2026-11-14) | Bash-only builders, run in Git Bash on Windows; see cross-language exceptions |
 | Scratch/test files | `.scratch/*.sh` | Temporary, not deployed |
@@ -249,7 +249,7 @@ Before committing scripts, validate syntax on the current platform:
 
 ### Hook portability (all-platform bash)
 
-Hooks (`shared/hooks/*.sh`) run in bash on ALL platforms — macOS,
+Hooks (`shared/hooks/**/*.sh`) run in bash on ALL platforms — macOS,
 Linux, and Windows Git Bash. They are exempt from the dual-script
 rule (no `.ps1` pair needed) but MUST be portable across all bash
 environments. Hooks cannot source `aitools-lib.sh` or `check-lib.sh`

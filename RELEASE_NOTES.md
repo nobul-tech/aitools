@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.94.0 -- Antigravity plugin, context, rules & skills references, lockstep rules, and CLAUDE.md (2026-12-11)
 
-Not tagged. Wave 4 Task 13 (`PR-W4-1`) from branch `docs/1d6c-32-w4-1-antigravity-plugin-refs` (mission `1d6c-32-w4-1-antigravity-plugin-refs`, Antigravity session `83f8be3d`; `v0.93.0` reserved for parallel mission `1d6c-31-w3-hooks-w0`). Updates the six core `reference/*.md` documents, three `.claude/rules/*.md` files + two lockstep `.cursor/rules/*.mdc` twins, and `CLAUDE.md` to reflect all shipped Wave 0–2 Antigravity and multi-harness capabilities (post-PR-#222 `origin/main` `3028d87f`).
+Not tagged. Wave 4 Task 13 (`PR-W4-1`) from branch `docs/1d6c-32-w4-1-antigravity-plugin-refs` (mission `1d6c-32-w4-1-antigravity-plugin-refs`, Antigravity session `83f8be3d`). Updates the six core `reference/*.md` documents, three `.claude/rules/*.md` files + two lockstep `.cursor/rules/*.mdc` twins, and `CLAUDE.md` to reflect all shipped Wave 0–2 Antigravity and multi-harness capabilities (post-PR-#222 `origin/main` `3028d87f`).
 
 ### Documentation
 
@@ -29,6 +29,32 @@ Not tagged. Wave 4 Task 13 (`PR-W4-1`) from branch `docs/1d6c-32-w4-1-antigravit
 | 7 | `.claude/rules/aitools-workspace.md`, `.claude/rules/documentation-standards.md` + `.cursor/rules/documentation-standards.mdc`, `.claude/rules/governed-data-access.md` + `.cursor/rules/general.mdc`, and `CLAUDE.md`: added `~/.aitools/antigravity/` and Antigravity scratch boundaries (`<repo>/.scratch/session-<id10>/` without touching `.current-session`, vs `<appDataDir>/brain/<id>/scratch/` for non-repo), documented `shared/antigravity/` separation and `<20,000` B skill cap in lockstep, added `shared/rules/*.md` and `shared/antigravity/rules/*.md` to `governed-data-access.md` MUST NOT list + Step 16 tracking note (aligned in `general.mdc`), and updated `CLAUDE.md` with Antigravity (`agy`, Agents UI, IDE, `shared/antigravity/`, `setup-antigravity`, `setup-user-antigravity`) while fixing the `aitoolsl` typo. |
 
 **Verified on:** macOS (`Darwin arm64`, baseline `origin/main` `3028d87f`, docs/rules only — no scripts or tests modified): `python3 scripts/check-path-refs.py --root <worktree>` (0 dead path references), `bash scripts/check-pre-commit.sh` (9 PASS, 0 FAIL; Step 16 Capability bypass audit PASS, Step 20 Path references PASS, Step 21 Skill levels PASS), diff audit confirming zero raw registry JSON path leaks and zero new deprecated `reference/tool-registry.md` citations, and line-count check (`CLAUDE.md` 118 lines < 200; `.claude/rules/documentation-standards.md` 137 lines < 150).
+
+---
+
+## v0.93.0 -- Harness-Agnostic Hooks Wave 0: recursive checks, .ps1 BOM guard, cursor.cli cleanup & deploy-harness tree hooks (2026-12-11)
+
+Not tagged. Wave 3 Hooks Wave 0 (Tasks 1 & 2 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-31-w3-hooks-w0` (mission `1d6c-31-w3-hooks-w0`, Antigravity session `83f8be3d`).
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | Medium | Removed two accidental git-tracked backup files in `shared/hooks/` (`harness-db-sessionstart.sh.bak.2026-06-21T203304Z` and `standing-order-guard.sh.bak.2026-06-21T203334Z`). |
+| 2 | High | Added `**` multi-segment glob support to `tests/os-guards/classify-guards.pl` (`**/` matching zero or more directories, `**` crossing `/`) with failing-first tests in `tests/os-guards/test-os-guards.{sh,ps1}` and updated `.claude/rules/cross-platform.md` (+ lockstep `.cursor/rules/cross-platform.mdc`) to `shared/hooks/**/*.sh`. |
+| 3 | High | Fixed flat-glob and Python syntax gaps across `scripts/check-path-refs.py` (`shared/hooks/**/*.sh` and `shared/hooks/**/*.py`), `scripts/check-pre-commit.{sh,ps1}` (recursive Step 17 + `.ps1` Steps 17–18 parity), `scripts/check-post-push.{sh,ps1}` (recursive Steps 6 & 14 + `.ps1` Step 17b parity), `scripts/check-script-compliance.sh` (recursive Step 7), and `.github/workflows/check.yml` (recursive Windows `bash -n` and all-3-OS recursive Python `py_compile` over `scripts/` and `shared/hooks/`). |
+| 4 | High | Added Step `4b` (`.ps1` UTF-8 BOM guard detecting leading `\xEF\xBB\xBF` on staged `.ps1` files and stripping BOM under `--fix` / `-Fix` while preserving CRLF) to `scripts/check-pre-commit.{sh,ps1}`, verified by concrete tests in `tests/check-pre-commit/test-pre-commit-steps3-10.{sh,ps1}`. |
+| 5 | Medium | Completed post-PR `#211` `cursor.cli` cleanup: removed retired `CURSOR_CLI_VIMMODE` / `CURSOR_CLI_MODEL` / `subst_cursor_defaults` spans from `scripts/build-deploy.sh` (preserving `PROFILE_SNAPSHOT` and `extract_between`, switching `setup-user-cursor.*` to pure extract), removed the dead unexecuted Step 3 heredoc/here-string in `scripts/setup-user-cursor.{sh,ps1}`, and updated `.claude/rules/deploy-paths.md` (+ lockstep `.cursor/rules/deploy-paths.mdc`). |
+| 6 | Low | Calibrated flaky timing ceilings in `tests/hooks/test-delegation-duty-guard.sh` (`TIMING_MAX_MS=300` with `100–299 ms` advisory `WARN`, adversarial 300 KB bound `500 ms`) to match loaded macOS arm64 GitHub CI runner jitter (`195–220 ms` / `306 ms` observed vs `~760 ms` pre-fix regression). |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 7 | Upgraded `scripts/deploy-harness.sh` and `scripts/deploy-harness.ps1` hooks staging from `flat` to recursive `tree` (`shared/hooks/` only; `.claude/hooks` source removed), added `ait-harvest.py` to the `~/.aitools/bin/` CLI list, extended `write_harness_manifest` / `Write-HarnessManifest` to write `~/.aitools/hooks/.aitools-hooks-manifest` with active + `retired` hook tracking and backup-before-remove retirement, and added `.aitools-hooks-manifest` and `.deployed-harnesses.json` to the preserved-scan ignore regex. |
+| 8 | Updated `tests/deploy-harness/test-deploy-harness.{sh,ps1}` (+ golden traces `skills.trace`, `skills-readonly.trace`) and `tests/deploy-harness-mdm/test-deploy-harness-mdm.{sh,ps1}` to verify nested `shared/hooks/ait_hooks/ir.py` deployment, `.aitools-hooks-manifest` creation and retirement lifecycle, `~/.aitools/bin/ait-harvest.py` deployment across dev and MDM, and preserved 7-directory (`antigravity`) equivalence. |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x, `python3`, `perl`): `/bin/bash -n` on all touched `.sh` scripts, `pwsh` AST `ParseFile` + byte-level 0 UTF-8 BOM & pure CRLF audit on all touched `.ps1` scripts, `test-os-guards.sh`, `test-pre-commit-steps3-10.sh` (Bash 5 & `/bin/bash` 3.2), `test-b8-consumers.sh`, `test-delegation-duty-guard.sh`, `test-deploy-harness.sh` (Bash 5 & `/bin/bash` 3.2), `test-deploy-harness-mdm.sh`, `test-antigravity-plugin.sh`, `check-script-compliance.sh`, `check-path-refs.py`, `check-ci-suites.pl`, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified via GitHub Actions CI.
 
 ---
 
