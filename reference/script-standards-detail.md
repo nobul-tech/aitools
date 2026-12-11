@@ -244,6 +244,9 @@ script whose name equals a tool name is that tool.
 | `gh cli` | setup-gh-cli |
 | `node.js` | aitools-install |
 | `claude code` | aitools-install |
+| `antigravity cli` | setup-antigravity |
+| `antigravity` | setup-antigravity |
+| `antigravity ide` | setup-antigravity |
 | `rust/cargo` | setup-rust |
 | `typst` | setup-typst |
 | `pandoc` | setup-pandoc |
