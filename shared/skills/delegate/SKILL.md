@@ -56,7 +56,7 @@ by 1 per mission; `<slug>` = short objective). Example: `03af-1-Audit-codebase`
 Carry this name into every artifact and state all of them in the prompt body:
 - Mission/delegate name & launch description/`Role`: starts with `<commanderid>-<n>-<slug>`
 - Branch: `<type>/<commanderid>-<n>-<slug>` (`feature/`, `fix/`, `docs/`)
-- Scratch dir: `<worktree>/.scratch/session-<short>` (<=10 chars after `session-`)
+- Scratch dir: `<worktree>/.scratch/session-<name>` (verbatim; no 10-char cap)
 - Delegate `*.md` files: prefix `<commanderid>-<n>-<slug>-` (D-DEL1); PR & AAR state full name
 
 ## The ten delegation prompt elements
@@ -297,7 +297,7 @@ read-list contract (`shared/rules/delegation-read-list.md`), subagent-first
 (`shared/rules/subagent-first.md`), `/handoff`, `/mission-control`, `/planning`, `/incident`.
 
 - **References:** see "Progressive-disclosure references" table above (`references/*.md` beside this `SKILL.md`)
-- **Hook:** `shared/hooks/delegation-duty-guard.sh` | **Limits:** `/tool-ops`
+- **Hooks:** `shared/hooks/dispatch.py` -> `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `shared/hooks/legacy/workflow-delegation-guard.sh` | **Limits:** `/tool-ops`
   (`reference/tool-ops-claude-code.md`, `reference/tool-ops-grok-build.md`,
   `reference/tool-ops-antigravity.md`) | **Skills:** `/handoff`,
   `/mission-control`, `/planning`, `/scratch`, `/aitool-continue`, `/intent-writing`

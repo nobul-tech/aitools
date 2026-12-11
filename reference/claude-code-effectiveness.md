@@ -217,7 +217,7 @@ incidents. Each incident gets RCA and remediation tracking.
 #### I13: Newline-separated commands in single Bash tool call (2026-03-02)
 
 - **Observed**: Attempted to run two commands in one Bash tool call separated by a newline:
-  `echo '{"tool_name":"Bash",...}' | bash shared/hooks/standing-order-guard.sh` followed by
+  `echo '{"tool_name":"Bash",...}' | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse` followed by
   `echo "clean exit: $?"`. CC flagged "Command contains newlines that could separate multiple
   commands." User blocked it.
 - **RCA**: Newline is a shell command separator, equivalent in effect to `;`. The USO ("Simple Bash

@@ -4,6 +4,13 @@ Detail and background for `.claude/rules/cross-platform.md`. This file is
 referenced by `@` links from the rules file — it loads on demand, not every
 session.
 
+v1.1 (2026-12-11, mission `96a8-1-xplat-logging`): updated for multi-harness
+Python 3.10+ hooks (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`),
+`HAK-11`/`HAK-12`, `Q-HAK-2` (`scripts/register-hooks.py`), Step `4b` `.ps1`
+UTF-8 BOM guard, Antigravity (`scripts/setup-antigravity.sh/.ps1`,
+`scripts/setup-user-antigravity.sh/.ps1`, Windows `cmd /c`), and current
+Windows CI suites.
+
 ## Supported platforms and environments
 
 Decided 2026-10-26 (commander). This section is the one authoritative list:
@@ -14,15 +21,19 @@ other docs point here and do not repeat it. aitools supports only:
 | Platform | macOS (Apple Silicon; Intel best-effort) | `macos` | unsigned `.pkg` (Intune, Jamf) |
 | Platform | Windows 11 | `windows` | `.intunewin` (Intune Win32 app) |
 | Platform | Linux: Ubuntu 24.04 and 22.04 | `linux` | `.deb` (one, `Architecture: all`) |
-| Environment | local (an agent on any platform above) | `local` | the platform's package |
+| Environment | local (an agent on any platform above: Claude Code, Antigravity, Cursor / Grok Build) | `local` | the platform's package |
 | Environment | Claude Code web (Ubuntu 24.04 VM) | `claude-code-web` | `.deb`, from the environment setup script |
 | Environment | Cursor cloud (Ubuntu VM) | `cursor-cloud` (proposed, pending decision P-2) | `.deb`, from the install command of the project's Cursor `environment.json` |
 
 Each is first-class. Anything else (other Linux distributions or package-manager
 families such as dnf, WSL as a target) is unsupported: scripts may run there but
 are not designed or verified for it. Intel Macs on the package path in v1 are
-pending decision P-5 (proposed: unsupported; the dev path is unchanged). The
-package path and the P-n decisions: `plans/build-package/design.md`.
+pending decision P-5 (proposed: unsupported; the dev path is unchanged).
+Antigravity's Windows config directory (`%USERPROFILE%\.gemini\config`, used by
+`scripts/setup-user-antigravity.ps1` and `scripts/register-hooks.py`) is marked
+`# UNVERIFIED` until empirically verified on Windows 11
+(`reference/tool-ops-antigravity.md`). The package path and the P-n decisions:
+`plans/build-package/design.md`.
 
 ## OS guard patterns — rationale
 
@@ -91,14 +102,31 @@ cloud run resolves to `local`, and `AITOOLS_ENVIRONMENT=cursor-cloud` is an inva
 
 ### Hooks
 
-Hooks cannot source the library. A hook that needs the platform or environment copies the
-code between `# --- BEGIN aitools environment block ---` and
-`# --- END aitools environment block ---` in `scripts/aitools-lib.sh` verbatim, markers
-included. The block is bash 3.2 compatible, `set -u` safe and depends only on `uname`.
-Embedding rather than deploy-time injection keeps `shared/hooks/*.sh` runnable as-is for the
-hook-rollout smoke tests and avoids a third copy of template logic in `setup-user-hooks.sh`,
-`.ps1` and `build-deploy.sh` (`deploy-paths.md`). No hook embeds the block yet; a check that
-compares each copy with the library is planned for when one does.
+Canonical hooks are **Python 3.10+ stdlib modules** under
+`shared/hooks/ait_hooks/` (policy modules in `shared/hooks/ait_hooks/hooks/`,
+per-harness ingress/egress/config adapters in `shared/hooks/ait_hooks/adapters/`)
+invoked through the multiplexed dispatcher `shared/hooks/dispatch.py` and
+registered per harness from `shared/hooks/hooks-manifest.json` (v2.0) by
+`scripts/register-hooks.py` (called by unified `scripts/setup-user-hooks.sh/.ps1`,
+`Q-HAK-2`). Python hooks run natively across macOS, Linux, and Windows with no
+OS guard and read `AITOOLS_ENVIRONMENT` / `CLAUDE_CODE_REMOTE` via `os.environ`
+without sourcing bash libraries. Per-harness observe-then-enforce rollout
+(`HAK-11`, `.claude/rules/hook-rollout.md`) keeps Claude Code at its existing
+modes while newly onboarded harnesses (`antigravity`, `cursor`, and opt-in
+Tier-2 harnesses) start `PreToolUse` checks in `"observe"`.
+
+Legacy subprocess bash hooks (`shared/hooks/**/*.sh`, currently
+`shared/hooks/legacy/workflow-delegation-guard.sh`, exempt via `HAK-12` `**`
+glob support in `tests/os-guards/classify-guards.pl`) cannot source
+`aitools-lib.sh`. Any bash hook that needs the platform or environment copies
+the code between `# --- BEGIN aitools environment block ---` and
+`# --- END aitools environment block ---` in `scripts/aitools-lib.sh` verbatim,
+markers included. The block is bash 3.2 compatible, `set -u` safe and depends
+only on `uname`. Embedding keeps `shared/hooks/**/*.sh` runnable standalone for
+smoke tests (and `setup-user-hooks.sh/.ps1` is now a pure-extract wrapper over
+`~/.aitools/bin/register-hooks.py` with zero hook-embedding template duplication
+in `build-deploy.sh`). No hook embeds the block yet; a check that compares each
+copy with the library is planned for when one does.
 
 ### Reporting a step that does not apply
 
@@ -141,6 +169,47 @@ of parse errors, whether it is run with `-File` or through the profile's `hh`
 function (verified with 5.1.26100). `scripts/relay-outbound-prompt.ps1` stays
 ASCII: `scripts/aitools.ps1`, which loads it, has no version requirement and
 parses under 5.1.
+
+## PowerShell `.ps1` UTF-8 BOM guard (Step `4b`)
+
+All tracked `.ps1` files must be UTF-8 **without** a leading byte-order mark
+(`\xEF\xBB\xBF`). During PRs `#211`–`#213`, Antigravity's `edit_file` was
+observed injecting UTF-8 BOMs into edited `.ps1` files, which breaks line-1
+anchors (`^#`) and introduces spurious diff noise.
+
+`scripts/check-pre-commit.sh` and `scripts/check-pre-commit.ps1` Step `4b`
+(`UTF-8 BOM (.ps1)`) check every staged `.ps1` file for leading bytes
+`0xEF 0xBB 0xBF` (`HAK-12`):
+
+- Without `--fix` / `-Fix`: fails Step `4b` naming the affected `.ps1` files.
+- With `--fix` / `-Fix`: strips the 3-byte BOM (`PERLIO=:perlio perl -i -0777 -pe 's/\A\xEF\xBB\xBF//'` on macOS/Linux; `[System.IO.File]::WriteAllBytes` slicing bytes `3..` on Windows) and re-stages the file.
+
+## Multi-harness hook runners & Python validation (Windows)
+
+Each Tier-1 harness executes hook `command` strings through a different Windows
+shell, handled per adapter in `shared/hooks/ait_hooks/adapters/` when
+`scripts/register-hooks.py` generates native hook configs:
+
+| Harness | Windows runner | Generated `dispatch.py` command convention |
+|---|---|---|
+| Claude Code (`~/.claude/settings.json`) | Git Bash (`sh -c` on POSIX) | Forward-slash normalized paths: `<python> "<hooks_root>/dispatch.py" --harness claude-code --event <Event> ...` (quotes `<python>` when it contains spaces) |
+| Antigravity (`~/.gemini/config/hooks.json`, Windows `%USERPROFILE%\.gemini\config\hooks.json` `# UNVERIFIED`) | `cmd /c` (`sh -c` on POSIX) | Native backslashes on Windows; prefixes `call "<python>"` when the Python path contains spaces so `cmd.exe /c` Rule 2 does not strip outer quotes when multiple quoted tokens exist |
+| Cursor (`~/.cursor/hooks.json`) | PowerShell (`sh -c` on POSIX) | Forward-slash normalized paths; prefixes `& "<python>"` on Windows so PowerShell invokes a quoted executable path cleanly |
+
+**Non-shim Python 3.10+ validation:** `scripts/register-hooks.py`
+(`validate_python_executable`) and `scripts/setup-user-hooks.ps1`
+(`Resolve-AitoolsPython310`) require an absolute Python 3.10+ executable path
+and reject Windows Store / system shims (`WindowsApps`, `System32`,
+`Sysnative`, case-insensitive on both the provided path and `os.path.realpath`).
+
+**Antigravity setup pairs:** `scripts/setup-antigravity.sh/.ps1` manages the
+Antigravity CLI (`agy`), Agents UI, and IDE surfaces;
+`scripts/setup-user-antigravity.sh/.ps1` deploys `shared/antigravity/`
+(`plugin.json`, `rules/aitools-bootstrap.md`) and non-colliding shared skills
+into `~/.gemini/config/plugins/aitools/` (presence-guarded on `~/.gemini/config`;
+never creates `~/.gemini/config` on non-Antigravity machines and never modifies
+`config.json` or `mcp_config.json`; Windows `%USERPROFILE%\.gemini\config` is
+`# UNVERIFIED` until empirically tested on Windows 11).
 
 ## PowerShell pipeline encoding (advisory)
 
@@ -393,10 +462,10 @@ So:
 
 ### How to run the tests
 
-The `.ps1` suites: every tracked `tests/*/test-*.ps1`, 34 since PR #166; the
-Windows CI job runs each of them, and `scripts/check-ci-suites.pl` fails CI
-when one is missing from the windows job or runs in another. The twelve that
-were on main before PR #166:
+The `.ps1` suites: every tracked `tests/*/test-*.ps1`, 39 post-PR-#227 (34 as
+of PR #166); the Windows CI job runs each of them, and
+`scripts/check-ci-suites.pl` fails CI when one is missing from the windows job
+or runs in another. The twelve that were on main before PR #166:
 
 | Suite | Tests |
 |---|---|
@@ -425,7 +494,12 @@ the five check-suite ports (`tests/check-pre-push/test-pre-push-step7.ps1`,
 `tests/check-pre-commit/test-pre-commit-steps3-10.ps1`),
 `tests/lib/test-platform-lib.ps1` (the harness helpers) and
 `tests/os-guards/test-os-guards.ps1` (every POSIX-guarded `.sh` refuses Git
-Bash).
+Bash). Five more `.ps1` suites landed since PR #166:
+`tests/antigravity/test-setup-antigravity.ps1`,
+`tests/antigravity/test-antigravity-plugin.ps1`,
+`tests/mcp/test-setup-user-mcp-antigravity.ps1`,
+`tests/grok-config/test-grok-config.ps1`, and
+`tests/check-script-compliance/test-logging-spec.ps1`.
 
 Run each one as a PowerShell script:
 
@@ -433,14 +507,20 @@ Run each one as a PowerShell script:
 pwsh -NoProfile -File tests/menus/test-menu-choice.ps1
 ```
 
-Also native on Windows: the Python suites (`python tests/harness-db/test-delegation-score.py`,
-`python tests/harvest/test-ait-harvest.py`) and the check scripts
+Also native on Windows: the 8 Python suites (`python tests/harness-db/test-delegation-score.py`,
+`python tests/harness-db/test-schema.py`, `python tests/harvest/test-ait-harvest.py`,
+and the 5 Python hook & registration suites `python tests/hooks/test-ait-hooks-core.py`,
+`test-ait-hooks-adapters.py`, `test-ait-hooks-guards.py`,
+`test-ait-hooks-lifecycle.py`, `test-register-hooks.py`) and the check scripts
 (`pwsh -NoProfile -File scripts/check-pre-commit.ps1`, `scripts/check-pre-push.ps1`;
-their `.sh` twins refuse Windows by their OS guard). Since PR #167 their only Git
-Bash call is `check-pre-push.ps1` step 7, which runs `build-deploy.sh`. The Windows CI job's last step
-runs one more check the same way, `scripts/check-script-compliance.ps1` (PR #160).
+their `.sh` twins refuse Windows by their OS guard). `check-pre-commit.sh/.ps1`
+also runs Step `4b` (`.ps1` UTF-8 BOM guard), Step 17 (recursive
+`shared/hooks/**/*.sh` portability audit), and Step 18 (`py_compile` on staged
+`.py` files). Since PR #167 their only Git Bash call is `check-pre-push.ps1`
+step 7, which runs `build-deploy.sh`. The Windows CI job's last step runs one
+more check the same way, `scripts/check-script-compliance.ps1` (PR #160).
 
-From Claude Code:
+From Claude Code (or Antigravity `run_command` / Cursor):
 
 - Use the PowerShell tool where the session has one. Its pwsh gets the Windows
   PATH.
@@ -448,16 +528,14 @@ From Claude Code:
   output to a log in the session scratch directory (`.claude/rules/smoke-test-pattern.md`):
   `pwsh -NoProfile -File C:/Users/<you>/repos/aitools/tests/menus/test-menu-choice.ps1 > <scratch>/menus-ps1.log 2>&1`.
   This pwsh inherits Git Bash's PATH (issue 1 below).
-- Run the `.ps1` suites your change touches. The suites of hooks, of
-  `build-deploy.sh` and of `build-package.sh` (`tests/hooks/`,
-  `tests/build-deploy/`, `tests/pywinpty/test-setup-pywinpty.sh`, which tests
-  the MDM pin embed through `build-deploy.sh`, and `tests/build-package/`) test
-  explicitly cross-platform bash scripts (the hooks: "many .sh files are meant
-  to run on linux/mac AND windows, notably the hooks", commander, 2026-11-01,
-  `plans/ci-platform-targeting.md`; `build-package.sh`: "build-package.sh is
-  approved", RFI 38dc-7 above) and may run in Git Bash: `bash <absolute path>`.
-  Every other `.sh` suite carries the POSIX guard and refuses Git Bash; its
-  Windows half is its `.ps1` harness. The Perl cases of
+- Run the `.ps1` and Python suites your change touches. The cross-platform bash
+  suites (`tests/hooks/test-*.sh`, `tests/build-deploy/`,
+  `tests/pywinpty/test-setup-pywinpty.sh`, which tests the MDM pin embed through
+  `build-deploy.sh`, and `tests/build-package/`) test explicitly cross-platform
+  bash scripts (bash hooks under `shared/hooks/**/*.sh`, `build-deploy.sh`, and
+  `build-package.sh`: RFI 38dc-7 above, `HAK-12`) and may run in Git Bash:
+  `bash <absolute path>`. Every other `.sh` suite carries the POSIX guard and
+  refuses Git Bash; its Windows half is its `.ps1` harness. The Perl cases of
   `scripts/check-menu-parity.pl` and `scripts/aitools-json.pl` run from
   `tests/check-post-push/test-menu-parity.ps1` and
   `tests/profile/test-profile.ps1`.
@@ -526,27 +604,36 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
 
 ### What CI runs on Windows today
 
-Since PR #166, the windows job of `.github/workflows/check.yml` has 45
-test-suite steps, one suite each: 34 `.ps1` suites run with
-`pwsh -NoProfile -File`, 2 Python suites, and 9 `.sh` suites run with
-`shell: bash` (Git Bash). Before PR #166 (main at 8bf15d9) it had 48: 12
-`.ps1`, 2 Python and 34 `.sh`. Steps that run no suite file: one tests inline
-in pwsh ("Profile resolver (PowerShell, native machine id and hostname)"), the
-last runs the check `scripts/check-script-compliance.ps1`, and the others set
-up and probe the runner (git line endings, checkout, Python, pywinpty, the
-runner probe, the Git Bash version), check script syntax, build `deploy/` and
-check its drift. `scripts/check-ci-suites.pl` (linux job, "Every test suite is
-in CI") enforces the split: a `.ps1` suite runs in the windows job only, a
-POSIX-guarded `.sh` suite in the macos and linux jobs only, an unguarded
-(cross-platform) `.sh` suite in all three.
+Post-PR-#227, the `windows` job of `.github/workflows/check.yml` has 59
+test-suite steps, one suite each: 39 `.ps1` suites run with
+`pwsh -NoProfile -File` (including `tests/antigravity/test-setup-antigravity.ps1`,
+`tests/antigravity/test-antigravity-plugin.ps1`,
+`tests/mcp/test-setup-user-mcp-antigravity.ps1`,
+`tests/grok-config/test-grok-config.ps1`, and
+`tests/check-script-compliance/test-logging-spec.ps1` added since PR #166's 34),
+8 Python suites run natively with `python` (the 3 harness-db/harvest suites
+plus 5 `tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
+Tier-1 adapters, guards, lifecycle/audit, and `register-hooks.py`), and 12 `.sh`
+suites run with `shell: bash` (Git Bash). Steps that run no suite file: one
+tests inline in pwsh ("Profile resolver (PowerShell, native machine id and
+hostname)"), the last runs `scripts/check-script-compliance.ps1`, and the
+others set up and probe the runner (git line endings, checkout, Python 3.12,
+pywinpty, the runner probe, the Git Bash version), validate syntax across bash
+(`bash -n`, recursively matching `shared/hooks/**/*.sh` via git pathspecs),
+PowerShell (`[Parser]::ParseFile`), and Python (`python -m py_compile` across
+`scripts/` and `shared/hooks/` including `shared/hooks/ait_hooks/`), build
+`deploy/`, and check its drift. `scripts/check-ci-suites.pl` (linux job, "Every
+test suite is in CI") enforces the split: a `.ps1` suite runs in the windows
+job only, a POSIX-guarded `.sh` suite in the macos and linux jobs only, an
+unguarded (cross-platform) `.sh` suite in all three.
 
-The 9 `.sh` suites left are the cross-platform suites of
+The 12 `.sh` suites left are the cross-platform suites of
 `.claude/rules/cross-platform.md` "OS guard exemptions": bash code whose
 Windows runtime is Git Bash.
 
 | `.sh` suites | What runs in Git Bash |
 |---|---|
-| the six `tests/hooks/` suites | the hooks (Claude Code runs hooks in bash on every platform) |
+| the nine `tests/hooks/test-*.sh` suites | bash hooks and cross-platform hook runners (`shared/hooks/**/*.sh`, e.g. `shared/hooks/legacy/workflow-delegation-guard.sh`, `HAK-12`) |
 | `tests/build-deploy/test-build-deploy-backup.sh` | `build-deploy.sh` (approved cross-language exception) |
 | `tests/build-package/test-cli.sh` | `build-package.sh` (approved, commander 2026-11-14) |
 | `tests/pywinpty/test-setup-pywinpty.sh` | the MDM pin embed, through `build-deploy.sh` |
@@ -571,11 +658,11 @@ What moved out of Git Bash in PR #166:
 
 The bash AI merge (`_invoke_ai_merge`, reached from the `[m]` choice of
 `deploy_managed_file` in `scripts/aitools-lib.sh`) has no Windows runtime path.
-Its callers (`setup-user-claude.sh`, `setup-user-cursor.sh`, `setup-user-hooks.sh`,
-`setup-user-skills.sh`, `deploy-harness.sh`, and their generated dotprofile
-`deploy/` copies) carry the POSIX guard, and on Windows `scripts/aitools`
-forwards to `aitools.ps1` (PR #162), which runs the `.ps1` deploy scripts, whose
-merge is `Invoke-AiMerge`. Since PR #166 no Windows CI step reaches it: the
-`.sh` suites that did (`tests/menus/test-menu-choice.sh`,
-`tests/managed-files/test-managed-files.sh`,
+Its callers (`setup-user-claude.sh`, `setup-user-cursor.sh`,
+`setup-user-antigravity.sh`, `setup-user-skills.sh`, `deploy-harness.sh`, and
+their generated dotprofile `deploy/` copies) carry the POSIX guard, and on
+Windows `scripts/aitools` forwards to `aitools.ps1` (PR #162), which runs the
+`.ps1` deploy scripts, whose merge is `Invoke-AiMerge`. Since PR #166 no
+Windows CI step reaches it: the `.sh` suites that did
+(`tests/menus/test-menu-choice.sh`, `tests/managed-files/test-managed-files.sh`,
 `tests/managed-files/test-adopt-push.sh`) refuse Git Bash.

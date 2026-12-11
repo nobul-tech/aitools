@@ -6,13 +6,17 @@ platform and environment (below).
 ### Supported platforms and environments
 
 Decided 2026-10-26 (commander): macOS, Windows 11, Linux (Ubuntu 24.04 and
-22.04); environments `local`, Claude Code web, Cursor cloud. Each is
-first-class; anything else is unsupported. The authoritative list, API values
-and per-item detail: `@reference/cross-platform-detail.md` "Supported platforms
-and environments". Do not restate the list elsewhere; point to that section.
+22.04); environments `local` (Claude Code, Antigravity, Cursor / Grok Build),
+Claude Code web, Cursor cloud. Each is first-class; anything else is
+unsupported. The authoritative list, API values and per-item detail:
+`@reference/cross-platform-detail.md` "Supported platforms and environments".
+Do not restate the list elsewhere; point to that section.
 
 When writing scripts or paths **in this repo**:
-- Provide both `.ps1` and `.sh` variants for setup/utility scripts
+- Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
+  `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
+  Windows `%USERPROFILE%\.gemini\config` is marked `# UNVERIFIED` until
+  empirically verified on Windows 11)
 - Use forward slashes in paths when possible (works on both platforms)
 - Repos live under `~/repos/` (macOS, Linux) / `%USERPROFILE%\repos\` (Windows)
 - Use `$HOME` or `~` for user directory references, not hardcoded paths
@@ -69,9 +73,12 @@ D-CHR2 for the Claude Code web chrome-devtools args).
 - **PowerShell parity** is at the library level. A `.ps1` behind the Windows
   guard never branches on the environment (always `local` there, so the branch
   is dead code); the `.sh` header says so.
-- **Hooks** cannot source the library: copy the block between
-  `# --- BEGIN aitools environment block ---` and `# --- END ... ---` in
-  `@scripts/aitools-lib.sh` verbatim, markers included.
+- **Hooks**: canonical hooks are Python 3.10+ stdlib modules under
+  `shared/hooks/ait_hooks/` dispatched by `shared/hooks/dispatch.py` and read
+  environment variables directly via `os.environ`. Legacy bash hooks
+  (`shared/hooks/**/*.sh`) cannot source `aitools-lib.sh`: copy the block
+  between `# --- BEGIN aitools environment block ---` and `# --- END ... ---`
+  in `@scripts/aitools-lib.sh` verbatim, markers included.
 - **Not applicable here**: report one `OK` row `n/a (<environment>)` with
   `write_environment_skip` / `Write-EnvironmentSkip`. Not `WARN`, not "skipped"
   (a governed deployment outcome).
@@ -161,7 +168,7 @@ the table below); a `.sh` suite is never run past its guard, and `uname`,
 |----------|---------|-----------|
 | Shared libraries | `aitools-lib.sh/.ps1`, `check-lib.sh/.ps1` | Dot-sourced, never invoked directly |
 | Init libraries | `init-logging.sh/.ps1` | Sourced for initialization |
-| Hooks | `shared/hooks/**/*.sh` | CC hooks run bash on all platforms |
+| Hooks | `shared/hooks/**/*.sh` | Cross-platform bash hooks (currently `shared/hooks/legacy/workflow-delegation-guard.sh`; `HAK-12` `**` glob support in `tests/os-guards/classify-guards.pl`) run in bash on all platforms; canonical Python 3.10+ hooks (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`) carry no OS guard (see Perl and Python scripts row) |
 | Shell alias modules | `shared/shell/aliases.sh/.ps1` | Sourced into shell profiles |
 | Build scripts | `build-deploy.sh`, `build-package.sh` (approved, commander 2026-11-14) | Bash-only builders, run in Git Bash on Windows; see cross-language exceptions |
 | Scratch/test files | `.scratch/*.sh` | Temporary, not deployed |
@@ -169,8 +176,8 @@ the table below); a `.sh` suite is never run past its guard, and `uname`,
 | Helper modules (commander, 2026-11-14) | `aitools-json.ps1`, `_validate-ps1.ps1` | Dot-sourced / called by other scripts, never a setup entry point |
 | Entry points with Windows branches (2026-11-01, review-after; `aitools` reason 2026-11-14) | `aitools-install.sh`, `aitools`, `scripts/githooks/pre-commit` | Run on every platform: on Windows (Git Bash) `aitools-install.sh` forwards to `aitools-install.ps1`, `aitools` (the extensionless bash entry point) forwards to `aitools.ps1` (`pwsh -File`) before its library loads, so no bash library code runs on Windows (commander, 2026-11-14, RFI 38dc-3), the git hook runs in Git Bash |
 | Package launchers (2026-11-01, review-after) | `packaging/macos/*`, `packaging/linux/*`, `packaging/windows/*.ps1` | Run by the package installer on its one platform (design: `@plans/build-package/design.md`) |
-| Cross-platform test suites (2026-11-14, review-after) | `tests/hooks/test-*.sh`, `test-build-deploy-backup.sh`, `tests/build-package/test-cli.sh`, `tests/pywinpty/test-setup-pywinpty.sh` | They test bash code that runs in Git Bash on Windows, so they run in all three CI jobs: the hooks (Claude Code runs hooks in bash on every platform), `build-deploy.sh` (approved cross-language exception) and `build-package.sh`; the pywinpty suite's Windows cases test `build-deploy.sh`'s pin embed |
-| Perl and Python scripts (2026-11-14, commander) | `scripts/*.pl`, `scripts/*.py`, `tests/os-guards/classify-guards.pl`, `tests/*/test-*.py` | The commander, verbatim: "unless a script is explicitly marked as cross-platform for good reasons, such as build-deploy.sh and all perl/python scripts, sh scripts and tests should only run on linux/mac and ps1 on windows". They run on every platform (Perl ships with Git for Windows; Python suites run natively in all three CI jobs) and carry no OS guard |
+| Cross-platform test suites (2026-11-14, review-after) | `tests/hooks/test-*.sh`, `test-build-deploy-backup.sh`, `tests/build-package/test-cli.sh`, `tests/pywinpty/test-setup-pywinpty.sh` | They test bash code that runs in Git Bash on Windows, so they run in all three CI jobs: the bash hook tests, `build-deploy.sh` (approved cross-language exception) and `build-package.sh`; the pywinpty suite's Windows cases test `build-deploy.sh`'s pin embed. Python hook and registration suites (`tests/hooks/test-*.py`) run natively on all three OSes |
+| Perl and Python scripts (2026-11-14, commander) | `scripts/*.pl`, `scripts/*.py`, `shared/hooks/**/*.py`, `tests/os-guards/classify-guards.pl`, `tests/*/test-*.py` | The commander, verbatim: "unless a script is explicitly marked as cross-platform for good reasons, such as build-deploy.sh and all perl/python scripts, sh scripts and tests should only run on linux/mac and ps1 on windows". They run on every platform (Perl ships with Git for Windows; Python 3.10+ hooks in `shared/hooks/dispatch.py` + `shared/hooks/ait_hooks/`, `scripts/register-hooks.py`, and Python suites run natively in all three CI jobs) and carry no OS guard |
 
 `tests/os-guards/test-os-guards.sh` (macOS, Linux) and
 `tests/os-guards/test-os-guards.ps1` (Windows) enforce this table, with one
@@ -209,6 +216,7 @@ ask the user, get approval, document the exception.
 |--------|-----|----------|------------|
 | `build-deploy.sh` | Platform-independent output, result committed | 2026-02-17 | `& $bashExe "$path/build-deploy.sh"` |
 | Shared check helpers called from `check-*.ps1`: python `scripts/check-path-refs.py`, `check-skill-levels.py`, `check-hook-parity.py`; perl `scripts/check-menu-parity.pl` and the perl one-liners of the check steps | One implementation per check for both twins (no regex or sort-order drift between bash and PowerShell); perl and python are managed tools on every platform. A check step whose interpreter is missing reports SKIP or FAIL, never PASS | 2026-11-14 (commander, RFI fa81-16) | `& $python <script> ...` / `& perl <script> ...` |
+| `scripts/register-hooks.py` (deployed to `~/.aitools/bin/register-hooks.py`), called from `scripts/setup-user-hooks.sh` and `scripts/setup-user-hooks.ps1` | One cross-platform Python 3.10+ stdlib registration engine for manifest v2.0 across Tier-1 harnesses (Claude Code, Antigravity, Cursor) and opt-in Tier-2 harnesses; avoids duplicating multi-harness JSON merge/validation across bash and PowerShell while keeping `aitools-lib` logging, menus, and summary rendering centralized in `setup-user-hooks.sh/.ps1`. Validates an absolute non-shim Python 3.10+ path (rejects `WindowsApps`/`System32`/`Sysnative` shims) | 2026-12-10 (commander, Q-HAK-2) | `"$PYTHON_EXE" "$REGISTER_SCRIPT" ...` / `& $pythonExe @regArgs` |
 
 #### Unrecorded (in the code, approval pending)
 
@@ -222,9 +230,13 @@ PS 7 (`pwsh`) is the project baseline. Deploy scripts error on PS 5.1.
 Legacy PS 5.1 workarounds remain — harmless, cleanup deferred.
 Patterns: `@reference/cross-platform-detail.md`
 
-### ASCII preference for PS1 executable code
+### ASCII preference and no UTF-8 BOM for PS1 files
 
-Prefer ASCII in PS1 strings and expressions for consistency.
+Prefer ASCII in PS1 strings and expressions for consistency. `.ps1` files MUST
+NOT have a leading UTF-8 BOM (`\xEF\xBB\xBF`): Antigravity `edit_file` can
+inject a BOM into `.ps1` files, breaking line-1 anchors and adding diff noise.
+Enforced by `scripts/check-pre-commit.sh/.ps1` Step `4b` (`--fix` / `-Fix`
+strips the BOM and re-stages). Details: `@reference/cross-platform-detail.md`.
 
 ### Windows platform gotchas
 
@@ -239,21 +251,41 @@ Brief rules — full details and code examples in
   Use explicit PATH prepend; no fallback to bundled versions
 - **Strawberry Perl text mode**: Defaults to `:crlf` layer (double-CR on
   explicit `\r\n` writes). Fix: `export PERLIO=:perlio` or per-invocation prefix
+- **Windows hook runners & Python shims**: `scripts/register-hooks.py` rejects
+  `WindowsApps`/`System32`/`Sysnative` shims and formats hook commands per
+  harness runner (Claude Code Git Bash forward slashes, Antigravity `cmd /c`
+  with `call "<py>"` when paths contain spaces, Cursor PowerShell `& "<py>"`)
 
 ### Pre-validation convention
 
 Before committing scripts, validate syntax on the current platform:
-- PS1: `pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'`
+- PS1: `pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'` (and verify no UTF-8 BOM via `check-pre-commit` Step `4b`)
 - Bash: `bash -n path/to/script.sh`
+- Python: `python3 -m py_compile path/to/script.py` (`check-pre-commit` Step 18 and CI on all 3 OSes)
 - Note untested platform in commit message: `(tested: Windows)` or `(tested: macOS)`
 
-### Hook portability (all-platform bash)
+### Hook portability (Python engine + legacy bash subset)
 
-Hooks (`shared/hooks/**/*.sh`) run in bash on ALL platforms — macOS,
-Linux, and Windows Git Bash. They are exempt from the dual-script
-rule (no `.ps1` pair needed) but MUST be portable across all bash
-environments. Hooks cannot source `aitools-lib.sh` or `check-lib.sh`
-— they are standalone deployed files.
+**Canonical Python 3.10+ stdlib hook engine:** Hooks live under
+`shared/hooks/ait_hooks/` (policy modules in `shared/hooks/ait_hooks/hooks/`,
+ingress/egress/config adapters in `shared/hooks/ait_hooks/adapters/`) behind
+the single multiplexed dispatcher `shared/hooks/dispatch.py`, registered across
+harnesses by `scripts/register-hooks.py` (invoked by unified
+`scripts/setup-user-hooks.sh/.ps1`, `Q-HAK-2`). Python hooks carry no OS guard,
+need no `.ps1` twin, use stdlib only, avoid BSD/GNU shell divergences, and
+follow per-harness observe-then-enforce rollout (`HAK-11`,
+`@.claude/rules/hook-rollout.md`: Claude Code stays at its current modes while
+newly onboarded harnesses such as Antigravity and Cursor start `PreToolUse`
+checks in `"observe"`).
+
+**Legacy bash hook subset:** Subprocess bash hooks (`shared/hooks/**/*.sh`,
+currently `shared/hooks/legacy/workflow-delegation-guard.sh`; exempt via
+`HAK-12` `**` glob support in `tests/os-guards/classify-guards.pl`) run in bash
+on ALL platforms — macOS, Linux, and Windows Git Bash. They are exempt from the
+dual-script rule (no `.ps1` pair needed) but MUST be portable across all bash
+environments (audited recursively by `scripts/check-pre-commit.sh/.ps1` Step 17
+and `scripts/check-script-compliance.sh` Step 7). Legacy bash hooks cannot
+source `aitools-lib.sh` or `check-lib.sh` — they are standalone deployed files.
 
 **Known command divergences in hooks:**
 
@@ -284,7 +316,20 @@ variable. Under `set -u`, bash arithmetic then crashes with
 "File: unbound variable". This bug recurred 4 times before this
 rule was written.
 
-**All hooks must use `set -euo pipefail`** (code style default).
-The `-u` flag catches unset variables, which is the correct behavior
-— it surfaces bugs as crashes rather than allowing silent wrong
-results.
+**All legacy bash hooks (`shared/hooks/**/*.sh`) must use `set -euo pipefail`**
+(code style default). The `-u` flag catches unset variables, which is the
+correct behavior — it surfaces bugs as crashes rather than allowing silent
+wrong results.
+
+### Rule loading across harnesses
+
+This project rule has no `paths:` frontmatter. Claude Code loads
+`.claude/rules/cross-platform.md` automatically at session start in aitools
+sessions; Grok Build loads every `.claude/rules/*.md` whole
+(`@reference/tool-ops-grok-build.md`); Cursor loads
+`@.cursor/rules/cross-platform.mdc` (`alwaysApply: true`); Antigravity does not
+auto-load `.claude/rules/` or `.cursor/rules/` — its `<2 KB` `trigger: always_on`
+plugin rule `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
+(deployed by `scripts/setup-user-antigravity.sh/.ps1`) instructs agents to
+`read_file` all user and project rules up front (`@reference/tool-ops-antigravity.md`,
+`@reference/rules.md` "How the tools load rules").
