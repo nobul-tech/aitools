@@ -12,6 +12,56 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.96.0 -- Harness-Agnostic Hooks Wave 2: all 16 migrated Python hook modules, shared libs, multi-harness archivers & CI-wired tests (2026-12-11)
+
+Not tagged. Wave 3 Hooks Wave 2 (Tasks 8–11 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-34-w3-hooks-w2` (mission `1d6c-34-w3-hooks-w2`, Antigravity session `83f8be3d`). Implements all 16 canonical Python 3.10+ stdlib hook modules, shared delegation/transcript libraries, and Antigravity/Cursor transcript archivers while leaving legacy `shared/hooks/*.sh` (including `workflow-delegation-guard.sh`) and `shared/hooks/hooks-manifest.json` v1 untouched for strangler-fig parity until Wave 3.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Added universal `PreToolUse` and `PostToolUse` Python hook modules (Task 8): `shared/hooks/ait_hooks/hooks/standing_order_guard.py` (all 13 checks, Incident `#51` `grep`/`find` allow guarantee, Incident `#82` single-line read-only `sed -n` exemption, `event.command`-only scanning fixing raw-stdin false positives, harness-aware tool names, and per-check/hook observe rollout modes), `shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` (`/glossary` advisory context + `gsg` telemetry), and `shared/hooks/ait_hooks/hooks/sh_file_fixup.py` (pure-Python CRLF strip, POSIX `+x` chmod, git index `--chmod=+x` with shell-quoted remediation, and native Windows backslash/relative path handling). |
+| 2 | Added consolidated `SessionStart` hooks and dedicated 5-event compaction handoff (Task 9): `shared/hooks/ait_hooks/hooks/session_start_init.py` (consolidates `scratch-init` and `harness-db-sessionstart` so `harness-db.py init` + `session start` run once from `~/.aitools/bin/` only, writes `.scratch/.current-session` only for `claude-code`, counts stale scratch dirs, discovers latest handoff, and keeps the `#195` `compact` verification slot decoupled), `shared/hooks/ait_hooks/hooks/compaction_handoff.py` (`stop`, `pre_compact`, `post_compact`, `session_start(compact)`, and Grok `post_tool_use` built on `ait_hooks/state.py` preserving PR `#205` `B-1`/`B-3`/`B-5` security invariants and once-only `O_EXCL` delivery), `shared/hooks/ait_hooks/hooks/dashboard_serve.py` (installed `aitools dashboard --background --project-root <root>`), and `shared/hooks/ait_hooks/hooks/session_catchup.py` (installed `~/.aitools/bin/ait-harvest.py catchup --deadline 10` only, closing `#196`). |
+| 3 | Added `SessionEnd` Python hook modules and multi-harness transcript archivers (Task 10): `shared/hooks/ait_hooks/hooks/session_archive.py` (detached background archive using `start_new_session=True` on POSIX and `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` on Windows), `shared/hooks/ait_hooks/hooks/harvest_session.py`, and `shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` (PR `#205` child `SessionEnd` filter, `event.cwd` git-root `cwd=` resolution fixing O7 against `scripts/harness-db.py`, and lightweight Antigravity `Stop` `fully_idle=True` `process-events` checkpoint). Extended `scripts/ait-harvest.py` with symlink-safe `archive_antigravity_sessions()` wired into `catchup()` (skipping active files `< 30 min`) and `archive_cursor_session()` (`--harness cursor`) while preserving PR `#205` `_archive_subagents()` nested Grok archival and symlink guards. |
+| 4 | Added delegation, child-scoped skills-list, blocked-subagent, `Stop`, and registry-driven Tool-Ops audit modules plus shared libraries (Task 11): `shared/hooks/ait_hooks/lib/delegation_scorer.py` (exact 8-element `/delegate` v2.0 scorer), `shared/hooks/ait_hooks/lib/transcript_parsers.py` (`ClaudeTranscriptParser` and `AntigravityTranscriptParser`), `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `shared/hooks/ait_hooks/hooks/subagent_skills_list.py` (strictly child-scoped across Claude `subagent_start`, Grok first child `post_tool_use` via `state.py` `O_EXCL`, and canary-gated Antigravity `session_start`/`pre_model(0)`, scanning project/user/harness/Grok plus `~/.gemini/` roots with 3-state plugin enablement, UTF-8 safety `B-4`, and `<= 9,000`-char description ladder), `shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` (declarative `permissionDecision: "deny"`), `shared/hooks/ait_hooks/hooks/command_channel_stop.py`, `shared/hooks/ait_hooks/hooks/intelligence_stop.py`, and `shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` (deployed `/tool-ops` registry probes run from a fresh non-git temp CWD with project/dedup env vars stripped, logging JSONL to `~/.aitools/logs/tool-ops-audit.jsonl` per O4). |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 5 | Wired `tests/hooks/test-ait-hooks-guards.py` (27 unit & E2E tests) and `tests/hooks/test-ait-hooks-lifecycle.py` (36 unit & E2E tests) into `.github/workflows/check.yml` across `macos`, `linux`, and `windows` CI jobs, and expanded `tests/harvest/test-ait-harvest.py` to 23 tests covering Antigravity and Cursor transcript archiving alongside existing Grok nested-subagent tests. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/hooks/ait_hooks/hooks/__init__.py` | Lazy package marker for migrated canonical hook evaluators |
+| `shared/hooks/ait_hooks/hooks/standing_order_guard.py` | Universal 13-check shell standing-order guard (Incident `#51`, `#82`, `event.command`-only) |
+| `shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | Advisory `/glossary` skill reminder guard (`src: "gsg"`) |
+| `shared/hooks/ait_hooks/hooks/sh_file_fixup.py` | Pure-Python `.sh` CRLF strip, POSIX `+x`, and git index `--chmod=+x` fixup |
+| `shared/hooks/ait_hooks/hooks/session_start_init.py` | Consolidated `SessionStart` scratch init, handoff discovery, single `harness-db.py` registration, and `#195` compact slot |
+| `shared/hooks/ait_hooks/hooks/compaction_handoff.py` | Dedicated 5-event compaction handoff built on `ait_hooks/state.py` (PR `#205` `B-1`/`B-3`/`B-5` parity) |
+| `shared/hooks/ait_hooks/hooks/dashboard_serve.py` | Installed-only `aitools dashboard --background` launcher |
+| `shared/hooks/ait_hooks/hooks/session_catchup.py` | Installed-only `ait-harvest.py catchup --deadline 10` wrapper (`#196`) |
+| `shared/hooks/ait_hooks/hooks/session_archive.py` | Detached installed-only `ait-harvest.py archive` wrapper (PR `#205` child skip) |
+| `shared/hooks/ait_hooks/hooks/harvest_session.py` | Synchronous installed-only `ait-harvest.py harvest` wrapper (PR `#205` child skip) |
+| `shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` | `SessionEnd` DB teardown (`cwd=project_root`, O7) and Antigravity idle `Stop` checkpoint |
+| `shared/hooks/ait_hooks/lib/__init__.py` | Shared hook library package marker |
+| `shared/hooks/ait_hooks/lib/delegation_scorer.py` | Single-source 8-element `/delegate` v2.0 prompt scorer |
+| `shared/hooks/ait_hooks/lib/transcript_parsers.py` | Pluggable Claude Code and Antigravity JSONL transcript tail parsers |
+| `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | Cross-harness subagent delegation-duty scorer (`src: "ddg"`) |
+| `shared/hooks/ait_hooks/hooks/subagent_skills_list.py` | Child-scoped dynamic skills-list injector with `~/.gemini/` roots and `<= 9,000`-char ladder (`src: "ssl"`) |
+| `shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | Declarative blocked subagent guard (`claude-code-guide`, `Explore`) |
+| `shared/hooks/ait_hooks/hooks/command_channel_stop.py` | Cross-harness `Stop` commander-directive continuation hook (PR `#205` `stop_reason` filter) |
+| `shared/hooks/ait_hooks/hooks/intelligence_stop.py` | Cross-harness `Stop` DB intelligence & transcript telemetry hook (PR `#205` `stop_reason` filter) |
+| `shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` | Registry-driven `SessionEnd` clean-CWD probe audit (`~/.aitools/logs/tool-ops-audit.jsonl`, O4) |
+| `tests/hooks/test-ait-hooks-guards.py` | Cross-platform Python `unittest` suite for PreToolUse/PostToolUse guards, delegation scorer, and blocked subagents (27 tests) |
+| `tests/hooks/test-ait-hooks-lifecycle.py` | Cross-platform Python `unittest` suite for SessionStart, compaction handoff, SessionEnd, subagent skills-list, Stop hooks, and Tool-Ops audit (36 tests) |
+
+**Verified on:** macOS (`Darwin arm64`, `python3`, `pwsh`, `bash`, `perl`): `test-ait-hooks-core.py` (18/18 OK), `test-ait-hooks-adapters.py` (15/15 OK), `test-ait-hooks-guards.py` (27/27 OK), `test-ait-hooks-lifecycle.py` (36/36 OK), `tests/harvest/test-ait-harvest.py` (23/23 OK), `python3 -m py_compile` (51 `.py` files OK), `check-hook-parity.py` (21 hooks OK), `check-path-refs.py` (0 dead refs), `check-ci-suites.pl` (87 suites OK), `test-workflow-delegation-guard.sh` (PASS), `test-os-guards.sh` (PASS), `test-deploy-harness.sh` (PASS), `test-deploy-harness-mdm.sh` (61/61 PASS), `test-hookin.sh` (31/31 PASS), `check-pre-commit.sh` (0 FAIL), and `check-pre-push.sh` (0 FAIL).
+
+---
+
 ## v0.95.0 -- Harness-Agnostic Hooks Wave 1: Python core engine, Tier-1 adapters & cross-platform tests (2026-12-11)
 
 Not tagged. Wave 3 Hooks Wave 1 (Tasks 3–7 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-33-w3-hooks-w1` (mission `1d6c-33-w3-hooks-w1`, Antigravity session `83f8be3d`).
