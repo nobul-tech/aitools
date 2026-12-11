@@ -109,6 +109,32 @@ fi
 [ "$n_win" -gt 0 ] && ok "found Windows-guarded scripts ($n_win)" || bad "found no Windows-guarded .ps1 (classifier broken?)"
 [ "$n_posix" -gt 0 ] && ok "found POSIX-guarded scripts ($n_posix)" || bad "found no POSIX-guarded .sh (classifier broken?)"
 
+echo "== classifier supports ** multi-segment globs in exemption table"
+GLOB_ROOT="$WORK/glob-fixture"
+mkdir -p "$GLOB_ROOT/shared/hooks/sub" "$GLOB_ROOT/shared/hooks/a/b"
+printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/top.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/sub/nested.sh"
+printf '#!/usr/bin/env bash\necho ok\n' > "$GLOB_ROOT/shared/hooks/a/b/deep.sh"
+cat > "$WORK/glob-rules.md" <<'EOF'
+### OS guard exemptions
+| Category | Scripts | Rationale |
+|----------|---------|-----------|
+| Hooks | `shared/hooks/**/*.sh` | Cross-platform hooks |
+EOF
+printf 'shared/hooks/top.sh\nshared/hooks/sub/nested.sh\nshared/hooks/a/b/deep.sh\n' > "$WORK/glob-files.txt"
+if perl "$ROOT/tests/os-guards/classify-guards.pl" "$GLOB_ROOT" "$WORK/glob-rules.md" "$WORK/glob-files.txt" > "$WORK/glob-classes.tsv"; then
+    for rel in shared/hooks/top.sh shared/hooks/sub/nested.sh shared/hooks/a/b/deep.sh; do
+        want_line="$(printf 'exempt\t%s\tshared/hooks/**/*.sh' "$rel")"
+        if grep -qxF "$want_line" "$WORK/glob-classes.tsv"; then
+            ok "** glob matches $rel"
+        else
+            bad "** glob did not exempt $rel (got: $(grep -F "$rel" "$WORK/glob-classes.tsv" || echo missing))"
+        fi
+    done
+else
+    bad "classify-guards.pl failed on ** glob fixture"
+fi
+
 # refuse <path> <runner...>: run a script on the wrong platform under a fresh
 # HOME; it must exit 1, print the guard message, and write only logs.
 refuse() {

@@ -1,6 +1,6 @@
 # check-pre-commit.ps1 -- automated pre-commit checklist for aitools
 # Usage: .\scripts\check-pre-commit.ps1 [-Fix]
-# -Fix: auto-fix line endings (step 4) and exec bits (step 6). Nothing in this
+# -Fix: auto-fix line endings (step 4), .ps1 UTF-8 BOM (step 4b) and exec bits (step 6). Nothing in this
 #       script runs build-deploy.sh: steps 3 and 10 are retired; check-pre-push
 #       step 7 rebuilds into a temporary copy of the dotprofile (incident #136).
 #       Nothing in this script runs Git Bash: step 2 leaves the .sh syntax check
@@ -134,6 +134,36 @@ if ($stagedSh.Count -eq 0) {
         StepPass "4" "Line endings (.sh)" "(fixed CRLF)"
     } else {
         StepFail "4" "Line endings (.sh)" "CRLF in: $($crlfFiles -join ', ')"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 4b. UTF-8 BOM (.ps1)
+# ---------------------------------------------------------------------------
+if ($stagedPs1.Count -eq 0) {
+    StepSkip "4b" "UTF-8 BOM (.ps1)" "no .ps1 staged"
+} else {
+    $bomFiles = @()
+    foreach ($f in $stagedPs1) {
+        $fullPath = Join-Path $script:RepoRoot $f
+        $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+        if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            $bomFiles += $f
+        }
+    }
+    if ($bomFiles.Count -eq 0) {
+        StepPass "4b" "UTF-8 BOM (.ps1)"
+    } elseif ($Fix) {
+        foreach ($f in $bomFiles) {
+            $fullPath = Join-Path $script:RepoRoot $f
+            $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+            $stripped = if ($bytes.Length -gt 3) { [byte[]]$bytes[3..($bytes.Length - 1)] } else { [byte[]]@() }
+            [System.IO.File]::WriteAllBytes($fullPath, $stripped)
+            InvokeGit add $f
+        }
+        StepPass "4b" "UTF-8 BOM (.ps1)" "(fixed BOM)"
+    } else {
+        StepFail "4b" "UTF-8 BOM (.ps1)" "UTF-8 BOM in: $($bomFiles -join ', ')"
     }
 }
 
@@ -341,10 +371,106 @@ if ($capHits.Count -gt 0) {
 }
 
 # ---------------------------------------------------------------------------
+# 17. Hook portability audit -- known-bad patterns in all-platform hooks
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "--- Step 17: Hook portability audit ---" -ForegroundColor White
+$hookDir17 = Join-Path (Join-Path $script:RepoRoot "shared") "hooks"
+$hookIssues = @()
+if (Test-Path -LiteralPath $hookDir17 -PathType Container) {
+    $hookBase = [IO.Path]::GetFullPath($hookDir17).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $hookFiles = @(Get-ChildItem -LiteralPath $hookDir17 -Recurse -File -Filter "*.sh" -ErrorAction SilentlyContinue | Sort-Object FullName)
+    foreach ($hf in $hookFiles) {
+        $relName = ([IO.Path]::GetFullPath($hf.FullName).Substring($hookBase.Length)) -replace '\\', '/'
+        $lines17 = [IO.File]::ReadAllLines($hf.FullName)
+        $hasStatFallback = $false
+        $hasUnguardedStatF = $false
+        $hasFindPrintf = $false
+        $hasGrepP = $false
+        $hasUnguardedDateD = $false
+        for ($i = 0; $i -lt $lines17.Count; $i++) {
+            $ln = $lines17[$i]
+            if ($ln -match '^\s*#') { continue }
+            if ($ln -match 'stat\s+-f.*\|\|.*stat\s+-c') { $hasStatFallback = $true }
+            elseif ($ln -match 'stat\s+-f\s+%') {
+                $startIdx = [Math]::Max(0, $i - 5)
+                $guarded = $false
+                for ($j = $startIdx; $j -le $i; $j++) {
+                    if ($lines17[$j] -match 'uname') { $guarded = $true; break }
+                }
+                if (-not $guarded) { $hasUnguardedStatF = $true }
+            }
+            if ($ln -match 'find\s.*-printf') { $hasFindPrintf = $true }
+            if ($ln -match 'grep\s+-[^\s]*P') { $hasGrepP = $true }
+            if ($ln -match 'date\s+-d\s') {
+                $startIdx = [Math]::Max(0, $i - 5)
+                $guarded = $false
+                for ($j = $startIdx; $j -le $i; $j++) {
+                    if ($lines17[$j] -match 'uname') { $guarded = $true; break }
+                }
+                if (-not $guarded) { $hasUnguardedDateD = $true }
+            }
+        }
+        if ($hasStatFallback) { $hookIssues += "  ${relName}: stat fallback chain (NEVER use, see cross-platform.md)" }
+        if ($hasUnguardedStatF) { $hookIssues += "  ${relName}: unguarded stat -f (use uname -s dispatch)" }
+        if ($hasFindPrintf) { $hookIssues += "  ${relName}: find -printf (GNU-only, use find + stat loop)" }
+        if ($hasGrepP) { $hookIssues += "  ${relName}: grep -P (use perl -ne or grep -E)" }
+        if ($hasUnguardedDateD) { $hookIssues += "  ${relName}: unguarded date -d (use uname -s dispatch)" }
+    }
+}
+if ($hookIssues.Count -gt 0) {
+    $hookIssues | ForEach-Object { Write-Host $_ }
+    StepFail "17" "Hook portability audit" "platform-specific patterns found ($($hookIssues.Count))"
+} else {
+    StepPass "17" "Hook portability audit" "all hooks portable"
+}
+
+# ---------------------------------------------------------------------------
+# 18. Python script syntax validation
+# ---------------------------------------------------------------------------
+$pyStaged = @($stagedFiles | Where-Object { $_ -match '\.py$' })
+if ($stagedFiles.Count -eq 0) {
+    StepSkip "18" "Script syntax (.py)" "no scripts staged"
+} elseif ($pyStaged.Count -eq 0) {
+    StepSkip "18" "Script syntax (.py)" "no .py staged"
+} else {
+    $python18 = $null
+    foreach ($candidate in @("python", "python3")) {
+        $cmd18 = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($cmd18) { $python18 = $cmd18.Source; break }
+    }
+    if (-not $python18) {
+        StepSkip "18" "Script syntax (.py)" "python not found"
+    } else {
+        $pyErrors = 0
+        $prevEAP18 = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            foreach ($f in $pyStaged) {
+                $fullPath = Join-Path $script:RepoRoot $f
+                if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
+                $null = & $python18 -m py_compile $fullPath 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    $pyErrors++
+                    Write-Host "    FAIL: $f"
+                }
+            }
+        } finally {
+            $ErrorActionPreference = $prevEAP18
+        }
+        if ($pyErrors -eq 0) {
+            StepPass "18" "Script syntax (.py)"
+        } else {
+            StepFail "18" "Script syntax (.py)" "$pyErrors file(s) failed"
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
 # 20. Path references (#115): every repo path cited in skills, rules, Cursor
 #     rules, reference docs, hooks and CLAUDE.md must exist. One Python
 #     implementation (scripts/check-path-refs.py) serves both platforms.
-#     (Steps 17-19 exist only in check-pre-commit.sh today.)
+#     (Step 19 exists only in check-pre-commit.sh today.)
 # ---------------------------------------------------------------------------
 Write-Host ""
 Write-Host "--- Step 20: Path references ---" -ForegroundColor White

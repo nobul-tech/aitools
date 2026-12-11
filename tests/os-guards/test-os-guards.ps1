@@ -95,6 +95,38 @@ try {
     if ((& $count 'win') -gt 0) { Ok ("found Windows-guarded scripts ({0})" -f (& $count 'win')) } else { Bad "found no Windows-guarded .ps1 (classifier broken?)" }
     if ((& $count 'posix') -gt 0) { Ok ("found POSIX-guarded scripts ({0})" -f (& $count 'posix')) } else { Bad "found no POSIX-guarded .sh (classifier broken?)" }
 
+    Write-Output "== classifier supports ** multi-segment globs in exemption table"
+    $globRoot = Join-Path $work "glob-fixture"
+    foreach ($d in @((Join-Path $globRoot "shared\hooks\sub"), (Join-Path $globRoot "shared\hooks\a\b"))) {
+        New-Item -ItemType Directory -Path $d -Force | Out-Null
+    }
+    $utf8NoBom = [Text.UTF8Encoding]::new($false)
+    $globRels = @("shared/hooks/top.sh", "shared/hooks/sub/nested.sh", "shared/hooks/a/b/deep.sh")
+    foreach ($rel in $globRels) {
+        [IO.File]::WriteAllText((Join-Path $globRoot ($rel -replace '/', '\')), "#!/usr/bin/env bash`necho ok`n", $utf8NoBom)
+    }
+    $globRules = Join-Path $work "glob-rules.md"
+    [IO.File]::WriteAllText($globRules, "### OS guard exemptions`n| Category | Scripts | Rationale |`n|----------|---------|-----------|`n| Hooks | ``shared/hooks/**/*.sh`` | Cross-platform hooks |`n", $utf8NoBom)
+    $globFiles = Join-Path $work "glob-files.txt"
+    [IO.File]::WriteAllText($globFiles, ($globRels -join "`n") + "`n", $utf8NoBom)
+    $globClasses = Join-Path $work "glob-classes.tsv"
+    $rcGlob = Invoke-TestScript -FilePath $perl -ArgumentList @((Join-Path $root "tests/os-guards/classify-guards.pl"), $globRoot, $globRules, $globFiles) -OutFile $globClasses -Environment @{ PERLIO = ":perlio" }
+    if ($rcGlob -eq 0) {
+        $globLines = @([IO.File]::ReadAllText($globClasses) -replace "`r", "" -split "`n" | Where-Object { $_ })
+        foreach ($rel in $globRels) {
+            $wantLine = "exempt`t$rel`tshared/hooks/**/*.sh"
+            if ($globLines -ccontains $wantLine) {
+                Ok "** glob matches $rel"
+            } else {
+                $gotLine = ($globLines | Where-Object { $_.Contains($rel) } | Select-Object -First 1)
+                if (-not $gotLine) { $gotLine = "missing" }
+                Bad "** glob did not exempt $rel (got: $gotLine)"
+            }
+        }
+    } else {
+        Bad "classify-guards.pl failed on ** glob fixture (exit $rcGlob)"
+    }
+
     # --- Every POSIX-guarded .sh refuses Git Bash ---
     Write-Output "== POSIX-guarded .sh scripts and suites refuse Windows (Git Bash)"
     $want = "This script is for macOS/Linux"

@@ -15,7 +15,7 @@ Usage:
 What is checked:
     - Markdown (.md, .mdc): every `backticked` span and every @path token
       whose first segment is a repo top-level directory (see TOP_DIRS).
-    - Code (shared/hooks/*.sh, scripts/*.sh, *.ps1, *.py): every literal
+    - Code (shared/hooks/**/*.sh, shared/hooks/**/*.py, scripts/*.sh, *.ps1, *.py): every literal
       registries/<x>.json or reference/<x>.(md|json) token. A path built from
       separate arguments (Join-Path "reference" "x.json") is not seen.
     - A trailing #anchor, :NN line suffix or :L45 suffix is ignored.
@@ -56,7 +56,8 @@ SCAN = (
     (".claude/rules", "*.md", False),
     (".cursor/rules", "*.mdc", False),
     ("reference", "*.md", False),
-    ("shared/hooks", "*.sh", False),
+    ("shared/hooks", "*.sh", True),
+    ("shared/hooks", "*.py", True),
     ("scripts", "*.sh", False),
     ("scripts", "*.ps1", False),
     ("scripts", "*.py", False),

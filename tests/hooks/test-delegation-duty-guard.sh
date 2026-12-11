@@ -296,8 +296,10 @@ run_crlf "$WORK/p.json"
 [ "$RC" -eq 0 ] && [ -z "$ERR" ] && [ -z "$OUT" ] && ok "crlf layer, Bash payload: silent" || bad "crlf Bash: rc=$RC [$ERR]"
 
 echo "== Timing (large prompt) =="
-# Bound with headroom for shared CI runners (measured 40-54 ms on 2026-10-27/28).
-TIMING_MAX_MS=100
+# Bound with headroom for loaded macOS arm64 GitHub CI runners (observed 195-220 ms
+# on loaded runners vs 40-54 ms baseline; warn at >= 100 ms, fail at >= 300 ms).
+TIMING_WARN_MS=100
+TIMING_MAX_MS=300
 big="$(prompt_without none) $(perl -e 'print "lorem ipsum dolor sit amet " x 8000')"
 agent_payload Agent "$big" > "$WORK/big.json"
 ms="$(perl -MTime::HiRes=time -e '
@@ -308,16 +310,26 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*)
         if [ "$ms" -lt "$TIMING_MAX_MS" ]; then ok "large prompt ($(wc -c < "$WORK/big.json") bytes): ${ms} ms"; else printf '  WARN large prompt: %s ms (>= %s; advisory on Windows Git Bash)\n' "$ms" "$TIMING_MAX_MS"; fi ;;
     *)
-        if [ "$ms" -lt "$TIMING_MAX_MS" ]; then ok "large prompt ($(wc -c < "$WORK/big.json" | tr -d ' ') bytes): best of 5 = ${ms} ms (< ${TIMING_MAX_MS})"; else bad "large prompt: ${ms} ms (>= ${TIMING_MAX_MS})"; fi ;;
+        if [ "$ms" -lt "$TIMING_MAX_MS" ]; then
+            if [ "$ms" -ge "$TIMING_WARN_MS" ]; then
+                printf '  WARN large prompt: best of 5 = %s ms (>= %s ms advisory, < %s ms ceiling)\n' "$ms" "$TIMING_WARN_MS" "$TIMING_MAX_MS"
+            fi
+            ok "large prompt ($(wc -c < "$WORK/big.json" | tr -d ' ') bytes): best of 5 = ${ms} ms (< ${TIMING_MAX_MS})"
+        else
+            bad "large prompt: ${ms} ms (>= ${TIMING_MAX_MS})"
+        fi ;;
 esac
 
+# Adversarial bound raised from 300 ms to 500 ms for loaded macOS arm64 GitHub CI
+# runners (observed 306 ms on loaded runners; still well below the ~760 ms pre-fix regression).
+ADV_MAX_MS=500
 perl -e 'print q({"tool_name":"Agent","tool_input":{"prompt":"), "name prefix " x 25000, q("}})' > "$WORK/adv.json"
 ms="$(perl -MTime::HiRes=time -e '
     my ($bash, $hook, $in) = @ARGV; my $t = time;
     system("\"$bash\" \"$hook\" < \"$in\" >/dev/null 2>&1"); printf "%d", (time - $t) * 1000;' "$BASH_ABS" "$HOOK" "$WORK/adv.json")"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) printf '  info adversarial 300 KB "name prefix" text: %s ms (advisory on Windows)\n' "$ms" ;;
-    *) if [ "$ms" -lt 300 ]; then ok "adversarial 300 KB 'name prefix' text: ${ms} ms (< 300; was ~760 ms before the md-window bound)"; else bad "adversarial text: ${ms} ms (>= 300)"; fi ;;
+    *) if [ "$ms" -lt "$ADV_MAX_MS" ]; then ok "adversarial 300 KB 'name prefix' text: ${ms} ms (< ${ADV_MAX_MS}; was ~760 ms before the md-window bound)"; else bad "adversarial text: ${ms} ms (>= ${ADV_MAX_MS})"; fi ;;
 esac
 
 echo
