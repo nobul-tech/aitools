@@ -6,7 +6,9 @@
 # on stderr and as stdout hookSpecificOutput.additionalContext JSON;
 # real-shape payloads whose cwd/transcript_path absolute paths must not count
 # as access; each of the eight elements missing (named in the output, and only
-# it); Workflow payloads (silent since 2026-10-28: the Workflow cases moved to
+# it); Grok Build Task launches (tool_name spawn_subagent, a camelCase +
+# snake_case payload: 8/8, a gap, 0/8, telemetry tool spawn_subagent) and
+# Grok Execute (silent); Workflow payloads (silent since 2026-10-28: the Workflow cases moved to
 # tests/hooks/test-workflow-delegation-guard.sh); another tool (silent); malformed, truncated, empty and pretty-printed JSON (exit 0, no
 # crash); perl absent from PATH (reminder, elements not checked); the
 # delegation telemetry event (total 8, tool, checked); enforce mode (exit 2 on
@@ -125,6 +127,37 @@ for e in $ELEMENTS; do
     esac
 done
 
+echo "== Grok Build: Task launch (tool_name spawn_subagent) =="
+# Grok-shaped payload (b2eb-1-gbprobe, 2026-12-10, grok 2.0.15 daemon route):
+# camelCase keys plus the Claude Code snake_case aliases, absolute paths in
+# the session fields, tool_input {description, prompt, background}.
+GROK_COMMON='"sessionId":"g1","session_id":"g1","transcriptPath":"/Users/x/.grok/agent-host/projects/p/agent-transcripts/g1/g1.jsonl","transcript_path":"/Users/x/.grok/agent-host/projects/p/agent-transcripts/g1/g1.jsonl","cwd":"/Users/x/repos/r","workspaceRoot":"/Users/x/repos/r","permissionMode":"default","permission_mode":"default","hookEventName":"pre_tool_use","hook_event_name":"PreToolUse","toolUseId":"toolu_01G","tool_use_id":"toolu_01G","toolInputTruncated":false'
+grok_payload() {  # grok_payload <tool> <prompt> > file
+    printf '{%s,"toolName":"%s","tool_name":"%s","toolInput":{"description":"t","prompt":"%s","background":false},"tool_input":{"description":"t","prompt":"%s","background":false}}' "$GROK_COMMON" "$1" "$1" "$2" "$2"
+}
+grok_payload spawn_subagent "$(prompt_without none)" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+[ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER" ] && ok "spawn_subagent 8/8: exit 0, reminder line only" || bad "spawn_subagent 8/8: rc=$RC stderr=[$ERR]"
+ctx_matches && ok "spawn_subagent 8/8: stdout additionalContext JSON = reminder" || bad "spawn_subagent 8/8: stdout=[$OUT]"
+grok_payload spawn_subagent "$(prompt_without access)" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+second="$(printf '%s\n' "$ERR" | sed -n '2p')"
+case "$second" in
+    "[delegation-guard] spawn_subagent: 7/8 duty elements. Missing: access. "*"See the /delegate skill.")
+        [ "$RC" -eq 0 ] && ok "spawn_subagent missing access: named, exit 0 (Grok session paths do not count)" || bad "spawn_subagent gap rc=$RC" ;;
+    *) bad "spawn_subagent missing access: stderr line 2=[$second]" ;;
+esac
+ctx_matches && ok "spawn_subagent gap: additionalContext carries reminder + guidance" || bad "spawn_subagent gap ctx: stdout=[$OUT]"
+grok_payload spawn_subagent "Do the thing." > "$WORK/p.json"
+run_hook "$WORK/p.json"
+case "$ERR" in *"spawn_subagent: 0/8 duty elements."*) ok "spawn_subagent bare prompt: 0/8" ;; *) bad "spawn_subagent bare prompt: [$ERR]" ;; esac
+printf '{%s,"toolName":"Execute","tool_name":"Execute","toolInput":{"code":"host.agent(1)"},"tool_input":{"code":"host.agent(1)"}}' "$GROK_COMMON" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+[ "$RC" -eq 0 ] && [ -z "$ERR" ] && [ -z "$OUT" ] && ok "Grok Execute: silent, exit 0 (not checked here)" || bad "Grok Execute: rc=$RC [$ERR]"
+printf '{%s,"toolName":"spawn_subagentX","tool_name":"spawn_subagentX","tool_input":{"prompt":"x"}}' "$GROK_COMMON" > "$WORK/p.json"
+run_hook "$WORK/p.json"
+[ "$RC" -eq 0 ] && [ -z "$ERR" ] && ok "tool spawn_subagentX: silent" || bad "spawn_subagentX: rc=$RC [$ERR]"
+
 echo "== Lenient and strict matching =="
 agent_payload Agent "$(prompt_without rules) Read the CLAUDE.md files." > "$WORK/p.json"
 run_hook "$WORK/p.json"
@@ -226,6 +259,12 @@ grep -q '"type":"delegation","src":"ddg","d":{"score":7,"total":8,"missing":"con
 if command -v python3 >/dev/null 2>&1; then
     python3 -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1])]' "$EV" && ok "events are valid JSON" || bad "events not valid JSON"
 fi
+grok_payload spawn_subagent "$(prompt_without OL)" > "$WORK/p.json"
+(cd "$WORK/repo" && "$BASH_BIN" "$HOOK" < "$WORK/p.json" >/dev/null 2>&1)
+n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
+[ "$n" = "2" ] && ok "one event per spawn_subagent call" || bad "event count after spawn_subagent=$n"
+grep -q '"type":"delegation","src":"ddg","d":{"score":7,"total":8,"missing":"OL","mode":"observe","tool":"spawn_subagent","checked":1}' "$EV" \
+    && ok "spawn_subagent event: score 7, total 8, tool spawn_subagent" || bad "spawn_subagent event: $(sed -n '2p' "$EV")"
 
 echo "== Enforce mode =="
 perl -pe 's/^MODE_DUTY="observe"$/MODE_DUTY="enforce"/' "$HOOK" > "$WORK/enforce.sh"

@@ -436,7 +436,7 @@ This avoids PowerShell's OEM codepage mangling UTF-8
 
 ## Deployment Types
 
-Setup scripts deploy three types of managed files. Every type has the
+Setup scripts deploy four types of managed files. Every type has the
 same correctness requirements (backup, logging, validation). They differ
 in review strategy, not in importance or priority. See
 `@.claude/rules/managed-file-deployment.md` for the concise rule.
@@ -493,16 +493,15 @@ content before writing `ADOPT_PATH`.
 
 ### JSON config files
 
-**Files**: `~/.claude/settings.json`, `~/.cursor/cli-config.json`,
-`~/.cursor/mcp.json`, and any JSON file deployed through
-`deploy_managed_file`.
+**Files**: `~/.claude/settings.json`, `~/.cursor/mcp.json`, and any JSON
+file deployed through `deploy_managed_file`.
 
 **Pattern**: two regimes; see "JSON Config Review Detail". Read existing
 JSON → set managed fields only → preserve all other fields → validate →
 write.
 
 **Content source**: field values from `profile.json` (e.g., Claude
-preferences, Cursor CLI settings), a JSON file in the repo (deployed JSON),
+preferences), a JSON file in the repo (deployed JSON),
 or hardcoded in the script (e.g., MCP server URLs, `--isolated` flag).
 Platform-specific values (e.g., `cmd /c npx` vs `npx`) are dispatched by OS
 guards — see "Platform-Specific Config Values" below.
@@ -514,9 +513,40 @@ guards — see "Platform-Specific Config Values" below.
   reconciled without review)
 - `setup-user-mcp.sh/.ps1` — MCP server registration in `~/.claude.json`
   via `claude mcp add` (the CLI writes the file; no review)
-- `setup-user-cursor.sh/.ps1` — cli-config.json (preferences from
-  `profile.json` `cursor.cli` section)
+- `setup-user-cursor.sh/.ps1` — no longer writes `~/.cursor/cli-config.json`.
+  An existing file is left unchanged
 - `setup-cursor-ide-mcp.sh/.ps1` — mcp.json (MCP server configs)
+
+### TOML config
+
+`setup-user-cursor.sh/.ps1` step 6 merges `profile.json` `grok.config` into
+the Grok Build config. Summary tool name: `grok config`. No review menu.
+
+**Managed**: every leaf of `profile.json` `grok.config`.
+
+**Preserved**: every other byte of the target file.
+
+**Target**: `~/.grok/config.toml`, or `$GROK_HOME/config.toml` when
+`GROK_HOME` is set and non-empty. On Windows, with `GROK_HOME` unset, the
+target is `%USERPROFILE%\.grok\config.toml`.
+
+**Pattern**: read-then-merge on those leaves. Backup the existing file,
+write, validate by re-rendering. A file that does not parse is left
+unchanged.
+
+**Statuses** the step reports:
+
+- `created`
+- `updated`
+- `verified` (the OK text when the merge status is `unchanged`, including a dry run)
+- `n/a (no grok.config)`
+- `n/a (no dotprofile)`
+- `dry-run: would create`
+- `dry-run: would update`
+- error: WHAT `config.toml not merged` (an error status, or an unexpected status)
+
+A resolver error other than no dotprofile logs that the target was not
+merged and writes no summary row.
 
 ### Shell scripts
 
@@ -616,7 +646,6 @@ them through the environment API (`@.claude/rules/cross-platform.md`
 | `mcp.json` | chrome-devtools command | `"cmd", "/c", "npx", "-y", "chrome-devtools-mcp@latest", "--isolated"` | `"npx", "-y", "chrome-devtools-mcp@latest", "--isolated"` | same as macOS |
 | `mcp.json` (Cursor), `~/.claude.json` (Claude Code) | chrome-devtools command, Claude Code web environment (D-CHR2) | n/a | n/a | `"npx", "-y", "chrome-devtools-mcp@latest", "--isolated", "--headless", "--chromeArg=--no-sandbox"` |
 | `settings.json` | hook command paths | `bash "C:/Users/<user>/.claude/hooks/<hook>.sh"` | `bash "/Users/<user>/.claude/hooks/<hook>.sh"` | `bash "/home/<user>/.claude/hooks/<hook>.sh"` (`/root/...` as root) |
-| `cli-config.json` | (no platform differences) | identical | identical | identical |
 
 **Claude Code web environment args**: `--headless` because the container
 has no display; `--chromeArg=--no-sandbox` because the agent runs as root
@@ -717,20 +746,18 @@ For a JSON file deployed from a JSON SOURCE through `deploy_managed_file`.
 
 ### Script-owned JSON (no review)
 
-`cli-config.json` (`setup-user-cursor`) and `mcp.json`
-(`setup-cursor-ide-mcp`) set script-owned managed fields by read-then-merge
-(`@.claude/rules/config-file-safety.md`) with no review menu and no adopt.
-Their values come from `profile.json` (cursor.cli) or are hardcoded. They
-refuse to write a corrupt file, or a merge that would lose fields, without
-`--force`. Under `--force` they write it, and that write stays a warning,
-not info: data is lost, which `--force` alone does not ask for
-(`@reference/logging.md` 8.3, "What is a warning").
+`mcp.json` (`setup-cursor-ide-mcp`) sets script-owned managed fields by
+read-then-merge (`@.claude/rules/config-file-safety.md`) with no review menu
+and no adopt. Its values are hardcoded. It refuses to write a corrupt file,
+or a merge that would lose fields, without `--force`. Under `--force` it
+writes it, and that write stays a warning, not info: data is lost, which
+`--force` alone does not ask for (`@reference/logging.md` 8.3, "What is a
+warning").
 
 | Config file | Regime | Managed field source | Adopt target |
 |-------------|--------|---------------------|--------------|
 | `settings.json` (non-hook keys) | Profile mirror | `profile.json` `claude.settings` | `profile.json` `claude.settings` |
 | `settings.json` (`hooks`) | Harness-managed | hook manifest | (not adoptable) |
-| `cli-config.json` | Script-owned | `profile.json` `cursor.cli` | (not adoptable) |
 | `mcp.json` | Script-owned | hardcoded server configs | (not adoptable) |
 | JSON deployed via `deploy_managed_file` | SOURCE owns every field | the repo JSON file | `ADOPT_PATH` |
 

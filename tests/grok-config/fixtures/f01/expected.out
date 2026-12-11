@@ -1,0 +1,5 @@
+ADDED: compaction.pruning.enabled = false
+ADDED: compat.cursor.rules = false
+ADDED: models.default = "claude-opus-5-5[fast=false,context=1m]"
+ADDED: session.auto_compact_threshold_percent = 100
+STATUS: created

@@ -1,0 +1,7 @@
+models = 1
+[ui]
+yolo = false
+Yolo = true
+
+[Models]
+default = "m"

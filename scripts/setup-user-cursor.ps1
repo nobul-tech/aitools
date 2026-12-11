@@ -2,20 +2,23 @@
 # Safe to re-run — checks each step and skips what's already done.
 # Install commands reference: /tool-registry skill (registries/tool-registry.json)
 #
-# Does five things:
+# Does six things:
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
 #   2. Installs Cursor CLI (agent command) if not already present
-#   3. Merges preferences into ~/.cursor/cli-config.json (preserves CLI-managed fields)
+#   3. Leaves %USERPROFILE%\.cursor\cli-config.json untouched (retired: Grok Build reads %USERPROFILE%\.grok\config.toml)
 #   4. Fans the harness rules (%USERPROFILE%\.aitools\rules) out to Cursor's user rule
 #      files (%USERPROFILE%\.cursor\rules\*.mdc), converting each Claude Code .md rule
 #      to .mdc
 #   5. Fans the harness skills (%USERPROFILE%\.aitools\skills) out to
 #      %USERPROFILE%\.cursor\skills (Invoke-HarnessSkillsFanout in aitools-lib.ps1;
 #      no adopt target)
+#   6. Merges profile.json grok.config into %USERPROFILE%\.grok\config.toml
 #
-# cli-config.json:
-#   Managed fields: version, editor, permissions, model, hasChangedDefaultModel
-#   Preserved: authInfo, privacyCache, network, statsigBootstrap, maxMode, all other fields
+# %USERPROFILE%\.cursor\cli-config.json: no longer written. An existing file is left unchanged.
+# %USERPROFILE%\.grok\config.toml:
+#   Managed: every leaf of profile.json grok.config
+#   Preserved: every other byte of config.toml -- other keys, tables, comments,
+#     blank lines, key spelling, spacing and trailing comments of managed keys
 # %USERPROFILE%\.cursor\rules\ (additive deploy, pruned against the rules manifest):
 #   Managed: one <name>.mdc per .aitools\rules\<name>.md that
 #            .aitools\rules\.aitools-rules-manifest does not retire: shared,
@@ -65,14 +68,24 @@ function Write-OutputDetail([string]$Label, [string]$Output) {
     foreach ($l in $Output.Split("`n")) { if ($l.Trim()) { LogDetail "${Label}: $($l.TrimEnd())" } }
 }
 
-$cursorDir = Join-Path $env:USERPROFILE ".cursor"
-$cliConfig = Join-Path $cursorDir "cli-config.json"
+# First line of agent --version (full line for logs; Get-AgentVersionRow caps
+# it at 30 characters for the cursor cli OK summary row, matching the .sh).
+function Get-AgentVersion {
+    $lines = @(agent --version)
+    if ($lines.Count -gt 0 -and $null -ne $lines[0]) { return [string]$lines[0] }
+    return ""
+}
+function Get-AgentVersionRow([string]$Version) {
+    if ($Version.Length -gt 30) { return $Version.Substring(0, 30) }
+    return $Version
+}
 
+
+$cursorDir = Join-Path $env:USERPROFILE ".cursor"
 # Track status for summary
 $status = @{
     ripgrep   = ""
     cursorCli = ""
-    cliConfig = ""
 }
 
 # --- 1. ripgrep (rg) ---
@@ -129,19 +142,22 @@ Log "Step 2: Cursor CLI (agent)"
 if ($DryRun) {
     $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
     if ($agentCmd) {
-        $agentVersion = agent --version
+        $agentVersion = Get-AgentVersion
         Log "[DRY RUN] Cursor CLI already installed: $agentVersion"
         $status.cursorCli = "already installed ($agentVersion)"
+        Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
     } else {
         Log "[DRY RUN] Would install Cursor CLI"
         $status.cursorCli = "would install"
+        Write-Summary "OK" "cursor cli" "dry-run: would install"
     }
 } else {
     $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
     if ($agentCmd) {
-        $agentVersion = agent --version
+        $agentVersion = Get-AgentVersion
         LogOk "Already installed: $agentVersion"
         $status.cursorCli = "already installed ($agentVersion)"
+        Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
     } else {
         Log "Installing Cursor CLI..."
         # Installer output (all streams) goes to the log; a failed download or script is an ERROR.
@@ -160,9 +176,10 @@ if ($DryRun) {
             # Get-Command exempt: command-existence check with if/else fallback
             $agentCmd = Get-Command agent -ErrorAction SilentlyContinue
             if ($agentCmd) {
-                $agentVersion = agent --version
+                $agentVersion = Get-AgentVersion
                 LogOk "Installed: $agentVersion"
                 $status.cursorCli = "installed ($agentVersion)"
+                Write-Summary "OK" "cursor cli" (Get-AgentVersionRow $agentVersion)
             } else {
                 $status.cursorCli = "installed (restart terminal to verify)"
                 Write-AitAction "cursor cli" "Cursor CLI installed but 'agent' not on PATH -- restart the terminal" "Restart the terminal, then check: agent --version"
@@ -180,14 +197,13 @@ if (-not $DryRun) {
     }
 }
 
-# --- 3. cli-config.json (merge, not overwrite) ---
-
-Log "Step 3: cli-config.json"
-
-# Set inside the profile preferences block when the dotprofile resolver failed;
-# defined outside it so the generated deploy/ copy (block replaced) has it too.
-$prefsUnresolved = $false
-
+# --- 3. cli-config.json (retired, GB-19) ---
+# The file is no longer managed. Grok Build reads ~/.grok/config.toml (step 6).
+# Nothing is written, backed up or recorded. The profile-preferences span below
+# stays byte-identical, exactly once, so build-deploy.sh can still substitute
+# its two default lines. The span is not executed.
+Log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/.grok/config.toml) -- left unchanged"
+$aitoolsProfilePreferences = @'
 # --- BEGIN profile preferences (replaced by build-deploy) ---
 # dotprofile (the one resolver, reference/user-repo.md "Resolution"; SD-7)
 # -> profile.json -> cursor.cli prefs. The rc is captured, not suppressed:
@@ -222,183 +238,7 @@ if ($urpRc -eq 0 -and $userRepoPath) {
     $prefsUnresolved = $true
 }
 # --- END profile preferences (replaced by build-deploy) ---
-
-# Back up before merge
-if (-not $DryRun) {
-    Backup-File -FilePath $cliConfig
-}
-
-# Ensure ~/.cursor/ exists
-if (-not (Test-Path $cursorDir)) {
-    if (-not $DryRun) {
-        New-Item -ItemType Directory -Path $cursorDir -Force | Out-Null
-        Log "Created $cursorDir"
-    }
-}
-
-# --- Read existing cli-config.json ---
-$config = @{}
-$corrupt = $false
-$parseError = ""
-if (Test-Path $cliConfig) {
-    try {
-        $config = ConvertPSObjectToHashtable (Get-Content $cliConfig -Raw | ConvertFrom-Json)
-    } catch {
-        $corrupt = $true
-        $parseError = "$_"
-        # Recorded once below: as the "config corrupt" reason, or as the
-        # -Force warning (logging.md 8.3: one event, one record)
-        Log "$cliConfig could not be parsed"
-    }
-}
-$beforeKeys = @($config.Keys)
-$beforeJson = Normalize-JsonForComparison $config -Depth 10
-
-# Snapshot managed keys before merge for change tracking
-$managedKeysList = @("version", "editor", "permissions", "model", "hasChangedDefaultModel")
-$beforeManaged = @{}
-foreach ($k in $managedKeysList) {
-    if ($config.ContainsKey($k)) {
-        $beforeManaged[$k] = Normalize-JsonForComparison $config[$k] -Depth 5 -Compress
-    } else {
-        $beforeManaged[$k] = $null
-    }
-}
-
-# --- Merge managed fields ---
-$config["version"] = 1
-if (-not $config.ContainsKey("editor")) { $config["editor"] = @{} }
-$config["editor"]["vimMode"] = $vimMode
-if (-not $config.ContainsKey("permissions")) { $config["permissions"] = @{} }
-if (-not $config["permissions"].ContainsKey("allow")) { $config["permissions"]["allow"] = @() }
-if (-not $config["permissions"].ContainsKey("deny")) { $config["permissions"]["deny"] = @() }
-
-# Model: only set if profile specifies 'auto' (the only supported value for now)
-if ($modelId -eq "auto") {
-    $config["model"] = @{
-        modelId          = "default"
-        displayModelId   = "auto"
-        displayName      = "Auto"
-        displayNameShort = "Auto"
-        aliases          = @("auto")
-        maxMode          = $false
-    }
-    $config["hasChangedDefaultModel"] = $true
-}
-
-# --- Clobber detection ---
-$managedKeys = @("version", "editor", "permissions", "model", "hasChangedDefaultModel")
-$lostKeys = @($beforeKeys | Where-Object { $_ -notin $config.Keys })
-
-$afterJson = Normalize-JsonForComparison $config -Depth 10
-
-if ($prefsUnresolved) {
-    # A consequence of the resolver error, which the library recorded once
-    # (Write-AitError "dotprofile", counted here: the exit status is 1): logged
-    # at info, not recorded again (G3 policy P1, one cause one red line; it
-    # supersedes the S3-M3Lead decision that counted it). Parity: the .sh.
-    Log "Dotprofile unresolved (resolver error above) -- $cliConfig not merged, so defaults cannot replace the profile preferences"
-    $status.cliConfig = "ERROR (dotprofile error)"
-} elseif ($DryRun) {
-    # --- Dry-run output ---
-    Log "[DRY RUN] $cliConfig`: merge"
-    Log "  Managed fields: $($managedKeys -join ', ')"
-    if ($lostKeys.Count -gt 0) {
-        Write-AitWarn "cursor cli" "dry run: merge would lose non-managed fields: $($lostKeys -join ', ')"
-    }
-    if ($corrupt) {
-        Write-AitWarn "cursor cli" "dry run: cli-config.json is corrupt (--force required to overwrite)"
-    }
-    # Same rows as the .sh dry run: unchanged -> verified, else would update.
-    if ($beforeJson -eq $afterJson -and -not $corrupt) {
-        Log "[DRY RUN] No changes needed (already up to date)"
-        $status.cliConfig = "already up to date (dry-run)"
-        Write-Summary "OK" "cursor cli" "verified"
-    } else {
-        Log "[DRY RUN] Would write merged config"
-        $status.cliConfig = "would merge (dry-run)"
-        Write-Summary "OK" "cursor cli" "dry-run: would update"
-    }
-} else {
-    # --- Normal mode ---
-    if ($corrupt -and -not $Force) {
-        $status.cliConfig = "ERROR (corrupt, needs -Force)"
-        Write-AitError "cursor cli" "config corrupt" "$cliConfig is not valid JSON: $parseError"
-        Log "Use -Force to overwrite it, or fix it by hand"
-    } elseif ($lostKeys.Count -gt 0 -and -not $Force) {
-        $status.cliConfig = "ERROR (clobber, needs -Force)"
-        Write-AitError "cursor cli" "merge would lose fields" "would drop $($lostKeys -join ', ')"
-        Log "Use -Force to proceed"
-    } elseif ($beforeJson -eq $afterJson -and -not $corrupt) {
-        LogOk "Already up to date: $cliConfig"
-        $status.cliConfig = "already up to date"
-        Write-Summary "OK" "cursor cli" "verified"
-    } else {
-        # A --force write that loses data stays a warning (logging.md 8.3)
-        if ($corrupt) { Write-AitWarn "cursor cli" "cli-config.json was not valid JSON ($parseError): rewritten under --force" }
-        if ($lostKeys.Count -gt 0) { Write-AitWarn "cursor cli" "--force dropped fields of cli-config.json: $($lostKeys -join ', ')" }
-
-        $json = $config | ConvertTo-Json -Depth 10
-        # The first failure (write, or post-write validation) is the reason of
-        # the one error below (parity with the .sh's "config merge failed")
-        $writeReason = ""
-        try {
-            [System.IO.File]::WriteAllText(
-                $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($cliConfig),
-                $json,
-                [System.Text.UTF8Encoding]::new($false)
-            )
-        } catch {
-            $writeReason = Get-AitErrorReason -ErrorRecord $_
-        }
-
-        # Post-write validation
-        if (-not $writeReason) {
-            try {
-                $vContent = [System.IO.File]::ReadAllText(
-                    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($cliConfig)
-                )
-                $vParsed = $vContent | ConvertFrom-Json
-                if (-not ($vParsed.PSObject.Properties.Name -contains "version")) {
-                    $writeReason = "validation failed: missing required field 'version'"
-                }
-            } catch {
-                $writeReason = "validation failed: $(Get-AitErrorReason -ErrorRecord $_)"
-            }
-        }
-
-        # Detect per-key changes and emit DETAIL lines
-        $keyChanges = @()
-        foreach ($k in $managedKeysList) {
-            $newVal = if ($config.ContainsKey($k)) { Normalize-JsonForComparison $config[$k] -Depth 5 -Compress } else { $null }
-            if ($beforeManaged[$k] -ne $newVal) {
-                $oldDisplay = if ($beforeManaged[$k]) { $beforeManaged[$k] } else { "(unset)" }
-                $newDisplay = if ($newVal) { $newVal } else { "(removed)" }
-                $keyChanges += "${k}: $oldDisplay -> $newDisplay"
-            }
-        }
-
-        if ($writeReason) {
-            # Write or post-write validation failed: one error, never OK after it
-            $status.cliConfig = "ERROR (write or validation failed)"
-            Write-AitError "cursor cli" "config merge failed" $writeReason
-        } elseif ($beforeKeys.Count -eq 0) {
-            LogOk "Created: $cliConfig"
-            $status.cliConfig = "created"
-            if ($keyChanges.Count -gt 0) {
-                Emit-MergeDetails -Changes $keyChanges -ToolName "cursor cli"
-            }
-            Write-Summary "OK" "cursor cli" "created"
-        } else {
-            LogOk "Merged preferences into: $cliConfig"
-            $status.cliConfig = "merged"
-            if ($keyChanges.Count -gt 0) {
-                Emit-MergeDetails -Changes $keyChanges -ToolName "cursor cli"
-            }
-            Write-Summary "OK" "cursor cli" "updated"
-        }
-    }
-}
+'@
 
 # --- 4. User rules fan-out: .aitools\rules -> .cursor\rules ---
 # Cursor (IDE and CLI) loads <dir>\.cursor\rules\**\*.mdc for the workspace and
@@ -942,6 +782,77 @@ if ($rulesGo) {
 
 Log "Step 5: Cursor user skills"
 Invoke-HarnessSkillsFanout -ToolName "cursor skills" -DestDir (Join-Path $cursorDir "skills") -AitoolsRepo "" -Dotprofile ""
+
+
+# --- 6. Grok Build config.toml ---
+# profile.json grok.config is merged into the R2 target: $env:GROK_HOME\config.toml
+# when GROK_HOME is set and non-empty, else %USERPROFILE%\.grok\config.toml.
+# Invoke-GrokConfigMerge (aitools-lib.ps1) reads, backs up, writes and validates.
+# Rows use the tool name "grok config". Parity: step 6 in setup-user-cursor.sh.
+Log "Step 6: Grok Build config.toml"
+
+if (-not [string]::IsNullOrEmpty($env:GROK_HOME)) {
+    $grokTarget = Join-Path $env:GROK_HOME "config.toml"
+} else {
+    $grokHomeDir = $env:USERPROFILE
+    if ([string]::IsNullOrEmpty($grokHomeDir)) { $grokHomeDir = $env:HOME }
+    $grokTarget = Join-Path $grokHomeDir ".grok\config.toml"
+}
+
+$urpRc = Resolve-UserRepoPath
+if ($urpRc -eq 1) {
+    Log "No dotprofile: $grokTarget not merged"
+    Write-Summary "OK" "grok config" "n/a (no dotprofile)"
+} elseif ($urpRc -ne 0) {
+    Log "Dotprofile unresolved (resolver error above) -- $grokTarget not merged"
+}
+
+if ($urpRc -eq 0) {
+    $merge = Invoke-GrokConfigMerge -ProfilePath (Join-Path $script:AitLibUserRepoPath "profile.json") -TargetPath $grokTarget -DryRun:([bool]$DryRun)
+    $grokStatus = [string]$merge.Status
+    $grokApplied = ($grokStatus -ceq "created" -or $grokStatus -ceq "updated")
+    foreach ($grokLine in @($merge.Lines)) {
+        if (-not $grokLine) { continue }
+        if ($grokLine.StartsWith("WARN: ", [StringComparison]::Ordinal)) {
+            Write-AitWarn "grok config" $grokLine.Substring(6)
+        } elseif ($grokApplied -and $grokLine.StartsWith("CHANGED: ", [StringComparison]::Ordinal)) {
+            Write-Summary "DETAIL" "grok config" $grokLine.Substring(9)
+        } elseif ($grokApplied -and $grokLine.StartsWith("ADDED: ", [StringComparison]::Ordinal)) {
+            Write-Summary "DETAIL" "grok config" $grokLine.Substring(7)
+        }
+    }
+    if ($grokStatus -ceq "created") {
+        if ($DryRun) {
+            Log "[DRY RUN] Would create $grokTarget"
+            Write-Summary "OK" "grok config" "dry-run: would create"
+        } else {
+            LogOk "Created: $grokTarget"
+            Write-Summary "OK" "grok config" "created"
+        }
+    } elseif ($grokStatus -ceq "updated") {
+        if ($DryRun) {
+            Log "[DRY RUN] Would update $grokTarget"
+            Write-Summary "OK" "grok config" "dry-run: would update"
+        } else {
+            LogOk "Updated: $grokTarget"
+            Write-Summary "OK" "grok config" "updated"
+        }
+    } elseif ($grokStatus -ceq "unchanged") {
+        LogOk "Already up to date: $grokTarget"
+        Write-Summary "OK" "grok config" "verified"
+    } elseif ($grokStatus -ceq "n/a") {
+        Log "No grok.config in profile: $grokTarget not merged"
+        Write-Summary "OK" "grok config" "n/a (no grok.config)"
+    } elseif ($grokStatus.StartsWith("error-", [StringComparison]::Ordinal)) {
+        $grokReason = [string]$merge.Reason
+        if ([string]::IsNullOrEmpty($grokReason)) { $grokReason = "unknown error" }
+        Write-AitError "grok config" "config.toml not merged" $grokReason
+    } else {
+        $shown = $grokStatus
+        if ([string]::IsNullOrEmpty($shown)) { $shown = "nothing" }
+        Write-AitError "grok config" "config.toml not merged" "unexpected status: $shown"
+    }
+}
 
 # --- END cursor body (extracted by build-deploy) ---
 

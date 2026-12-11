@@ -1,0 +1,4 @@
+[session]
+auto_compact_threshold_percent = +1_00
+[x]
+arr = [ "a" , 1, true, ]

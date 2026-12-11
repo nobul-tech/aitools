@@ -7,7 +7,9 @@
 # script. This closes the recurring "deployed but not registered" / parallel-list-drift
 # incident class (RCA: .scratch investigation 2026-06-20; issue #7 / plan §5).
 #
-# Managed fields: hooks.SessionEnd, hooks.SessionStart, hooks.PreToolUse, hooks.PostToolUse, hooks.Stop
+# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
+#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
+#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
 # Preserved: permissions, enabledPlugins, all other fields
 #
 # Claude preferences (autoMemoryEnabled/alwaysThinkingEnabled/effortLevel) and all
@@ -109,12 +111,14 @@ resolve_hook() {
 }
 
 # Files to deploy = registered hooks + deploy-only helpers, from the manifest.
+# A file registered under several events is deployed once (first occurrence,
+# manifest order), so an interactive run reviews it once.
 # Captured with its exit code (a process substitution would lose a failed read).
 list_rc=0
 HOOK_LIST=$(node -e '
 const fs = require("fs");
 const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-const files = [...m.hooks.map(h => h.file), ...((m.deploy) || [])];
+const files = [...new Set([...m.hooks.map(h => h.file), ...((m.deploy) || [])])];
 console.log(files.join("\n"));
 ' "$MANIFEST" 2>"$MANIFEST_ERR") || list_rc=$?
 if [ "$list_rc" -ne 0 ]; then manifest_fail "hook manifest unreadable" "$list_rc"; fi

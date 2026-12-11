@@ -69,6 +69,9 @@ framework
 gap
 governed file
 governed vocabulary
+Grok Build
+agent CLI
+Cursor CLI
 harness
 impact
 incident

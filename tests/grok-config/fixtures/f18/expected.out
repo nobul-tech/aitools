@@ -1,0 +1,6 @@
+ADDED: x.arr = ["a", 1, true]
+ADDED: x.empty = []
+ADDED: x.i = 1
+ADDED: x.n = "1"
+ADDED: x.when = "2026-12-10T00:00:00Z"
+STATUS: created

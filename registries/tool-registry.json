@@ -7,7 +7,7 @@
       "scope": "Tool data only. NOT lifecycle gates or onboarding checklists (shared/rules/tool-lifecycle.md). NOT evaluation process (/tool-eval skill). NOT per-tool ops metadata (tool-ops.json)",
       "audience": "/tool-registry skill, /tool-eval skill, setup scripts, check scripts, aitools-install"
     },
-    "lastUpdated": "2026-11-15",
+    "lastUpdated": "2026-12-10",
     "repositories": {
       "primary": "https://github.com/nobul-tech/aitools",
       "userTemplate": "https://github.com/nobul-jose/aitools-{username}"
@@ -199,63 +199,264 @@
       "pathIssues": "On macOS, `npm install -g` puts binaries in npm's global prefix bin (e.g. `~/.npm-global/bin/`), which Claude Code's Bash tool often doesn't include in its PATH. Homebrew installs to `/opt/homebrew/bin/` (Apple Silicon) or `/usr/local/bin/` (Intel), both reliably in PATH. On Windows, npm is the only option. Related issues: #5202 (Claude Code PATH doesn't include npm global bin), #3838 (Bash tool PATH limitations).",
       "platformGotchas": null
     },
-    "cursor-agent-cli": {
-      "displayName": "Cursor Agent CLI",
-      "source": "https://cursor.com/docs/cli/installation",
-      "purpose": null,
+    "grok-build": {
+      "displayName": "Grok Build",
+      "synonyms": [
+        "agent CLI",
+        "Cursor CLI"
+      ],
+      "source": "https://docs.grok.com/build/overview.md",
+      "purpose": "Grok Build is the agent CLI (synonym: Cursor CLI): the commands agent, grok and cursor-agent run one product. aitools manages it so every machine invokes that product by those names. The Cursor IDE is a separate product and is out of scope. Behaviour: reference/tool-ops-grok-build.md.",
       "install": {
         "macos": [
-          { "method": "native", "command": "curl https://cursor.com/install -fsS | bash", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Verified 2026-11-15 against https://cursor.com/docs/cli/installation (verbatim command). Installer pins 2026.11.13-eacade1 (downloads.cursor.com/lab); creates ~/.local/bin/agent (primary) and ~/.local/bin/cursor-agent (legacy). Homebrew cask cursor-cli exists (community, links only cursor-agent): not preferred." }
+          {
+            "method": "native",
+            "command": "curl https://cursor.com/install -fsS | bash",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation (verbatim command). As of 2026-12-10 this command reinstalls the legacy Node.js Cursor CLI and relinks ~/.local/bin/agent and ~/.local/bin/cursor-agent, which undoes the Grok Build switch (reference/tool-ops-grok-build.md 'Install and update'; 2730-1 'Claims and evidence' 18; baf2-4 'Observations for later missions' item 1). Do not run it. Not preferred until /tool-eval re-verifies the install method (Install command verification gate) in the GB-20 follow-up PR. https://docs.grok.com/build/overview.md (read 2026-12-10) gives a different command; that command was read, never run, and is not recorded here as the install command."
+          }
         ],
         "windows": [
-          { "method": "native-powershell", "command": "irm 'https://cursor.com/install?win32=true' | iex", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Verified 2026-11-15 against https://cursor.com/docs/cli/installation (\"Windows (native)\"). Installs to %LOCALAPPDATA%\\cursor-agent and adds it to the user PATH (agent.exe/.cmd/.ps1 beside cursor-agent.*). No winget package (Anysphere publishes only Anysphere.Cursor, the IDE)." }
+          {
+            "method": "native-powershell",
+            "command": "irm 'https://cursor.com/install?win32=true' | iex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation (Windows native). Not re-verified for Grok Build, and not verified on Windows. The macOS form of this installer undoes the switch; whether the Windows form does the same is unknown. Do not run it until the GB-20 follow-up re-verifies it with /tool-eval."
+          }
         ],
         "linux": [
-          { "method": "native", "command": "curl https://cursor.com/install -fsS | bash", "preferred": true, "autoUpdates": true, "ccCompatible": true, "notes": "Verified 2026-11-15 against https://cursor.com/docs/cli/installation (\"macOS, Linux and Windows (WSL)\"). No apt package." }
+          {
+            "method": "native",
+            "command": "curl https://cursor.com/install -fsS | bash",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Recorded 2026-11-15 against https://cursor.com/docs/cli/installation. Not re-verified for Grok Build, and not verified on Linux. Same command as macOS, which undoes the switch there. Do not run it until the GB-20 follow-up re-verifies it with /tool-eval."
+          }
         ]
       },
       "update": {
         "all": "agent update"
       },
       "versionCheck": "agent --version",
-      "systemRequirements": "PATH: `~/.local/bin` must be in PATH (bash -> ~/.bashrc, zsh -> ~/.zshrc). ripgrep (`rg`) required at runtime — not in official docs but confirmed via error: 'Could not find ripgrep (rg) binary'.",
-      "notes": null,
+      "systemRequirements": "PATH: ~/.local/bin must be on PATH so agent, grok and cursor-agent resolve. On this Mac (2026-12-10) those names are symlinks to ~/.grok/bin/agent-host (reference/tool-ops-grok-build.md 'Identity and binaries'; session commander relay, 2026-12-10). Whether Grok Build 2.0.15 still requires ripgrep at runtime is unknown; the previous Node Cursor CLI did.",
+      "notes": "Settings file: Grok Build reads $GROK_HOME/config.toml (default ~/.grok/config.toml). ~/.cursor/cli-config.json is superseded: Grok Build does not honour it (a model and a deny rule there have no effect; 2730-2; F-12; reference/tool-ops-grok-build.md 'Settings file'). Pending, owner baf2-7-profile-deploy (Jose, 2026-12-10 11:31): profile.json gets a grok.config section mirroring ~/.grok/config.toml (GB-18, RFI 12 yes); setup-user-cursor stops writing ~/.cursor/cli-config.json (GB-19, RFI 13 yes). Pending, owner a follow-up PR after baf2-7 (GB-20, RFI 14 yes): the setup script's Cursor CLI install and agent symlink step. The recorded install command reinstalls the old Node Cursor CLI and relinks agent and cursor-agent, which undoes the switch; the install and update method is to be re-verified with /tool-eval (Install command verification gate) in that follow-up PR. No new install command is recorded until then. Channel switch record on this Mac: ~/.cursor/grok-switch.json (provider cursor-cli, state active, switchedAt 2026-12-10T01:26:17Z; 2730-1). Invocation: agent, grok, cursor-agent. Version verified: agent-host 2.0.15 on macOS (nobul-mac), 2026-12-10. Not verified on Windows or Linux. Update command recorded as 'agent update'; not re-run on 2026-12-10 (2730-1 'Update channel'). Do not run 'cursor-agent update --channel cursor': that switches the names back. macOS (nobul-mac), 2026-12-10: agent --version prints grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified]. The binary is ~/.grok/downloads/agent-host-2.0.15-macos-aarch64 (2730-1 'Per-name identity'; F-12). Windows and Linux are null: not verified. The previous Windows figure 2026.03.11-6dfa30c on 2026-03-13 was the Node Cursor CLI, not Grok Build. reference/tool-ops-grok-build.md sections: 'Identity and binaries', 'Settings file', 'Install and update'.",
+      "delivery": {
+        "macos": {
+          "packageMaintainer": "X.AI (binary), installed on this Mac by the Cursor CLI channel switch",
+          "upstreamSource": "https://x.ai/cli/unified (install_source CursorSwitch; 2730-1 'Install method')",
+          "officialEndorsement": "https://docs.grok.com/build/whats-new.md (read 2026-12-10): the Grok Build CLI combines the Grok CLI and the agent CLI. The recorded cursor.com/install command is no longer that product.",
+          "provenanceVerified": "2026-12-10 (binary signed Developer ID Application: X.AI Corporation (5Y6N3AJ54S), codesign valid; 2730-1 'Per-name identity'). The install command itself was not re-verified."
+        },
+        "windows": {
+          "packageMaintainer": null,
+          "upstreamSource": null,
+          "officialEndorsement": null,
+          "provenanceVerified": null
+        },
+        "linux": {
+          "packageMaintainer": null,
+          "upstreamSource": null,
+          "officialEndorsement": null,
+          "provenanceVerified": null
+        }
+      },
+      "health": {
+        "macos": {
+          "flag": "red",
+          "reasons": [
+            "Install method broken: the recorded command curl https://cursor.com/install -fsS | bash reinstalls the legacy Node.js Cursor CLI and relinks ~/.local/bin/agent and ~/.local/bin/cursor-agent, undoing the Grok Build switch (2730-1 'Claims and evidence' 18; baf2-4 'Observations for later missions' item 1; reference/tool-ops-grok-build.md 'Install and update')",
+            "Evaluation recommends a migration that is not implemented: re-verify the install and update method with /tool-eval (Install command verification gate) in the GB-20 follow-up PR. No new install command is recorded until that evaluation (/tool-eval flag criteria: install method broken; migration not yet implemented)"
+          ]
+        },
+        "windows": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified: lastVerified is null (Grok Build was not checked on Windows; /tool-eval yellow: lastVerified is null)",
+            "The recorded install command was not re-verified. The macOS form of the same installer undoes the switch; whether Windows does the same is unknown"
+          ]
+        },
+        "linux": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified: lastVerified is null (Grok Build was not checked on Linux; /tool-eval yellow: lastVerified is null)",
+            "The recorded install command was not re-verified. The macOS form of the same command undoes the switch; Linux was not tested"
+          ]
+        }
+      },
+      "evaluation": {
+        "status": "pending-migration",
+        "provenance": "reference/tool-ops-grok-build.md",
+        "pendingChanges": "Install and update method to be re-verified with /tool-eval (Install command verification gate) in the follow-up PR Jose ordered (GB-20, 2026-12-10 11:31, '14) yes'). The recorded cursor.com/install command stays, with preferred false, until that evaluation. No reference/evaluations/ file was written for this rename (no evaluation was run)."
+      },
       "lifecycle": {
-        "platformStatus": { "macos": "supported", "windows": "supported", "linux": "supported" },
+        "platformStatus": {
+          "macos": "supported",
+          "windows": "supported",
+          "linux": "supported"
+        },
         "concurrency": "Yes — independent sessions",
-        "postInstallConfig": "~/.cursor/cli-config.json (merged from profile by setup script; preferences in profile.json under cursor.cli)",
-        "dependencies": ["ripgrep (rg)"],
-        "invocation": { "command": "agent", "antiPatterns": [] }
+        "postInstallConfig": "~/.grok/config.toml (Grok Build reads $GROK_HOME/config.toml). ~/.cursor/cli-config.json is superseded and ignored. Pending baf2-7: profile.json grok.config mirrors config.toml (GB-18) and setup-user-cursor stops writing cli-config.json (GB-19). The install and agent symlink steps are a follow-up PR (GB-20). This entry does not change those scripts.",
+        "dependencies": [
+          "ripgrep (rg) was required by the previous Node Cursor CLI; whether Grok Build 2.0.15 requires it is unknown"
+        ],
+        "invocation": {
+          "command": "agent",
+          "commands": [
+            "agent",
+            "grok",
+            "cursor-agent"
+          ],
+          "antiPatterns": [
+            "curl https://cursor.com/install -fsS | bash while the Grok Build switch is active (relinks agent and cursor-agent to the Node Cursor CLI)",
+            "cursor-agent update --channel cursor (switches the names back off Grok Build)"
+          ]
+        }
       },
       "versions": {
-        "macos": { "lastVerifiedVersion": "2026.11.13-bca9ff2", "lastVerified": "2026-11-15" },
-        "windows": { "lastVerifiedVersion": "2026.03.11-6dfa30c", "lastVerified": "2026-03-13" },
-        "linux": { "lastVerifiedVersion": null, "lastVerified": null },
+        "macos": {
+          "lastVerifiedVersion": "2.0.15",
+          "lastVerified": "2026-12-10"
+        },
+        "windows": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "linux": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
         "minVersion": null,
         "blocked": []
       },
+      "maintenance": {
+        "harness": "scripts/setup-user-cursor.sh/.ps1 still install the Cursor CLI and own the agent symlink (steps 2 and 2b). Jose (GB-20, 2026-12-10 11:31) ordered that change as a follow-up PR, after baf2-7. This entry does not change those scripts.",
+        "lastRun": {
+          "macos": null,
+          "windows": null,
+          "linux": null
+        },
+        "workarounds": [
+          {
+            "item": 1,
+            "summary": "Do not run the recorded cursor.com/install command: it reinstalls the Node Cursor CLI and undoes the Grok Build switch",
+            "platforms": [
+              "macos"
+            ],
+            "severity": "high",
+            "lastVerified": "2026-12-10 (2730-1 claim 18; the installer script was read, never run)"
+          }
+        ],
+        "upstreamRisks": [
+          "cursor.com CLI doc URLs redirect (HTTP 308) to docs.grok.com (2730-1 'Official web docs')",
+          "A switch-back (cursor-agent update --channel cursor) would relink ~/.grok/bin/grok at the recorded legacy binary, which was moved (2730-1 observations item 5; not tested)",
+          "The local docs set under ~/.grok/docs/user-guide/ is version-dependent (F-11; reference/tool-ops-grok-build.md 'Docs sets')"
+        ]
+      },
       "authentication": null,
       "buildPrereqs": null,
-      "knownPaths": null,
-      "nonPreferredMethods": null,
-      "pathIssues": null,
-      "platformGotchas": null,
+      "knownPaths": {
+        "macos": [
+          {
+            "tool": "Grok Build",
+            "installMethod": "cursor-cli channel switch",
+            "standardPath": "~/.local/bin/agent",
+            "verified": "2026-12-10 (2.0.15)",
+            "notes": "Symlink to ~/.grok/bin/agent-host, which links to ../downloads/agent-host-2.0.15-macos-aarch64 (2730-1 'Per-name identity'; session commander relay, 2026-12-10)"
+          },
+          {
+            "tool": "Grok Build",
+            "installMethod": "cursor-cli channel switch",
+            "standardPath": "~/.local/bin/cursor-agent",
+            "verified": "2026-12-10 (2.0.15)",
+            "notes": "Symlink to ~/.grok/bin/agent-host, the same binary (2730-1; session commander relay, 2026-12-10)"
+          },
+          {
+            "tool": "Grok Build",
+            "installMethod": "cursor-cli channel switch",
+            "standardPath": "~/.local/bin/grok",
+            "verified": "2026-12-10 (2.0.15)",
+            "notes": "Symlink to ~/.grok/bin/agent-host. Also ~/.grok/bin/grok -> agent-host, later on PATH (2730-1 'Per-name identity')"
+          },
+          {
+            "tool": "Grok Build",
+            "installMethod": "cursor-cli channel switch",
+            "standardPath": "~/.grok/bin/agent-host",
+            "verified": "2026-12-10 (2.0.15)",
+            "notes": "Symlink to ../downloads/agent-host-2.0.15-macos-aarch64 (2730-1 'Per-name identity')"
+          }
+        ],
+        "windows": [
+          {
+            "tool": "Grok Build",
+            "installMethod": null,
+            "standardPath": null,
+            "verified": null,
+            "notes": "UNVERIFIED. Not checked on Windows."
+          }
+        ],
+        "linux": [
+          {
+            "tool": "Grok Build",
+            "installMethod": null,
+            "standardPath": null,
+            "verified": null,
+            "notes": "UNVERIFIED. Not checked on Linux."
+          }
+        ]
+      },
+      "nonPreferredMethods": [
+        {
+          "method": "cursor.com/install",
+          "detection": "the recorded install command on each platform",
+          "reason": "Reinstalls the legacy Node.js Cursor CLI and relinks agent and cursor-agent, undoing the Grok Build switch (2730-1 claim 18, macOS; the installer script was read, never run). Kept as the recorded command with preferred false until /tool-eval re-verifies a replacement in the GB-20 follow-up PR."
+        }
+      ],
+      "pathIssues": "On this Mac, ~/.local/bin/agent and ~/.local/bin/cursor-agent both point at ~/.grok/bin/agent-host (session commander relay, 2026-12-10; 2730-1). setup-user-cursor step 2b relinks ~/.local/bin/agent to the name cursor-agent when the link text differs. That step is a follow-up PR (GB-20) and is not changed here.",
+      "platformGotchas": "Verified on macOS only, 2026-12-10. Windows and Linux are unknown. The Cursor IDE's own agent CLI under its extension storage was not switched and is out of scope (GB-1; 2730-1 'Other copies on disk').",
       "configBehavior": {
         "managedFiles": [
           {
             "file": "~/.cursor/cli-config.json",
             "script": "setup-user-cursor",
-            "managedFields": ["version", "editor.vimMode", "permissions", "model", "hasChangedDefaultModel"]
+            "managedFields": [
+              "version",
+              "editor.vimMode",
+              "permissions",
+              "model",
+              "hasChangedDefaultModel"
+            ],
+            "notes": "Superseded for Grok Build: the product ignores this file (2730-2; F-12). Jose (GB-19, 2026-12-10 11:31) ordered setup-user-cursor to stop writing it. Owner: baf2-7-profile-deploy. Until that PR merges, the script still writes it. This entry does not change the script."
+          },
+          {
+            "file": "~/.grok/config.toml",
+            "script": null,
+            "managedFields": [],
+            "notes": "The file Grok Build reads ($GROK_HOME/config.toml). Nothing in the harness writes it yet. Jose (GB-18) ordered a profile.json grok.config section that mirrors it. Owner: baf2-7-profile-deploy."
           },
           {
             "file": "~/.cursor/mcp.json",
             "script": "setup-cursor-ide-mcp",
-            "managedFields": ["mcpServers.chrome-devtools", "mcpServers.vercel", "mcpServers.webflow"]
+            "managedFields": [
+              "mcpServers.chrome-devtools",
+              "mcpServers.vercel",
+              "mcpServers.webflow"
+            ]
           }
         ],
-        "preservedFields": ["authInfo", "privacyCache", "network", "sandbox", "attribution"],
+        "preservedFields": [
+          "authInfo",
+          "privacyCache",
+          "network",
+          "sandbox",
+          "attribution"
+        ],
         "knownIssues": {
-          "mcpDisableScope": "agent mcp disable <name> is project-scoped, not user-scoped. The disable state is stored per project in ~/.cursor/projects/<slug>/mcp-disabled.json, where the project is the git root containing the working directory (observed 2026-11-15, CLI 2026.11.13-bca9ff2: exit 0, no login needed), not in ~/.cursor/mcp.json or cli-config.json. Impact: setup-cursor-ide-mcp runs agent mcp disable vercel/webflow from the directory where aitools install executes, so the disable lands on that directory's git root. Other projects see these servers as enabled, causing authentication errors. Workaround: Users must run agent mcp disable manually in each new project directory. Planned fix: Stop deploying vercel/webflow to user-level mcp.json; add per-project only via aitools --addmcp."
+          "mcpDisableScope": "agent mcp disable <name> is project-scoped, not user-scoped. The disable state is stored per project in ~/.cursor/projects/<slug>/mcp-disabled.json, where the project is the git root containing the working directory (observed 2026-11-15, CLI 2026.11.13-bca9ff2: exit 0, no login needed), not in ~/.cursor/mcp.json or cli-config.json. Impact: setup-cursor-ide-mcp runs agent mcp disable vercel/webflow from the directory where aitools install executes, so the disable lands on that directory's git root. Other projects see these servers as enabled, causing authentication errors. Workaround: users must run agent mcp disable manually in each new project directory. Planned fix: stop deploying vercel/webflow to user-level mcp.json; add per-project only via aitools --addmcp. Not re-verified on Grok Build 2.0.15."
         },
         "platformMcpCommands": {
           "windows": "cmd /c npx -y chrome-devtools-mcp@latest --isolated",

@@ -1,0 +1,23 @@
+[permission]
+allow = [
+  "Bash(git log [--oneline])",  # brackets ] and = in a comment
+  'Read(a=b#c)',
+  # [not-a-header]
+  "x]",
+]
+note = """
+[fake]
+key = "not a key"
+"""
+
+[models]
+default = "claude-opus-5-5[fast=false,context=1m]"
+
+[compaction.pruning]
+enabled = false
+
+[compat.cursor]
+rules = false
+
+[session]
+auto_compact_threshold_percent = 100

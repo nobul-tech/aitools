@@ -14,10 +14,20 @@
 #     that (de-dups the overlap the old harvest hook had).
 #   - 30-file-loss guards preserved inside the helper (never deletes scratch
 #     dirs; marks 'pruned', never unlinks).
+#   - Grok Build subagent filter: a payload with a "subagentType" key (a Grok
+#     Build subagent's own SessionEnd) exits 0 at once, before any other work.
+#     Grok Build fires SessionEnd for every subagent, Claude Code for none
+#     (measured, b2eb-1-gbprobe 2026-12-10). A narrowing: Claude Code
+#     payloads never carry the key and run as before.
 
 set -euo pipefail
 
 INPUT=$(cat)
+
+_gb_subagent='"subagentType"[[:space:]]*:[[:space:]]*"[^"]+"'
+if [[ "$INPUT" =~ $_gb_subagent ]]; then
+    exit 0
+fi
 
 _fallback_log() {
     local logdir="${HOME:-}/.aitools/logs"

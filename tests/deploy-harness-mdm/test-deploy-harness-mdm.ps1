@@ -386,7 +386,7 @@ try {
     Check "MDM parse: pwsh parser deploy-harness.ps1" ((Test-Path -LiteralPath $GPs -PathType Leaf) -and @($parseErrors).Count -eq 0)
     Check "cursor (MDM): step 4 once in .sh and .ps1" ((GrepCount (Join-Path $G "setup-user-cursor.sh") 'Step 4: Cursor user rules') -eq 1 -and (GrepCount (Join-Path $G "setup-user-cursor.ps1") 'Step 4: Cursor user rules') -eq 1)
     $cs = Join-Path $G "setup-user-cursor.sh"; $cp = Join-Path $G "setup-user-cursor.ps1"
-    Check "cursor (MDM): header ported from the source (five things, rules scope)" ((GrepQ $cs '^# Does five things:') -and (GrepQ $cp '^# Does five things:') -and (GrepQ $cs 'Managed: one <name>.mdc per') -and (GrepQ $cp 'Managed: one <name>.mdc per') -and -not (GrepQ $cs 'Does three things'))
+    Check "cursor (MDM): header ported from the source (both six things, rules scope)" ((GrepQ $cs '^# Does six things:') -and (GrepQ $cp '^# Does six things:') -and (GrepQ $cs 'Managed: one <name>.mdc per') -and (GrepQ $cp 'Managed: one <name>.mdc per') -and -not (GrepQ $cs 'Does three things'))
     Check "MDM: no adopt target (.sh and .ps1)" ((GrepQ $GSh '"$TOOL" "$item" ""  # MDM' -Fixed) -and -not (GrepQ $GSh '"$item" "$src"' -Fixed) -and (GrepQ $GPs '-AdoptPath ""  # MDM' -Fixed) -and -not (GrepQ $GPs '-AdoptPath $p.Src' -Fixed))
     Check "MDM: shared rules embedded (payload record)" ([bool](@(PerlLines $GPayload) | Where-Object { $_ -cmatch '^aitools/shared/rules/scratch\.md\t0\t\d+\t[0-9a-f]{64}$' }))
     Check "MDM: no dotprofile, .claude/rules or .claude/skills record in the payload" (-not (GrepQ $GPayload '^(dotprofile/|aitools/\.claude/(rules|skills)/)'))

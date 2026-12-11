@@ -1,0 +1,5 @@
+WARN: grok.config.f.exp: unsupported value (float), not deployed
+WARN: grok.config.f.frac: unsupported value (float), not deployed
+WARN: grok.config.f.neg: unsupported value (float), not deployed
+ADDED: f.ok = 7
+STATUS: created

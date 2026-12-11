@@ -47,14 +47,41 @@ to the aitools clone:
 To look up a tool's operational metadata:
 
 1. Read `registries/tool-ops.json`
-2. Find the tool key under `tools` (e.g., `tools.claude-code`)
+2. Find the tool key under `tools` (e.g., `tools.claude-code`).
+   If the name is not a key, resolve it: an entry matches when the
+   name equals its `displayName`, or is listed in its `formerKeys`
+   or `synonyms`. The name `cursor` is not a key under `tools`.
+   It is a `formerKeys` value of `tools.grok-build` (display name
+   Grok Build; `synonyms` include "agent CLI" and "Cursor CLI").
+   Read that entry. Its `reference` is
+   `reference/tool-ops-grok-build.md`.
 3. Return the requested section: `governanceModes`,
    `hooks`, `contextInjection`, `kpis`, `verifications`, `docAccess`,
    or `verificationMethod`
 
-If the tool has no entry, report that it has no ops metadata. Most
+If no entry's key, `displayName`, `formerKeys` or `synonyms`
+matches the name, report that the tool has no ops metadata. Most
 managed tools do not need an ops entry — only those with deep harness
 integration (hooks, context injection).
+
+### Entry fields
+
+Step 3 names the sections an entry returns. An entry may also carry:
+
+- `displayName`, `synonyms`, `formerKeys`: the name to answer with,
+  and the other names step 2 resolves
+- `reference`: repo path of the per-tool ops reference
+- `scope`: which product this entry covers
+- `hooksStatus`: prose on how those hooks run in this harness,
+  read beside `hooks`
+- `versionDeps`: `verifiedVersion`, `verifiedOn`, `recheckWhen`, and
+  `items` (`id`, `fact`, `source`). The same name under
+  `governanceModes` is only that section's audit/active flag
+- `cursorIde`: on `grok-build`, recorded Cursor IDE facts, kept as
+  recorded and not maintained (commander, GB-1). The Cursor IDE is a
+  separate product
+- `hookChannels`: inside `contextInjection`, events whose output
+  reaches no model. Registered hooks stay under `hooks`
 
 ### Common lookups
 
@@ -73,8 +100,9 @@ integration (hooks, context injection).
 ### Per-tool ops references (where to read them)
 
 A tool's full ops reference is `reference/tool-ops-<toolname>.md`
-(e.g. `tool-ops-claude-code.md`). Read it from the first location
-that has it:
+(e.g. `tool-ops-claude-code.md`; Grok Build, key `grok-build`, is
+`tool-ops-grok-build.md`, the same path as that entry's `reference`
+field). Read it from the first location that has it:
 
 1. **Deployed copy**: `~/.aitools/reference/tool-ops-<toolname>.md`
    (macOS/Linux), `%USERPROFILE%\.aitools\reference\tool-ops-<toolname>.md`
@@ -147,7 +175,8 @@ Required fields per section:
 - **hooks**: `event`, `matcher`, `script`, `purpose`
 - **kpis**: `name`, `source`, `unit`
 - **verifications**: `type`, `target`, `cases[]` (each with `input`,
-  `expectExit`, `expectStdout`)
+  `expectExit`, `expectStdout`; a case may also carry `expectStderr`
+  or `expectContext`)
 
 ## Adding a new tool
 
