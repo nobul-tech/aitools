@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# sh-file-fixup.sh — Claude Code PostToolUse hook for Write and Edit
+# sh-file-fixup.sh — Claude Code and Grok Build PostToolUse hook for Write and
+# Edit (Grok Build: its write and search_replace tools)
 # Auto-fixes .sh files after creation/modification:
 #   - CRLF → LF line endings (Write tool on macOS can produce CRLF)
 #   - chmod +x on disk (Write tool creates 100644)
@@ -9,10 +10,18 @@
 # involving .sh files. See reference/framework-incident-investigation.md.
 #
 # Hook contract:
-#   - PostToolUse on Write|Edit (runs AFTER the tool completes)
-#   - Receives JSON on stdin with tool_input.file_path. The value is
-#     JSON-unescaped (\\ \" \/); a Windows path (C:\x\y.sh) is converted
-#     with cygpath -u; a relative path resolves against the payload's cwd.
+#   - PostToolUse on Write|Edit (runs AFTER the tool completes); Grok Build
+#     matches it to its write and search_replace tools through its
+#     tool-name aliases
+#   - Receives JSON on stdin with tool_input.file_path, else tool_input.path.
+#     Claude Code and Grok Build's daemon route send file_path (measured by
+#     b2eb-1-gbprobe, 2026-12-10, grok 2.0.15); Grok Build's docs ("Tool
+#     Name Aliases") name the file of Write and StrReplace in path on other
+#     routes. path is matched as the exact key "path", searched from the
+#     tool_input key on, so the top-level transcript_path is never read.
+#     The value is JSON-unescaped (\\ \" \/); a Windows path (C:\x\y.sh) is
+#     converted with cygpath -u; a relative path resolves against the
+#     payload's cwd.
 #   - Exit 0 always (PostToolUse must never block)
 #   - A failed fix names the step, quotes git's first error line, and gives
 #     a shell-quoted command to run (printf %q)
@@ -87,9 +96,17 @@ native_to_posix() {
     esac
 }
 
-# Extract file_path from tool_input; a relative path resolves against the
-# payload's cwd (Claude Code sends absolute paths, but do not trust it).
-file_path=$(native_to_posix "$(json_unescape_path "$(json_string_field "$input" "file_path")")")
+# Extract file_path from tool_input, else path (searched only from the
+# tool_input key on); a relative path resolves against the payload's cwd
+# (Claude Code sends absolute paths, but do not trust it).
+raw_path=$(json_string_field "$input" "file_path")
+ti_key='"tool_input"'
+if [ -z "$raw_path" ]; then
+    case "$input" in
+        *"$ti_key"*) raw_path=$(json_string_field "${input#*"$ti_key"}" "path") ;;
+    esac
+fi
+file_path=$(native_to_posix "$(json_unescape_path "$raw_path")")
 case "$file_path" in
     ""|/*) ;;
     *)

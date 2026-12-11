@@ -7,7 +7,8 @@ delegate to read all user- and project-scope rules and CLAUDE.md files and to
 load `/delegate` itself, so the duty recurses to every delegate's delegates.
 Record the delegation decisions. **Scope**: The decisions table, the trigger
 directive (when `/delegate` must be loaded), the three things every
-delegation prompt must make the delegate do, and the detection hook. NOT how
+delegation prompt must make the delegate do, the skills-list hook and what a
+delegate does when it injected nothing, and the detection hook. NOT how
 to write the prompt, the eight elements' detail, shipping, standing orders,
 environment limits or verification (all in the `/delegate` skill, the single
 body of delegation practice). NOT handoff production (`/handoff` skill).
@@ -32,6 +33,7 @@ prompt, in any repo, on any platform and in any environment.
 | D-DEL12 | Only structured content goes in the mission brief. Anything unstructured, such as facts or background, goes in the body of the delegation prompt, outside the brief | 2026-11-15 | commander |
 | D-DEL13 | Every delegate loads `/delegate` at start, before any other work, so the standing duties (conflict priority, `WRITE_BLOCKED`, reporting blockers at once, objectives verbatim down the chain) reach it from the skill and this rule; a mission brief does not restate them | 2026-11-15 | session agent dbd05b0c, review after (D-DEL5) |
 | D-DEL14 | When a mission stops short or its outcome is ambiguous or vague, the delegating agent brings clarity and does not assume: it reads the delegate's transcript directly or launches a mission to find out, then takes the appropriate action, and applies the prompt-turn checklist when it thinks it is done. Commander: "the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done." Practice: `/delegate` "When a mission stops short or its outcome is unclear" | 2026-12-08 | commander |
+| D-DEL15 | Every delegate gets the list of available skills from a hook that gathers it at run time by iterating the skill directories; this rule names the hook and what it does, and tells a delegate that received no list to gather it from the harness, user and repo skill directories. Commander (GB-5, plans/grok-build-context-management.md): "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories" | 2026-12-10 | commander |
 
 ### Governing principle
 
@@ -82,6 +84,43 @@ prefix). Three of them carry the recursion and are never left out:
 3. **Pass it on**: an explicit instruction to give every one of its delegates
    the same two instructions and this one, so the duty reaches every level.
 
+### Skills list for delegates (D-DEL15)
+
+When a subagent starts, the aitools hook `subagent-skills-list.sh`
+(SubagentStart, every agent type) iterates the skill directories listed
+below, reads each `SKILL.md` frontmatter, and adds a block that starts with
+`[skills-list]` to the subagent's context: each skill's name, its
+description (cut to fit a 9,000-character budget) and the directory that
+holds its `SKILL.md`. The list says what exists; the delegation prompt still
+names every skill the delegate must load, with its `SKILL.md` path (element
+3 of the `/delegate` skill).
+
+Grok Build gives a subagent's model nothing a SubagentStart hook prints
+(measured 2026-12-10, grok 2.0.15), so the same hook also runs on
+PostToolUse: in a Grok Build subagent it adds the block to the result of
+the subagent's first tool call, once per subagent. A subagent that makes
+no tool call gets no block. Claude Code delivers the SubagentStart block
+before the subagent's first model request (and also gives subagents its
+own skills listing, without the `SKILL.md` paths).
+
+If your context has no `[skills-list]` block, nothing was injected (the hook
+is not deployed, the harness did not deliver it, or it failed): gather the
+list yourself before other work. In each of these directories that exists,
+list the `SKILL.md` files one to three levels down, read the `name` and
+`description` in each file's frontmatter, and Read the `SKILL.md` of every
+skill your task needs:
+
+- Repo skills: `<repo>/.claude/skills/`, `<repo>/.grok/skills/`,
+  `<repo>/.cursor/skills/`
+- Harness skills (aitools): `~/.aitools/skills/`
+- User skills: `~/.claude/skills/`, `~/.cursor/skills/`, `~/.grok/skills/`,
+  `~/.grok/bundled/skills/`
+
+On Windows the user and harness directories are under `%USERPROFILE%\`
+(for example `%USERPROFILE%\.aitools\skills\`). A `[skills-list]` block
+that says the hook could not build the list names the directories that
+exist: gather the list from those.
+
 ### What the delegate owes back
 
 What the skill lists ("The delegate owes back"): its after action review
@@ -97,9 +136,11 @@ not drafts (D-DEL5), and for a code change its pushed branch and PR URL
 
 Two aitools hooks (`shared/hooks/`) remind the caller to load `/delegate` and
 check the eight elements, in observe mode: `delegation-duty-guard.sh`
-(PreToolUse on the Agent tool) checks the Agent prompt, and
-`workflow-delegation-guard.sh` (PreToolUse on the Workflow tool) checks each
-`agent()` prompt in the workflow script. Mechanisms the hooks cannot see (cloud
+(PreToolUse on the Agent tool, and on Grok Build's Task tool) checks the
+delegation prompt, and `workflow-delegation-guard.sh` (PreToolUse on the
+Workflow tool, and on Grok Build's Execute tool) checks each `agent()`
+prompt in the workflow script and each `host.agent()` prompt in an Execute
+cell. Mechanisms the hooks cannot see (cloud
 agents, manually started sessions) rely on this rule and the skill alone.
 
 ### Cross-references
@@ -112,5 +153,7 @@ agents, manually started sessions) rely on this rule and the skill alone.
 - Claude Code limits behind the elements: `/tool-ops` skill (the
   `/aitool-ops` card is retired)
 - Mission monitoring: `/mission-control` skill
+- Skills-list hook: aitools `shared/hooks/subagent-skills-list.sh`
+  (registered in `shared/hooks/hooks-manifest.json`)
 - Governed terms (delegate, delegating agent, delegation duty): `/glossary`
   skill (aitools repo)

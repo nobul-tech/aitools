@@ -12,6 +12,58 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.79.0 -- The aitools hooks work in Grok Build; subagents get the skills list; /handoff survives a compaction (2026-12-10)
+
+Not tagged. PR #205 from branch `feature/baf2-6-grok-hooks` (mission baf2-6-hooks of Grok Build session 91343f5b, sid4 baf2; plan `plans/grok-build-context-management.md`). Commander, 2026-12-10: "i want to focus on skills, rules and hooks that help with delegation and other context management features"; GB-5: "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories"; GB-3: "for compaction we may want to use pre/post hooks for our /handoff skill (idk if we have it available for cursor.  we should)".
+
+Grok Build loads the hooks in `~/.claude/settings.json` and matches the Claude tool names to its own (`Bash` matches Shell, `Write|Edit` matches Write and StrReplace, `Read|Grep` matches Read and Grep, `Agent` matches Task, `Workflow` matches nothing), but the payload's `tool_name` is Grok Build's internal name (`run_terminal_command`, `write`, `search_replace`, `read_file` with `target_file`, `grep`, `spawn_subagent`, `Execute`), and only PreToolUse and PostToolUse output reaches the model (measured, grok 2.0.15, daemon route).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `shared/hooks/subagent-skills-list.sh` (SubagentStart and PostToolUse): gathers the skills list at run time from the project, Claude Code, aitools harness, Cursor and Grok Build skill directories (each skill's frontmatter name and description and the directory of its `SKILL.md`, at most 9,000 characters) and adds it to a subagent's context: at SubagentStart in Claude Code, at the first tool call of a Grok Build subagent (once per subagent). When the list cannot be built, the block names the skill directories that exist |
+| 2 | `shared/hooks/compaction-handoff.sh` (Stop, PreCompact, PostCompact, SessionStart `compact`, PostToolUse): saves the last assistant reply at each turn end; before a compaction snapshots it and records the transcript path, and in Claude Code tells the summary what to keep word for word; after the compaction a factual note names the saved reply, the transcript and the `/handoff` steps for the accepting agent (Claude Code: SessionStart `compact`; Grok Build: the next tool call). On Grok Build auto-compaction cannot be turned off and drops the last reply (mission baf2-5), so the saved copy is the only one |
+| 3 | `shared/rules/delegation.md`: decision D-DEL15 (GB-5) and section "Skills list for delegates": the hook, the Grok Build channel, and what a delegate does when no `[skills-list]` block arrived (list the `SKILL.md` files under the repo, harness and user skill directories); "Detection" names the Grok Build tools the two delegation guards now check |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 4 | `delegation-duty-guard.sh`: checks Grok Build's Task launches (`tool_name` `spawn_subagent`); stays observe |
+| 5 | `workflow-delegation-guard.sh`: matcher `Workflow\|Execute`; scores each `host.agent(` prompt in a Grok Build Execute cell like an `agent(` prompt; a cell with no call site is silent; stays observe |
+| 6 | `glossary-skill-guard.sh` reads Grok Build's Read target (`target_file`); `sh-file-fixup.sh` falls back to the `path` key |
+| 7 | The SessionEnd hooks (session-archive, harvest-session, tool-ops-session-audit, harness-db-sessionend) skip a Grok Build subagent's own SessionEnd (payload `subagentType`), as Claude Code fires none for a subagent; the Stop hooks (command-channel-stop, intelligence-stop, failure-mode-identity-stop, failure-mode-verify-stop) skip Grok Build's session-end Stop (`reason` other than `end_turn`), where command-channel-stop marked a commander directive acknowledged and Grok Build never showed it |
+| 8 | `scripts/ait-harvest.py`: the parent session's archive copies Grok Build's nested subagent transcripts (`subagents/<id>/<id>.jsonl`), which item 7 no longer archives one by one |
+| 9 | `setup-user-hooks.sh`/`.ps1`, `build-deploy.sh`: a hook file registered under several events is deployed and embedded once, so an interactive `aitools` run reviews it once; the "Managed fields" headers list every event |
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 10 | Medium | `tool-ops-session-audit.sh` ran its contract tests from the session's checkout, so `block-claude-code-guide.sh` appended a fake `hook_block` ("claude-code-guide") to the live session's `events.jsonl` at every session end (and, in Grok Build, at every subagent end); the tests now run outside any repository |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 11 | `.claude/rules/hook-rollout.md` and `.cursor/rules/hook-rollout.mdc`: the delegation-duty-guard and workflow-delegation-guard rows record the Grok Build widenings (both stay observe) |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/hooks/subagent-skills-list.sh` | The skills list for subagents (item 1) |
+| `shared/hooks/compaction-handoff.sh` | `/handoff` across a compaction (item 2) |
+| `tests/hooks/test-subagent-skills-list.sh` | Its suite |
+| `tests/hooks/test-compaction-handoff.sh` | Its suite |
+| `tests/hooks/test-grok-session-events.sh` | The SessionEnd and Stop filters and the audit fix (items 7, 10) |
+| `tests/hooks/fixtures/workflow/execute-gbprobe-t3.json` | A measured Grok Build Execute payload (item 5) |
+
+**Verified on:** macOS (bash 5.3.15 and `/bin/bash` 3.2.57) for every hook suite and `tests/harvest/test-ait-harvest.py`; isolated Grok Build 2.0.15 runs (`env -i`) for the skills list at a subagent's first tool call and for the compaction note with the saved reply; Claude Code 2.1.339 SubagentStart, PreCompact and SessionStart `compact` behaviour measured headless; `setup-user-hooks.sh` and `build-deploy.sh` under an isolated HOME. Linux and Windows: CI on the PR.
+
+---
+
 ## v0.78.5 -- Antigravity operational reference, tool-ops entry, and /delegate equivalents (2026-12-10)
 
 Not tagged. PR #206 from branch `feature/1d6c-8-antigravity-ops` (mission `1d6c-8-antigravity-ops` of Antigravity session `83f8be3d`). Commander, 2026-12-10: `"1) yes"` on RFI `1d6c-1` (make the Antigravity adaptation map permanent in aitools via `reference/tool-ops-antigravity.md`, a tool-ops entry, and Antigravity equivalents in `/delegate`), `"rfis 6) b"` (Option (b) delegate read depth), `"4) leave off"` (no attribution line on Antigravity commits), and RFI `1d6c-15 (b)` (fold verified global rule auto-load and UI Queue/Send-now findings into PR #206).
