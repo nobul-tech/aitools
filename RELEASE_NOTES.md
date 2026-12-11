@@ -12,6 +12,30 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.88.0 -- Multi-harness scratch, web-sources, and shared preferences (2026-12-11)
+
+Not tagged. PR #217 from branch `feature/1d6c-25-w1-3-scratch-prefs-web` (mission `1d6c-25-w1-3-scratch-prefs-web`, Wave 1 Task 4 / `PR-W1-3` of session `83f8be3d`). Commander decisions: RFI `1d6c-4` (omit `Co-Authored-By:` on Antigravity commits) and RFI `1d6c-20` (3-way dotprofile `claude/CLAUDE.md` reconciliation preserving live `~/.claude/CLAUDE.md` edits).
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | High | `shared/skills/scratch/SKILL.md`: resolved P0 commander conflict on commit attribution — include `Co-Authored-By:` only when the active harness defines one, and omit it entirely in Antigravity (RFI `1d6c-4`) |
+| 2 | High | `shared/claude-shared.md`: deleted the contradictory `WebFetch` "fine for general research, blog posts, and quick fact-checks" exemption under `## MCP Servers`, deferring unconditionally to user rule `web-sources.md` |
+| 3 | Low | `shared/rules/scratch.md` & `shared/rules/web-sources.md`: fixed stale delegation `"element 6, Access"` reference (now names the Access / Mission manifest element without a brittle index) and fixed `"gidance"` typo -> `"guidance"` |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 4 | `shared/skills/scratch/SKILL.md` & `shared/rules/scratch.md`: added explicit Antigravity rules banning creation/overwriting of `.scratch/.current-session`, requiring manual `<root>/.scratch/session-<id10>/` creation, separating `brain/<id>/scratch/` for non-repo work only, neutralizing `Write`/`Bash` tool names, documenting Antigravity's lack of `SessionEnd` (rely on `session-catchup.sh` or manual `/harvest`), and adding harness-scope notes to the `Enforcement` table |
+| 5 | `shared/rules/web-sources.md`: generalized `WebFetch` to non-browser fetch or search-summary tools (`WebFetch` in Claude Code, `search_web` in Antigravity), named `chrome-devtools-mcp` and Antigravity's `browser` subagent as real-browser paths, and added `reference/tool-ops-antigravity.md` cross-reference |
+| 6 | `shared/claude-shared.md`: retitled to `# Shared AI Harness Preferences`, added `## Harness Adaptation` pointer, pointed Cross-Platform Awareness to `reference/cross-platform-detail.md`, preserved both `Antigravity CLI` (`agy`, PR #212) and `Grok Build (agent CLI)` (`agent`, `grok`, PR #210) Managed CLI Tools rows, added Antigravity and Grok Build to Tools & Workflow / Per-Platform Tools, scoped Claude-only MCP and Knowledge Management notes to `In Claude Code:`, updated `USO: Dedicated tools`, `USO: Scratch`, and `USO: Simple Bash`, updated `## Delegation Duty` (4-tier D-DEL6, `send_message` hand-back, Option (b) read list, `subagent-first`), and added RFI `1d6c-4` no-attribution note in `## Git Conventions` |
+
+**Verified on:** macOS (`nobul-mac`): `writing-skills` RED baseline (`e941-1-red-probe-scratch-web`) -> GREEN compliance probe (`e941-2-green-probe-scratch-web`, 3/3 scenarios pass), `scripts/check-path-refs.py` (0 dead path references), `scripts/check-pre-commit.sh`, and `scripts/check-pre-push.sh`. Documentation/rules/skills only; no scripts changed.
+
+---
+
 ## v0.87.0 -- Delegation core multi-harness reconciliation and /delegate <20 KB split (2026-12-11)
 
 Not tagged. PR #216 from branch `feature/1d6c-24-w1-2-delegation-core` (Wave 1 Task 3 / `PR-W1-2`, mission `1d6c-24-w1-2-delegation-core` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`).
