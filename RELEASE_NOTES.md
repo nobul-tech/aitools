@@ -12,6 +12,33 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.100.0 -- JSON `local-only` `[o]verwrite` & Read-Only Internal Manifest Deployment (Resolves Incident `#185`) (2026-12-11)
+
+Not tagged. Implements commander-ratified **Option C** (`RFI 1d6c-26`, `RFI 1d6c-27`, `RFI 1d6c-28`) from branch `fix/1d6c-43-json-merge-local-only` (mission `1d6c-43-fix-json-merge-local-only`, Antigravity session `83f8be3d`). Eliminates the permanent `[a/s/x]` skip-loop trap on `local-only` JSON review keys across Bash and PowerShell and deploys internal repo-owned schema manifests (`hooks/hooks-manifest.json` and `antigravity/plugin.json`) with `MANAGED_NO_REVIEW=true` / `-NoReview` (whole-file overwrite with backup, zero interactive prompts), while preserving safe EOF (`s`), safe non-interactive (`keep`), and SD-2 interactive review/adopt on hook code files and `rules/aitools-bootstrap.md`.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | High | Resolves Incident #185: enabled `[o]verwrite` on `kind="local-only"` JSON fields in `review_json_fields` / `Review-JsonFields`, `prompt_json_field_review` / `Prompt-JsonFieldReview`, and embedded `review.js` (`scripts/aitools-lib.sh`, `scripts/aitools-lib.ps1`). Interactive prompts now offer `[o/a/s/x]` (with an adopt target) or `[o/s/x]` (without one), displaying `[o]verwrite : remove from local (not in source)` and `>> removed from local` and deleting the key via `delPath(newLocal, f.path)`. Safe non-destructive EOF default `s` (skip) and safe non-interactive `keep` (without `--force`) are preserved, while explicit `--force` / `-Force` / `AITOOLS_FORCE=1` removes `local-only` keys (logged at `info`, zero warnings) so `LOCAL` strictly converges to `SOURCE`. |
+| 2 | High | Deployed internal repo-owned schema manifests (`hooks/hooks-manifest.json` and `antigravity/plugin.json` in `scripts/deploy-harness.sh/.ps1`; `plugin.json` in `scripts/setup-user-antigravity.sh/.ps1`) with `MANAGED_NO_REVIEW=true` / `-NoReview` (whole-file overwrite with backup, zero interactive prompts, zero warnings), eliminating multi-prompt upgrade friction and stale-key retention on `v1.0 -> v2.0` manifest upgrades while keeping SD-2 interactive diff review and adopt on hook code files and `rules/aitools-bootstrap.md`. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | Added TDD and PTY regression coverage across Bash and PowerShell: `local-only` `[o]` removal (top-level and nested keys), `[o/s/x]` without an adopt target, safe EOF `s`, non-interactive `keep`, and explicit `--force` removal in `tests/managed-files/test-managed-files.{sh,ps1}`, `tests/menus/test-menu-choice.{sh,ps1}`, and `tests/logging/test-logging.{sh,ps1}`; PTY `hooks-manifest.json` `v1.0 -> v2.0` (removed `"deploy"` key) and `plugin.json` read-only upgrade regression tests in `tests/deploy-harness/test-deploy-harness.{sh,ps1}` and `tests/antigravity/test-antigravity-plugin.{sh,ps1}`. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 4 | Synced lockstep rules, Cursor mirrors, and references for Option C (`[o]verwrite` on `local-only` JSON fields, `--force` vs non-interactive vs EOF semantics, and `MANAGED_NO_REVIEW=true` / `-NoReview` on internal schema manifests): `.claude/rules/{interactive-menus,agentic-standards,managed-file-deployment,hook-lifecycle}.md`, `.cursor/rules/{interactive-menus,agentic-standards,managed-file-deployment}.mdc`, and `reference/{managed-file-deployment,artifact-manifests,harness}.md`. Filed and closed Incident `#185` via `/incident`. |
+
+**Verified on:** macOS (`Darwin arm64`, `bash` 5.3.15 & `/bin/bash` 3.2.57, `pwsh`, `node`, `python3`, `perl`, isolated `HOME`): `tests/managed-files/test-managed-files.sh` (95/95 PASS on Bash 5 & `/bin/bash` 3.2, incl. byte-identical embedded `review.js` check), `tests/menus/test-menu-choice.sh` (91/91 PASS on Bash 5 & `/bin/bash` 3.2), `tests/deploy-harness/test-deploy-harness.sh` (117/117 PASS on Bash 5 & `/bin/bash` 3.2, incl. PTY `v1.0 -> v2.0` `hooks-manifest.json` & `plugin.json` regression tests), `tests/antigravity/test-antigravity-plugin.sh` (57/57 PASS on Bash 5 & `/bin/bash` 3.2), `tests/deploy-harness-mdm/test-deploy-harness-mdm.sh` (62/62 PASS), `tests/check-post-push/test-menu-parity.sh` (22/22 PASS), `tests/logging/test-logging.sh` (144/144 PASS), `tests/os-guards/test-os-guards.sh` (84/84 PASS), `scripts/check-menu-parity.pl` (PASS: `menus a,m,o,s,x; prompts ?|a,m,o,s,x|n,r,y|o,s,x`), `scripts/check-hook-parity.py` (PASS, 23 hook entries), `scripts/check-script-compliance.sh` (14 PASS, 0 FAIL), `scripts/check-path-refs.py` (0 dead refs), `scripts/check-ci-suites.pl` (87/87 suites in CI), `.ps1` byte + `pwsh` AST `ParseFile` audit across all 8 modified `.ps1` files (0 UTF-8 BOM, pure CRLF, 0 parse errors), and staged `scripts/check-pre-commit.sh` (0 FAIL). Windows `.ps1` suites and Linux checks run on GitHub Actions CI.
+
+---
+
 ## v0.99.0 -- Harness-Agnostic Hooks Wave 4 Task 16 (legacy `.sh` retirement, `tests/hooks/` migration, polish, Incident `#71`/`#178` closures & Wave 4 docs rollup) (2026-12-11)
 
 Not tagged. Final Wave 4 implementation and rollup (`plans/harness-agnostic-hooks/implementation-plan.md` v1.2 Task 16 + Wave 4 PR `#228`–`#232` reviewer polish) from branch `feature/1d6c-41-w4-retire-legacy-hooks` (mission `1d6c-41-w4-retire-legacy-hooks`, Antigravity session `83f8be3d`). Retires all 20 legacy `shared/hooks/*.sh` scripts plus `shared/hooks/intelligence-stop.py` (keeping `shared/hooks/legacy/workflow-delegation-guard.sh`), migrates `tests/hooks/` bash suites onto `shared/hooks/dispatch.py` across all 3 OSes, hardens `dispatch.py` UTF-8 stdio and Tier-1/Tier-2 adapters, retires `check-pre-commit` Step 13, closes verified Incidents `#71` and `#178` via `/incident`, and consolidates the Wave 4 docs/rules/registries PRs (`#228`–`#231`, including PR `#231` closures `#33`, `#70`, and `#132`).

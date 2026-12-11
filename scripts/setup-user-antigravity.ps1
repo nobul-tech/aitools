@@ -5,9 +5,10 @@
 # Windows Antigravity config path (%USERPROFILE%\.gemini\config) is # UNVERIFIED pending Windows 11 trial.
 #
 # Does three things (only when %USERPROFILE%\.gemini\config exists -- never creates it):
-#   1. Deploys plugin.json and rules\aitools-bootstrap.md from .aitools\antigravity\
+#   1. Deploys plugin.json (-NoReview: read-only internal manifest, backup kept)
+#      and rules\aitools-bootstrap.md (diff review + adopt) from .aitools\antigravity\
 #      (fallback: <repo>\shared\antigravity\) into .gemini\config\plugins\aitools\
-#      via Deploy-ManagedFile (backup, diff review, validation).
+#      via Deploy-ManagedFile (backup, validation).
 #   2. Logs an informational notice if enabled chrome-devtools-plugin is behind
 #      scripts\vendored-skills.json (read-only).
 #   3. Fans out .aitools\skills\* into .gemini\config\plugins\aitools\skills\
@@ -146,7 +147,8 @@ if (-not $payloadSrc) {
                 continue
             }
 
-            $res = Deploy-ManagedFile -Content $content -DestPath $destPath -ToolName "antigravity plugin" -ItemName $rel -AdoptPath $adoptPath
+            $noReview = ($rel -ceq "plugin.json")
+            $res = Deploy-ManagedFile -NoReview:$noReview -Content $content -DestPath $destPath -ToolName "antigravity plugin" -ItemName $rel -AdoptPath $adoptPath
             if ($res -is [array]) { $res = $res[-1] }
             if ($res -notin @("created", "updated", "verified", "accept & adopt", "skipped", "failed")) {
                 Write-AitError "antigravity plugin" "unexpected deploy result for $rel" "$res"

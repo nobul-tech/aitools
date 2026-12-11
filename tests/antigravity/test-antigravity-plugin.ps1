@@ -350,6 +350,30 @@ try {
     }
 
     # =========================================================================
+    # 4f. plugin.json deploys read-only (-NoReview): removed keys dropped,
+    #     backup kept, read-only logged, zero warnings (Incident #185)
+    # =========================================================================
+    Setup-Case "plugin-json-readonly"
+    Stage-Harness $script:H
+    $cfgDir = Join-Path $script:H ".gemini\config"
+    MkDirs @($cfgDir)
+    Run-Setup
+    $pDir = Join-Path $cfgDir "plugins\aitools"
+    Write-Utf8 (Join-Path $pDir "plugin.json") '{"name":"aitools","version":"0.0.1","deprecated":true}'
+    Write-Utf8 (Join-Path $script:C "logs\deploy.log") ""
+    Run-Setup
+    Check "plugin-json-readonly: exit 0, source wins verbatim (deprecated key gone), backup kept, read-only logged, zero warnings" {
+        $pjText = [System.IO.File]::ReadAllText((Join-Path $pDir "plugin.json"), $Utf8)
+        $baks = @(Get-ChildItem -LiteralPath $pDir -Filter "plugin.json.bak.*" -ErrorAction SilentlyContinue)
+        ($script:CaseRc -eq 0) -and
+        (-not $pjText.Contains('"deprecated"')) -and
+        (Same-Bytes (Join-Path $root "shared\antigravity\plugin.json") (Join-Path $pDir "plugin.json")) -and
+        ($baks.Count -ge 1) -and
+        (Log-Contains "read-only copy: source wins, backup kept") -and
+        (-not (Summary-Contains "WARN|"))
+    }
+
+    # =========================================================================
     # 5. -DryRun test
     # =========================================================================
     Setup-Case "dryrun"

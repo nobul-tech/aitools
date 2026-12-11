@@ -92,7 +92,8 @@ all**:
                   behind the rules)             /tool-registry, /tool-ops,          rules/aitools-bootstrap.md)
                                                 /incident, /glossary, /frameworks)
  deployed to     ~/.aitools/reference/**       ~/.aitools/registries/**            ~/.aitools/antigravity/**
-                 (tree, MANAGED_NO_REVIEW)     (tree, MANAGED_NO_REVIEW)           (tree, with review menu)
+                 (tree, MANAGED_NO_REVIEW)     (tree, MANAGED_NO_REVIEW)           (tree: plugin.json MANAGED_NO_REVIEW,
+                                                                                    rules/aitools-bootstrap.md review menu)
  manifest        none                          none (each registry describes       none
                                                 itself in its own "meta" section)
  retirement      none: a file removed from     none: same as reference             none: same as reference
@@ -463,9 +464,12 @@ from every harness config on both dev and MDM paths.
                             reference/ & registries/ : READ-ONLY COPIES (MANAGED_NO_REVIEW=true /
                                                        -NoReview): SOURCE overwrites silently
                                                        (backup kept), no review menu, no adopt
-                            antigravity/             : interactive review menu (Markdown for
-                                                       rules/aitools-bootstrap.md, JSON field
-                                                       review for plugin.json); adopt target =
+                            hooks/hooks-manifest.json
+                            & antigravity/plugin.json: READ-ONLY INTERNAL MANIFESTS (MANAGED_NO_REVIEW=true
+                                                       / -NoReview): SOURCE overwrites silently
+                                                       (backup kept), no review menu, no adopt
+                            antigravity/rules/       : interactive review menu (Markdown for
+                                                       rules/aitools-bootstrap.md); adopt target =
                                                        <aitools>/shared/antigravity/<rel> (none in MDM)
                                                                    |
                                                                    v
@@ -480,9 +484,9 @@ from every harness config on both dev and MDM paths.
 ```
   file added to reference/, registries/,    -> deployed (created) next run
   or shared/antigravity/
-  file changed in reference/ or registries/ -> verified (same) / silently overwritten
-                                               with backup (MANAGED_NO_REVIEW=true)
-  file changed in shared/antigravity/       -> verified (same) / review menu (differs);
+  file changed in reference/, registries/,  -> verified (same) / silently overwritten
+  hooks-manifest.json, or plugin.json          with backup (MANAGED_NO_REVIEW=true)
+  file changed in shared/antigravity/rules/ -> verified (same) / review menu (differs);
                                                non-interactive or --force: overwrite
   file deleted or renamed in the repo       -> the old copy STAYS in ~/.aitools,
                                                logged "Preserved" on every run

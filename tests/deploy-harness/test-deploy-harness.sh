@@ -287,6 +287,31 @@ if $HAVE_PTY; then
     check "read-only copies on a terminal: no menu, source wins, nothing adopted" \
         "[ \"\$(rc)\" = 0 ] && no_menu && cmp -s '$R/reference/harness.md' '$(A)/reference/harness.md' && cmp -s '$R/registries/r.json' '$(A)/registries/r.json' && ! grep -q 'local edit' '$R/reference/harness.md'"
 
+    # Incident #185 regression: hooks-manifest.json v1.0 -> v2.0 upgrade (removed "deploy" key)
+    # and antigravity/plugin.json update run with MANAGED_NO_REVIEW=true (zero prompts, backup kept,
+    # stale keys removed) while rules/aitools-bootstrap.md keeps interactive review.
+    setup_case hooks-manifest-v1-to-v2
+    mkdir -p "$R/shared/antigravity/rules"
+    printf '{"name":"aitools","version":"0.100.0"}\n' > "$R/shared/antigravity/plugin.json"
+    printf -- '---\ntrigger: always_on\n---\nbootstrap\n' > "$R/shared/antigravity/rules/aitools-bootstrap.md"
+    printf '{"meta":{"schemaVersion":"2.0"},"harnesses":{"claude-code":{}},"capabilities":{},"hooks":[],"retired":[],"migrated_legacy":[]}\n' > "$R/shared/hooks/hooks-manifest.json"
+    gitc -C "$R" add shared/antigravity shared/hooks/hooks-manifest.json; gitc -C "$R" commit -q -m manifest-v2
+    run_dh "" --
+    printf '{"meta":{"schemaVersion":"1.0"},"hooks":[{"script":"old.sh"}],"deploy":["intelligence-stop.py","ait-harvest.py"]}\n' > "$(A)/hooks/hooks-manifest.json"
+    printf '{"name":"aitools","version":"0.99.0","deprecated":true}\n' > "$(A)/antigravity/plugin.json"
+    : > "$C/logs/deploy.log"
+    run_dh 'a\na\n' --
+    check "manifest v1->v2 & plugin.json on a terminal: exit 0, zero menus, source wins verbatim" \
+        "[ \"\$(rc)\" = 0 ] && no_menu && cmp -s '$R/shared/hooks/hooks-manifest.json' '$(A)/hooks/hooks-manifest.json' && ! grep -q '\"deploy\"' '$(A)/hooks/hooks-manifest.json' && cmp -s '$R/shared/antigravity/plugin.json' '$(A)/antigravity/plugin.json' && ! grep -q '\"deprecated\"' '$(A)/antigravity/plugin.json'"
+    check "manifest v1->v2 & plugin.json: backups kept, read-only logged, zero warnings" \
+        "ls '$(A)/hooks/'hooks-manifest.json.bak.* >/dev/null 2>&1 && ls '$(A)/antigravity/'plugin.json.bak.* >/dev/null 2>&1 && [ \"\$(grep -c 'read-only copy: source wins, backup kept' '$LOG')\" = 2 ] && ! grep -q '\[warn\]' '$LOG'"
+    run_dh "" --
+    check "manifest v1->v2 & plugin.json: rerun verifies cleanly" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|19 verified'"
+    printf -- '---\ntrigger: always_on\n---\nlocal bootstrap edit\n' > "$(A)/antigravity/rules/aitools-bootstrap.md"
+    run_dh 's\n' --
+    check "antigravity bootstrap rule still gets interactive review menu" \
+        "[ \"\$(rc)\" = 0 ] && ! no_menu && grep -qx 'local bootstrap edit' '$(A)/antigravity/rules/aitools-bootstrap.md'"
+
     setup_case skip
     run_dh "" --
     printf 'local edit\n' > "$(A)/skills/s2/SKILL.md"

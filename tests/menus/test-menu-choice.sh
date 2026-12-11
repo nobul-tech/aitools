@@ -353,16 +353,22 @@ if $HAVE_PTY; then
     if $HAVE_NODE; then
         setup_dmf dmf-json-reask
         printf '{"a":1,"b":2}\n' > "$C/repo/c.json"; printf '{"a":9,"b":2,"z":0}\n' > "$C/dest/c.json"
-        run_snip "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" '\no\no\ns\n'
-        check "json review: a: empty re-asks, then o; z (only in LOCAL): o re-asks, then s -> skipped" res_is skipped
+        run_snip "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" '\no\nq\ns\n'
+        check "json review: a: empty re-asks, then o; z (only in LOCAL): q re-asks, then s -> skipped" res_is skipped
         check "json review: a overwritten, z kept in LOCAL, the repo unchanged" \
             eval 'json_is "$C/dest/c.json" "{\"a\":1,\"b\":2,\"z\":0}" && json_is "$C/repo/c.json" "{\"a\":1,\"b\":2}"'
-        check "json review: one hint '  please type one of o/a/s/x' (field a)" tty_occ 1 "  please type one of o/a/s/x"
-        check "json review: one hint '  please type one of a/s/x' (field z: no overwrite)" tty_occ 1 "  please type one of a/s/x"
+        check "json review: two hints '  please type one of o/a/s/x' (fields a and z)" tty_occ 2 "  please type one of o/a/s/x"
+        check "json review: field z shows remove-from-local overwrite option" tty_occ 1 "  [o]verwrite : remove from local (not in source)"
         check "json review: field a answers logged" \
             eval 'has "[detail] menu answer (json item: a): \"\" -> not one of o/a/s/x, asked again" "$LOG" && has "[detail] menu answer (json item: a): \"o\" -> o" "$LOG"'
         check "json review: field z answers logged" \
-            eval 'has "[detail] menu answer (json item: z): \"o\" -> not one of a/s/x, asked again" "$LOG" && has "[detail] menu answer (json item: z): \"s\" -> s" "$LOG"'
+            eval 'has "[detail] menu answer (json item: z): \"q\" -> not one of o/a/s/x, asked again" "$LOG" && has "[detail] menu answer (json item: z): \"s\" -> s" "$LOG"'
+
+        setup_dmf dmf-json-local-overwrite
+        printf '{"a":1}\n' > "$C/repo/c.json"; printf '{"a":1,"z":0}\n' > "$C/dest/c.json"
+        run_snip "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" 'o\n'
+        check "json review: LOCAL-only [o] removes key from LOCAL, repo unchanged" \
+            eval 'res_is updated && json_is "$C/dest/c.json" "{\"a\":1}" && json_is "$C/repo/c.json" "{\"a\":1}" && has "[detail] menu answer (json item: z): \"o\" -> o" "$LOG"'
     fi
 
     # -----------------------------------------------------------------------
@@ -383,14 +389,14 @@ if $HAVE_PTY; then
         check "EOF at a JSON field: warning and 'EOF -> o' logged, no hint" \
             eval 'has "[warn] No input at prompt (EOF) -- defaulting to overwriting from source" "$LOG" && has "[detail] menu answer (json item: a): EOF -> o" "$LOG" && tty_occ 0 "please type one of"'
 
-        # A field only in LOCAL ([a/s/x], no overwrite): EOF -> s (skip)
+        # A field only in LOCAL ([o/a/s/x], safe EOF default): EOF -> s (skip)
         setup_dmf eof-json-local
         printf '{"a":1}\n' > "$C/repo/c.json"; printf '{"a":1,"z":0}\n' > "$C/dest/c.json"
         run_snip "C='$C' SRCF='$C/repo/c.json' DEST='$C/dest/c.json' ADOPT='$C/repo/c.json'; $DMF" '\x04'
         check "EOF at a JSON field only in LOCAL: skip (s), LOCAL and the repo unchanged" \
             eval 'res_is skipped && json_is "$C/dest/c.json" "{\"a\":1,\"z\":0}" && json_is "$C/repo/c.json" "{\"a\":1}"'
-        check "EOF at a JSON field only in LOCAL: [a/s/x] asked, warning and 'EOF -> s' logged" \
-            eval 'tty_occ 1 "  choice [a/s/x]: " && has "[warn] No input at prompt (EOF) -- defaulting to skipping (only in local)" "$LOG" && has "[detail] menu answer (json item: z): EOF -> s" "$LOG"'
+        check "EOF at a JSON field only in LOCAL: [o/a/s/x] asked, warning and 'EOF -> s' logged" \
+            eval 'tty_occ 1 "  choice [o/a/s/x]: " && has "[warn] No input at prompt (EOF) -- defaulting to skipping (only in local)" "$LOG" && has "[detail] menu answer (json item: z): EOF -> s" "$LOG"'
 
         # The settings sync (settings.json <-> profile.json): EOF -> o
         setup_dmf eof-sync

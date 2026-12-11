@@ -81,19 +81,19 @@ their defaults.
 
 Every menu function (`prompt_diff_review`, `review_json_fields`,
 `prompt_json_field_review` and their PS1 twins) MUST handle:
-- `AITOOLS_FORCE` env var (`--force` / `-Force` on `aitools` and `aitools install`): auto-select `overwrite`
-- Non-terminal stdin: auto-select `overwrite`
+- `AITOOLS_FORCE` env var (`--force` / `-Force` on `aitools` and `aitools install`): auto-select `overwrite` (including removing `local-only` JSON keys in `review_json_fields` / `Review-JsonFields` so LOCAL converges to SOURCE, logged at `info`)
+- Non-terminal stdin (without `--force`): auto-select `overwrite` on text files and differing/source-only JSON fields; safely keep `local-only` JSON fields (`keep`, no warning)
 - EOF at a prompt (interactive, input ended): log a warning and take that
   prompt's documented default: `overwrite` at the text review menu
-  (`prompt_diff_review` / `Prompt-DiffReview`) and at every JSON field
-  prompt that offers `[o]verwrite` (`prompt_json_field_review` /
-  `Prompt-JsonFieldReview`: a field in SOURCE, whether or not LOCAL has it;
-  the settings.json sync included); `skip` at a JSON field only in LOCAL
-  (no overwrite offered; LOCAL kept); `n` (reject, back to the review menu)
-  at the AI merge preview (`_invoke_ai_merge` / `Invoke-AiMerge`); empty
-  feedback at the `[r]efine` feedback read, so the merge is refined once
-  more (one more AI merge attempt), then EOF at the preview rejects it and
-  EOF at the review menu overwrites
+  (`prompt_diff_review` / `Prompt-DiffReview`) and at JSON field prompts
+  for differing or source-only fields (`prompt_json_field_review` /
+  `Prompt-JsonFieldReview`, including the settings.json sync); `skip` at a
+  JSON field only in LOCAL (safe non-destructive default even though
+  `[o]verwrite` is offered interactively; LOCAL kept); `n` (reject, back to
+  the review menu) at the AI merge preview (`_invoke_ai_merge` /
+  `Invoke-AiMerge`); empty feedback at the `[r]efine` feedback read, so the
+  merge is refined once more (one more AI merge attempt), then EOF at the
+  preview rejects it and EOF at the review menu overwrites
 
 An empty or unrecognised answer at an interactive prompt is not a
 non-interactive case: it re-asks (see "Answers" above). No AI merge starts
@@ -146,15 +146,19 @@ PowerShell pipeline encoding.
 JSON config deployments use field-level review rather than text diff
 review. There are two regimes.
 
-**SOURCE owns every field** (JSON deployed through `deploy_managed_file`,
-reviewed by `review_json_fields` / `Review-JsonFields`): each field that
-differs between SOURCE and LOCAL (key path; a whole array is one field) is
-one review with `[o]verwrite` / `[a]ccept & adopt` / `[s]kip` / `[x]abort`
-(`[a]` only with an adopt target; no `[m]erge`). An adopted value is written
-to the adopt target immediately. A field only in LOCAL stays in LOCAL and is
-never written to SOURCE without a review; with an adopt target it gets its
-own review, `[a]ccept & adopt` / `[s]kip` / `[x]abort` (no overwrite, which
-would delete user data). Key order is preserved.
+**SOURCE owns every field** (JSON deployed through `deploy_managed_file`
+without `MANAGED_NO_REVIEW=true`, reviewed by `review_json_fields` /
+`Review-JsonFields`): each field that differs between SOURCE and LOCAL (key
+path; a whole array is one field) is one review with `[o]verwrite` /
+`[a]ccept & adopt` / `[s]kip` / `[x]abort` (`[a]` only with an adopt target;
+no `[m]erge`). An adopted value is written to the adopt target immediately.
+A field only in LOCAL is never written to SOURCE without a review:
+interactively it offers `[o]verwrite : remove from local (not in source)` /
+`[a]dopt` (when an adopt target exists) / `[s]kip` / `[x]abort` (`[o/a/s/x]`
+or `[o/s/x]`), with safe EOF default `s` (skip); non-interactive runs
+without `--force` keep it safely (`keep`); explicit `--force` removes it so
+LOCAL converges to SOURCE (RFIs `1d6c-26`, `1d6c-27`, Incident `#185`). Key
+order is preserved.
 
 **Profile mirror** (unchanged): `settings.json`, mirrored at `profile.json`
 `claude.settings`. Only managed fields are shown; preserved fields are never

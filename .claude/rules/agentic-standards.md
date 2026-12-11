@@ -60,9 +60,11 @@ against LOCAL.
 - LOCAL equals SOURCE: verified, nothing written.
 - LOCAL differs, non-interactive run (no terminal, or `--force`):
   SOURCE written to LOCAL. No menu is shown, so no merge starts.
-- LOCAL differs, read-only copy (deploy-harness `reference/`, `registries/`;
-  `MANAGED_NO_REVIEW=true` / `-NoReview`): SOURCE written to LOCAL, no menu,
-  no adopt, in every run.
+- LOCAL differs, read-only copy or internal schema manifest (`deploy-harness`
+  `reference/`, `registries/`, `hooks/hooks-manifest.json`,
+  `antigravity/plugin.json`, and `setup-user-antigravity` `plugin.json`;
+  `MANAGED_NO_REVIEW=true` / `-NoReview`): SOURCE written to LOCAL (whole file,
+  backup kept), no menu, no adopt, in every run.
 - LOCAL differs, interactive run: the review menu.
 
 **Text files** (markdown, shell): one review per file, with the full menu,
@@ -70,10 +72,14 @@ including AI merge.
 
 **JSON files:** SOURCE owns every field. Node compares SOURCE and LOCAL
 field by field (key path; a whole array is one field), and each differing
-field is one review. A field only in LOCAL is kept in LOCAL and never
-written to SOURCE without a review. Key order is preserved. No text or AI
-merge. `sync_managed_json` / `Sync-ManagedJson` (settings.json) keep their
-profile-mirror rule: a leaf only in the live file auto-adopts into
+field is one review. A field only in LOCAL is never written to SOURCE
+without a review: interactively it offers `[o]verwrite : remove from local
+(not in source)` / `[a]dopt` (with adopt target) / `[s]kip` / `[x]abort`
+with safe EOF default `s` (skip); non-interactive without `--force` keeps it
+safely (`keep`); explicit `--force` removes it so LOCAL converges to SOURCE
+(RFIs `1d6c-26`, `1d6c-27`, Incident `#185`). Key order is preserved. No
+text or AI merge. `sync_managed_json` / `Sync-ManagedJson` (settings.json)
+keep their profile-mirror rule: a leaf only in the live file auto-adopts into
 profile.json. setup-user-cursor no longer writes `~/.cursor/cli-config.json`; step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml`. The user's cli-config.json is left unchanged.
 
 **Adopt and merge write the repo immediately.** On accept & adopt or merge &
@@ -87,7 +93,7 @@ merge.
 
 | Choice | LOCAL | Repo (source of truth) |
 |---|---|---|
-| overwrite | SOURCE written | unchanged |
+| overwrite | SOURCE written (or `local-only` JSON key removed) | unchanged |
 | accept & adopt (file, or JSON field) | LOCAL kept | LOCAL copied to the repo immediately |
 | merge & adopt (text only; AI merge) | merge written | merge copied to the repo immediately |
 | skip | unchanged | unchanged; reviewed again next run |
@@ -96,9 +102,10 @@ merge.
 
 Only an offered letter is a choice (commander, 2026-11-13: "no default or
 other characters should re-ask"); EOF is not a choice and takes the
-prompt's default with a warning: overwrite at the review menu and at any
-JSON field that offers overwrite, skip at a JSON field only in LOCAL (no
-overwrite offered), reject at the merge preview (detail: `@.claude/rules/interactive-menus.md` "Non-interactive
+prompt's default with a warning: overwrite at the review menu and at
+differing/source-only JSON fields, skip at a JSON field only in LOCAL (safe
+non-destructive default even though `[o]verwrite` is offered interactively),
+reject at the merge preview (detail: `@.claude/rules/interactive-menus.md` "Non-interactive
 fallback"). Every answer is logged at `detail` (`read_menu_choice` /
 `Read-MenuChoice`, `@.claude/rules/interactive-menus.md` "Answers").
 

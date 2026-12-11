@@ -49,10 +49,11 @@
 #   until a source has the name again.
 # Preserved: every other file under ~/.aitools (logs, backups, files with no
 #   source -- each logged, never deleted; backups and the manifests are not listed).
-# Overwrites: reference/ and registries/ only -- read-only copies (never edited
-#   there): a file that differs from its source is overwritten (backup kept),
-#   with no review menu and no adopt. Any other deployed file that differs from
-#   its source gets the review menu.
+# Overwrites: reference/, registries/, hooks/hooks-manifest.json, and
+#   antigravity/plugin.json only -- read-only copies and internal schema
+#   manifests (never edited there): a file that differs from its source is
+#   overwritten (backup kept), with no review menu and no adopt. Any other
+#   deployed file that differs from its source gets the review menu.
 # --- END scope (extracted by build-deploy) ---
 #
 # Usage: deploy-harness.sh [--dry-run] [--force] [--skip-config] [--help]
@@ -391,10 +392,11 @@ deploy_one() {
             fi
         fi
     fi
-    # reference/ and registries/ are read-only copies: the source wins, no menu
-    # (header "Overwrites")
+    # reference/, registries/, hooks/hooks-manifest.json, and
+    # antigravity/plugin.json are read-only copies / internal manifests:
+    # the source wins, no menu (header "Overwrites")
     local no_review=false
-    case "$item" in reference/*|registries/*) no_review=true ;; esac
+    case "$item" in reference/*|registries/*|hooks/hooks-manifest.json|antigravity/plugin.json) no_review=true ;; esac
     MANAGED_NO_REVIEW="$no_review" deploy_managed_file "$content" "$dest" "$TOOL" "$item" "$src"
     case "$MANAGED_FILE_RESULT" in
         created)
