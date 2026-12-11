@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0",
+  "sources": [
+    {
+      "id": "chrome-devtools-mcp",
+      "repo": "ChromeDevTools/chrome-devtools-mcp",
+      "tag": "chrome-devtools-mcp-v1.16.0",
+      "version": "1.16.0",
+      "releaseDate": "2026-12-09",
+      "skillsPath": "skills",
+      "skills": [
+        "a11y-debugging",
+        "chrome-devtools",
+        "cookie-debugging",
+        "debug-optimize-lcp",
+        "inspect-in-devtools",
+        "memory-leak-debugging",
+        "troubleshooting"
+      ],
+      "excluded": [
+        "chrome-devtools-cli"
+      ],
+      "excludedRationale": {
+        "chrome-devtools-cli": "CLI-only skill requiring global chrome-devtools CLI install; excluded by upstream Chrome DevTools MCP plugin and RFI 1d6c-24 (all 7 MCP skills only)."
+      },
+      "companionSkill": "chrome-devtools-aitools"
+    }
+  ]
+}
