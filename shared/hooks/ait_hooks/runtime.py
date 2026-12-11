@@ -6,7 +6,7 @@ Intent:
     scratch resolution, UTC Z rotating file logging (5 MB x 5), atomic JSONL
     telemetry emission, atomic single-drain pending-context queueing, and
     per-harness mode lookup.
-    Scope: RuntimeContext, build_runtime_context, find_git_root,
+    Scope: RuntimeContext, resolve_home, build_runtime_context, find_git_root,
     parse_raw_stdin, resolve_installed_bin, resolve_session_dir,
     emit_telemetry, log_hook, enqueue_pending_context, drain_pending_context,
     and resolve_hook_mode. NOT event/verdict dataclasses (`ir.py`), temp state
@@ -48,6 +48,45 @@ class RuntimeContext:
     logs_root: Path
     project_root: Path | None = None
     session_dir: Path | None = None
+    cwd: Path | None = None
+
+
+def resolve_home(
+    env: Mapping[str, str] | None = None,
+    *,
+    is_windows: bool | None = None,
+) -> Path:
+    """Resolve user home directory with platform-appropriate env precedence.
+
+    On Windows (`is_windows=True` or `os.name == "nt"`), prefers `USERPROFILE`
+    over `HOME` (matching `Path.home()` and `scripts/register-hooks.py`),
+    avoiding Git Bash / MSYS `HOME` mismatches. On POSIX, prefers `HOME` over
+    `USERPROFILE`. Skips empty/whitespace-only values and falls back to
+    `Path.home()`.
+    """
+    environ = env if env is not None else os.environ
+    win = (os.name == "nt") if is_windows is None else is_windows
+    keys = ("USERPROFILE", "HOME") if win else ("HOME", "USERPROFILE")
+    for key in keys:
+        raw = environ.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return Path(raw.strip())
+    return Path.home()
+
+
+def _resolve_existing_dir(raw: str | Path | None) -> Path | None:
+    """Return resolved Path iff `raw` is non-empty and refers to an existing directory."""
+    if raw is None:
+        return None
+    if isinstance(raw, str) and not raw.strip():
+        return None
+    try:
+        candidate = Path(raw).resolve()
+        if candidate.is_dir():
+            return candidate
+    except OSError:
+        return None
+    return None
 
 
 def _utc_now() -> str:
@@ -86,8 +125,7 @@ def build_runtime_context(
 ) -> RuntimeContext:
     """Construct a RuntimeContext from environment and optional CanonicalEvent."""
     environ = env if env is not None else os.environ
-    home_raw = environ.get("HOME") or environ.get("USERPROFILE")
-    home = Path(home_raw) if home_raw else Path.home()
+    home = resolve_home(environ)
     aitools_root = home / ".aitools"
 
     resolved_hooks_root = hooks_root if hooks_root is not None else aitools_root / "hooks"
@@ -96,6 +134,7 @@ def build_runtime_context(
     logs_root = Path(log_dir_override) if log_dir_override else aitools_root / "logs"
 
     effective_cwd = cwd if cwd is not None else (event.cwd if event is not None and event.cwd else None)
+    resolved_cwd = _resolve_existing_dir(effective_cwd)
     project_root = find_git_root(effective_cwd) if effective_cwd else None
 
     ctx = RuntimeContext(
@@ -106,6 +145,7 @@ def build_runtime_context(
         logs_root=logs_root,
         project_root=project_root,
         session_dir=None,
+        cwd=resolved_cwd,
     )
     if event is not None:
         ctx.session_dir = resolve_session_dir(event, ctx)
@@ -184,20 +224,29 @@ def _is_within_dir(candidate: Path, root: Path) -> bool:
 def resolve_session_dir(event: CanonicalEvent, ctx: RuntimeContext) -> Path | None:
     """Resolve the session scratch directory using session-ID-first precedence.
 
+    Base root resolution (Incident #71): uses `ctx.project_root` when inside a
+    git repo, otherwise falls back to `ctx.cwd` (if an existing directory),
+    else `Path(event.cwd)` (if non-empty and an existing directory), else `None`.
+
     1. When `event.session_id` is non-empty:
        - Reject any ID containing characters outside `[A-Za-z0-9._-]` or '.'/'..'.
-       - Prefer `<project>/.scratch/session-<id>` if it exists, else reuse an
-         existing legacy `<project>/.scratch/session-<id[:10]>` directory, else
-         return `<project>/.scratch/session-<id>`.
+       - Prefer `<root>/.scratch/session-<id>` if it exists, else reuse an
+         existing legacy `<root>/.scratch/session-<id[:10]>` directory, else
+         return `<root>/.scratch/session-<id>`.
        - Never falls back to `.scratch/.current-session`.
     2. When `event.session_id == ""`:
-       - Read `<project>/.scratch/.current-session` if present and verify it
-         resolves strictly inside `<project>/.scratch/`.
+       - Read `<root>/.scratch/.current-session` if present and verify it
+         resolves strictly inside `<root>/.scratch/`.
     """
-    if ctx.project_root is None:
+    base_root: Path | None = ctx.project_root
+    if base_root is None and ctx.cwd is not None:
+        base_root = _resolve_existing_dir(ctx.cwd)
+    if base_root is None and event.cwd:
+        base_root = _resolve_existing_dir(event.cwd)
+    if base_root is None:
         return None
 
-    scratch_root = ctx.project_root / ".scratch"
+    scratch_root = base_root / ".scratch"
 
     if event.session_id:
         sid = event.session_id

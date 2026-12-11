@@ -623,7 +623,7 @@ def schema_sql_text() -> str:
         SCHEMA_SQL_HEADER
         + "\n" + banner
         + "-- TIER 1: SESSION DB (.aitools/sessions/<prefix>.db)\n"
-        + "-- One DB per Claude Code session, written by that session's agents only.\n"
+        + "-- One DB per harness session (Claude Code, Cursor/Grok Build, Antigravity), written by that session's agents only.\n"
         + banner + "\n"
         + SESSION_SCHEMA
         + "\n" + banner

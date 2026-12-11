@@ -12,6 +12,46 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.98.0 -- Harness-Agnostic Hooks Wave 4 Task 15 (Tier-2 adapters) & targeted code hardening (2026-12-11)
+
+Not tagged. Wave 4 Task 15 (`plans/harness-agnostic-hooks/implementation-plan.md` v1.2) plus targeted Wave 4 code hardening from branch `feature/1d6c-36-w4-tier2-and-code` (mission `1d6c-36-w4-tier2-and-code`, Antigravity session `83f8be3d`). Adds opt-in Tier-2 adapters (`grok-tui`, `codex`, `gemini-cli`) wired across macOS/Linux/Windows CI, aligns `runtime.py` Windows `USERPROFILE > HOME` precedence and closes the Incident `#71` non-git telemetry gap in `runtime.py`, cleans up stale `.claude/hooks` from `build-package.sh`, extends `check-pre-commit.{sh,ps1}` Step 16 to `shared/rules/` and `shared/antigravity/rules/`, and updates the Claude-only SQL comment in `scripts/harness-db.py` + `reference/harness-db-schema.sql`. Keeps the 20 legacy `shared/hooks/*.sh` scripts and `shared/hooks/intelligence-stop.py` intact for Wave 4 final cleanup.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Added Tier-2 harness adapters (Task 15, Python 3.10+ stdlib only, strictly opt-in `tier: 2` — never auto-enabled by `--harnesses auto`) and registered them in `shared/hooks/ait_hooks/adapters/__init__.py`: `GrokTuiAdapter` (`grok_tui.py`, PR `#205` camelCase/snake_case ingress + `B-5` `subagentType` handling, multiplexed `PostToolUse` `matcher: ""` config for `~/.grok/hooks/aitools.json` plus `PreCompact`/`PostCompact` and `Workflow|Execute`), `CodexAdapter` (`codex.py`, `apply_patch` `.sh` path extraction, `Bash`/`spawn_agent`/`mcp__*`, `~/.codex/hooks.json` with `"description"`, top-level `"hooks"`, POSIX `"command"` + Windows `"commandWindows"`, and `SessionEnd` timeout clamped `<= 3` s), and `GeminiCliAdapter` (`gemini_cli.py`, `BeforeTool`/`AfterTool`/`BeforeAgent`/`AfterAgent`/`BeforeModel`/`AfterModel`/`SessionStart`/`SessionEnd`, millisecond timeout conversion `timeout_sec * 1000`, and strict Golden Rule of Silence single-line JSON egress). |
+| 2 | Extended `scripts/register-hooks.py` for explicit Tier-2 registration (`--harnesses grok-tui,codex,gemini-cli`): honors `$CODEX_HOME` for Codex config path, preserves user `"description"` and handles `"commandWindows"` during read-then-merge, and emits `/hooks` (`codex`) and `/hooks-trust` (`grok-tui`) reminders in `summary["user_actions"]` on `added`/`updated`. |
+| 3 | Added `tests/hooks/test-ait-hooks-tier2.py` (18 unit & integration tests covering all 3 Tier-2 adapters, zero foreign-key egress invariants, opt-in guard, `register-hooks.py` Tier-2 registration + `user_actions`, and end-to-end `dispatch.py` subprocess runs) and wired it into `.github/workflows/check.yml` across `macos`, `linux`, and `windows`. |
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 4 | Medium | Fixed Incident `#71` (hook telemetry dropped outside a git repo) in `shared/hooks/ait_hooks/runtime.py`: added optional `RuntimeContext.cwd` and updated `resolve_session_dir()` to fall back from `ctx.project_root` to an existing `ctx.cwd` / `event.cwd` directory so `emit_telemetry()` writes `<cwd>/.scratch/session-<id>/events.jsonl` outside git repos while returning `None` when `cwd` is empty or missing; added TDD unit coverage in `tests/hooks/test-ait-hooks-core.py`. |
+| 5 | Medium | Aligned `shared/hooks/ait_hooks/runtime.py` home resolution with `scripts/register-hooks.py` and `Path.home()` by adding `resolve_home()` preferring `USERPROFILE > HOME` on Windows and `HOME > USERPROFILE` on POSIX (avoiding Windows Git Bash `HOME` mismatch); added TDD unit coverage in `tests/hooks/test-ait-hooks-core.py`. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 6 | Removed stale `.claude/hooks` entry from `PAYLOAD_PATHS` in `scripts/build-package.sh`. |
+| 7 | Extended `scripts/check-pre-commit.sh` and `scripts/check-pre-commit.ps1` Step 16 (capability bypass audit for direct governed JSON paths) with 100% `.sh`/`.ps1` parity to also scan `shared/rules/*.md` and `shared/antigravity/rules/*.md` alongside `.claude/rules/*.md`, `.cursor/rules/*.mdc`, and `CLAUDE.md`. |
+| 8 | Updated the Tier 1 Session DB comment in `scripts/harness-db.py` (comment-only, zero schema DDL changes) to reflect multi-harness sessions (Claude Code, Cursor/Grok Build, Antigravity) and regenerated `reference/harness-db-schema.sql` via `python3 scripts/harness-db.py schema --output reference/harness-db-schema.sql`. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/hooks/ait_hooks/adapters/grok_tui.py` | Tier-2 Grok TUI ingress/egress/config adapter (`~/.grok/hooks/aitools.json`, multiplexed `PostToolUse` `matcher: ""`) |
+| `shared/hooks/ait_hooks/adapters/codex.py` | Tier-2 OpenAI Codex CLI ingress/egress/config adapter (`apply_patch` `.sh` extractor, `commandWindows`, `SessionEnd` `<= 3` s) |
+| `shared/hooks/ait_hooks/adapters/gemini_cli.py` | Tier-2 Gemini CLI ingress/egress/config adapter (millisecond timeouts, Golden Rule of Silence single-line JSON egress) |
+| `tests/hooks/test-ait-hooks-tier2.py` | Cross-platform Python `unittest` suite for Tier-2 adapters, `register-hooks.py` Tier-2 opt-in & trust reminders, and E2E dispatch (18 tests) |
+
+**Verified on:** macOS (`Darwin arm64`, `python3`, `pwsh`, `bash` 5 & `/bin/bash` 3.2, `perl`): `test-ait-hooks-core.py` (20/20 OK), `test-ait-hooks-adapters.py` (15/15 OK), `test-ait-hooks-tier2.py` (18/18 OK), `test-ait-hooks-guards.py` (27/27 OK), `test-ait-hooks-lifecycle.py` (36/36 OK), `test-register-hooks.py` (22/22 OK), `tests/harness-db/test-schema.py` (12/12 OK), `tests/harness-db/test-delegation-score.py` (14/14 OK), `tests/build-package/test-cli.sh` (PASS), `tests/check-pre-commit/test-pre-commit-steps3-10.sh` (PASS), `tests/os-guards/test-os-guards.sh` (PASS), `tests/hooks/test-workflow-delegation-guard.sh` (PASS), `tests/hooks/run-hook-tests.sh` (PASS, `test-hooks-smoke` 58 passed), `check-hook-parity.py` (PASS, 23 hook entries), `check-script-compliance.sh` (14 PASS, 0 FAIL), `check-path-refs.py` (0 dead refs), `check-ci-suites.pl` (All 87 test suites in CI), `python3 -m py_compile` (OK), `bash -n` & `/bin/bash -n` (OK), `.ps1` byte/AST audit on `scripts/check-pre-commit.ps1` (0 UTF-8 BOM, pure CRLF, `pwsh` AST `ParseFile` 0 errors), and `check-pre-commit.sh` (0 WARN, 0 FAIL).
+
+---
+
 ## v0.97.0 -- Harness-Agnostic Hooks Wave 3: manifest v2.0, cross-platform register-hooks.py, unified aitools-lib setup-user-hooks & zero build-deploy.sh hook duplication (2026-12-11)
 
 Not tagged. Wave 3 (Tasks 12 & 13 of `plans/harness-agnostic-hooks/implementation-plan.md` v1.2) from branch `feature/1d6c-35-w3-hooks-w3` (mission `1d6c-35-w3-hooks-w3`, Antigravity session `83f8be3d`). Keeps the 20 legacy `shared/hooks/*.sh` scripts and `shared/hooks/intelligence-stop.py` intact for Wave 4 Task 16 strangler-fig parity while relocating `workflow-delegation-guard.sh` to `shared/hooks/legacy/` and cutting hook registration + MDM builds over to manifest v2.0.

@@ -358,15 +358,28 @@ echo ""
 echo "${BOLD}--- Step 16: Capability bypass audit ---${RESET}"
 # Governed JSON files that require skill access (capability-based security, Dennis & Van Horn 1966)
 # @reference/ prefix loads file into context, bypassing the governing skill
-# Scope: .claude/rules/*.md, .cursor/rules/*.mdc and CLAUDE.md (the @-referenced
-# files of CLAUDE.md are not scanned). Markdown table rows are exempt (#50).
+# Scope: .claude/rules/*.md, .cursor/rules/*.mdc, shared/rules/*.md,
+# shared/antigravity/rules/*.md and CLAUDE.md (the @-referenced files of
+# CLAUDE.md are not scanned). Markdown table rows are exempt (#50).
 # Same pattern and governed list as check-pre-commit.ps1 step 16 (#116 parity).
 # See .claude/rules/governed-data-access.md for the principle
-# grep exits 1 when nothing matches; || true keeps set -e from aborting, and
-# an empty $hits is the pass result checked below.
-hits=$(grep -rnE '@?(reference|registries)/[a-z0-9-]*\.json' .claude/rules/ .cursor/rules/ CLAUDE.md \
-    | perl -ne 'print if /glossary\.json|framework-registry\.json|incidents\.json|tool-registry\.json|tool-ops\.json/' \
-    | grep -v '^.*:.*|.*|.*|.*|' || true)
+cap_files=()
+for _cap_f in .claude/rules/*.md .cursor/rules/*.mdc shared/rules/*.md shared/antigravity/rules/*.md; do
+    if [ -f "$_cap_f" ]; then
+        cap_files+=("$_cap_f")
+    fi
+done
+if [ -f "CLAUDE.md" ]; then
+    cap_files+=("CLAUDE.md")
+fi
+hits=""
+if [ "${#cap_files[@]}" -gt 0 ]; then
+    # grep exits 1 when nothing matches; || true keeps set -e from aborting, and
+    # an empty $hits is the pass result checked below.
+    hits=$(grep -HnE '@?(reference|registries)/[a-z0-9-]*\.json' "${cap_files[@]}" \
+        | perl -ne 'print if /glossary\.json|framework-registry\.json|incidents\.json|tool-registry\.json|tool-ops\.json/' \
+        | grep -v '^.*:.*|.*|.*|.*|' || true)
+fi
 if [ -n "$hits" ]; then
     step_fail "16" "Capability bypass audit" "rules/CLAUDE.md load governed JSON directly (use governing skill)"
     echo "$hits"

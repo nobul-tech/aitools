@@ -141,6 +141,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-adapters.py
 
+      - name: ait_hooks Tier-2 adapter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-tier2.py
+
       - name: ait_hooks PreToolUse/PostToolUse guard tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-guards.py
@@ -694,6 +698,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-adapters.py
 
+      - name: ait_hooks Tier-2 adapter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-tier2.py
+
       - name: ait_hooks PreToolUse/PostToolUse guard tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-guards.py
@@ -1085,6 +1093,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/hooks/test-ait-hooks-adapters.py
+
+      - name: ait_hooks Tier-2 adapter tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-ait-hooks-tier2.py
 
       - name: ait_hooks PreToolUse/PostToolUse guard tests (Python, native)
         if: ${{ !cancelled() }}

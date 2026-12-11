@@ -49,16 +49,25 @@ def list_adapters() -> list[str]:
 
 from ait_hooks.adapters.antigravity import AntigravityAdapter
 from ait_hooks.adapters.claude_code import ClaudeCodeAdapter
+from ait_hooks.adapters.codex import CodexAdapter
 from ait_hooks.adapters.cursor import CursorAdapter
+from ait_hooks.adapters.gemini_cli import GeminiCliAdapter
+from ait_hooks.adapters.grok_tui import GrokTuiAdapter
 
 register_adapter(AntigravityAdapter())
 register_adapter(ClaudeCodeAdapter())
+register_adapter(CodexAdapter())
 register_adapter(CursorAdapter())
+register_adapter(GeminiCliAdapter())
+register_adapter(GrokTuiAdapter())
 
 __all__ = [
     "AntigravityAdapter",
     "ClaudeCodeAdapter",
+    "CodexAdapter",
     "CursorAdapter",
+    "GeminiCliAdapter",
+    "GrokTuiAdapter",
     "HarnessAdapter",
     "get_adapter",
     "list_adapters",

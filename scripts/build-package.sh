@@ -64,7 +64,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 PKG_ID="tech.nobul.aitools"   # BP-17
 ALL_KINDS="pkg intune deb"
 # Tracked paths copied into the payload when present at the ref (BP-1).
-PAYLOAD_PATHS="scripts shared reference registries .claude/rules .claude/skills .claude/hooks"
+PAYLOAD_PATHS="scripts shared reference registries .claude/rules .claude/skills"
 TMP_BASE="${TMPDIR:-/tmp}"
 TMP_BASE="${TMP_BASE%/}"
 
