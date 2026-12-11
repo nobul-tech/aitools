@@ -293,7 +293,7 @@ Architecture ratified in `plans/harness-agnostic-hooks/design.md` v1.1
   `harness-db.py` checkpoint (`Stop:checkpoint`) with no git network I/O.
 - **Rollout mode (`HAK-11`)**: every Antigravity `PreToolUse` hook starts in
   `"observe"` mode for 1+ week per `.claude/rules/hook-rollout.md`.
-- **Empirical canary unknowns (Task 14 of `plans/harness-agnostic-hooks/design.md` §7 — `U` until verified)**:
+- **Empirical canary unknowns (4 Antigravity items from Task 14 of `plans/harness-agnostic-hooks/design.md` §7 — `U` until verified)**:
   1. Global `~/.gemini/config/hooks.json` live loading on macOS (documented in
      `antigravity.google/docs/hooks.md`, untested locally).
   2. `PreToolUse(invoke_subagent)` stdin `toolCall.args` shape
@@ -304,8 +304,9 @@ Architecture ratified in `plans/harness-agnostic-hooks/design.md` v1.1
      `antigravity.google/docs/hooks.md` documents `{}` only).
   4. Whether `PreToolUse` fires before `run_workflow` and `swarm` (absent from
      live docs "Supported tools").
-  5. Windows `%USERPROFILE%\.gemini\config` and
-     `%USERPROFILE%\.gemini\config\hooks.json` (`cmd /c`) paths (`# UNVERIFIED`).
+- **Windows platform paths (`# UNVERIFIED`)**: `%USERPROFILE%\.gemini\config`
+  and `%USERPROFILE%\.gemini\config\hooks.json` (`cmd /c`) remain unverified
+  until empirically tested on Windows.
 
 ## Git Commits and Attribution
 

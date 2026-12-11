@@ -33,9 +33,9 @@
         },
         {
           "event": "PreToolUse",
-          "matcher": "Workflow",
+          "matcher": "Workflow|Execute",
           "script": "workflow-delegation-guard.sh",
-          "purpose": "Remind the caller to load /delegate on every Workflow call, parse the workflow script (tool_input.script or the scriptPath file) and score each static agent() call site's prompt for the eight /delegate v2.0 elements, with the element block shared verbatim with delegation-duty-guard.sh; unresolved prompts reported, fallback to one whole-script score when parsing fails; per-agent summary and guidance, observe mode (MODE_WF_DUTY)"
+          "purpose": "Remind the caller to load /delegate on every Workflow call, parse the workflow script (tool_input.script or the scriptPath file) and score each static agent() call site's prompt for the eight /delegate v2.0 elements, with the element block shared verbatim with delegation-duty-guard.sh; unresolved prompts reported, fallback to one whole-script score when parsing fails; per-agent summary and guidance, observe mode (MODE_WF_DUTY). Matcher widened to Workflow|Execute in PR #205 (v0.79.0) to also score Grok Build Execute cells"
         }
       ],
       "contextInjection": {
@@ -293,6 +293,12 @@
           "matcher": "",
           "script": "harness-db-sessionstart.sh",
           "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "compact",
+          "script": "compaction-handoff.sh",
+          "purpose": "Added in PR #205 (v0.79.0, merged on main): registered on SessionStart (matcher compact) in shared/hooks/hooks-manifest.json; Grok Build does not fire SessionStart after compaction (b2eb-1 report (d)), so this registration serves Claude Code while Grok Build delivers the post-compaction note on PostToolUse"
         }
       ],
       "contextInjection": {

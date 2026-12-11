@@ -888,15 +888,20 @@ a directive on that second Stop (F-7). The manifest also registers
 `failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` and
 `intelligence-stop.sh` on Stop (plus `compaction-handoff.sh`, added in
 PR #205). What those three do in Grok Build: not
-probed. PR #205 (`v0.79.0`, merged on `main`) makes all four skip a Stop
-whose `reason` is not `end_turn` (baf2-6 report, "What each hook does now").
+probed. PR #205 (`v0.79.0`, merged on `main`) makes all five Stop hooks
+(the four pre-existing Stop scripts plus `compaction-handoff.sh`) skip a
+Stop whose `reason` is not `end_turn` (baf2-6 report, "What each hook does
+now").
 
 **SessionStart scripts**, same manifest: `scratch-init.sh`,
-`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`.
+`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`,
+plus `compaction-handoff.sh` (matcher `compact`, added in PR #205 `v0.79.0`).
 The SessionStart event fires for a main session (`source` `new` or `load`),
-never fires for a child, does not fire after compaction, and its output
-reaches no model (b2eb-1 (b), (d), (e)). What each script does in Grok
-Build: not probed.
+never fires for a child, does not fire after compaction (so the `compact`
+registration serves Claude Code while Grok Build delivers the
+post-compaction note on `PostToolUse`), and its output
+reaches no model (b2eb-1 (b), (d), (e)). What the four un-matched scripts
+do in Grok Build: not probed.
 
 `/handoff` is in a main session's skills list when
 `~/.claude/skills/handoff/` is present, and absent from a subagent's
