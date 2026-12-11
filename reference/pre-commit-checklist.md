@@ -70,12 +70,14 @@ If modifying `scripts/setup-*.sh` or `.ps1`, verify install commands match the c
 ## 8. Config merge safety
 
 If the commit modifies a setup script that writes JSON config files
-(`config.json`, `settings.json`, `cli-config.json`, `mcp.json`):
+(`config.json`, `settings.json`, `mcp.json`):
 - Verify the script reads the existing file before writing (no blind `cat >` or
   `ConvertTo-Json | WriteAllText` for shared configs)
 - Verify non-managed fields survive a re-run (check the merge logic)
 - If the script intentionally overwrites (sole owner), verify the script header
   documents this
+
+setup-user-cursor step 6 writes TOML (`~/.grok/config.toml`), read-then-merge, and does not write `cli-config.json`.
 
 ## 9. Release notes
 

@@ -12,6 +12,34 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.80.0 -- profile.json grok.config deploys to ~/.grok/config.toml (2026-12-10)
+
+Not tagged. PR #211 from branch `feature/baf2-7-grok-config`.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `setup-user-cursor` step 6 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set), preserving unmanaged keys, comments, formatting, and array-of-tables subtables, with atomic exclusive temp-file creation, backup, and post-write re-render validation. A file that does not parse is left unchanged. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 2 | Step 3 no longer writes `~/.cursor/cli-config.json`. An existing file is left unchanged. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `tests/grok-config/test-grok-config.sh` | Bash regression and fixture test suite for `grok_config_render`, `grok_config_merge`, and `setup-user-cursor.sh` step 6 |
+| `tests/grok-config/test-grok-config.ps1` | PowerShell regression and fixture test suite for `Get-GrokConfigMerge`, `Invoke-GrokConfigMerge`, and `setup-user-cursor.ps1` step 6 |
+| `tests/grok-config/fixtures/` | Shared TOML/JSON fixtures (`f01`–`f31`) verifying byte-for-byte `.sh`/`.ps1` parity |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.6.3, `perl` 5.34.1): `test-grok-config.sh` 240/240 PASS, `.sh`/`.ps1` differential parity 53/53 PASS, `check-pre-commit.sh` and `check-pre-push.sh` PASS; Windows and Linux verified by GitHub Actions CI (`macos`, `linux`, `windows`, `CodeQL`).
+
+---
+
 ## v0.79.0 -- The aitools hooks work in Grok Build; subagents get the skills list; /handoff survives a compaction (2026-12-10)
 
 Not tagged. PR #205 from branch `feature/baf2-6-grok-hooks` (mission baf2-6-hooks of Grok Build session 91343f5b, sid4 baf2; plan `plans/grok-build-context-management.md`). Commander, 2026-12-10: "i want to focus on skills, rules and hooks that help with delegation and other context management features"; GB-5: "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories"; GB-3: "for compaction we may want to use pre/post hooks for our /handoff skill (idk if we have it available for cursor.  we should)".

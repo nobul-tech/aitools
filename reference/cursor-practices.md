@@ -86,18 +86,20 @@ Or use `scripts/setup-user-cursor.ps1` / `.sh` which handles this automatically.
 
 ### CLI Config
 
-Config lives at `~/.cursor/cli-config.json`. Schema documented at
-https://cursor.com/docs/cli/reference/configuration.
+`setup-user-cursor` step 3 does not write `~/.cursor/cli-config.json`.
+An existing file is left unchanged (GB-19). Grok Build reads
+`~/.grok/config.toml` and never that file.
 
-**Managed fields** (set by `setup-user-cursor` from `profile.json` preferences):
-- `version` (always 1), `editor.vimMode`, `model`, `hasChangedDefaultModel`
-- `permissions` (structure ensured, existing entries preserved)
+Step 6 read-then-merges `profile.json` `grok.config` into
+`~/.grok/config.toml`, or into `$GROK_HOME/config.toml` when `GROK_HOME`
+is set and non-empty. Every leaf of `grok.config` is managed. Every other
+byte of the file is preserved. With no `grok.config` in the profile, the
+file is not merged.
 
-**Runtime fields** (set by the CLI itself, always preserved during merge):
-- `authInfo`, `privacyCache`, `network`, `statsigBootstrap`, `maxMode`
-
-The setup scripts **merge** preferences into the existing file rather than
-overwriting. Profile preferences live in `profile.json` under `cursor.cli`:
+`cursor.cli` stays in `profile.json`, because `build-deploy.sh` still
+substitutes those defaults into the generated `<userRepoPath>/deploy/`
+scripts. The profile-preferences span that holds them is not executed, so
+the substitution does not write `cli-config.json`:
 
 ```json
 "cursor": {
@@ -107,10 +109,6 @@ overwriting. Profile preferences live in `profile.json` under `cursor.cli`:
   }
 }
 ```
-
-The `scripts/` version reads the profile at run time; the generated
-`<userRepoPath>/deploy/` scripts do too, and fall back to the build-time
-`cursor.cli` values only on a machine without the dotprofile.
 
 ### Key Commands
 

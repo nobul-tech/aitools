@@ -1,0 +1,1 @@
+{"grok": {"config": {"t": {"a.b": "say \"hi\" back\\slash\ttab \u00e9 ctl\u0001 del\u007f"}}}}

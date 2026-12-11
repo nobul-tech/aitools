@@ -1,0 +1,14 @@
+[permission]
+allow = [
+  "Bash(git log [--oneline])",  # brackets ] and = in a comment
+  'Read(a=b#c)',
+  # [not-a-header]
+  "x]",
+]
+note = """
+[fake]
+key = "not a key"
+"""
+
+[models]
+default = "claude-opus-5-5"

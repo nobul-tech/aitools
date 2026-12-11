@@ -1,0 +1,4 @@
+ADDED: models.default = "m"
+ADDED: root_leaf = true
+ADDED: session.auto_compact_threshold_percent = 100
+STATUS: updated

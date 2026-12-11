@@ -1,0 +1,13 @@
+[cli]
+installer = "brew"
+
+[ui]
+max_thoughts_width = 120
+fork_secondary_model = false
+yolo = false
+compact_mode = true
+permission_mode = "always-approve"
+
+[models]
+default = "claude-opus-5-5"
+default_reasoning_effort = "high"

@@ -1,0 +1,15 @@
+# my settings
+top = 1
+root_leaf = true
+
+[models]
+default_reasoning_effort = "high"   # keep
+default = "m"
+
+# trailing comment of models
+
+[ui]
+yolo = false
+
+[session]
+auto_compact_threshold_percent = 100

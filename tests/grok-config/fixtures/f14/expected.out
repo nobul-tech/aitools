@@ -1,0 +1,2 @@
+REASON: compaction.pruning.enabled: [[compaction.pruning]] is an array of tables at line 1
+STATUS: error-conflict

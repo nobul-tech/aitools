@@ -60,7 +60,7 @@ the last session learned.
         v                             v                             v
    ~/.claude/                    ~/.cursor/                    the machine
    CLAUDE.md  rules/  skills/    rules/*.mdc  skills/          CLI tools: gh uv
-   hooks/  settings.json         cli-config  mcp.json          go rust typst
+   hooks/  settings.json         mcp.json                      go rust typst
    MCP servers                                                 pandoc python ...
         |                             |                        shell aliases,
         +--------------+--------------+                        PATH block
@@ -68,6 +68,8 @@ the last session learned.
      an agent session in ANY repo: macOS, Windows 11, Linux (Ubuntu);
      local, Claude Code web or Cursor cloud
 ```
+
+Grok Build settings are `~/.grok/config.toml`, written by setup-user-cursor step 6.
 
 The dotprofile wins for personal content (the CLAUDE.md template,
 `profile.json`). For rules and skills the first source wins a name clash:

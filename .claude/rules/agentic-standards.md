@@ -74,7 +74,7 @@ field is one review. A field only in LOCAL is kept in LOCAL and never
 written to SOURCE without a review. Key order is preserved. No text or AI
 merge. `sync_managed_json` / `Sync-ManagedJson` (settings.json) keep their
 profile-mirror rule: a leaf only in the live file auto-adopts into
-profile.json. cli-config.json uses its own merge (`setup-user-cursor`).
+profile.json. setup-user-cursor no longer writes `~/.cursor/cli-config.json`; step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml`. The user's cli-config.json is left unchanged.
 
 **Adopt and merge write the repo immediately.** On accept & adopt or merge &
 adopt, the library writes the result to LOCAL and copies it to the repo

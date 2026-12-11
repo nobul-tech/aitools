@@ -1,0 +1,11 @@
+{
+  "version": "2.1",
+  "grok": {
+    "config": {
+      "models": { "default": "claude-opus-5-5[fast=false,context=1m]" },
+      "session": { "auto_compact_threshold_percent": 100 },
+      "compaction": { "pruning": { "enabled": false } },
+      "compat": { "cursor": { "rules": false } }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+[cli]
+installer = "brew"
+
+[ui]
+max_thoughts_width = 120
+fork_secondary_model = false
+yolo = false
+compact_mode = true
+permission_mode = "always-approve"
+
+[models]
+default = "claude-opus-5-5[fast=false,context=1m]"
+default_reasoning_effort = "high"
+
+[compaction.pruning]
+enabled = false
+
+[compat.cursor]
+rules = false
+
+[session]
+auto_compact_threshold_percent = 100
