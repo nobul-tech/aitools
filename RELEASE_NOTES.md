@@ -12,6 +12,34 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.87.0 -- Delegation core multi-harness reconciliation and /delegate <20 KB split (2026-12-11)
+
+Not tagged. PR #216 from branch `feature/1d6c-24-w1-2-delegation-core` (Wave 1 Task 3 / `PR-W1-2`, mission `1d6c-24-w1-2-delegation-core` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`).
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/rules/delegation.md`: generalizes launch tools across Claude Code (`Agent`/`Workflow`/`Skill`), Grok Build (`Task`/`Execute`), and Antigravity (`invoke_subagent`/`run_workflow`/`swarm`/`read_file`); syncs D-DEL6 to 4 tiers; reconciles D-DEL15 with Option (b) (`delegation-read-list.md`, RFI `1d6c-6`) so a parent-supplied Option (b) compact skills list satisfies D-DEL15 without re-running the manual scan; adds `<repo>/.agents/skills/`, `~/.gemini/config/skills/`, and `~/repos/superpowers/skills/` to D-DEL15's manual fallback; mandates `send_message` hand-back on non-relaying harnesses (AAR + D-DEL9 blockers) in `What the delegate owes back`; notes Antigravity hook self-enforcement under `Detection`; cross-links `delegation-read-list.md`, `subagent-first.md`, and multi-harness `/tool-ops` |
+| 2 | `shared/rules/delegation-read-list.md` v1.2: documents Antigravity `read_file` 800-line / 46,080-byte cap (`ByteOffset` + `StartLine`/`EndLine`), excludes `*.bak.*` rule backups, adds worktree substitution for edited skills alongside rules, points to `~/.aitools/reference/tool-ops-{antigravity,grok-build}.md`, adds `shared/hooks/hooks-manifest.json` fallback when `~/.claude/settings.json` is absent, names `~/repos/superpowers/skills/*/SKILL.md`, explicitly states Option (b) satisfies D-DEL15, and updates cross-reference to `D-DEL1..D-DEL15` |
+| 3 | `shared/rules/subagent-first.md` v1.2: broadens only the nesting-cap parenthetical to include Grok Build `depth 5` and Antigravity `research`/`browser` tool-restricted subagents, leaving all TDD-verified prose and tables intact |
+| 4 | `shared/skills/delegate/SKILL.md` v3.0: splits the 68,847-byte monolith into a `19,460`-byte (`< 20,000` bytes, 303 lines) harness-neutral core plus 5 lossless progressive-disclosure references under `shared/skills/delegate/references/`, eliminating Claude Code's 20 KB compaction cut and Antigravity's 46,080-byte `Partial read` cap; adds inline `send_message` hand-back triggers in `The delegate owes back`, `Mission brief file` `return`, and `Final response shape (Deliverable & Hand-back)`; fixes stale `PERMISSION_DENIED` -> `WRITE_BLOCKED` |
+| 5 | `shared/skills/delegate/tests/expected-behaviors.md`: fixes stale `PERMISSION_DENIED` -> `WRITE_BLOCKED`, broadens auto-trigger coverage to Grok Build and Antigravity launch tools, and adds 4 Antigravity expected behaviors |
+
+### Files created
+
+| File | Purpose |
+|---|---|
+| `shared/skills/delegate/references/claude-code.md` | Claude Code-specific delegation mechanics, `read-session.py`, verified environment limits (2.1.307–2.1.335), hooks, and D-DEL14 stopped-mission case study |
+| `shared/skills/delegate/references/grok-build.md` | Grok Build-specific delegation mechanics (`$GROK_SESSION_ID`, `CallDynamicTool` `Task`+`model`, depth 5, root-session transcripts, `SendToAgent`, `env -i` isolation) |
+| `shared/skills/delegate/references/antigravity.md` | Antigravity-specific delegation mechanics (`Conversation ID`, `invoke_subagent`/`logAbsoluteUri`, `jq` transcript queries, mandatory `send_message`, `ByteOffset`/`StartLine`, Option b + D-DEL15, RFI `1d6c-4`) |
+| `shared/skills/delegate/references/aitools-repo.md` | `aitools`-repo Element 2 paths, decision records, temporary-index + `git hash-object -w` direct-to-main recipe, isolated-`HOME` ban, `.sh`/`.ps1` checks, pitfalls, and `/delegate` v2.0–v2.9 changelog history |
+| `shared/skills/delegate/references/prompt-skeleton.md` | Multi-harness copy-pasteable delegation prompt skeleton carrying all 10 elements, 4-part `delegation-read-list.md` contract, 4-tier D-DEL6, and mandatory Antigravity `send_message` hand-back slots |
+
+**Verified on:** documentation/rules/skills only; no scripts changed. Verified via `superpowers:writing-skills` TDD on fresh Antigravity `self` subagents: RED baseline (`910b052b`, 3 `read_file` calls with `Partial read` truncation at 46,080 B mid-word on line 649, D-DEL15 forced manual 8-dir scan colliding with Option b) -> GREEN verification (`ae5028a1`, 1 `read_file` call on 19,460-byte `SKILL.md` with zero truncation, selective progressive loading of `antigravity.md`/`prompt-skeleton.md`/`aitools-repo.md`, Option b recognized as satisfying D-DEL15 with zero manual scan, mandatory `send_message` hand-back included in drafted prompt). Repo checks on macOS: `python3 scripts/check-path-refs.py` (0 dead refs), `bash tests/skills-fanout/test-skills-fanout.sh` (126 passed, 0 failed, 1 skipped), `bash scripts/check-pre-commit.sh`, and `bash scripts/check-pre-push.sh` (isolated temp `HOME`).
+
+---
+
 ## v0.86.0 -- Governed registries hygiene for Antigravity (/glossary, /frameworks, /incident) (2026-12-11)
 
 Not tagged. PR #215 from branch `docs/1d6c-23-w1-4-registries` (mission `1d6c-23-w1-4-registries`, Wave 1 `PR-W1-4`).
