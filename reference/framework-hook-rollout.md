@@ -38,7 +38,7 @@ observe first, then enforce.
 - `shared/hooks/hooks-manifest.json` (hook registration manifest)
 - `@shared/hooks/standing-order-guard.sh` (primary hook using per-check rollout modes)
 - `@shared/hooks/delegation-duty-guard.sh` (delegation-duty observe hook)
-- `@shared/hooks/workflow-delegation-guard.sh` (workflow delegation-duty observe hook)
+- `@shared/hooks/legacy/workflow-delegation-guard.sh` (workflow delegation-duty observe hook)
 - `~/.aitools/logs/` (observation logs, `<hook-name>.log`)
 
 ## Cross-References
