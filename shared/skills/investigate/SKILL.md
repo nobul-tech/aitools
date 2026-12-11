@@ -13,7 +13,7 @@ Ensures findings become durable improvements, not one-time fixes.
 (5 Whys, Swiss cheese model, timeline reconstruction), remediation,
 corrective action hierarchy (behavioral < structural <
 environmental), barrier analysis, verification, and follow-up. NOT
-for filing incidents into incidents.json (use the `/incident` skill,
+for filing incidents into the incident registry (use the `/incident` skill,
 available in aitools sessions only). NOT for governance health
 audits. NOT for planning corrective action implementation (use
 `/planning` skill).
@@ -71,10 +71,12 @@ had to fail:
 
 ```
 Layer 1 (Prevention): Rule existed but was ignored (rule fade)
-Layer 2 (Detection): Hook was in observe mode, not enforce
+Layer 2 (Detection): Hook was in observe mode, did not cover this harness, or failed open
 Layer 3 (Audit): Check script wasn't run before commit
 Layer 4 (Review): User didn't spot the issue in the diff
 ```
+
+When Layer 2 missed a violation, ask: *Which harnesses does this hook cover? Did it fire or fail open?*
 
 Fix: strengthen the weakest layer, don't just add another rule to
 Layer 1.
@@ -134,7 +136,7 @@ Prevent recurrence. Choose the right type:
 | Type | When | Example | Durability |
 |------|------|---------|------------|
 | **Behavioral** (coaching item) | First occurrence, low severity | "Remember to run check scripts" | Low — fades over time |
-| **Structural** (new rule/hook/skill) | Recurrence, or high severity | Hook blocks the bad pattern | High — enforced automatically |
+| **Structural** (new rule/hook/skill) | Recurrence, or high severity | Hook blocks the bad pattern | High on covered harnesses — verify which harnesses it covers and whether it fires or fails open |
 | **Environmental** (tool/config change) | Systemic issue | Permission pre-approval, PATH fix | High — removes the trigger |
 
 **Rule of thumb**: If a coaching item exists and the incident recurred,
@@ -145,14 +147,14 @@ escalate to structural. Behavioral fixes that don't hold are not fixes.
 After implementing the corrective action:
 - Can you reproduce the original incident? It should now be blocked/caught.
 - Run the scenario that triggered the incident — verify the fix works.
-- If structural: verify the hook/skill/rule fires correctly.
+- If structural: verify the hook/skill/rule fires as expected on each target harness and does not fail open.
 
 ### 7. Dissemination
 
 Record the incident so others (and future sessions) learn from it:
 - **Effectiveness tracker**: Add incident entry (I-number, description,
   RCA, remediation, corrective action)
-- **Coaching item**: If behavioral, add to CLAUDE.md coaching section (only on first occurrence; any recurrence escalates to a structural fix)
+- **Coaching item**: If behavioral, add to the user/project instruction file's coaching section (e.g., `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`; only on first occurrence — any recurrence escalates to a structural fix)
 - **Incident filing**: If a spec deviation, file via `/incident`
   (aitools sessions only)
 - **Rule/hook update**: If structural, commit the change
@@ -192,8 +194,11 @@ Before recommending a fix, test it against the incident that motivated it:
    - Does the actual failure mode need a different fix type?
      (Information problem → hook. Reasoning problem → skill/coaching.
      Process problem → rule/checklist.)
-5. **Document coverage**: "This hook prevents X-class failures.
-   It does NOT prevent Y-class failures (reasoning/connection)."
+5. **Document coverage**: "This hook prevents X-class failures on
+   <covered harnesses>. It does NOT prevent Y-class failures
+   (reasoning/connection) or harnesses where it does not run / fails
+   open." State explicitly: *Which harnesses does this hook cover? Did
+   it fire or fail open?*
 
 No single mechanism is definitive. The three-layer model acknowledges
 this — each layer catches what the previous missed. Evaluate proposed
@@ -206,7 +211,8 @@ When analyzing a failure, check all three governance layers:
 - **Prevention**: Was there a rule with a trigger directive? Did the
   agent have it in context? Was the directive clear and imperative?
 - **Detection**: Was there a hook that should have caught the bypass?
-  Did it fire? If not, why not?
+  Which harnesses does this hook cover? Did it fire or fail open? If
+  not, why not?
 - **Audit**: Would an audit-layer check (a check script, CI) have
   flagged this as a gap? If not, what check is missing?
 

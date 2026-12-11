@@ -28,8 +28,8 @@ decisions informed by `@reference/framework-adoption.md`).
 - After significant additions to a file
 - When a file feels "too big" or covers too many topics
 - When moving content between files
-- Periodically on high-traffic files (CLAUDE.md, rules, reference
-  files)
+- Periodically on high-traffic files (`CLAUDE.md`, `AGENTS.md`,
+  `GEMINI.md`, rules, reference files)
 
 ## Process
 
@@ -131,11 +131,11 @@ approved intents exist — e.g. `CLAUDE.md` (2026-10-26 rewrite) and
 `shared/skills/delegate/SKILL.md` v2.0 — refresh the list when you next
 rank):
 
-1. `registries/tool-ops.json` meta.intent — approved 2026-03-15
+1. `/tool-ops` registry `meta.intent` — approved 2026-03-15
 2. `shared/rules/tool-ops.md` **Intent** — approved 2026-03-15
 3. `.claude/rules/governed-data-access.md` **Intent** — approved 2026-03-14
-4. `registries/incidents.json` meta.intent — approved 2026-03-15
-5. `registries/glossary.json` meta.intent — approved 2026-03-15
+4. `/incident` registry `meta.intent` — approved 2026-03-15
+5. `/glossary` registry `meta.intent` — approved 2026-03-15
 
 **Comparison dimensions**:
 - **Structure**: Does it follow the same purpose/scope/audience pattern?
@@ -187,9 +187,10 @@ reviews the diff after (D-DEL5, user rule `delegation.md`).
 ## Detection pairing
 
 This skill is the audit layer for intent. A detection layer (a
-PreToolUse reminder on Write/Edit: "Check target file's intent before
-writing.") is specified in `@plans/governance-and-compliance-framework.md`
-step 8 but not built; no hook checks intent today.
+PreToolUse reminder on file write/edit tools: "Check target file's
+intent before writing.") is specified in
+`@plans/governance-and-compliance-framework.md` step 8 but not built;
+no hook checks intent today.
 
 ## Anti-patterns
 

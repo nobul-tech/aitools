@@ -136,7 +136,7 @@ catch them all. Do at least two passes.
 
 Read 2-3 recently approved intents (weight recent > old):
 - JSON intents: check `meta.intent` in governed JSON files
-- Rule intents: check `**Intent**:` blocks in `.claude/rules/`
+- Rule intents: check `**Intent**:` blocks in harness rule directories (`shared/rules/`, `.claude/rules/`, `.cursor/rules/`, `.agents/rules/`)
 - Skill intents: check `## Intent` sections in skill files
 
 Calibrate your draft to match the conciseness and structural
@@ -198,10 +198,10 @@ intents one at a time — 3 rounds, 15 minutes. By batch 5, 4 intents
 in one block — 1 round, "beautiful", ~42 seconds. Consolidation
 reduced approval friction by 10-15x.
 
-Sub-agents cannot receive user feedback during execution. Under
-D-DEL5 a delegate writes intents as versions, like any other
-change, and reports each one old → new; its delegating agent lists
-them under "Review after" in the commit or PR body.
+Under D-DEL5, a delegate writes intents as versions directly in
+their final location (without waiting for pre-write approval) and
+reports each change old → new; the commit or PR body lists them
+under "Review after".
 
 ## Quality criteria
 
@@ -220,7 +220,7 @@ Apply this checklist to every intent before writing it:
 
 The approved intent style has converged through iteration:
 
-**Markdown rules** (`.claude/rules/*.md`):
+**Markdown rules** (`shared/rules/*.md`, `.claude/rules/*.md`, `.cursor/rules/*.mdc`, `.agents/rules/*.md`):
 - Format: `**Intent**: **Purpose**: ... **Scope**: ... **Audience**: ...`
   as a single flowing paragraph
 - Purpose: one clause, active verb, names the specific governance domain
