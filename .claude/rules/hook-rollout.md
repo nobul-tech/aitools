@@ -16,96 +16,171 @@ paths:
 
 ## Hook Rollout Practice (this repo)
 
-All PreToolUse hooks must go through an observe-then-enforce cycle before blocking.
+All `PreToolUse` hooks — and every newly onboarded harness (`HAK-11`) — must go
+through an observe-then-enforce cycle before blocking.
 
 ### Phases
 
-1. **Observe** (1+ week): Deploy with the check's mode variable set to `"observe"`
-   (e.g. `MODE_OR="observe"`). Hook logs what it would block to
-   `~/.aitools/logs/<hook-name>.log` but always exits 0.
-2. **Review**: Audit the log for false positives. Fix matching logic.
-3. **Enforce**: Set the mode variable to `"enforce"`. Hook blocks violations (exit 2).
+1. **Observe** (1+ week): Set the harness entry in `hooks[].mode` inside
+   `@shared/hooks/hooks-manifest.json` (or an individual check in
+   `DEFAULT_CHECK_MODES` / `config.check_modes` in
+   `@shared/hooks/ait_hooks/hooks/standing_order_guard.py`) to `"observe"`.
+   The hook logs `[WOULD-BLOCK]` entries to `~/.aitools/logs/<hook-name>.log`,
+   emits telemetry (`hook_warn` / `delegation`) to `<session dir>/events.jsonl`,
+   delivers non-blocking context via the harness adapter, and never blocks.
+2. **Review**: Complete the 1+ week observe log review checklist below. Fix any
+   false positives or adapter wire bugs and restart the soak if matching widens.
+3. **Enforce**: Flip the verified harness (or check) to `"enforce"` via PR.
+   Enforce delivery is harness-native:
+   - **Claude Code**: exit `2` with reason on stderr (or exit `0` +
+     `hookSpecificOutput.permissionDecision: "deny"` for `blocked-subagent-guard`).
+   - **Antigravity**: **ALWAYS exit `0`** with strict camelCase protojson
+     `{"decision":"deny","reason":"..."}` on stdout (**non-zero exit fails open
+     on Antigravity**).
+   - **Cursor**: exit `0` with `{"permission":"deny","user_message":"...","agent_message":"..."}`
+     on stdout.
 
 ### Pre-deploy verification
 
-Before deploying any hook change (new rule, mode promotion, or matching logic fix):
+Before deploying any hook change (new rule, mode promotion, adapter change, or
+matching logic fix), run all applicable checks (use `python3` on macOS/Linux,
+`python` on Windows):
 
-1. **Syntax check**: `bash -n shared/hooks/<hook>.sh` — catches parse errors only
-2. **Smoke-test**: run the hook against a clean input and verify exit 0:
-   ```bash
-   echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' \
-     | bash shared/hooks/standing-order-guard.sh
-   echo "exit: $?"
-   ```
-3. **Violation test**: run against a known-bad input and verify the expected outcome
-   (exit 2 in enforce, log entry in observe):
-   ```bash
-   echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' \
-     | bash shared/hooks/standing-order-guard.sh
-   echo "exit: $?"
-   ```
-4. **Exemption test** (when the change adds an exemption): run the exempted form
-   and verify exit 0 with no log entry, and run each near-miss write form and verify
-   it is still blocked (e.g. for #82: `sed -n '60,75p' file` exits 0;
-   `sed -i s/a/b/ file`, `sed 's/a/b/w out' file`, `sed s/a/b/ file > out`,
-   `sed -n 1p -i file`, `sed -n '1,5w out' file`, `sed -n 1p file > out`, and a
-   two-line command whose first line is `sed -n 1p file` exit 2).
+1. **Syntax & unit tests**:
+   - Python hooks: `python3 -m py_compile shared/hooks/dispatch.py` (and the
+     changed module(s) under `shared/hooks/ait_hooks/`), then run
+     `python3 tests/hooks/test-ait-hooks-guards.py` and
+     `python3 tests/hooks/test-ait-hooks-adapters.py`.
+   - Subprocess bash hook (`@shared/hooks/legacy/workflow-delegation-guard.sh`):
+     `bash -n shared/hooks/legacy/workflow-delegation-guard.sh` and
+     `bash tests/hooks/test-workflow-delegation-guard.sh`.
+2. **Claude Code smoke & violation test** (run each pipeline separately; check
+   exit code and stderr/stdout):
+   - Clean input (expected: exit `0`, empty stdout and stderr):
+     ```bash
+     echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse
+     ```
+   - Violation input (expected: exit `2` with USO reason on stderr in `enforce`;
+     in `observe`, exit `0`, `hookSpecificOutput.additionalContext` JSON on
+     stdout, and `[WOULD-BLOCK]` entry in `~/.aitools/logs/standing-order-guard.log`):
+     ```bash
+     echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse
+     ```
+3. **Antigravity `exit 0` protojson smoke & violation test** (Antigravity hooks
+   MUST ALWAYS exit `0` — a non-zero exit fails open; output must be strict
+   camelCase protojson with zero foreign keys; set `AITOOLS_LOG_DIR` to a temp
+   dir when testing):
+   - Clean input (expected: exit `0`, stdout `{"decision":"allow"}`, empty stderr):
+     ```bash
+     echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}' | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse
+     ```
+   - Violation input (expected: exit `0`, empty stderr; in `observe` — current
+     manifest default — stdout `{"decision":"allow"}`, `[WOULD-BLOCK]` logged to
+     `~/.aitools/logs/standing-order-guard.log` with `run_command` tool name,
+     and context queued in `.pending-context.jsonl` to drain once on the next
+     `PreInvocation` as `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}`;
+     in `enforce` — stdout `{"decision":"deny","reason":"..."}`):
+     ```bash
+     echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status && git log"}}}' | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse
+     ```
+4. **Exemption test** (when a change adds an exemption): run the exempted form
+   and verify allow with no log entry, and run each near-miss write form and
+   verify it is still caught (e.g. `#82`: single-line `sed -n '60,75p' file`
+   allows; `sed -i s/a/b/ file`, `sed 's/a/b/w out' file`,
+   `sed s/a/b/ file > out`, `sed -n 1p -i file`, `sed -n '1,5w out' file`,
+   `sed -n 1p file > out`, and a two-line command whose first line is
+   `sed -n 1p file` are caught; `#51`: `grep` and `find` allow on Antigravity).
 
-`bash -n` is not sufficient for hooks using `set -euo pipefail` — it passes syntax
-but cannot catch unset variable errors (`-u`) or runtime failures. Always smoke-test.
-(I12: stale `$MODE` reference caused crash-on-every-call after a refactor; `bash -n` passed.)
+Syntax checks (`py_compile`, `bash -n`) alone never catch runtime bugs, unset
+variables, or wire-format regressions (I12: stale `$MODE` under `set -u`
+crashed every call after `bash -n` passed; Antigravity non-zero exit silently
+fails open). Always smoke-test through `dispatch.py`.
 
 ### When to reset to observe
 
 - After adding new rules or patterns to an existing hook
-- After changing matching logic so a check blocks commands it did not block before
-- After Claude Code version upgrades that may change tool input formats
+- After changing matching logic so a check catches commands it did not catch before
+- After any harness upgrade (Claude Code, Antigravity, Cursor, or Tier-2) that
+  changes tool names or hook input/output schemas
+- When onboarding a new harness to an existing check (`HAK-11`: newly onboarded
+  harnesses start at `"observe"` for 1+ week while already-verified harnesses
+  keep their current mode)
 
 A matching change that only narrows what a check blocks (an exemption: commands
-that were blocked now pass, nothing new is blocked) keeps the check's current mode;
-the exemption test above verifies it. A change that widens what is blocked, or both
-narrows and widens, resets the check to observe. (Commander, 2026-10-21: the #82
-`sed -n` exemption kept `MODE_SED` at enforce.)
+that were blocked now pass, nothing new is blocked) keeps the check's current
+mode; the exemption test above verifies it. A change that widens what is
+blocked, or both narrows and widens, resets the affected check or harness to
+`"observe"`. (Commander, 2026-10-21: the `#82` `sed -n` exemption kept `sed` at
+enforce.)
 
-A check with no mode variable gets one when it is reset (it cannot observe otherwise).
+### 1+ week observe log review checklist
 
-### Implementation
+Complete every item before flipping a harness (e.g., `antigravity` or `cursor`)
+or check from `"observe"` to `"enforce"` in `@shared/hooks/hooks-manifest.json`:
 
-`standing-order-guard.sh` uses the `violation()` helper and declares mode variables:
-- `violation "message" "$MODE_VAR" "check-name"` — mode drives observe vs. enforce;
-  an empty mode argument defaults to `"enforce"`
-- Log location: `~/.aitools/logs/` (`<hook-name>.log`, written in observe mode only)
-- Each check has its own mode variable (`MODE_AND`, `MODE_OR`, `MODE_SED`, etc.)
-  for granular rollout:
-  - `"enforce"` — zero false positives confirmed in log; blocks violations (exit 2)
-  - `"observe"` — logs what would be blocked; always exits 0
+1. **Soak window met**: At least 7 calendar days of active sessions on the
+   target harness since the last widening change or adapter wire fix.
+2. **Dispatcher health**: Read `~/.aitools/logs/hook-dispatch.log` — zero
+   unhandled dispatcher errors, adapter parse/format failures, or hook crashes.
+3. **Hook operational proof**: Inspect `<session dir>/events.jsonl` for the
+   target harness and verify `hook_fire` / `hook_warn` (or `delegation`) events
+   recorded on real tool calls (proving the hook fires in production).
+4. **Zero false positives**: Audit every `[WOULD-BLOCK]` line in
+   `~/.aitools/logs/<hook-name>.log` (e.g. `standing-order-guard.log`). Confirm
+   every hit is a true standing-order violation and that harness exemptions
+   hold (`#51` `grep`/`find` allowed on Antigravity, `#82` single-line `sed -n`
+   allowed, `pwsh`/`powershell`/`perl` `;` exempt, non-command metadata fields
+   never trigger `subshell`/`backtick`). If any false positive is found, fix it
+   and restart the 1+ week soak.
+5. **Enforce wire-contract & dedup check**: Verify the harness's native deny
+   response end-to-end (Antigravity: exit `0` + `{"decision":"deny","reason":"..."}`
+   with zero foreign keys; Cursor: `{"permission":"deny",...}` plus `dedup.py`
+   preventing double-firing with `~/.claude/settings.json`).
+6. **Promote via PR**: Flip only the verified harness key in
+   `@shared/hooks/hooks-manifest.json`, update the tables in this rule and
+   `@.cursor/rules/hook-rollout.mdc`, run hook unit suites and
+   `@scripts/check-hook-parity.py`, and list old -> new under "Review after"
+   (D-DEL5).
 
-**Current enforcement state (standing-order-guard.sh):**
+### Implementation & current enforcement state
 
-| Check | Variable | State | Notes |
-|-------|----------|-------|-------|
-| `&&` | `MODE_AND` | enforce | Zero false positives in log |
-| `$()` | `MODE_SUBSHELL` | enforce | Zero false positives in log |
-| `\|\|` | `MODE_OR` | enforce | Promoted 2026-03-24; zero false positives |
-| `;` | `MODE_SEMICOLON` | enforce | Promoted 2026-03-24; commands starting with `pwsh`, `powershell` or `perl` are exempt |
-| backticks | `MODE_BACKTICK` | enforce | Promoted 2026-03-24; zero false positives |
-| 4+ lines (scratch files) | `MODE_SCRATCH` | enforce | Zero false positives in log |
-| `*`/`?` in `rm` | none (literal `"enforce"`) | enforce | No mode variable; cannot be set to observe without adding one |
-| `cat`/`head`/`tail`/`awk` outside a pipeline | none (literal `"enforce"`) | enforce | No mode variable |
-| `sed` outside a pipeline | `MODE_SED` | enforce | Read-only `sed -n '<N[,M]>p' <file>` exempt since 2026-10-21 (incident #82), single-line commands only; a narrowing change, so the check stayed at enforce |
-| `echo`/`printf` redirect on first line | none (literal `"enforce"`) | enforce | No mode variable |
+Per-harness hook modes live in `@shared/hooks/hooks-manifest.json`
+(`hooks[].mode`, resolved by `resolve_hook_mode()` in
+`@shared/hooks/ait_hooks/runtime.py` and enforced by `run_hooks()` in
+`@shared/hooks/ait_hooks/registry.py`). When hook-level mode is `"observe"`,
+observe safety overrides per-check modes so the hook never blocks.
 
-**Current enforcement state (other PreToolUse hooks):**
+**Current per-harness enforcement state (`PreToolUse` hooks in `hooks-manifest.json` v2.0):**
 
-| Hook | Variable | State | Notes |
-|------|----------|-------|-------|
-| `delegation-duty-guard.sh` | `MODE_DUTY` | observe | Since 2026-03-24; element 7 (`md-prefix`, D-DEL1) added 2026-10-05; since 2026-10-26 checks the eight `/delegate` v2.0 elements of the Agent prompt and prints a reminder to load `/delegate` on every Agent call (D-DEL7); matcher `Agent\|Workflow` from 2026-10-26 (a widening change, so it stayed observe), back to `Agent` since 2026-10-28 (Workflow calls moved to `workflow-delegation-guard.sh`: a narrowing change, mode unchanged); its eight-element Perl block sits between the `delegation elements block` markers, shared verbatim with `workflow-delegation-guard.sh`; exits 0 and sends the reminder and missing elements to Claude as stdout `hookSpecificOutput.additionalContext` JSON (Claude Code ignores stderr on exit 0; until 2026-10-26 the reminder went to stderr only and never reached Claude) and to stderr for the transcript (`enforce` exits 2, stderr); no log file -- one `delegation` event per call (with `tool`) goes to `<session dir>/events.jsonl` when `.scratch/.current-session` exists at the git root; tests: `tests/hooks/test-delegation-duty-guard.sh`; since 2026-12-10 it also checks Grok Build's Task tool, whose payload names it `spawn_subagent` (the `Agent` matcher matches it through Grok Build's tool-name aliases; measured grok 2.0.15, daemon route): a widening of a check already in observe, so it stays observe |
-| `workflow-delegation-guard.sh` | `MODE_WF_DUTY` | observe | New check, since 2026-10-28; PreToolUse matcher `Workflow` (Claude Code fires one PreToolUse per Workflow call with the whole script, none per `agent()`); a Perl lexer finds each static `agent(` call site in the `script` / `scriptPath` file, resolves its prompt (string and template literals, constants, `+`) and scores it for the eight `/delegate` v2.0 elements with the block shared verbatim with `delegation-duty-guard.sh` (parity tested); prompts built at run time (calls, member access) are reported unresolved, not scored; one whole-script score on a lexer failure, the resolution budget, or the 2 s time guard; a script with no `agent(` call is nothing to check and never blocks (spec v1.1); exits 0 and sends the reminder, a per-agent summary, the 5 worst prompts and guidance as stdout `hookSpecificOutput.additionalContext` JSON (at most 4,000 characters) and to stderr (`enforce` exits 2, stderr, when a scored prompt or the fallback score has a gap); no log file -- one `delegation` event per `agent()` call site (`src` `wdg`, `scope` `agent`, `agent` label; `why` for an unresolved, fallback or not-checked event) goes to `<session dir>/events.jsonl` when `.scratch/.current-session` exists at the git root; tests: `tests/hooks/test-workflow-delegation-guard.sh`; since 2026-12-10 the matcher is `Workflow\|Execute`: in Grok Build's Execute tool (a JavaScript cell, `tool_input.code`) each `host.agent(` call site is resolved and scored like an `agent(` call site, and a cell with no call site is silent (no reminder, no event); Claude Code has no Execute tool, so its behaviour is unchanged; a widening of a check already in observe, so it stays observe |
+| Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
+|---|---|---|---|---|---|---|---|
+| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe (all 3) | observe | 13 checks in `DEFAULT_CHECK_MODES` (overridable via `config.check_modes`); scans `event.command` only; `#51` (`grep`/`find`) & `#82` (`sed -n`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
+| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder |
+| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 8 `/delegate` v2.0 elements via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
+| `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
+| `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
 
-Review logs with: `cat ~/.aitools/logs/standing-order-guard.log` (absent while every
-check enforces). Blocks are not written to that log; when the hook runs inside a git
-repo whose root has `.scratch/.current-session`, each block is a `hook_block` event
-in `<session dir>/events.jsonl`.
+**Per-check modes inside `standing_order_guard.py` (`DEFAULT_CHECK_MODES`):**
+All 13 checks default to `"enforce"` (active on `claude-code`; downgraded to
+`"observe"` on any harness whose manifest mode is `"observe"`; individually
+overridable via `config.check_modes`): `scratch` (4+ lines / 3+ newlines),
+`and` (`&&`), `or` (`||`), `semicolon` (`;`, exempt for commands starting with
+`pwsh`, `powershell`, or `perl`), `subshell` (`$(`, `event.command` only),
+`backtick` (backtick command substitution, `event.command` only), `glob-rm` (`*`/`?` in `rm`), `cat`,
+`head`, `tail`, `sed` (outside a pipeline; single-line read-only
+`sed -n '<N[,M]>p' <file>` exempt per `#82`), `awk` (outside a pipeline), and
+`echo-redirect` (`echo`/`printf` `>` on first line). `grep`, `find`, `glob`,
+and `ls` are explicitly allowed (`#51`).
+
+**Logs and telemetry:**
+- Observe logs: `~/.aitools/logs/<hook-name>.log` (e.g.
+  `~/.aitools/logs/standing-order-guard.log`, 5 MB x 5 rotation, UTC Z; absent
+  while no observe check has fired; inspect with the file-read tool).
+- Dispatcher errors: `~/.aitools/logs/hook-dispatch.log`.
+- Structured events (`hook_block`, `hook_warn`, `hook_fire`, `delegation`):
+  `<session dir>/events.jsonl` (resolved session-ID-first via
+  `resolve_session_dir()` in `@shared/hooks/ait_hooks/runtime.py`, falling back
+  to `.scratch/.current-session` only when `session_id` is empty).
 
 The hook lifecycle beyond rollout (source, deploy, adopt, user-created hooks,
 retirement) is governed by the project rule `@.claude/rules/hook-lifecycle.md`
@@ -114,6 +189,11 @@ that rule only once a file matching its `paths:` frontmatter is read. Grok Build
 scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
 loading only as a description stub (never auto-attaching the body on file
 edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
-and `@reference/rules.md` "How the tools load rules"). Since 2026-11-06
+and `@reference/rules.md` "How the tools load rules"). Antigravity does not
+auto-load `.claude/rules/` or `.cursor/rules/`; it auto-loads the `<2 KB`
+`trigger: always_on` plugin rule
+`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, which instructs
+agents to `read_file` all user and project rules up front (`paths:` does not
+scope loading; `@reference/tool-ops-antigravity.md`). Since 2026-11-06
 deploy-harness deploys `shared/rules/` only, so the rule no longer reaches
 `~/.claude/rules/` or `~/.cursor/rules/`.

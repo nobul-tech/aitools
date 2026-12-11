@@ -6,12 +6,16 @@ alwaysApply: true
 
 ## Cross-Platform Awareness (this repo)
 
-This repo targets every supported platform and environment equally (list:
+This repo targets every supported platform and environment equally (macOS,
+Windows 11, Linux Ubuntu 24.04/22.04; `local` [Claude Code, Antigravity,
+Cursor / Grok Build], Claude Code web, Cursor cloud; authoritative list:
 `reference/cross-platform-detail.md` "Supported platforms and environments").
 
 ### Dual-script rule
 
-- Provide both `.ps1` and `.sh` variants for setup/utility scripts
+- Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
+  `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
+  Windows `%USERPROFILE%\.gemini\config` is `# UNVERIFIED` until tested on Windows 11)
 - Use forward slashes in paths; `$HOME`/`~` for user directory references
 - One script per tool (D-ENV0): one `.sh` for every POSIX platform and
   environment, paired with one `.ps1`; divergence goes into library helpers.
@@ -24,7 +28,9 @@ Platform = operating system; environment = where and how the agent runs
 decision names it. Detect only via the library API (`is_claude_code_web` /
 `Test-ClaudeCodeWeb`, `AITOOLS_ENVIRONMENT`, `AITOOLS_PLATFORM`), never by
 reading `CLAUDE_CODE_REMOTE`. `.ps1` scripts behind the Windows guard never
-branch on the environment. Hooks copy the library's environment block verbatim.
+branch on the environment. Canonical Python hooks (`shared/hooks/dispatch.py`,
+`shared/hooks/ait_hooks/`) read env directly; only legacy bash hooks
+(`shared/hooks/**/*.sh`) copy the library's environment block verbatim.
 Not applicable: `OK` row `n/a (<environment>)` via `write_environment_skip` /
 `Write-EnvironmentSkip`. Test both values under an isolated `HOME`. Details:
 `.claude/rules/cross-platform.md` "Environment branches".
@@ -48,18 +54,19 @@ a sourced .sh guard returns 1 instead of exiting. See `.claude/rules/cross-platf
 use `-not $IsWindows` (catches macOS AND Linux), never `$IsMacOS` alone.
 **Bash:** `case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)` — exits on Windows.
 
-Exemptions: libraries (aitools-lib, check-lib, init-logging), hooks, build
-scripts (build-deploy, build-package; approved 2026-11-14), helper modules
-(aitools-json.ps1, _validate-ps1.ps1; commander 2026-11-14), scratch files,
-the entry points aitools-install.sh, aitools (on Windows it forwards to
-aitools.ps1 before its library loads) and the git pre-commit hook, and
-(pending approval) bootstrap.ps1 and hh.ps1. bootstrap.sh, hh.sh,
-init-hh-hooks.sh, analyze-session.sh and relay-outbound-prompt.sh carry the
-POSIX guard, relay-outbound-prompt.ps1 the Windows guard (2026-11-14).
-Cross-platform test suites (hooks, build-deploy backup, build-package CLI,
-pywinpty); all Perl and Python scripts and their tests (commander,
-2026-11-14). Full table in
-`.claude/rules/cross-platform.md`.
+Exemptions: libraries (aitools-lib, check-lib, init-logging), bash hooks
+(`shared/hooks/**/*.sh`, `HAK-12`), build scripts (build-deploy, build-package;
+approved 2026-11-14), helper modules (aitools-json.ps1, _validate-ps1.ps1;
+commander 2026-11-14), scratch files, the entry points aitools-install.sh,
+aitools (on Windows it forwards to aitools.ps1 before its library loads) and
+the git pre-commit hook, and (pending approval) bootstrap.ps1 and hh.ps1.
+bootstrap.sh, hh.sh, init-hh-hooks.sh, analyze-session.sh and
+relay-outbound-prompt.sh carry the POSIX guard, relay-outbound-prompt.ps1 the
+Windows guard (2026-11-14). Cross-platform test suites (hooks, build-deploy
+backup, build-package CLI, pywinpty); all Perl and Python scripts and their
+tests (including `scripts/register-hooks.py`, `shared/hooks/dispatch.py`,
+`shared/hooks/ait_hooks/`, and `tests/hooks/test-*.py`; commander, 2026-11-14).
+Full table in `.claude/rules/cross-platform.md`.
 
 **Test suites** (commander, 2026-11-14: "sh scripts and tests should only run
 on linux/mac and ps1 on windows"): every `tests/<dir>/test-*.sh` has the POSIX
@@ -82,25 +89,26 @@ below an OS guard. Branch on capability, not identity (`IS_MACOS`,
 
 ### Cross-language script calls require explicit approval
 
-Every script gets a native variant for each platform. Crossing languages (e.g., PowerShell calling bash) is an exception -- ask the user first. See approved exceptions in `.claude/rules/cross-platform.md`.
+Every script gets a native variant for each platform. Crossing languages (e.g., PowerShell calling bash or Python) is an exception -- ask the user first. Approved exceptions include `build-deploy.sh`, shared check helpers, and `scripts/register-hooks.py` invoked by `scripts/setup-user-hooks.sh/.ps1` (`Q-HAK-2`, validating absolute non-shim Python 3.10+). Full table: `.claude/rules/cross-platform.md`.
 
 ### Hook portability
 
-Hooks (`shared/hooks/**/*.sh`) run in bash on macOS, Linux and Git Bash. Never `grep -P`, `find -printf`, or the chain `stat -f %m f || stat -c %Y f` (GNU `stat -f` means --file-system and corrupts the variable); dispatch on `uname -s`. All hooks use `set -euo pipefail`. Detail: `.claude/rules/cross-platform.md` "Hook portability".
+Canonical hooks are Python 3.10+ stdlib only (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`, adapters in `shared/hooks/ait_hooks/adapters/`): no OS guard, no `.ps1` twin, per-harness observe-then-enforce rollout (`HAK-11`, `.claude/rules/hook-rollout.md`). Legacy subprocess bash hooks (`shared/hooks/**/*.sh`, e.g. `shared/hooks/legacy/workflow-delegation-guard.sh`, exempt via `HAK-12`) run in bash on macOS, Linux and Git Bash: never `grep -P`, `find -printf`, or the chain `stat -f %m f || stat -c %Y f` (GNU `stat -f` means --file-system and corrupts the variable); dispatch on `uname -s`, use `set -euo pipefail`, audited recursively by `check-pre-commit` Step 17. Detail: `.claude/rules/cross-platform.md` "Hook portability".
 
 ### PowerShell 7 baseline
 
 PS 7 (`pwsh`) is the project baseline on every platform. Existing PS 5.1 workarounds remain in scripts -- harmless on PS 7, cleanup deferred.
 
-### ASCII preference for PS1 executable code
+### ASCII preference and no UTF-8 BOM for PS1 files
 
-Prefer ASCII in PS1 strings and expressions for consistency. PS 7 handles UTF-8 natively, so this is a preference, not a hard rule.
+Prefer ASCII in PS1 strings and expressions for consistency. `.ps1` files MUST NOT have a leading UTF-8 BOM (`\xEF\xBB\xBF`); enforced by `scripts/check-pre-commit.sh/.ps1` Step `4b` (`--fix` / `-Fix` strips the BOM).
 
 ### Pre-validation convention
 
 Before committing scripts, validate syntax:
-- PS1: `pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'`
+- PS1: `pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'` (plus Step `4b` BOM check)
 - Bash: `bash -n path/to/script.sh`
+- Python: `python3 -m py_compile path/to/script.py` (`check-pre-commit` Step 18)
 
 ### Windows platform gotchas
 
@@ -110,3 +118,8 @@ Details: `reference/cross-platform-detail.md`
   Use explicit PATH prepend; no fallback to bundled versions
 - **Strawberry Perl text mode**: Defaults to `:crlf` layer (double-CR on
   explicit `\r\n` writes). Fix: `export PERLIO=:perlio`
+- **Windows hook runners & Python shims**: `scripts/register-hooks.py` rejects `WindowsApps`/`System32`/`Sysnative` shims and quotes commands per harness (Claude Code Git Bash, Antigravity `cmd /c` with `call "<py>"` for spaces, Cursor PowerShell `& "<py>"`)
+
+### Rule loading across harnesses
+
+Cursor loads this `.mdc` (`alwaysApply: true`); Claude Code loads `.claude/rules/cross-platform.md` at session start; Grok Build loads every `.claude/rules/*.md` whole (`reference/tool-ops-grok-build.md`); Antigravity does not auto-load `.claude/rules/` or `.cursor/rules/` and instead auto-loads `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md` (`trigger: always_on`, deployed by `scripts/setup-user-antigravity.sh/.ps1`), which instructs agents to `read_file` all user and project rules up front (`reference/tool-ops-antigravity.md`, `reference/rules.md` "How the tools load rules").

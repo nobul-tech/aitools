@@ -98,24 +98,29 @@ are never left out:
 
 ### Skills list for delegates (D-DEL15)
 
-When a subagent starts, the aitools hook `subagent-skills-list.sh`
-(SubagentStart, every agent type) iterates the skill directories listed
-below, reads each `SKILL.md` frontmatter, and adds a block that starts with
-`[skills-list]` to the subagent's context: each skill's name, its
-description (cut to fit a 9,000-character budget) and the directory that
-holds its `SKILL.md`. The list says what exists; the delegation prompt still
-names every skill the delegate must load, with its `SKILL.md` path (element
-3 of the `/delegate` skill).
+When a subagent starts, the aitools hook
+`shared/hooks/ait_hooks/hooks/subagent_skills_list.py` (invoked via
+`shared/hooks/dispatch.py`, strictly child-scoped — never on parent
+`PreToolUse`) iterates the skill directories listed below (including
+Antigravity `~/.gemini/` roots), reads each `SKILL.md` frontmatter, and
+adds a block that starts with `[skills-list]` to the subagent's context:
+each skill's name, its description (cut to fit a 9,000-character budget)
+and the directory that holds its `SKILL.md`. The list says what exists;
+the delegation prompt still names every skill the delegate must load,
+with its `SKILL.md` path (element 3 of the `/delegate` skill).
 
 Grok Build gives a subagent's model nothing a SubagentStart hook prints
-(measured 2026-12-10, grok 2.0.15), so the same hook also runs on
-PostToolUse: in a Grok Build subagent it adds the block to the result of
-the subagent's first tool call, once per subagent. A subagent that makes
-no tool call gets no block. Claude Code delivers the SubagentStart block
+(measured 2026-12-10, grok 2.0.15), so the same module also runs on
+`PostToolUse` (`post_tool_use`): in a Grok Build subagent it adds the
+block to the result of the subagent's first tool call, once per subagent
+(atomic `O_EXCL` marker). A subagent that makes no tool call gets no
+block. Claude Code delivers the `SubagentStart` (`subagent_start`) block
 before the subagent's first model request (and also gives subagents its
-own skills listing, without the `SKILL.md` paths). Antigravity does not run
-Claude Code hooks automatically, so no `[skills-list]` hook block is injected
-there.
+own skills listing, without the `SKILL.md` paths). In Antigravity,
+`subagent_skills_list.py` is registered on `PreInvocation` (`pre_model`,
+`invocation_num == 0`) with `antigravity_enabled: false` in
+`shared/hooks/hooks-manifest.json` until a live canary confirms child
+firing, so no `[skills-list]` hook block is injected there yet.
 
 **Option (b) reconciliation (RFI `1d6c-6`):** A parent-supplied Option (b)
 compact skills list passed in the delegation prompt per
@@ -164,17 +169,21 @@ report (D-DEL9, `WRITE_BLOCKED`) through the harness messaging tool
 
 ### Detection
 
-Two aitools hooks (`shared/hooks/`) remind the caller to load `/delegate` and
-check the eight hook-checked elements, in observe mode: `delegation-duty-guard.sh`
-(PreToolUse on Claude Code's `Agent` tool and Grok Build's `Task` tool) checks
-the delegation prompt, and `workflow-delegation-guard.sh` (PreToolUse on
-Claude Code's `Workflow` tool and Grok Build's `Execute` tool) checks each
-`agent()` prompt in the workflow script and each `host.agent()` prompt in an
-Execute cell. In Antigravity, Claude Code hooks do not execute automatically:
-agents self-enforce active guards (`standing-order-guard`,
-`delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`) alongside
-cloud agents and manually started sessions that rely on this rule and
-`/delegate` alone.
+Two aitools hooks invoked via `shared/hooks/dispatch.py` remind the caller
+to load `/delegate` and check the eight hook-checked elements, in observe
+mode: `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` (PreToolUse
+on the `subagent` capability — Claude Code `Agent|Task`, Antigravity
+`invoke_subagent`, Cursor `Task`, Grok Build `spawn_subagent`, Codex
+`Agent`) checks the delegation prompt, and
+`shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`
+via `shared/hooks/dispatch.py`, PreToolUse on `Workflow|Execute` in Claude
+Code and Grok Build) checks each `agent()` prompt in the workflow script
+and each `host.agent()` prompt in an Execute cell. Where hooks are not yet
+deployed or run in `observe` mode (including Antigravity pending live
+canary verification and observe-to-enforce graduation, cloud agents, and
+manually started sessions), agents self-enforce active guards
+(`standing-order-guard`, `delegation-duty-guard`, `glossary-skill-guard`,
+`sh-file-fixup`) and rely on this rule and `/delegate`.
 
 ### Cross-references
 
@@ -191,7 +200,10 @@ cloud agents and manually started sessions that rely on this rule and
   `reference/tool-ops-grok-build.md`, and `reference/tool-ops-antigravity.md`
   (the `/aitool-ops` card is retired)
 - Mission monitoring: `/mission-control` skill
-- Skills-list hook: aitools `shared/hooks/subagent-skills-list.sh`
-  (registered in `shared/hooks/hooks-manifest.json`)
+- Delegation & skills-list hooks: aitools `shared/hooks/dispatch.py`,
+  `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`,
+  `shared/hooks/ait_hooks/hooks/subagent_skills_list.py`, and
+  `shared/hooks/legacy/workflow-delegation-guard.sh` (registered in
+  `shared/hooks/hooks-manifest.json`)
 - Governed terms (delegate, delegating agent, delegation duty): `/glossary`
   skill (aitools repo)

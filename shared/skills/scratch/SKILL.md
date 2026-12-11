@@ -30,13 +30,17 @@ in a file.
 The directory is `<root>/.scratch/session-<id>/`, where `<root>` is
 the git toplevel of the session's working directory (`git rev-parse
 --show-toplevel`; the working directory itself outside a repo) and
-`<id>` is the first 10 characters of the session id (Claude Code
-session id, or Antigravity `Conversation ID`). In Claude Code, the
-SessionStart hook `scratch-init.sh` creates it and prints it into
-your context:
+`<id>` is the **full** session id verbatim (Claude Code session id,
+Antigravity `Conversation ID`, Cursor `conversation_id`, etc. — safe
+`[A-Za-z0-9._-]+` characters, never truncated to 10 characters). The
+`SessionStart` hook `shared/hooks/ait_hooks/hooks/session_start_init.py`
+(invoked via `shared/hooks/dispatch.py`) creates it (reusing a
+pre-2026-10-31 legacy 10-character `session-<id[:10]>/` dir only if one
+already exists and the full-id dir does not) and prints it into your
+context:
 
 ```
-Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c
+Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c412-4e89-9b21-7f3a1d2e3f4a
 ```
 
 `.scratch/` is gitignored. The workspace rule mentions
@@ -46,23 +50,32 @@ Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c
 
 1. **Main agent**: use the path from the `Session scratch directory:`
    line in your context. Write it into later commands literally.
-2. **No such line** (hooks not deployed, or context compacted in Claude
-   Code): Read `<root>/.scratch/.current-session` read-only. Treat it as
-   a hint, not a fact: it is one file per checkout, shared by every
-   session there, and any Claude Code session's start overwrites it and
-   any harvest deletes it. Use it only if it names `session-<your id>`;
-   otherwise create your own directory as a delegate does (step 4),
-   named after yourself.
-3. **Antigravity** (main session or subagent): no `SessionStart` hook
-   (`scratch-init.sh`) runs. Create `<root>/.scratch/session-<id10>/`
-   manually (where `<id10>` is the first 10 characters of your
-   `Conversation ID` or a short mission slug of 10 characters or fewer).
-   **NEVER create or overwrite `<root>/.scratch/.current-session`** — it
-   is shared with live Claude Code sessions in the same checkout. Keep
-   Antigravity's built-in `~/.gemini/antigravity/brain/<id>/scratch/`
-   for **non-repo** work only; all repo temp scripts, captured logs,
-   commit messages, and PR bodies go in
-   `<root>/.scratch/session-<id10>/`.
+2. **No such line** (hooks not deployed, not yet active on your harness,
+   or context compacted in Claude Code): when your session id is known,
+   hooks and `scripts/ait-harvest.py` resolve
+   `<root>/.scratch/session-<full id>/` directly and **never** consult
+   `<root>/.scratch/.current-session` (gap G1 fixed). In Claude Code,
+   `session_start_init.py` still writes `.current-session` as a
+   fallback pointer for Claude Code only — treat it as a read-only hint,
+   not a fact (it is one file per checkout, overwritten by any Claude
+   Code session start and cleared when that session harvests). Use it
+   only if it names `session-<your id>`; otherwise create
+   `<root>/.scratch/session-<your id>/` yourself (step 3 or 4).
+3. **Antigravity** (main session or subagent):
+   `shared/hooks/ait_hooks/hooks/session_start_init.py` (registered in
+   `~/.gemini/config/hooks.json` via `shared/hooks/dispatch.py`) creates
+   `<root>/.scratch/session-<Conversation ID>/` when hooks are deployed
+   and active, and never writes `.current-session`. If no `Session
+   scratch directory:` line is in your context (hooks not deployed,
+   live canary not yet enabled, or you are a subagent), create
+   `<root>/.scratch/session-<Conversation ID>/` (or
+   `<root>/.scratch/session-<mission name>/`) manually — verbatim, with
+   no 10-character cap. **NEVER create or overwrite
+   `<root>/.scratch/.current-session`** — it is written only for live
+   Claude Code sessions in the same checkout. Keep Antigravity's
+   built-in `~/.gemini/antigravity/brain/<id>/scratch/` for **non-repo**
+   work only; all repo temp scripts, captured logs, commit messages, and
+   PR bodies go in `<root>/.scratch/session-<id>/`.
 4. **Delegate** (sub-agent, background session, cloud agent): no
    SessionStart hook runs for you, so you have no directory until you
    make one. Use the path the delegation prompt gives you; if it gives
@@ -70,14 +83,16 @@ Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c
    work in:
 
    ```bash
-   mkdir -p /abs/path/to/worktree/.scratch/session-S3-Build
+   mkdir -p /abs/path/to/worktree/.scratch/session-03af-1-build
    ```
 
-   Keep the part after `session-` to 10 characters or fewer
-   (`session-S3-Build`, not `session-S3-ScratchRule`). The catch-up
-   harvester truncates it to 10 characters; a longer name is never
-   harvested, and the miss makes it harvest the directory named in
-   `.current-session` (a live session's) instead.
+   Scratch directory names are used **verbatim** — there is **no
+   10-character cap** after `session-` (for example,
+   `session-03af-1-scratch-rule` is valid and harvested verbatim). The
+   10-character prefix (`LEGACY_SCRATCH_PREFIX_LEN = 10` in
+   `scripts/ait-harvest.py`) is **only** a read-only fallback to
+   recognize pre-2026-10-31 legacy directories, and `.current-session` is
+   never consulted when a session id is known.
 
    A delegating agent states this path in every delegation prompt.
 
@@ -119,10 +134,13 @@ ephemeral. Files in subdirectories of the session dir are never harvested.
 ## Commit message pattern
 
 Never inline a commit message, and never build one with `$(...)` or a
-heredoc in the shell tool (the standing-order-guard blocks both in
-Claude Code, and you self-enforce the same rule in Antigravity). Write
-the file with your file-write tool (`Write` in Claude Code,
-`write_file` in Antigravity), then commit with it:
+heredoc in the shell tool (`standing-order-guard` —
+`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via
+`shared/hooks/dispatch.py` — enforces both in Claude Code, and runs in
+`observe` mode on Antigravity/Cursor/Tier-2 harnesses, so self-enforce
+until promoted to `enforce`). Write the file with your file-write tool
+(`Write` in Claude Code, `write_file` in Antigravity), then commit with
+it:
 
 1. Write `<session dir>/commit-msg.txt`:
 
@@ -142,7 +160,7 @@ the file with your file-write tool (`Write` in Claude Code,
 2. Commit:
 
    ```bash
-   git commit -F /abs/path/.scratch/session-10cf255a-c/commit-msg.txt
+   git commit -F /abs/path/.scratch/session-<id>/commit-msg.txt
    ```
 
 ## PR body pattern
@@ -150,7 +168,7 @@ the file with your file-write tool (`Write` in Claude Code,
 Write `<session dir>/pr-body.md` with your file-write tool, then:
 
 ```bash
-gh pr create --base main --head feature/x --title "Title" --body-file /abs/path/.scratch/session-10cf255a-c/pr-body.md
+gh pr create --base main --head feature/x --title "Title" --body-file /abs/path/.scratch/session-<id>/pr-body.md
 ```
 
 The same works for `gh issue create --body-file` and
@@ -159,23 +177,24 @@ The same works for `gh issue create --body-file` and
 ## Complex script pattern
 
 Any command longer than about three lines, or one that needs `&&`,
-`||`, `;`, `$(...)` or backticks, goes in a script file (the
-standing-order-guard blocks those inline in Claude Code, and you
-self-enforce the same rule in Antigravity). Write the script with your
-file-write tool (`Write` in Claude Code, `write_file` in Antigravity),
-then run it with one shell tool call (`Bash` in Claude Code,
-`run_command` in Antigravity).
+`||`, `;`, `$(...)` or backticks, goes in a script file
+(`standing-order-guard` enforces those inline in Claude Code and runs in
+`observe` mode on Antigravity/Cursor/Tier-2 harnesses, so self-enforce
+until promoted to `enforce`). Write the script with your file-write tool
+(`Write` in Claude Code, `write_file` in Antigravity), then run it with
+one shell tool call (`Bash` in Claude Code, `run_command` in
+Antigravity).
 
 macOS / Linux / Git Bash:
 
 ```bash
-bash /abs/path/.scratch/session-10cf255a-c/task.sh
+bash /abs/path/.scratch/session-<id>/task.sh
 ```
 
 Windows / PowerShell (from Git Bash or PowerShell):
 
 ```bash
-pwsh -NoProfile -File /abs/path/.scratch/session-10cf255a-c/task.ps1
+pwsh -NoProfile -File /abs/path/.scratch/session-<id>/task.ps1
 ```
 
 Do not delete scratch files when you are done. The harvester decides
@@ -185,25 +204,38 @@ what to keep, and `rm` with globs is blocked.
 
 Nothing in `.scratch/` is deleted by the harness.
 
-- **SessionEnd** (Claude Code and Grok Build — `harvest-session.sh`, a shim for
-  `ait-harvest.py harvest`): copies every non-ephemeral top-level file
-  of your session dir to `harvesting/<UTC date>_session-<id>_<name>`
-  (files starting with `handoff` go to `.aitools/channel/handoffs/`),
-  records it in the harvest manifest, writes a `.harvested` marker in
-  the session dir, and deletes `.scratch/.current-session`. The session
-  dir and every file in it stay on disk.
-- **SessionStart** (Claude Code and Grok Build — `session-catchup.sh`):
-  harvests the same way any other `session-*` dir in this root that has
-  no `.harvested` marker (for example a delegate's dir, an Antigravity
-  session dir, or a session whose SessionEnd never ran).
-  `scratch-init.sh` prints a count of dirs older than 24 hours and
-  leaves them.
+- **SessionEnd** (harnesses with `SessionEnd`: Claude Code, Cursor, Grok
+  Build, Codex, Gemini CLI —
+  `shared/hooks/ait_hooks/hooks/harvest_session.py` via
+  `shared/hooks/dispatch.py`, invoking installed
+  `~/.aitools/bin/ait-harvest.py harvest` only, `#196`): copies every
+  non-ephemeral top-level file of your session dir to
+  `harvesting/<UTC date>_session-<id>_<name>` (files starting with
+  `handoff` go to `.aitools/channel/handoffs/`), records it in the
+  harvest manifest, writes a JSON `.harvested` record in the session
+  dir, and clears `.scratch/.current-session` only if it still names
+  that session's dir (gap G6). The session dir and every file in it stay
+  on disk.
+- **SessionStart** (`shared/hooks/ait_hooks/hooks/session_catchup.py`
+  via `shared/hooks/dispatch.py`, invoking installed
+  `~/.aitools/bin/ait-harvest.py catchup --deadline 10` only, `#196`):
+  harvests verbatim any other `session-*` dir in this root that has new
+  or unharvested files (for example a delegate's dir, an Antigravity
+  session dir, or a session whose `SessionEnd` never ran), skipping live
+  dirs and the current session's own dir (full id or legacy 10-char).
+  `shared/hooks/ait_hooks/hooks/session_start_init.py` prints a count of
+  dirs older than 24 hours and leaves them.
 - **Antigravity (no `SessionEnd` event)**: Antigravity has no
-  `SessionEnd` lifecycle hook, so scratch directories are not harvested
-  automatically on exit. Rely on `session-catchup.sh` at the next Claude
-  Code or Grok Build session start, or run `/harvest` manually
-  (`python3 ~/.claude/hooks/ait-harvest.py catchup --cwd <repo>` or
-  `python3 ~/.claude/hooks/ait-harvest.py harvest --session <id> --cwd <repo>`;
+  `SessionEnd` lifecycle hook (`supportsSessionEnd: false`), so scratch
+  directories are not harvested automatically on exit
+  (`shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` runs only a
+  lightweight `Stop` `process-events` checkpoint when idle). Rely on
+  `shared/hooks/ait_hooks/hooks/session_catchup.py` at the next
+  `SessionStart` (in Antigravity, Claude Code, Cursor, or Grok Build),
+  or run `/harvest` manually via the installed helper (`python3` on
+  macOS/Linux, `python` on Windows:
+  `python3 ~/.aitools/bin/ait-harvest.py catchup --cwd <repo>` or
+  `python3 ~/.aitools/bin/ait-harvest.py harvest --session <id> --cwd <repo>`;
   source: aitools `scripts/ait-harvest.py`) when you want non-ephemeral
   scratch files harvested immediately.
 - Old session dirs accumulate until someone removes them by hand (with
@@ -238,12 +270,18 @@ repo has it. For other projects, add:
   specifics: aitools `reference/tool-ops-antigravity.md`
 - Standing orders: USO "Scratch files for complex scripting" and USO
   "Simple Bash commands only" (user CLAUDE.md / `shared/claude-shared.md`);
-  enforcement in the standing-order-guard hook (self-enforced in
-  Antigravity)
+  enforcement in `standing-order-guard`
+  (`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via
+  `shared/hooks/dispatch.py` — enforce in Claude Code, observe in
+  Antigravity/Cursor/Tier-2 harnesses; self-enforce until promoted)
 - Delegation prompts (where to tell a delegate its dir): `/delegate`
   skill
 - Artifact harvesting: `/harvest` skill
-- SessionStart hooks: `shared/hooks/scratch-init.sh`,
-  `shared/hooks/session-catchup.sh`
-- SessionEnd hook: `shared/hooks/harvest-session.sh` (logic in
-  `scripts/ait-harvest.py`)
+- Hook dispatcher & manifest: `shared/hooks/dispatch.py`,
+  `shared/hooks/hooks-manifest.json`
+- SessionStart hooks: `shared/hooks/ait_hooks/hooks/session_start_init.py`,
+  `shared/hooks/ait_hooks/hooks/session_catchup.py`
+- SessionEnd / Antigravity Stop checkpoint hooks:
+  `shared/hooks/ait_hooks/hooks/harvest_session.py`,
+  `shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` (harvest logic
+  in `scripts/ait-harvest.py`, deployed to `~/.aitools/bin/ait-harvest.py`)

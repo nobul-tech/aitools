@@ -24,12 +24,22 @@ A session's temporary repo files live in its session scratch directory,
 - every commit message (`git commit -F`);
 - every PR, issue or comment body (`gh ... --body-file`).
 
-In Antigravity, no `SessionStart` hook fires: create
-`<root>/.scratch/session-<id>/` manually (`<id>` at most 10 characters)
+Scratch directory names `<root>/.scratch/session-<id>/` are used
+**verbatim** — `<id>` is the full session id (or a delegate's mission
+name) with **no 10-character cap** (`session_start_init.py` and
+`scripts/ait-harvest.py` use a 10-character prefix only as a read-only
+fallback for pre-2026-10-31 legacy directories and never consult
+`.current-session` when `session_id` is known).
+
+In Antigravity, `shared/hooks/ait_hooks/hooks/session_start_init.py`
+(via `shared/hooks/dispatch.py`, `~/.gemini/config/hooks.json`) creates
+`<root>/.scratch/session-<Conversation ID>/` when deployed and active,
+and never writes `.current-session`. If no `Session scratch directory:`
+line is in your context, create `<root>/.scratch/session-<id>/` manually
 and **NEVER create or overwrite `<root>/.scratch/.current-session`** —
-it is shared with live Claude Code sessions in the same checkout. Keep
-Antigravity's built-in `~/.gemini/antigravity/brain/<id>/scratch/` for
-**non-repo** work only; repo temporary files always go in
+it is written only for live Claude Code sessions in the same checkout.
+Keep Antigravity's built-in `~/.gemini/antigravity/brain/<id>/scratch/`
+for **non-repo** work only; repo temporary files always go in
 `<root>/.scratch/session-<id>/`.
 
 Nothing that must carry forward lives there. Handoff files, plans,
@@ -52,7 +62,8 @@ Invoke the `/scratch` skill when ANY of these arise:
 - Capturing a command's or check's output to a file
 - The standing-order-guard blocks a long or compound shell command
 - You need your session scratch directory and no `Session scratch
-  directory:` line is in your context (including every Antigravity session)
+  directory:` line is in your context (hooks not deployed, subagent, or
+  post-compaction)
 - You are a delegate, or you work in a git worktree
 - Choosing a file name whose harvest outcome matters
 - User says `/scratch`
@@ -62,24 +73,26 @@ Invoke the `/scratch` skill when ANY of these arise:
 A delegate gets no SessionStart hook and so has no scratch directory.
 Every delegation prompt states, by absolute path, the scratch directory the
 delegate creates and uses: `<the delegate's repo or worktree
-root>/.scratch/session-<short name>/`, the short name at most 10
-characters. The prompt tells the delegate to invoke `/scratch`, and names
-the tracked path for anything it hands back. This is part of the Access /
-Mission manifest delegation element (user rule `delegation.md` and
-`/delegate` skill).
+root>/.scratch/session-<name>/` (used verbatim — no 10-character cap;
+the 10-character prefix is only a read-only fallback for pre-2026-10-31
+legacy directories). The prompt tells the delegate to invoke `/scratch`,
+and names the tracked path for anything it hands back. This is part of
+the Access / Mission manifest delegation element (user rule
+`delegation.md` and `/delegate` skill).
 
 ### Enforcement
 
 | Layer | Mechanism | State |
 |-------|-----------|-------|
 | Prevention | This rule; the `/scratch` skill; USO "Scratch files for complex scripting" | Auto-loaded in Claude Code / Cursor / Grok Build once deployed; read explicitly via Option (b) read list in Antigravity |
-| Detection | standing-order-guard hook: blocks shell commands of 4+ lines and `&&`, `\|\|`, `;`, `$(...)`, backticks | Enforce in Claude Code / Grok Build; self-enforced in Antigravity (Claude Code hooks do not execute in Antigravity) |
-| Detection | delegation-duty-guard hook: checks the delegation elements | Observe in Claude Code / Grok Build (does not yet check for a scratch path); self-enforced in Antigravity |
-| Audit | SessionEnd and SessionStart harvest of `.scratch/session-*` into `harvesting/` (aitools) | Claude Code / Grok Build (Antigravity has no `SessionEnd` event; use catch-up or manual `/harvest`). Copies only; never deletes |
+| Detection | `standing-order-guard` (`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via `shared/hooks/dispatch.py`): checks shell commands of 4+ lines and `&&`, `\|\|`, `;`, `$(...)`, backticks | Enforce in Claude Code; observe in Antigravity / Cursor / Tier-2 harnesses (self-enforce while in observe or when hooks are not deployed) |
+| Detection | `delegation-duty-guard` (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` via `shared/hooks/dispatch.py`): checks the delegation elements | Observe across supported harnesses (does not yet check for a scratch path); self-enforce when hooks are not deployed |
+| Audit | `SessionEnd` (`shared/hooks/ait_hooks/hooks/harvest_session.py`) and `SessionStart` catch-up (`shared/hooks/ait_hooks/hooks/session_catchup.py`) harvest `.scratch/session-*` via installed `~/.aitools/bin/ait-harvest.py` into `harvesting/` (aitools) | `SessionEnd` + `SessionStart` catch-up on Claude Code / Cursor / Grok Build; `SessionStart` catch-up + `Stop` DB checkpoint (`harness_db_sessionend.py`) on Antigravity (no `SessionEnd` event), or manual `/harvest`. Copies only; never deletes |
 
 ### Cross-references
 
 - Directory, naming, patterns, lifecycle: `/scratch` skill
+- Hook dispatcher & scratch lifecycle modules: `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/hooks/session_start_init.py`, `shared/hooks/ait_hooks/hooks/session_catchup.py`, `shared/hooks/ait_hooks/hooks/harvest_session.py`
 - Antigravity scratch and commit attribution specifics: aitools `reference/tool-ops-antigravity.md`
 - Harvesting process: `/harvest` skill
 - Delegation prompts: `/delegate` skill; user rule `delegation.md`
