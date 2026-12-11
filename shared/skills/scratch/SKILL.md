@@ -30,8 +30,9 @@ in a file.
 The directory is `<root>/.scratch/session-<id>/`, where `<root>` is
 the git toplevel of the session's working directory (`git rev-parse
 --show-toplevel`; the working directory itself outside a repo) and
-`<id>` is the first 10 characters of the Claude Code session id.
-The SessionStart hook `scratch-init.sh` creates it and prints it into
+`<id>` is the first 10 characters of the session id (Claude Code
+session id, or Antigravity `Conversation ID`). In Claude Code, the
+SessionStart hook `scratch-init.sh` creates it and prints it into
 your context:
 
 ```
@@ -45,13 +46,24 @@ Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c
 
 1. **Main agent**: use the path from the `Session scratch directory:`
    line in your context. Write it into later commands literally.
-2. **No such line** (hooks not deployed, or context compacted): Read
-   `<root>/.scratch/.current-session`. Treat it as a hint, not a fact:
-   it is one file per checkout, shared by every session there, and any
-   session's start overwrites it and any harvest deletes it. Use it only
-   if it names `session-<your id>`; otherwise create your own directory
-   as a delegate does (step 3), named after yourself.
-3. **Delegate** (sub-agent, background session, cloud agent): no
+2. **No such line** (hooks not deployed, or context compacted in Claude
+   Code): Read `<root>/.scratch/.current-session` read-only. Treat it as
+   a hint, not a fact: it is one file per checkout, shared by every
+   session there, and any Claude Code session's start overwrites it and
+   any harvest deletes it. Use it only if it names `session-<your id>`;
+   otherwise create your own directory as a delegate does (step 4),
+   named after yourself.
+3. **Antigravity** (main session or subagent): no `SessionStart` hook
+   (`scratch-init.sh`) runs. Create `<root>/.scratch/session-<id10>/`
+   manually (where `<id10>` is the first 10 characters of your
+   `Conversation ID` or a short mission slug of 10 characters or fewer).
+   **NEVER create or overwrite `<root>/.scratch/.current-session`** — it
+   is shared with live Claude Code sessions in the same checkout. Keep
+   Antigravity's built-in `~/.gemini/antigravity/brain/<id>/scratch/`
+   for **non-repo** work only; all repo temp scripts, captured logs,
+   commit messages, and PR bodies go in
+   `<root>/.scratch/session-<id10>/`.
+4. **Delegate** (sub-agent, background session, cloud agent): no
    SessionStart hook runs for you, so you have no directory until you
    make one. Use the path the delegation prompt gives you; if it gives
    none, create one named after yourself in the repo or worktree you
@@ -85,7 +97,7 @@ its branch (for example its mission folder), never to scratch.
 ## Naming conventions
 
 The directory gives uniqueness; the file name gives readability and
-decides what the SessionEnd harvester does with the file.
+decides what the harvester does with the file.
 
 | File | Name | At session end |
 |------|------|----------------|
@@ -107,8 +119,10 @@ ephemeral. Files in subdirectories of the session dir are never harvested.
 ## Commit message pattern
 
 Never inline a commit message, and never build one with `$(...)` or a
-heredoc in Bash (the standing-order-guard blocks both). Write the file
-with the Write tool, then commit with it:
+heredoc in the shell tool (the standing-order-guard blocks both in
+Claude Code, and you self-enforce the same rule in Antigravity). Write
+the file with your file-write tool (`Write` in Claude Code,
+`write_file` in Antigravity), then commit with it:
 
 1. Write `<session dir>/commit-msg.txt`:
 
@@ -116,13 +130,14 @@ with the Write tool, then commit with it:
    Imperative subject line
 
    Body: what changed, why, how it was verified.
-
-   <attribution line from your current instructions>
    ```
 
-   Copy the attribution line (`Co-Authored-By: ...`) from the
-   instructions in your context at the time; do not reuse one from an
-   old example, model names change.
+   Include an attribution line (`Co-Authored-By: ...`) **only** when
+   your active harness's instructions define one; copy it verbatim from
+   the instructions in your context at the time rather than reusing an
+   old example (model names change). **In Antigravity, omit
+   `Co-Authored-By:` entirely** (commander, 2026-12-10, RFI `1d6c-4`;
+   aitools `reference/tool-ops-antigravity.md`).
 
 2. Commit:
 
@@ -132,7 +147,7 @@ with the Write tool, then commit with it:
 
 ## PR body pattern
 
-Write `<session dir>/pr-body.md` with the Write tool, then:
+Write `<session dir>/pr-body.md` with your file-write tool, then:
 
 ```bash
 gh pr create --base main --head feature/x --title "Title" --body-file /abs/path/.scratch/session-10cf255a-c/pr-body.md
@@ -145,8 +160,11 @@ The same works for `gh issue create --body-file` and
 
 Any command longer than about three lines, or one that needs `&&`,
 `||`, `;`, `$(...)` or backticks, goes in a script file (the
-standing-order-guard blocks those inline). Write the script with the
-Write tool, then run it with one Bash call.
+standing-order-guard blocks those inline in Claude Code, and you
+self-enforce the same rule in Antigravity). Write the script with your
+file-write tool (`Write` in Claude Code, `write_file` in Antigravity),
+then run it with one shell tool call (`Bash` in Claude Code,
+`run_command` in Antigravity).
 
 macOS / Linux / Git Bash:
 
@@ -154,7 +172,7 @@ macOS / Linux / Git Bash:
 bash /abs/path/.scratch/session-10cf255a-c/task.sh
 ```
 
-Windows / PowerShell (from Claude Code's Git Bash):
+Windows / PowerShell (from Git Bash or PowerShell):
 
 ```bash
 pwsh -NoProfile -File /abs/path/.scratch/session-10cf255a-c/task.ps1
@@ -167,18 +185,25 @@ what to keep, and `rm` with globs is blocked.
 
 Nothing in `.scratch/` is deleted by the harness.
 
-- **SessionEnd** (`harvest-session.sh`, a shim for
+- **SessionEnd** (Claude Code only — `harvest-session.sh`, a shim for
   `ait-harvest.py harvest`): copies every non-ephemeral top-level file
   of your session dir to `harvesting/<UTC date>_session-<id>_<name>`
   (files starting with `handoff` go to `.aitools/channel/handoffs/`),
   records it in the harvest manifest, writes a `.harvested` marker in
   the session dir, and deletes `.scratch/.current-session`. The session
   dir and every file in it stay on disk.
-- **SessionStart** (`session-catchup.sh`): harvests the same way any
-  other `session-*` dir in this root that has no `.harvested` marker
-  (for example a delegate's dir, or a session whose SessionEnd never
-  ran). `scratch-init.sh` prints a count of dirs older than 24 hours
-  and leaves them.
+- **SessionStart** (Claude Code — `session-catchup.sh`): harvests the
+  same way any other `session-*` dir in this root that has no
+  `.harvested` marker (for example a delegate's dir, an Antigravity
+  session dir, or a session whose SessionEnd never ran).
+  `scratch-init.sh` prints a count of dirs older than 24 hours and
+  leaves them.
+- **Antigravity (no `SessionEnd` event)**: Antigravity has no
+  `SessionEnd` lifecycle hook, so scratch directories are not harvested
+  automatically on exit. Rely on `session-catchup.sh` at the next Claude
+  Code session start, or run `/harvest` manually
+  (`python3 ~/.aitools/bin/ait-harvest.py`) when you want non-ephemeral
+  scratch files harvested immediately.
 - Old session dirs accumulate until someone removes them by hand (with
   a cleanup script, not an inline `rm` glob).
 
@@ -205,10 +230,14 @@ repo has it. For other projects, add:
 - Governing rule: user rule `scratch.md` (source `shared/rules/scratch.md`
   in the aitools repo; copied to `~/.aitools/rules/` by deploy-harness and
   fanned out to `~/.claude/rules/` by setup-user-claude and to
-  `~/.cursor/rules/scratch.mdc` by setup-user-cursor)
+  `~/.cursor/rules/scratch.mdc` by setup-user-cursor; read explicitly in
+  Antigravity)
+- Antigravity scratch, `.current-session`, and commit attribution
+  specifics: aitools `reference/tool-ops-antigravity.md`
 - Standing orders: USO "Scratch files for complex scripting" and USO
-  "Simple Bash commands only" (user CLAUDE.md); enforcement in the
-  standing-order-guard hook
+  "Simple Bash commands only" (user CLAUDE.md / `shared/claude-shared.md`);
+  enforcement in the standing-order-guard hook (self-enforced in
+  Antigravity)
 - Delegation prompts (where to tell a delegate its dir): `/delegate`
   skill
 - Artifact harvesting: `/harvest` skill
