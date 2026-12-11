@@ -30,7 +30,7 @@ mid-session discoveries, or when the plan feels unwieldy.
 
 ### Step 1: Load current state
 
-Read the plan file. Then read these for comparison:
+Read the plan file in full (if your harness read tool truncates — e.g., Antigravity `read_file` at 800 lines / 46,080 bytes — continue with `ByteOffset` / `StartLine` until the entire plan is read). Then read these for comparison:
 - Open incidents, through the `/incident` skill (aitools sessions only;
   never read the incident registry directly) — are gaps referenced in the
   plan still open?
@@ -112,16 +112,18 @@ Output a structured report:
 
 ## Context-window awareness
 
-Plan review depth scales with available context:
-- **1M context (Opus extended)**: Read all referenced rules and reference
-  files. Full cross-reference validation. Deep dependency analysis.
-- **200k context (Sonnet/Opus standard)**: Read the plan + open incidents
-  (`/incident` skill) + git log. Spot-check cross-references.
-- **100k context (Haiku)**: Read only the plan. Surface-level consistency
-  check.
+Plan review depth scales with the active model's context-window tier:
+- **Large (`1M+` tokens, e.g., Opus extended, Gemini 1M+ models)**: Read all
+  referenced rules and reference files. Full cross-reference validation. Deep
+  dependency analysis.
+- **Standard (`~200k` tokens, e.g., standard Opus/Sonnet tiers)**: Read the
+  plan + open incidents (`/incident` skill) + git log. Spot-check
+  cross-references.
+- **Compact (`<=100k` tokens, e.g., Haiku, flash-lite tiers)**: Read only the
+  plan. Surface-level consistency check.
 
-Check context budget before loading reference files. Use `/context` if
-available.
+Check your harness's context budget indicator before loading reference files
+(e.g., `/context` in Claude Code when available).
 
 ## Platform awareness
 
