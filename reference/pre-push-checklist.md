@@ -1,6 +1,6 @@
 # Pre-Push Checklist (this repo)
 
-> **Script**: On macOS: `bash scripts/check-pre-push.sh`.
+> **Script**: On macOS and Linux: `bash scripts/check-pre-push.sh`.
 > On Windows: `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check-pre-push.ps1`.
 > Always use the platform-native variant. Never run the `.sh` version on Windows.
 
@@ -37,7 +37,14 @@ If the push completes or starts a roadmap item, `ROADMAP.md` should be updated (
 
 ## 7. deploy/ matches source
 
-Runs on every push (commander decision 2026-10-26; it used to run only when a deploy-relevant source changed). It rebuilds from this branch into a temporary copy of the dotprofile's committed tree, under a temporary HOME, and, when the dotprofile tracks `deploy/`, compares that copy's `deploy/` with the committed one; then it dry-runs the generated resolver consumers. The real dotprofile is never touched. A stale committed dotprofile `deploy/` is a FAIL: run `bash scripts/build-deploy.sh` and commit `deploy/` in the dotprofile repo. A dotprofile that gitignores `deploy/` (the commander's, since 2026-11-13) has no committed copy: the comparison is skipped (PASS detail `fresh build OK (dotprofile deploy/ untracked, not compared)`) and the build and dry runs are the check. Skipped when `userRepoPath` is not configured; WARN when node (bash) or Git Bash (PowerShell) is missing. It also dry-runs the generated `setup-user-claude.sh` as an endpoint (empty `config.json`, no dotprofile) and FAILs unless it reports `Profile source: embedded build-time snapshot`.
+Runs on every push (commander decision 2026-10-26; it used to run only when a deploy-relevant source changed). It rebuilds from this branch via `scripts/build-deploy.sh` into a temporary copy of the dotprofile's committed tree, under a temporary isolated HOME, and, when the dotprofile tracks `deploy/`, compares that copy's `deploy/` with the committed one. The real dotprofile is never touched. A stale committed dotprofile `deploy/` is a FAIL: run `bash scripts/build-deploy.sh` and commit `deploy/` in the dotprofile repo. A dotprofile that gitignores `deploy/` (the commander's, since 2026-11-13) has no committed copy: the comparison is skipped (PASS detail `fresh build OK (dotprofile deploy/ untracked, not compared)`) and the build and dry runs are the check. Skipped when `userRepoPath` is not configured; WARN when node (bash) or Git Bash (PowerShell) is missing.
+
+After the build, the step dry-runs the generated `setup-user-claude`, `setup-user-settings`, `setup-user-cursor`, and `setup-user-hooks` (`--dry-run` on macOS/Linux; `-DryRun` on Windows) under the isolated HOME / USERPROFILE:
+- Exit 0 or 1 counts as a clean run (2+ is a crash or syntax/parse error and FAILs).
+- Fails if `"resolver missing"` appears in output or the run summary.
+- Verifies `setup-user-claude` reports `Profile source: live` when the temp dotprofile contains `profile.json`, and exercises pure-extract `setup-user-hooks` (which cleanly fails fast with exit 1 under an isolated HOME lacking `~/.aitools/hooks/` per `Q-HAK-4`, never crashing).
+- Also dry-runs the generated `setup-user-claude` as an endpoint (empty `config.json`, no dotprofile) and FAILs unless it reports `Profile source: embedded build-time snapshot`.
+- (`setup-user-antigravity` is built as pure-extract by `build-deploy.sh` — including `.ps1` parse validation where `pwsh` is installed — and is not in step 7's dry-run loop today.)
 
 On Windows this is the one step of the `check-*.ps1` scripts that runs Git
 Bash: `build-deploy.sh` is bash-only (the approved `build-deploy.sh` exception

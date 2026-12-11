@@ -13,6 +13,12 @@ NOT the tool-ops resolution/verification model (`/tool-ops`). NOT tool
 install methods (`/tool-registry` skill). **Audience**: Every agent or
 operator reasoning about why a managed tool resolves the way it does.
 
+v1.3 (2026-12-11, mission 9e9b-2-tierb-b): added Antigravity `run_command`
+and multi-harness hook contexts; updated hook Python resolution for
+`shared/hooks/dispatch.py` + `scripts/register-hooks.py` (with
+`shared/hooks/legacy/workflow-delegation-guard.sh` as the sole legacy bash
+fallback).
+
 v1.2 (2026-11-15): the managed block's Go line always adds
 `${GOPATH:-$HOME/go}/bin` (GitHub issue #185); zsh recorded as not managed.
 
@@ -30,10 +36,11 @@ canonical binary is on disk and current, but another entry earlier on
 `PATH` wins. The seeding case: `python3` resolving to Homebrew's
 `/opt/homebrew/bin/python3` instead of the uv shim at
 `~/.local/bin/python3` in the harness's non-interactive contexts
-(SessionStart/SessionEnd hooks, `aitools install`, the Claude Code Bash
-tool, cron/MDM), because the `~/.local/bin` prepend lived only in an
-interactive `*.rc` while `brew shellenv` (login) pushed `/opt/homebrew/bin`
-ahead.
+(multi-harness hooks across Claude Code, Antigravity, Cursor, and Grok
+Build; `aitools install`; the Claude Code Bash tool; Antigravity
+`run_command`, which spawns a fresh zsh session per call; cron/MDM),
+because the `~/.local/bin` prepend lived only in an interactive `*.rc`
+while `brew shellenv` (login) pushed `/opt/homebrew/bin` ahead.
 
 The fix has two layers:
 
@@ -194,12 +201,25 @@ Both prefer the uv shim (`~/.local/bin/python3`), then fall back to a
 (e.g. `@scripts/aitools-dashboard.sh` `find_python`) calls the resolver
 rather than a bare `python3`.
 
-**Hooks are the exception.** Hook scripts (`shared/hooks/*.sh`) are
-standalone deployed files and **cannot source the library** (see
-`@.claude/rules/cross-platform.md`). A hook that needs the managed
-interpreter must inline the shim preference
-(`PY="$HOME/.local/bin/python3"; [ -x "$PY" ] || PY=python3`) rather than
-call `harness_python`.
+**Hooks resolve Python at registration time.** All standard harness hooks run
+through the Python 3.10+ stdlib dispatcher (`shared/hooks/dispatch.py` and
+`shared/hooks/ait_hooks/`). When `scripts/setup-user-hooks.sh` or
+`scripts/setup-user-hooks.ps1` invokes `scripts/register-hooks.py`, it resolves
+and validates an absolute, non-shim Python 3.10+ interpreter path (rejecting
+Windows Store / system shims such as `WindowsApps`, `System32`, and `Sysnative`)
+and writes that exact path into each harness's native hook config
+(`~/.claude/settings.json`, `~/.gemini/config/hooks.json`,
+`~/.cursor/hooks.json`). Hooks therefore do not depend on login-profile `PATH`
+at runtime.
+
+**Legacy bash fallback.** The sole remaining bash hook in the manifest is
+`shared/hooks/legacy/workflow-delegation-guard.sh` (invoked as a subprocess by
+`shared/hooks/dispatch.py` for Claude Code and Grok Build `Workflow|Execute`
+events). Standalone bash hooks **cannot source the library** (see
+`@.claude/rules/cross-platform.md`), so any legacy bash hook that needs Python
+directly must inline the shim preference
+(`PY="$HOME/.local/bin/python3"; [ -x "$PY" ] || PY=python3`) rather than call
+`harness_python`.
 
 ## Origin
 
@@ -213,6 +233,7 @@ Design record: `plans/tooling-resolution-and-artifact-registry.md`
 - Install wiring: `@scripts/aitools-install.sh` / `.ps1` (Step 7, runs `setup-user-shell` only)
 - Tests: `tests/setup-user-shell/test-setup-user-shell.ps1` (Windows) and `.sh` (macOS/Linux)
 - Resolver: `harness_python` / `Get-HarnessPython` in `@scripts/aitools-lib.sh` / `.ps1`
+- Multi-harness hook dispatch & registration: `@shared/hooks/dispatch.py`, `@scripts/register-hooks.py`, `@scripts/setup-user-hooks.sh` / `@scripts/setup-user-hooks.ps1`
 - Cross-platform shell rules: `@.claude/rules/cross-platform.md`
 - Tool-ops resolution/verification model: `/tool-ops` skill
 - Tool install methods: `/tool-registry` skill

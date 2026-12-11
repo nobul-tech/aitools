@@ -16,12 +16,17 @@ context, not faded 50K tokens back.
 
 ## When to use sub-agents
 
+Subagent-first execution is the recursive default across all harnesses whenever
+work exceeds a few quick, low-context turns (`@shared/rules/subagent-first.md`,
+RFI `1d6c-7a`/`7b`). The thresholds below remain the hard floor for code
+batches that edit scripts or shared libraries:
+
 | Condition | Sub-agent required? |
 |-----------|-------------------|
 | 3+ code files in the plan | Yes |
 | Any change to `scripts/aitools-lib.sh` or `.ps1` | Yes |
 | Any change to `scripts/build-deploy.sh` | Yes |
-| 1-2 code files, no lib changes | No (direct execution OK) |
+| 1-2 code files, no lib changes | Optional (direct execution OK if quick/low-context; see `@shared/rules/subagent-first.md`) |
 
 Plans below the threshold still require the error-handling audit step (section 4).
 
@@ -30,7 +35,7 @@ Plans below the threshold still require the error-handling audit step (section 4
 Every code batch in the plan must include:
 
 1. **File list** -- exact paths to read and modify
-2. **Verbatim edits** -- old_string / new_string for each change
+2. **Verbatim edits** -- exact target / replacement text for each change (`old_string` / `new_string` in Claude Code `Edit`, `Target` / `Replacement` in Antigravity `edit_file`, or equivalent edit tool parameters)
 3. **Error-handling audit** -- checklist applied to each code block (see section 4)
 4. **Verification steps** -- syntax checks, build, compliance
 
@@ -39,7 +44,11 @@ Every code batch in the plan must include:
 The template carries the error-handling rules this pattern exists for. The
 other delegation-duty elements (rules, skills, operational learning,
 `WRITE_BLOCKED`, explicit paths, name prefix) come from the `/delegate`
-skill; the lines below include the ones every batch needs.
+skill; the lines below include the ones every batch needs. In Antigravity,
+final plain-text output from a subagent is **not** relayed to the caller, so
+every prompt and mission brief MUST also instruct the subagent to hand back
+its report via `send_message` to the parent's `Conversation ID`
+(`@reference/tool-ops-antigravity.md`).
 
 ```
 You are [NAME] (e.g. S3-Batch2), modifying files in the aitools repo.
@@ -73,6 +82,8 @@ These rules apply to ALL code you write or modify:
 ## After applying edits
 
 Report what you changed. Flag any concern about the edits.
+(Antigravity subagents: send your report and AAR via `send_message` to
+`Recipient: [PARENT_CONVERSATION_ID]` — plain text alone is not relayed.)
 ```
 
 ## Error-handling audit checklist
@@ -97,7 +108,7 @@ Before approving any plan code block, verify each line against:
 After each sub-agent batch:
 
 1. **Spot-check**: Main agent reads modified files, compares key sections to plan
-2. **Syntax**: `bash -n` for .sh; `pwsh -NoProfile -Command '..ParseFile..'` for .ps1
-3. **Compliance scan**: Grep for `-ErrorAction SilentlyContinue` -- verify each has check
-4. **Build**: `bash scripts/build-deploy.sh` (after lib or setup script changes)
-5. **Functional**: dry-run where applicable
+2. **Syntax**: `bash -n` for `.sh`; `pwsh -NoProfile -Command '..ParseFile..'` for `.ps1`
+3. **Compliance scan**: Search for `-ErrorAction SilentlyContinue` (using `Grep` in Claude Code or `grep` via `run_command` in Antigravity) -- verify each has a result check
+4. **Build**: `HOME="<isolated-home>" AITOOLS_USER_REPO_PATH="<temp-dotprofile>" bash scripts/build-deploy.sh` (after lib or setup script changes) -- **never** run `build-deploy.sh` against the real `HOME` from an agent; always use an isolated `HOME` with a temporary copy of the dotprofile (`@.claude/rules/deploy-paths.md`, `/delegate` skill)
+5. **Functional**: dry-run where applicable (also under an isolated `HOME` when testing setup scripts)

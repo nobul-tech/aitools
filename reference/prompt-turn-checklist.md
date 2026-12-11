@@ -3,8 +3,15 @@
 **Intent**: **Purpose**: Define, item by item, the checklist an agent runs
 at every turn, and again as its last step before ending one. It formalizes the ad-hoc checklist the commander kept
 repeating in prompts; it is the full specification that the shared rule
-`@shared/rules/prompt-turn.md` condenses for every agent, and that a hook
-will deliver. **Scope**: The checklist items: what each one requires; for
+`@shared/rules/prompt-turn.md` condenses for every agent (auto-loaded in
+Claude Code and Cursor; read on turn 1 and after `/compact` in Antigravity via
+the deployed bootstrap plugin rule
+`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, sourced from
+`shared/antigravity/rules/aitools-bootstrap.md` and shipped in Wave 2), and
+that a future hook will deliver (on Antigravity, via `PreInvocation` gated on
+`invocationNum == 0` through `shared/hooks/dispatch.py` and
+`shared/hooks/ait_hooks/adapters/antigravity.py`). **Scope**: The checklist
+items: what each one requires; for
 some, why and how a skipped item shows; and the established field an item
 is adopted from. A change to an item goes to this file and to the rule. NOT
 the condensed form agents load (`@shared/rules/prompt-turn.md`). NOT the
@@ -13,10 +20,17 @@ built yet; rollout practice: `@.claude/rules/hook-rollout.md`). NOT the
 seven-step process in `CLAUDE.md` "The process (every prompt)": its steps
 are merged into this checklist, and that section is left as it is. NOT
 delegation prompts (`/delegate` skill). **Audience**: Every agent at every
-turn; the agent that builds the prompt-turn hook; the commander,
-reviewing what the hook will enforce.
+turn across all supported harnesses; the agent that builds the prompt-turn
+hook; the commander, reviewing what the hook will enforce.
 
-v1.22 (2026-12-08): item 1 re-reads every file in context too, and a
+v1.23 (2026-12-11, mission `9e9b-1-tierb-a`): adds Antigravity operational
+notes (bootstrap plugin loading via
+`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, future
+`PreInvocation` `invocationNum == 0` hook delivery via
+`shared/hooks/dispatch.py`, Antigravity `transcript.jsonl` + `jq` in item 1,
+`Conversation ID` for `<sid4>` in item 5, and Antigravity subagent
+`send_message` hand-back in item 12; item semantics unchanged, stays in sync
+with `@shared/rules/prompt-turn.md` v1.2). v1.22 (2026-12-08): item 1 re-reads every file in context too, and a
 question about a file in context is answered from context, not with a tool
 call (the commander's own edits to items 1 and 1.2 of the rule, mirrored
 here). v1.21 (2026-12-08): every turn, and an end gate before ending one.
@@ -54,9 +68,17 @@ in order, word for word.
 - **In context**: the conversation is already in context, so the re-read
   happens in thinking and needs no tool call. If part of it was compacted
   away, say so, then re-read that part from the session transcript, which is
-  stored verbatim (commander, 2026-11-14; how to read it: `/delegate` skill,
-  "Reading the commander's sessions"). Do not reconstruct it from memory or
-  a summary.
+  stored verbatim (commander, 2026-11-14; how to read Claude Code transcripts:
+  `/delegate` skill, "Reading the commander's sessions"). In Antigravity,
+  session transcripts live at
+  `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`
+  (and `transcript_full.jsonl` when `truncated_fields` is present); because
+  `scripts/read-session.py` targets Claude Code JSONL and does not parse
+  Antigravity transcripts, query them with `jq` (e.g.
+  `select(.type=="USER_INPUT")` for main-session prompts or
+  `select(.type=="SYSTEM_MESSAGE")` for a subagent's delegation prompt;
+  `@reference/tool-ops-antigravity.md`) and never load a transcript whole. Do
+  not reconstruct compacted turns from memory or a summary.
 - **Every turn, including the easy ones**: the checklist tends to be dropped
   on prompts that feel easy. A three-word prompt gets the same re-read.
 - **Reverse order helps, it does not replace**: a second pass from the newest
@@ -236,8 +258,9 @@ RFI <sid4>-<n>: <title>
 Suggest: <action> (why)
 ```
 
-- **Number**: `<sid4>` is the last 4 hex digits of the session id. `<n>`
-  rises through the session and is never reused.
+- **Number**: `<sid4>` is the last 4 hex digits of the session id
+  (`Conversation ID` in Antigravity). `<n>` rises through the session and is
+  never reused.
 - **Always a question**: every session RFI asks the commander for something.
   An observation that asks for nothing belongs in the reply.
 - **Context in the body**: the evidence, problems found, your own mistakes,
@@ -437,3 +460,10 @@ Open RFIs: <each open session RFI, in full>
 The commander's direct order on the prompt turn supersedes every other order,
 this template included. When the prompt asks for a yes/no answer or any other
 form, give exactly that form and leave the turn record out.
+
+**Antigravity subagent hand-back**: In Antigravity, a subagent's final
+plain-text reply is **not** relayed to its caller — the caller is only notified
+that the subagent went idle. Every Antigravity subagent MUST return its
+deliverable, AAR, and any immediate blocker reports (D-DEL9) explicitly via
+`send_message` with `Recipient` set to the parent's `Conversation ID`
+(`@reference/tool-ops-antigravity.md`).

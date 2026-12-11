@@ -745,31 +745,6 @@
       "updated": "2026-03-15"
     },
     {
-      "id": 33,
-      "title": "Deploy template logic not updated when scripts/ source fixed — recurring pattern",
-      "status": "planned",
-      "severity": "high",
-      "affected": [
-        "scripts/build-deploy.sh",
-        "deploy/setup-user-hooks.sh",
-        "deploy/setup-user-hooks.ps1"
-      ],
-      "linked": null,
-      "referenceFile": null,
-      "observation": "When fixing bugs in scripts/setup-user-hooks.sh/.ps1, the corresponding template in build-deploy.sh was not updated. User had to remind. This is the 3rd+ occurrence of this pattern.",
-      "expected": "Pre-commit step 13 (deploy template logic sync) requires deploy/ templates to reflect scripts/ changes.",
-      "impact": "Deploy scripts shipped with stale template logic. MDM-deployed machines received buggy code that was already fixed in scripts/.",
-      "discoveryContext": "v0.25.1 development. Audited: build-deploy.sh templates, scripts/setup-user-hooks.sh/.ps1. Session: 2026-02-28.",
-      "discipline": null,
-      "frameworks": null,
-      "suggestedResolution": "Added pre-commit step 13. Structural fix (v0.25.1): refactored build-deploy.sh to extract setup logic from scripts/ at build time via sentinel-based Perl extraction.",
-      "rootCause": "Generated deploy scripts had setup logic hardcoded in build-deploy.sh templates, duplicated from scripts/.",
-      "correctiveAction": "Sentinel-based extraction eliminates duplication. Pre-commit step 13 as secondary safety net.",
-      "preventionLayer": "Detection (pre-commit check)",
-      "created": "2026-02-28",
-      "updated": "2026-03-15"
-    },
-    {
       "id": 34,
       "title": "Plan drafted with unguarded error-suppression patterns and missing exemption entries",
       "status": "open",
@@ -1592,55 +1567,28 @@
       "updated": "2026-10-05"
     },
     {
-      "id": 70,
-      "title": "tool-ops-session-audit hook looks for tool-ops.json under reference/ (moved to registries/) and logs to ~/.claude/hooks/logs, so it never runs and would log outside ~/.aitools/logs",
-      "status": "open",
-      "severity": "high",
-      "affected": [
-        "shared/hooks/tool-ops-session-audit.sh"
-      ],
-      "linked": null,
-      "referenceFile": null,
-      "observation": "shared/hooks/tool-ops-session-audit.sh lines 22-29 search `$AITOOLS_REPO_PATH/reference/tool-ops.json` and `$HOME/repos/aitools/reference/tool-ops.json` and `exit 0` when neither exists. tool-ops.json is at registries/tool-ops.json (added there in b504c43, 2026-03-28); no reference/*.json exists. Line 32 sets log_dir=\"$HOME/.claude/hooks/logs\" (tool-ops-audit.jsonl). It also ignores repoPath in ~/.aitools/config.json.",
-      "expected": "reference/logging.md decision 1: all aitools logging goes to ~/.aitools/logs/; .claude/rules/tool-ops.md and reference/framework-tool-ops.md: the SessionEnd audit runs the registry's verification cases.",
-      "impact": "The SessionEnd tool-ops audit has silently done nothing since 2026-03-28 on every machine: no drift detection or KPIs for audit-mode capabilities. Fixing only the path would start writing logs outside the unified log directory.",
-      "discoveryContext": "Session 3030c86a-9 (Claude Code web), 2026-10-05, delegated mission S7-Detect (finding F3 of mission S5-HookRollout; registry-path half found by S7 while verifying it). Audited: shared/hooks/tool-ops-session-audit.sh, registries/, git log --diff-filter=A for registries/tool-ops.json, reference/logging.md.",
-      "discipline": null,
-      "frameworks": null,
-      "suggestedResolution": "Rollout batch R2: resolve the repo from ~/.aitools/config.json repoPath (fallback ~/repos/aitools), read registries/tool-ops.json, log to ~/.aitools/logs/tool-ops-audit.jsonl, and log one line when the registry is not found instead of a silent exit. Add the hook to the logging-migration list.",
-      "rootCause": "The 2026-03-28 registry move and the 2026-06 logging migration updated scripts but not this hook; no check exercises SessionEnd hooks end to end.",
-      "correctiveAction": null,
-      "preventionLayer": null,
-      "created": "2026-10-05",
-      "updated": "2026-10-05"
-    },
-    {
       "id": 71,
       "title": "Hook telemetry is dropped when the session's working directory is not inside a git repository",
       "status": "open",
       "severity": "medium",
       "affected": [
-        "shared/hooks/standing-order-guard.sh",
-        "shared/hooks/delegation-duty-guard.sh",
-        "shared/hooks/glossary-skill-guard.sh",
-        "shared/hooks/block-claude-code-guide.sh",
-        "shared/hooks/block-explore-agent.sh",
-        "shared/hooks/sh-file-fixup.sh"
+        "shared/hooks/ait_hooks/runtime.py",
+        "shared/hooks/ait_hooks/hooks/session_start_init.py"
       ],
       "linked": null,
       "referenceFile": null,
-      "observation": "scratch-init.sh line 35-38 falls back to $(pwd) when `git rev-parse --show-toplevel` fails and writes <cwd>/.scratch/.current-session. The PreToolUse/PostToolUse hooks build _cs_file=\"$(git rev-parse --show-toplevel 2>/dev/null || echo \"\")/.scratch/.current-session\" (standing-order-guard.sh 64, delegation-duty-guard.sh 56, glossary-skill-guard.sh 11, block-claude-code-guide.sh 19, block-explore-agent.sh 23, sh-file-fixup.sh 21), i.e. /.scratch/.current-session outside a repo. In this environment the session cwd is /home/user (not a repo): /home/user/.scratch/.current-session exists, and this session's events.jsonl has 0 hook_block events although the guard blocked calls.",
+      "observation": "scratch-init.sh line 35-38 falls back to $(pwd) when `git rev-parse --show-toplevel` fails and writes <cwd>/.scratch/.current-session. The PreToolUse/PostToolUse hooks build _cs_file=\"$(git rev-parse --show-toplevel 2>/dev/null || echo \"\")/.scratch/.current-session\" (standing-order-guard.sh 64, delegation-duty-guard.sh 56, glossary-skill-guard.sh 11, block-claude-code-guide.sh 19, block-explore-agent.sh 23, sh-file-fixup.sh 21), i.e. /.scratch/.current-session outside a repo. In this environment the session cwd is /home/user (not a repo): /home/user/.scratch/.current-session exists, and this session's events.jsonl has 0 hook_block events although the guard blocked calls. Re-verified on disk 2026-12-11 (post-PRs #225-#227, af575c95): the same non-git-repo telemetry gap persists in the v2.0 Python hook runtime — shared/hooks/ait_hooks/runtime.py:build_runtime_context() sets project_root = find_git_root(effective_cwd) (None outside a git repo); runtime.py:resolve_session_dir() immediately returns None when ctx.project_root is None (whereas session_start_init.py:_resolve_project_root() falls back to Path(event.cwd) / Path.cwd()); and runtime.py:emit_telemetry() returns without writing when ctx.session_dir is None. Antigravity's adapters/antigravity.py:_artifact_scratch_dir() (<artifactDirectoryPath>/scratch) is used only for .pending-context.jsonl, not for resolve_session_dir() or emit_telemetry(). Tracking code fix in mission 1d6c-36 (closure in 1d6c-41).",
       "expected": ".claude/rules/hook-rollout.md 'Implementation': each block is a hook_block event in <session dir>/events.jsonl when the root has .scratch/.current-session; scratch-init.sh and the hooks must resolve the same root.",
       "impact": "In Claude Code web (always cwd /home/user) and any local session started outside a repo, no guard blocks or delegation events are recorded, so hook-rollout reviews and session KPIs undercount to zero.",
       "discoveryContext": "Session 3030c86a-9 (Claude Code web), 2026-10-05, delegated mission S7-Detect (finding F7 of mission S5-HookRollout; re-verified by S7 with grep of shared/hooks and the session's events.jsonl).",
       "discipline": null,
       "frameworks": null,
-      "suggestedResolution": "Rollout batch R1: change the six hooks' fallback from \"\" to \"$(pwd)\" to match scratch-init.sh (verbatim edits in S7-plan). Alternative: a shared resolver block embedded like the environment block.",
-      "rootCause": "scratch-init.sh gained a $(pwd) fallback; the hooks copied an older one-line resolver with an empty fallback.",
+      "suggestedResolution": "Update shared/hooks/ait_hooks/runtime.py:resolve_session_dir() so non-git sessions resolve <cwd>/.scratch/session-<id> (when event.cwd has a .scratch/ directory or session_start_init created one) or <artifactDirectoryPath>/scratch on Antigravity, while preserving clean non-git temp-CWD isolation for tool_ops_session_audit.py synthetic probes. Add regression tests in tests/hooks/test-ait-hooks-core.py (assigned to 1d6c-36; close #71 in 1d6c-41 once verified on main).",
+      "rootCause": "scratch-init.sh (and now session_start_init.py:_resolve_project_root) falls back to cwd outside a git repo, while legacy bash hooks and now shared/hooks/ait_hooks/runtime.py (build_runtime_context / resolve_session_dir) require a git root and return None outside a repository, causing emit_telemetry() to drop all events.",
       "correctiveAction": null,
       "preventionLayer": null,
       "created": "2026-10-05",
-      "updated": "2026-10-05"
+      "updated": "2026-12-11"
     },
     {
       "id": 72,
@@ -3046,31 +2994,6 @@
       "updated": "2026-10-21"
     },
     {
-      "id": 132,
-      "title": "The MDM path never deletes retired hook files: build-deploy.sh replaces the whole hook-deployment block, including the stale-hook removal, with an embed that only writes",
-      "status": "open",
-      "severity": "medium",
-      "affected": [
-        "scripts/build-deploy.sh",
-        "scripts/setup-user-hooks.sh",
-        "scripts/setup-user-hooks.ps1"
-      ],
-      "linked": null,
-      "referenceFile": null,
-      "observation": "scripts/setup-user-hooks.sh removes the retired hook files surfacing-duty-stop.sh, estimate-refresh-stop.sh and intent-sentinel-stop.sh and their .bak files at :203-221 (PS1 :170-185), inside '# --- BEGIN hook deployment (replaced by build-deploy)' (:51) ... '# --- END hook deployment' (:265). scripts/build-deploy.sh:1290-1336 extracts up to that BEGIN marker, emits its own block that only writes the embedded hooks (cat > ... heredocs) and chmods them, and resumes after the END marker; the bash and PS1 generated scripts contain no stale-hook removal (S3-Incidents isolated build on db4b3c5: `grep 'stale_hook|Removed stale hook'` on deploy/setup-user-hooks.sh and `grep 'staleHook|Removed stale hook'` on deploy/setup-user-hooks.ps1 both found nothing). The settings.json registrations of those hooks are removed on both paths by the shared merge block ('Remove stale hooks', setup-user-hooks.sh:360), so on MDM machines the files stay but are no longer registered. The retired list is hardcoded in both places.",
-      "expected": ".claude/rules/deploy-paths.md 'Two deployment methods must produce equivalent results'.",
-      "impact": "MDM-deployed machines keep retired hook scripts (and their backups) in ~/.claude/hooks indefinitely, unlike dev-path machines. Today they are unregistered, so they do not run; but any later retirement that is added to one list and not the other, or a hook retired without being added to the hardcoded lists at all, leaves a stale script that a manual or future registration can execute.",
-      "discoveryContext": "Found by S3-Hooks (mission HOOKS, PR #56 report: build-deploy.sh 'replaces the whole hook deployment block'); listed by Session Commander 10cf255a-c for this batch (2026-10-21). Verified by S3-Incidents on origin/main db4b3c5: read scripts/setup-user-hooks.sh:51-265 and :360, scripts/build-deploy.sh:1280-1359, and ran build-deploy.sh under an isolated HOME with a fake dotprofile (.scratch/session-S3-Incidents/build-isolated.sh: build exit 0, 42 files).",
-      "discipline": null,
-      "frameworks": null,
-      "suggestedResolution": "Move the retired-hook list into shared/hooks/hooks-manifest.json (for example a 'retired' array) and have both the dev block and the build-deploy embed remove those files after backup, logging each removal; drop the hardcoded lists. Same retirement mechanism as proposed for skills in #119. Bash, PS1 and both generated templates together.",
-      "rootCause": null,
-      "correctiveAction": null,
-      "preventionLayer": null,
-      "created": "2026-10-21",
-      "updated": "2026-10-21"
-    },
-    {
       "id": 133,
       "title": "harvesting/2026-07-09_session-ba4c0c12-7_build-deploy-prefix.sh is tracked as 100644, so check-pre-commit step 6 fails on every commit",
       "status": "open",
@@ -4025,15 +3948,13 @@
       "status": "open",
       "severity": "high",
       "affected": [
-        "scripts/aitools",
-        "scripts/aitools.ps1",
         "shared/hooks/standing-order-guard.sh",
         "shared/hooks/tool-ops-session-audit.sh",
         "reference/logging.md"
       ],
       "linked": null,
       "referenceFile": null,
-      "observation": "Branch fix/m6-logging at 63ea0db (PR #157), the writers left outside #174. Entry points (high): (1) scripts/aitools:2107, Step 2, inside main(): `if env ${build_env[@]+\"${build_env[@]}\"} bash \"$repo_path/scripts/build-deploy.sh\" >> \"$LOG_FILE\" 2>&1; then` / `log_ok \"Rebuilt\"` / else `log_error \"build failed (see $LOG_DISPLAY)\"` / `return 1` (main's return is the script's exit: `main \"$@\"; exit`, :2366). (2) scripts/aitools:1237 `if python3 \"$sync_py\" \"${sync_args[@]}\" >>\"$LOG_FILE\" 2>&1; then` and :1243 the same with `py -3`; else `log_warn \"sync-relay-to-cursor-agents.py failed (non-fatal)\"`. Probe (Git Bash 5.3.15, Windows 11, 2026-11-14; 38dc-10's probe-redirect.sh, re-run by 38dc-14): with deploy.log a directory, `if touch MARK >> \"$LOG_FILE\" 2>&1; then ...` prints `deploy.log: Is a directory`, takes the else branch (rc=1), and MARK is never created: the command never runs. (3) scripts/aitools.ps1:286 `$out | Add-Content -Path $logFile -Encoding utf8` (relay sync output, inside a try whose catch logs `LogWarn \"relay→AGENTS sync failed (non-fatal): $_\"`) and :2046 `Add-Content -Path $logFile -Value $buildResult` (top level, after build-deploy has run; the step result comes from $buildRc). aitools.ps1 assigns no $ErrorActionPreference; scripts/hh.ps1:18 sets `$ErrorActionPreference = \"Stop\"` and :98 runs `& $aitoolsPs1` in-process. Probe (pwsh 7.6.10, 2026-11-14, probe-stop.ps1): Add-Content to a deploy.log that is a directory, in a script run in-process with &: at the default preference it prints `Unable to write content because it is a directory` and the script goes on (exit 0); when the caller set Stop, the script ends at the Add-Content and the caller exits 1. Hooks (lower impact): (4) shared/hooks/standing-order-guard.sh:48 `set -euo pipefail`, :63 `mkdir -p \"$LOG_DIR\"` (LOG_DIR=$HOME/.aitools/logs; runs on every Bash call, before any check), :99-101 observe-mode `printf ... >> \"$LOG_FILE\"` (unreachable today: every MODE_* is enforce). Probe (probe-hooks.ps1, fake HOME with ~/.aitools/logs a file): `git status` -> exit 1 (`mkdir: cannot create directory ... File exists`); `git status && git log` -> exit 1, not 2: not blocked. Control (writable fake HOME): exit 0 and exit 2. (5) shared/hooks/tool-ops-session-audit.sh:8 `Always exit 0 (advisory — never block session end)`, :12 `set -euo pipefail`, :101-103 `printf '{\"timestamp\":...}\\n' ... >> \"$log_file\"` with no guard (its mkdir at :33 is guarded). Probe: tool-ops-audit.jsonl a directory -> exit 1 (`line 101: ...tool-ops-audit.jsonl: Is a directory`); control -> exit 0, record written.",
+      "observation": "Branch fix/m6-logging at 63ea0db (PR #157), the writers left outside #174. Entry points (high): (1) scripts/aitools:2107, Step 2, inside main(): `if env ${build_env[@]+\"${build_env[@]}\"} bash \"$repo_path/scripts/build-deploy.sh\" >> \"$LOG_FILE\" 2>&1; then` / `log_ok \"Rebuilt\"` / else `log_error \"build failed (see $LOG_DISPLAY)\"` / `return 1` (main's return is the script's exit: `main \"$@\"; exit`, :2366). (2) scripts/aitools:1237 `if python3 \"$sync_py\" \"${sync_args[@]}\" >>\"$LOG_FILE\" 2>&1; then` and :1243 the same with `py -3`; else `log_warn \"sync-relay-to-cursor-agents.py failed (non-fatal)\"`. Probe (Git Bash 5.3.15, Windows 11, 2026-11-14; 38dc-10's probe-redirect.sh, re-run by 38dc-14): with deploy.log a directory, `if touch MARK >> \"$LOG_FILE\" 2>&1; then ...` prints `deploy.log: Is a directory`, takes the else branch (rc=1), and MARK is never created: the command never runs. (3) scripts/aitools.ps1:286 `$out | Add-Content -Path $logFile -Encoding utf8` (relay sync output, inside a try whose catch logs `LogWarn \"relay→AGENTS sync failed (non-fatal): $_\"`) and :2046 `Add-Content -Path $logFile -Value $buildResult` (top level, after build-deploy has run; the step result comes from $buildRc). aitools.ps1 assigns no $ErrorActionPreference; scripts/hh.ps1:18 sets `$ErrorActionPreference = \"Stop\"` and :98 runs `& $aitoolsPs1` in-process. Probe (pwsh 7.6.10, 2026-11-14, probe-stop.ps1): Add-Content to a deploy.log that is a directory, in a script run in-process with &: at the default preference it prints `Unable to write content because it is a directory` and the script goes on (exit 0); when the caller set Stop, the script ends at the Add-Content and the caller exits 1. Hooks (lower impact): (4) shared/hooks/standing-order-guard.sh:48 `set -euo pipefail`, :63 `mkdir -p \"$LOG_DIR\"` (LOG_DIR=$HOME/.aitools/logs; runs on every Bash call, before any check), :99-101 observe-mode `printf ... >> \"$LOG_FILE\"` (unreachable today: every MODE_* is enforce). Probe (probe-hooks.ps1, fake HOME with ~/.aitools/logs a file): `git status` -> exit 1 (`mkdir: cannot create directory ... File exists`); `git status && git log` -> exit 1, not 2: not blocked. Control (writable fake HOME): exit 0 and exit 2. (5) shared/hooks/tool-ops-session-audit.sh:8 `Always exit 0 (advisory — never block session end)`, :12 `set -euo pipefail`, :101-103 `printf '{\"timestamp\":...}\\n' ... >> \"$log_file\"` with no guard (its mkdir at :33 is guarded). Probe: tool-ops-audit.jsonl a directory -> exit 1 (`line 101: ...tool-ops-audit.jsonl: Is a directory`); control -> exit 0, record written. Re-verified on disk 2026-12-11 (af575c95): BOTH active code halves are now resolved on main — (1) scripts/aitools and scripts/aitools.ps1 were migrated in commit 83570b39 ('Migrate the aitools run to logging.md section 8 (G1 batch 3)') to run_child_relayed/run_relay_sync and Invoke-NativeRelayed/Invoke-RelaySync with zero remaining >>, Add-Content, Out-File, or AppendAllText log appends (also reflected in reference/logging.md section 5); (2) the active v2.0 Python hooks replacing standing-order-guard.sh and tool-ops-session-audit.sh in PRs #225-#227 (578286c8, 5f7079ed, af575c95) are fail-safe: shared/hooks/ait_hooks/runtime.py:log_hook() wraps mkdir, 5 MB x 5 rotation, and append in try/except OSError, and shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py:evaluate() wraps ctx.logs_root.mkdir() and open(audit_path, 'a') in try/except OSError. Only deletion of the migrated legacy files shared/hooks/{standing-order-guard,tool-ops-session-audit}.sh (slated for 1d6c-41) and updating reference/logging.md section 5 (removing the open #178 note on tool-ops-session-audit.sh, slated for 1d6c-38) remain before closing #178.",
       "expected": "reference/logging.md section 5 'Fail-safe': 'logging must never crash the tool. A failed log write is swallowed (the only sanctioned silent-suppression in the harness), because a broken log must not break the operation it records.' The hooks' own contracts: standing-order-guard.sh header 'Must never crash or hang (would break Claude Code)'; tool-ops-session-audit.sh header 'Always exit 0 (advisory — never block session end)'. Incident #174 (closed in PR #157) applied section 5 to the installers, the profile resolver and check-lib only.",
       "impact": "Entry points (high): when deploy.log cannot be written (a lock held without sharing by another process, permissions, a full disk, a directory at that path), the bash `aitools` sync never runs build-deploy.sh at Step 2, logs 'build failed' and exits 1 before any deploy step, so no config is deployed; when the log becomes unwritable later in a run, its relay -> Cursor AGENTS.md mirror is skipped with a counted warning that blames the sync script. `aitools.ps1` run directly prints an error record at each of the two Add-Content calls and loses that output from deploy.log; run through `hh` (Stop inherited), the build-output Add-Content ends the run after build-deploy and before the deploy steps (hh stops with the error), and, when the run reaches the relay sync, its Add-Content error is caught and logged as 'relay→AGENTS sync failed (non-fatal)' although the sync ran. Hooks (medium): when ~/.aitools/logs cannot be created, standing-order-guard exits 1 on every Bash call before any check; Claude Code treats an exit code other than 0 and 2 as a non-blocking error (hooks documentation; not re-read in this mission), so every standing-order check is skipped (the guard fails open) and each call shows the mkdir error. Its observe-mode append would turn an observe-mode hit into exit 1 instead of 0 once a check is reset to observe. tool-ops-session-audit exits 1 instead of 0 at SessionEnd and loses its KPI record.",
       "discoveryContext": "Independent review 38dc-10 of PR #157, finding B1 (verdict https://github.com/nobul-tech/aitools/pull/157#issuecomment-6882816582), from M6-F's 'INCIDENT' candidates 1 and 2 (.aitools/channel/handoffs/2026-11-14_87795dc3-missions/M6-Polish/M6-F-report.md). Filed by 38dc-14-pr157-record-fix (delegated by M6-Polish, Session Commander 87795dc3-e), 2026-11-14, on branch fix/m6-logging 63ea0db. Audited: scripts/aitools (every LOG_FILE use), scripts/aitools.ps1 (every Add-Content, AppendAllText, Out-File), scripts/hh.ps1, scripts/bootstrap.ps1, packaging/windows/install-user.ps1, every $ErrorActionPreference assignment under scripts/, every `>>` append in shared/hooks/*.sh and shared/shell/aliases.sh, reference/logging.md, registries/incidents.json #1-#177 (parsed in full: #70 covers tool-ops-session-audit's log location, #162 deploy.jsonl, #174 the writers fixed in PR #157; none covers these appends). Not included: shared/shell/aliases.sh _clip2md_log (`>> ... 2>/dev/null` with no `|| true`, the last command of an interactive-shell function, not under set -e). Probes: .scratch/session-38dc-14/probe-redirect.sh, probe-stop.ps1, probe-hooks.ps1 in the fix/m6-logging worktree (not tracked).",
@@ -4041,10 +3962,10 @@
       "frameworks": null,
       "suggestedResolution": "Entry points (both load aitools-lib before these sites): scripts/aitools Step 2 and the relay sync: capture the command's output and append it with _aitlib_log_append, keeping the command's exit code as the step result, as run_relay_sync in scripts/aitools-install.sh does. scripts/aitools.ps1:286 and :2046: Add-AitLibLogText instead of Add-Content. Option A: move run_relay_sync / Invoke-RelaySync (or a generic run-and-log helper) into aitools-lib.sh / .ps1 so the installers and the entry points share one copy; option B: copy the pattern into the entry points. Tests: the entry points have no extraction markers around these sites; add BEGIN/END markers and cases (tests/aitools-entry or tests/logging) with deploy.log a directory, mode 000 and, on Windows, locked, at the default preference and under Stop (the hh path). Hooks (cannot source the lib; .claude/rules/cross-platform.md 'Hook portability'): standing-order-guard.sh `mkdir -p \"$LOG_DIR\" 2>/dev/null || true` (or move the mkdir into the observe branch) and `{ printf ... >> \"$LOG_FILE\"; } 2>/dev/null || true`; tool-ops-session-audit.sh `{ printf ... >> \"$log_file\"; } 2>/dev/null || true`; each with a comment citing reference/logging.md section 5. The guard change does not change what is blocked, so its modes stay at enforce; run the .claude/rules/hook-rollout.md pre-deploy verification plus an unwritable-log case, and add tests/hooks cases. Then move these writers to the fail-safe list in reference/logging.md section 5. #70 (tool-ops-session-audit's log location) can be fixed in the same hook change. The entry points and the hooks may ship as two PRs.",
       "rootCause": "PR #157 (#174) applied reference/logging.md section 5 to the six writers #174 named. The aitools entry points and the hooks append with their own primitives (a redirection on a command inside an if, which never runs the command when the redirection fails; Add-Content, which throws under the Stop that hh.ps1 sets; an unguarded mkdir and append under set -euo pipefail), and no test runs them against a log that cannot be written.",
-      "correctiveAction": null,
+      "correctiveAction": "Active code resolved in two shipped changes: (1) commit 83570b39 migrated scripts/aitools and scripts/aitools.ps1 Step 2 build-deploy and relay sync onto aitools-lib fail-safe logging (run_child_relayed/run_relay_sync and Invoke-NativeRelayed/Invoke-RelaySync); (2) PRs #225-#227 (578286c8, 5f7079ed, af575c95) replaced standing-order-guard.sh and tool-ops-session-audit.sh with shared/hooks/ait_hooks/hooks/{standing_order_guard,tool_ops_session_audit}.py using runtime.py:log_hook() fail-safe rotating logging and try/except OSError around tool-ops-audit.jsonl writes. Remaining before closure: delete legacy shared/hooks/{standing-order-guard,tool-ops-session-audit}.sh in 1d6c-41 and update reference/logging.md section 5 in 1d6c-38; 1d6c-41 will close #178 once both are verified on disk.",
       "preventionLayer": null,
       "created": "2026-11-14",
-      "updated": "2026-11-14"
+      "updated": "2026-12-11"
     },
     {
       "id": 180,
@@ -4300,6 +4221,36 @@
       "correctiveAction": "PR #71 (commit 6dc9c997, v0.74.0, S2-Layout PR-a) replaced the stale reference/tool-ops.json path in registries/framework-registry.json ('Tool operations') with registries/tool-ops.json and added scripts/check-path-refs.py (pre-commit step 20). Mission 1d6c-23-w1-4-registries (v0.86.0, branch docs/1d6c-23-w1-4-registries) completed both parts of #93: removed the literal registries/tool-ops.json path from 'Tool operations' artifacts[] (retaining shared/skills/tool-ops/SKILL.md per /frameworks SKILL.md and .claude/rules/governed-data-access.md), added reference/tool-ops-antigravity.md, reference/tool-ops-grok-build.md, and reference/tool-ops-google-chrome.md, and refreshed 'Tool lifecycle' (adding shared/skills/tool-adopt/SKILL.md and updating reference/framework-tool-lifecycle.md). Verified: python3 scripts/check-path-refs.py (0 dead refs), scripts/check-pre-commit.sh step 16 (0 raw registry paths in rules/CLAUDE.md), and Python artifact-path existence verification across all 17 framework entries (0 missing, 0 stale, 0 raw registry paths).",
       "rootCause": "v0.69.0 moved governed JSON files from reference/ to registries/ without updating registries/framework-registry.json, and no automated path-existence check existed at the time.",
       "preventionLayer": "Detection: scripts/check-path-refs.py (pre-commit step 20, PR #71) blocks dead repo-relative paths in harness docs and scripts; pre-commit step 16 blocks raw registry filenames in rules and CLAUDE.md. Prevention: /frameworks SKILL.md requires verifying every artifact path exists on disk and referencing skills instead of raw JSON paths.",
+      "updated": "2026-12-11"
+    },
+    {
+      "id": 33,
+      "title": "Deploy template logic not updated when scripts/ source fixed — recurring pattern",
+      "closedIn": "v0.97.0 (PR #227, commits f4047d7a and af575c95)",
+      "closedDate": "2026-12-11",
+      "correctiveAction": "PR #227 (commit f4047d7a, merged af575c95, v0.97.0): replaced the remaining hardcoded heredoc/here-string hook-deployment templates in scripts/build-deploy.sh Sections 15-16 with pure extract_between extraction (^# --- BEGIN hooks body / ^# --- END hooks body and ^# --- BEGIN exit / ^# --- END exit) of unified scripts/setup-user-hooks.sh and scripts/setup-user-hooks.ps1 (invoking ~/.aitools/bin/register-hooks.py), and upgraded scripts/check-hook-parity.py to enforce zero hardcoded hook IDs or filenames in build-deploy.sh. Verified on disk (af575c95): scripts/build-deploy.sh:1706-1760 uses pure extract_between; tests/hooks/test-register-hooks.py (21 passed), scripts/check-hook-parity.py (PASS, 23 hook entries), tests/build-deploy/test-build-deploy-backup.sh (24 passed), and isolated build-deploy.sh + check-pre-push step 7 dry-run of generated deploy/setup-user-hooks.{sh,ps1}.",
+      "rootCause": "Generated deploy scripts had setup logic hardcoded in scripts/build-deploy.sh Sections 15-16 templates, duplicated from scripts/setup-user-hooks.{sh,ps1}.",
+      "preventionLayer": "Prevention: scripts/build-deploy.sh Sections 15-16 pure-extract scripts/setup-user-hooks.{sh,ps1} with zero duplicated hook template logic. Detection: scripts/check-hook-parity.py (pre-commit and 3-OS CI) fails on any hardcoded hook ID or filename in build-deploy.sh, and check-pre-push step 7 rebuilds and dry-runs generated deploy/setup-user-hooks.{sh,ps1} under an isolated HOME.",
+      "updated": "2026-12-11"
+    },
+    {
+      "id": 70,
+      "title": "tool-ops-session-audit hook looks for tool-ops.json under reference/ (moved to registries/) and logs to ~/.claude/hooks/logs, so it never runs and would log outside ~/.aitools/logs",
+      "closedIn": "v0.96.0 (PR #226, commits d841e728 and 5f7079ed) and v0.97.0 (PR #227, commits b2525f2a and af575c95)",
+      "closedDate": "2026-12-11",
+      "correctiveAction": "PR #226 (commit d841e728, merged 5f7079ed, v0.96.0) replaced legacy shared/hooks/tool-ops-session-audit.sh with shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py: _resolve_registry_path() reads the deployed ~/.aitools/registries/tool-ops.json copy (never reference/tool-ops.json and never untrusted <project>/registries/ per #196); evaluate() logs diagnostics via runtime.log_hook() instead of silent exit when missing/corrupt, runs mock-json-pipe probes against shared/hooks/dispatch.py from a fresh non-git temp directory, and appends UTC Z JSONL audit records to ctx.logs_root / 'tool-ops-audit.jsonl' (~/.aitools/logs/tool-ops-audit.jsonl, O4). PR #227 (commit b2525f2a, merged af575c95, v0.97.0) registered tool-ops-session-audit in shared/hooks/hooks-manifest.json v2.0 and added tool-ops-session-audit.sh to migrated_legacy[]. Verified: ToolOpsSessionAuditTests in tests/hooks/test-ait-hooks-lifecycle.py (3-OS CI) and isolated live audit run against registries/tool-ops.json (0 failures, 0 drift).",
+      "rootCause": "The 2026-03-28 registry move (reference/ -> registries/) and the 2026-06 logging migration updated scripts but not legacy tool-ops-session-audit.sh; no automated test exercised SessionEnd hooks end to end.",
+      "preventionLayer": "Prevention: shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py resolves ctx.home / '.aitools' / 'registries' / 'tool-ops.json' and writes to ctx.logs_root / 'tool-ops-audit.jsonl' through RuntimeContext. Detection: ToolOpsSessionAuditTests in tests/hooks/test-ait-hooks-lifecycle.py (3-OS CI) asserts deployed-registry lookup, ~/.aitools/logs/tool-ops-audit.jsonl output (never ~/.claude/hooks/logs/), and clean non-git probe execution.",
+      "updated": "2026-12-11"
+    },
+    {
+      "id": 132,
+      "title": "The MDM path never deletes retired hook files: build-deploy.sh replaces the whole hook-deployment block, including the stale-hook removal, with an embed that only writes",
+      "closedIn": "v0.97.0 (PR #227, commits b2525f2a, f4047d7a, and af575c95)",
+      "closedDate": "2026-12-11",
+      "correctiveAction": "PR #227 (commits b2525f2a and f4047d7a, merged af575c95, v0.97.0): moved retired and migrated hook filenames into shared/hooks/hooks-manifest.json v2.0 (retired[] and migrated_legacy[]); added scripts/register-hooks.py whose _migrate_legacy_claude_hooks() backs up and removes ONLY manifest-listed retired and migrated files from ~/.claude/hooks/ (refusing deletion if backup fails, preserving all unmanaged user hooks); deployed register-hooks.py to ~/.aitools/bin/ via scripts/deploy-harness.{sh,ps1} (dev and MDM embedded); and replaced scripts/build-deploy.sh Sections 15-16 embed-only heredocs with pure extraction of scripts/setup-user-hooks.{sh,ps1} so dev and MDM paths execute identical manifest-driven retirement. Verified: tests/hooks/test-register-hooks.py (test_retired_and_migrated_legacy_lists and end-to-end migration tests, 21 passed) and tests/deploy-harness-mdm/test-deploy-harness-mdm.sh (62 passed).",
+      "rootCause": "scripts/build-deploy.sh Sections 15-16 replaced the entire setup-user-hooks deployment block (including hardcoded STALE_HOOKS / $staleHooks deletion) with an embed-only heredoc that only wrote files, leaving retired hook scripts indefinitely on MDM machines.",
+      "preventionLayer": "Prevention: retired and migrated hook filenames live once in shared/hooks/hooks-manifest.json (retired[], migrated_legacy[]), executed identically on dev and MDM paths via ~/.aitools/bin/register-hooks.py invoked by pure-extracted setup-user-hooks.{sh,ps1}. Detection: tests/hooks/test-register-hooks.py and scripts/check-hook-parity.py (3-OS CI) verify manifest retirement lists, backup-before-delete migration, and zero hardcoded hook lists in build-deploy.sh.",
       "updated": "2026-12-11"
     }
   ]

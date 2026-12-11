@@ -88,7 +88,7 @@ exchanges).
 | Harness | Activity check | Calibration & live status |
 |---------|---------------|---------------------------|
 | **Claude Code** | Write `<scratch>/last-activity.py` (below) and run `tail -1 <transcript>.jsonl \| python3 <scratch>/last-activity.py` | Shows last tool call, response, or assistant message; `read-session.py` works for deeper inspection |
-| **Antigravity** | `tail -n 3 ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl \| jq -r '"\(.step_index) \(.type) \(.created_at)"'` | Calibrate stalls by **`step_index` delta + `created_at` UTC timestamp**; check live state with `manage_subagents` (`action: "list"`) and `manage_task` (`action: "list"` / `"status"`) |
+| **Antigravity** | `tail -n 3 ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl \| jq -r '"\(.step_index) \(.type) \(.created_at)"'` | Calibrate stalls by **`step_index` delta + `created_at` UTC timestamp**; check live state with `manage_subagents` (`Action: "list"`) and `manage_task` (`Action: "list"` / `"status"`) |
 | **Grok Build** (`agent` / `grok`) | `tail -n 3 "$AGENT_TRANSCRIPTS/<root-id>/subagents/<id>/<id>.jsonl" \| jq -r '"\(.role // "?") \(.message.content \| type)"'` (or a short Python/Perl scratch script) | Grok Build JSONL uses `{"role":"user"\|"assistant","message":{"content":[...]}}`; headless runs may log only in `$GROK_HOME/agent-host/sessions/<id>/session.sqlite` |
 
 Claude Code `<scratch>/last-activity.py` snippet (write to scratch; the
@@ -323,12 +323,12 @@ to the mission agent with the specific fix needed:
   at its next tool round; `TaskStop` from the main session only if
   terminating).
 - **Antigravity**: Check live state first with `manage_subagents`
-  (`action: "list"`) and `manage_task` (`action: "list"` / `"status"`).
+  (`Action: "list"`) and `manage_task` (`Action: "list"` / `"status"`).
   Send the FRAGORD with `send_message` (`Recipient` set to the
   delegate's `conversationId`), and tell the delegate to propagate
   corrections to any sub-delegates it already briefed. Use
-  `manage_subagents` (`action: "kill"`) / `manage_task`
-  (`action: "kill"`) only to terminate (killing a subagent deletes its
+  `manage_subagents` (`Action: "kill"`) / `manage_task`
+  (`Action: "kill"`) only to terminate (killing a subagent deletes its
   `share`/`branch` workspace, so land edits first).
 - **Grok Build**: `SendToAgent` with the target agent id (or
   `"parent"` upward).
@@ -362,7 +362,7 @@ python3 scripts/generate-dashboard.py \
 | Harness | Main & subagent transcript paths | How to identify a mission's transcript | Reader support |
 |---------|----------------------------------|----------------------------------------|----------------|
 | **Claude Code** | Main: `~/.claude/projects/<project-hash>/<session-uuid>.jsonl`<br>Subagent: `~/.claude/projects/<project-hash>/<parent-uuid>/subagents/agent-<agentId>.jsonl` | Check `.meta.json` `description` (starts with mission name), `ls -t ~/.claude/projects/*/*.jsonl \| head -5`, mtimes, first lines, and file sizes | `read-session.py` / `read-session-full.py` (`~/.aitools/bin/`), plus `<scratch>/last-activity.py` |
-| **Antigravity** | Main & subagent (each in its own dir): `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (`transcript_full.jsonl` when `truncated_fields` is present) | Record `conversationId` and `logAbsoluteUri` returned by `invoke_subagent`; list active children with `manage_subagents` (`action: "list"`); step 0 is `USER_INPUT` (main) or `SYSTEM_MESSAGE` (subagent prompt) | `jq` (e.g. `jq -r '"\(.step_index) \(.type) \(.created_at)"'`) or short Python/Perl script. `read-session.py` does **not** parse Antigravity JSONL |
+| **Antigravity** | Main & subagent (each in its own dir): `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (`transcript_full.jsonl` when `truncated_fields` is present) | Record `conversationId` and `logAbsoluteUri` returned by `invoke_subagent`; list active children with `manage_subagents` (`Action: "list"`); step 0 is `USER_INPUT` (main) or `SYSTEM_MESSAGE` (subagent prompt) | `jq` (e.g. `jq -r '"\(.step_index) \(.type) \(.created_at)"'`) or short Python/Perl script. `read-session.py` does **not** parse Antigravity JSONL |
 | **Grok Build** (`agent` / `grok`) | `$AGENT_TRANSCRIPTS` = `$GROK_HOME/agent-host/projects/<encoded-workspace>/agent-transcripts/`<br>Main: `$AGENT_TRANSCRIPTS/<root-id>/<root-id>.jsonl`<br>Subagent: `$AGENT_TRANSCRIPTS/<root-id>/subagents/<id>/<id>.jsonl` (plus flat launcher index `agent-transcripts/<launcher-id>/subagents/<child-id>.jsonl`) | Match `$GROK_SESSION_ID` or the child path printed by `Task`; headless runs may write only `$GROK_HOME/agent-host/sessions/<id>/session.sqlite` | `jq` or short Python/Perl script. `read-session.py` does **not** parse Grok Build JSONL (no top-level `"type"` key) |
 
 ## Cross-references

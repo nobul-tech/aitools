@@ -19,11 +19,15 @@
       "artifacts": [
         "CLAUDE.md (design principles)",
         ".claude/rules/*.md (prevention layer)",
-        "shared/hooks/*.sh (detection layer)",
+        "shared/rules/*.md (user-scope prevention layer)",
+        "shared/antigravity/ (Antigravity bootstrap plugin prevention layer)",
+        "shared/hooks/dispatch.py (detection layer entry point)",
+        "shared/hooks/ait_hooks/ (detection layer engine, adapters, and Python hooks)",
+        "shared/hooks/hooks-manifest.json (cross-harness hook manifest)",
         ".claude/skills/incident/SKILL.md (audit layer)",
         "scripts/check-post-push.sh (audit layer)"
       ],
-      "lastUpdated": "2026-11-13"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Incident governance",
@@ -67,7 +71,11 @@
         ".claude/rules/interactive-menus.md",
         ".claude/rules/config-file-safety.md",
         "scripts/deploy-harness.sh",
-        "scripts/deploy-harness.ps1"
+        "scripts/deploy-harness.ps1",
+        "shared/antigravity/",
+        "scripts/setup-user-antigravity.sh",
+        "scripts/setup-user-antigravity.ps1",
+        "scripts/register-hooks.py"
       ],
       "lastUpdated": "2026-12-11"
     },
@@ -81,9 +89,12 @@
         ".claude/rules/hook-rollout.md",
         ".claude/rules/hook-lifecycle.md",
         "shared/hooks/hooks-manifest.json",
-        "shared/hooks/standing-order-guard.sh",
-        "shared/hooks/delegation-duty-guard.sh",
-        "shared/hooks/workflow-delegation-guard.sh"
+        "shared/hooks/dispatch.py",
+        "shared/hooks/ait_hooks/",
+        "shared/hooks/ait_hooks/hooks/standing_order_guard.py",
+        "shared/hooks/ait_hooks/hooks/delegation_duty_guard.py",
+        "shared/hooks/legacy/workflow-delegation-guard.sh",
+        "scripts/register-hooks.py"
       ],
       "lastUpdated": "2026-12-11"
     },
@@ -162,11 +173,12 @@
       "artifacts": [
         "shared/skills/harvest/SKILL.md",
         "harvesting/",
-        "shared/hooks/harvest-session.sh",
-        "shared/hooks/session-catchup.sh",
+        "shared/hooks/dispatch.py",
+        "shared/hooks/ait_hooks/hooks/harvest_session.py",
+        "shared/hooks/ait_hooks/hooks/session_catchup.py",
         "scripts/ait-harvest.py"
       ],
-      "lastUpdated": "2026-11-13"
+      "lastUpdated": "2026-12-11"
     },
     {
       "name": "Tool operations",
@@ -181,7 +193,8 @@
         "reference/tool-ops-antigravity.md",
         "reference/tool-ops-grok-build.md",
         "reference/tool-ops-google-chrome.md",
-        "shared/hooks/tool-ops-session-audit.sh"
+        "shared/hooks/dispatch.py",
+        "shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py"
       ],
       "lastUpdated": "2026-12-11"
     },

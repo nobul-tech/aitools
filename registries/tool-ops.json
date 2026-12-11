@@ -5,7 +5,7 @@
     "intent": {
       "purpose": "Per-tool operational metadata for managed tools with deep harness integration — governance modes, deny rules, hooks, context injection, KPIs, and verification specs",
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
-      "audience": "/tool-ops skill, tool-ops-session-audit.sh hook, setup scripts"
+      "audience": "/tool-ops skill, tool_ops_session_audit.py hook (via shared/hooks/dispatch.py), setup scripts"
     },
     "lastUpdated": "2026-12-11"
   },
@@ -21,21 +21,45 @@
       "hooks": [
         {
           "event": "PreToolUse",
-          "matcher": "Agent",
-          "script": "block-claude-code-guide.sh",
-          "purpose": "Deny built-in guide subagent, inject corrective harness context"
+          "matcher": "Agent|Task",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py)",
+          "purpose": "Deny built-in claude-code-guide and Explore subagents in enforce mode and inject corrective harness context (replaces legacy block-claude-code-guide.sh and block-explore-agent.sh)"
         },
         {
           "event": "PreToolUse",
-          "matcher": "Agent",
-          "script": "delegation-duty-guard.sh",
-          "purpose": "Remind the caller to load /delegate on every Agent call (D-DEL7), and check the delegation prompt for the eight /delegate v2.0 elements (identity, rules and CLAUDE.md, skills with /delegate, operational learning, D-DEL6 conflict priority, WRITE_BLOCKED, access, D-DEL1 Markdown name prefix); per-element guidance on gaps, observe mode. Matcher Agent|Workflow 2026-10-26 to 2026-10-28; Workflow calls now go to workflow-delegation-guard.sh"
+          "matcher": "Agent|Task",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Remind the caller to load /delegate on every Agent/Task call (D-DEL7) and check the delegation prompt for the eight /delegate v2.0 elements (identity, rules and CLAUDE.md, skills with /delegate, operational learning, D-DEL6 conflict priority, WRITE_BLOCKED, access, D-DEL1 Markdown name prefix); per-element guidance on gaps, observe mode"
         },
         {
           "event": "PreToolUse",
           "matcher": "Workflow|Execute",
-          "script": "workflow-delegation-guard.sh",
-          "purpose": "Remind the caller to load /delegate on every Workflow call, parse the workflow script (tool_input.script or the scriptPath file) and score each static agent() call site's prompt for the eight /delegate v2.0 elements, with the element block shared verbatim with delegation-duty-guard.sh; unresolved prompts reported, fallback to one whole-script score when parsing fails; per-agent summary and guidance, observe mode (MODE_WF_DUTY). Matcher widened to Workflow|Execute in PR #205 (v0.79.0) to also score Grok Build Execute cells"
+          "script": "shared/hooks/dispatch.py (shared/hooks/legacy/workflow-delegation-guard.sh)",
+          "purpose": "Subprocess-dispatched legacy Perl/bash workflow guard: remind the caller to load /delegate on every Workflow/Execute call, parse the workflow script (tool_input.script or scriptPath) and score each static agent() / host.agent() call site for the eight /delegate v2.0 elements; unresolved prompts reported, fallback to whole-script score on parse failure, observe mode"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Bash|PowerShell",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Enforce shell user standing orders (13 checks: 4+ lines scratch, &&, ||, ;, $(), backticks, rm globs, standalone cat/head/tail/sed/awk, echo/printf redirects) with #51 grep/find allowed and #82 single-line read-only sed -n exempt; enforce mode on Claude Code"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Read|Grep|Glob",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/glossary_skill_guard.py)",
+          "purpose": "Remind the caller to invoke /glossary skill rather than reading the governed glossary directly; observe mode"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "Write|Edit",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Normalize LF line endings, ensure executable bit (+x), and update git index mode on .sh file writes"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
+          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes against dispatch.py from a clean non-git temp CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl (full 23-entry hook catalog in shared/hooks/hooks-manifest.json v2.0)"
         }
       ],
       "contextInjection": {
@@ -47,12 +71,12 @@
         { "name": "hookFireRate", "source": "hook logs", "unit": "fires/session" },
         { "name": "guardBlocks", "source": "hook logs", "unit": "blocks/session" },
         { "name": "versionDepDrift", "source": "check script", "unit": "stale items" },
-        { "name": "delegationDutyScore", "source": "delegation-duty-guard.sh events (src ddg, one per Agent call) and workflow-delegation-guard.sh events (src wdg, one per agent() call site, scope agent; scope script for a whole-script fallback) in session events.jsonl", "unit": "elements present / 8 (7 before 2026-10-26; each event carries its total)" }
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per Agent/Task call) and shared/hooks/legacy/workflow-delegation-guard.sh events (src wdg, one per agent() call site, scope agent; scope script for a whole-script fallback) in session events.jsonl", "unit": "elements present / 8 (7 before 2026-10-26; each event carries its total)" }
       ],
       "verifications": [
         {
           "type": "mock-json-pipe",
-          "target": "block-claude-code-guide.sh",
+          "target": "blocked-subagent-guard",
           "cases": [
             {
               "input": {"tool_name":"Agent","tool_input":{"subagent_type":"claude-code-guide"}},
@@ -62,13 +86,36 @@
             {
               "input": {"tool_name":"Agent","tool_input":{"subagent_type":"Explore"}},
               "expectExit": 0,
+              "expectStdout": "permissionDecision.*deny"
+            },
+            {
+              "input": {"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose"}},
+              "expectExit": 0,
               "expectStdout": null
             }
           ]
         },
         {
           "type": "mock-json-pipe",
-          "target": "delegation-duty-guard.sh",
+          "target": "standing-order-guard",
+          "cases": [
+            {
+              "input": {"tool_name":"Bash","tool_input":{"command":"git status"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            },
+            {
+              "input": {"tool_name":"Bash","tool_input":{"command":"git status && git log"}},
+              "expectExit": 2,
+              "expectStdout": null,
+              "expectStderr": "Don't use '&&' to chain commands"
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
           "cases": [
             {
               "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Access: explicit paths only."}},
@@ -98,7 +145,7 @@
         },
         {
           "type": "mock-json-pipe",
-          "target": "workflow-delegation-guard.sh",
+          "target": "workflow-delegation-guard",
           "cases": [
             {
               "input": {"tool_name":"Workflow","tool_input":{"script":"const COMMON = 'Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first. Operational learning (carry forward): none. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with your name as the prefix. If Write is denied, output WRITE_BLOCKED. Access: explicit paths only.'\nawait agent(`You are S2-Audit. ${COMMON}`, { label: 'audit' })\nawait agent('Write notes to notes.md.', { label: 'notes' })"}},
@@ -128,7 +175,7 @@
         }
       ],
       "docAccess": "chrome-devtools skill navigates to code.claude.com/docs/en/*.md",
-      "verificationMethod": "echo JSON | bash hook.sh — check exit code, stdout, and (where expectStderr is set) stderr"
+      "verificationMethod": "echo JSON | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --hook <id> — check exit code, stdout, and (where expectStderr is set) stderr"
     },
     "grok-build": {
       "displayName": "Grok Build",
@@ -142,163 +189,139 @@
         "versionDeps": "audit",
         "verifications": "audit"
       },
-      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. The rows below combine the b2eb-1 probe (2026-12-10) with PR #205 (v0.79.0, merged on main; https://github.com/nobul-tech/aitools/pull/205), which updated existing hooks and added subagent-skills-list.sh and compaction-handoff.sh (live deployment to ~/.claude/settings.json takes effect on the next aitools run). Raw event channels whose direct output reaches no model are documented under contextInjection.hookChannels",
+      "hooksStatus": "Grok Build runs the hooks in ~/.claude/settings.json once the folder is trusted (switch compat.claude.hooks), plus ~/.cursor/hooks.json (absent on this machine) and ~/.grok/hooks. Matchers test Grok Build's internal tool names, with Claude names as aliases. PRs #225-#227 (hooks-manifest.json v2.0) migrated all harness hooks (except subprocess wrapper shared/hooks/legacy/workflow-delegation-guard.sh) to Python modules under shared/hooks/ait_hooks/hooks/ dispatched via shared/hooks/dispatch.py and retired failure-mode-identity-stop / failure-mode-verify-stop. Native Tier-2 grok-tui adapter registration under shared/hooks/ait_hooks/adapters/ is pending follow-up; until then, Grok Build invokes dispatch.py through Claude compat (~/.claude/settings.json). Raw event channels whose direct output reaches no model are documented under contextInjection.hookChannels",
       "hooks": [
         {
           "event": "PreToolUse",
           "matcher": "Bash",
-          "script": "standing-order-guard.sh",
-          "purpose": "Fires: Bash matches the Shell tool (tool_name run_terminal_command); the script reads tool_input.command, which Grok Build sends, and blocks as on Claude Code (b2eb-1 report (a); mock run 2026-12-10: '&&' exit 2)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Fires on shell commands (Bash alias for run_terminal_command); PR #226 Python port preserves all 13 checks, #51 grep/find allow, and #82 sed -n exemption; native grok-tui adapter in shared/hooks/ait_hooks/adapters/ will map run_terminal_command directly (b2eb-1 probe 2026-12-10)"
         },
         {
           "event": "PostToolUse",
           "matcher": "Write|Edit",
-          "script": "sh-file-fixup.sh",
-          "purpose": "Fires on write (Write) and search_replace (StrReplace); the script reads tool_input.file_path (with PR #205 v0.79.0 adding a fallback to path), which Grok Build sends on the daemon route (the docs' path and contents keys are falsified there); its additionalContext reaches the model with the tool result (b2eb-1 report (a))"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Fires on write (Write) and search_replace (StrReplace); reads tool_input.file_path with fallback to path (PR #205 parity preserved in PR #226); additionalContext reaches the model with the tool result (b2eb-1 report (a))"
         },
         {
           "event": "PreToolUse",
           "matcher": "Read|Grep",
-          "script": "glossary-skill-guard.sh",
-          "purpose": "Matcher fires (read_file, grep). Before PR #205 the script read file_path and path (so Grep fired while Read with tool_input.target_file stayed silent; b2eb-1 report (a)). PR #205 (v0.79.0, merged on main) adds target_file support"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/glossary_skill_guard.py)",
+          "purpose": "Matcher fires on read_file and grep; reads file_path, path, and target_file (PR #205 parity preserved in PR #226; observe mode)"
         },
         {
           "event": "PreToolUse",
           "matcher": "Agent",
-          "script": "delegation-duty-guard.sh",
-          "purpose": "Matcher fires on spawn_subagent (a Task launch through CallDynamicTool; prompt in tool_input.prompt). Before PR #205 the script gated on tool_name Agent|Task and exited 0 silently (F-7; b2eb-1 report (a)). PR #205 (v0.79.0, merged on main) adds spawn_subagent checking (observe mode); host.agent launches appear as Execute and are checked by workflow-delegation-guard.sh"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Matcher fires on spawn_subagent (Task launch through CallDynamicTool; prompt in tool_input.prompt); PR #205 spawn_subagent support preserved in PR #226 (observe mode); host.agent launches appear as Execute and are checked by shared/hooks/legacy/workflow-delegation-guard.sh"
         },
         {
           "event": "PreToolUse",
           "matcher": "Agent",
-          "script": "block-claude-code-guide.sh",
-          "purpose": "Matcher fires on spawn_subagent, but the Task payload carries no subagent type (description, prompt, background only; b2eb-1 report (a)); whether this hook blocks anything in Grok Build is unknown (not tested)"
-        },
-        {
-          "event": "PreToolUse",
-          "matcher": "Agent",
-          "script": "block-explore-agent.sh",
-          "purpose": "Matcher fires on spawn_subagent, but the Task payload carries no subagent type (description, prompt, background only; b2eb-1 report (a)); whether this hook blocks anything in Grok Build is unknown (not tested)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py)",
+          "purpose": "Unified guard replacing legacy block-claude-code-guide.sh and block-explore-agent.sh (claude-code only in hooks-manifest.json v2.0); Grok Build Task payload carries no subagent type (description, prompt, background only; b2eb-1 report (a))"
         },
         {
           "event": "PreToolUse",
           "matcher": "Workflow|Execute",
-          "script": "workflow-delegation-guard.sh",
-          "purpose": "Grok Build has no Workflow tool (b2eb-1 report (a)), so PR #205 (v0.79.0, merged on main) widened the matcher to Workflow|Execute and scores each host.agent() prompt inside tool_input.code (silent on Execute cells with no call site; observe mode)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/legacy/workflow-delegation-guard.sh)",
+          "purpose": "Subprocess-dispatched legacy workflow guard: Grok Build has no Workflow tool (b2eb-1 report (a)), so matcher Workflow|Execute scores each host.agent() prompt inside tool_input.code (silent on Execute cells with no call site; observe mode)"
         },
         {
           "event": "SubagentStart",
           "matcher": "",
-          "script": "subagent-skills-list.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main; also registered on PostToolUse): computes the available skills list dynamically and delivers it to a Grok Build subagent on its first PostToolUse (because SubagentStart output reaches no model in Grok Build)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Computes the available skills list dynamically; on Grok Build (where SubagentStart output reaches no model) delivery happens on the child's first PostToolUse"
         },
         {
           "event": "PostToolUse",
           "matcher": "",
-          "script": "subagent-skills-list.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main): delivers the skills list once per Grok Build subagent via PostToolUse hookSpecificOutput.additionalContext on the child's first tool result"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Delivers the skills list once per Grok Build subagent via PostToolUse hookSpecificOutput.additionalContext on the child's first tool result (PR #205 parity preserved in PR #226)"
         },
         {
           "event": "PreCompact",
           "matcher": "",
-          "script": "compaction-handoff.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main; also registered on Stop, PostCompact, SessionStart compact, and PostToolUse): snapshots the last assistant reply and transcript path before compaction because Grok Build auto-compaction drops the last reply (F-13)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "5-event compaction handoff module (Stop, PreCompact, PostCompact, SessionStart compact, PostToolUse): snapshots the last assistant reply and transcript path before compaction because Grok Build auto-compaction drops the last reply (F-13)"
         },
         {
           "event": "PostCompact",
           "matcher": "",
-          "script": "compaction-handoff.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main): writes a post-compaction marker whose factual note rides the next PostToolUse in Grok Build (because PreCompact/PostCompact output reaches no model)"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Writes a post-compaction marker whose factual note rides the next PostToolUse in Grok Build (because PreCompact/PostCompact output reaches no model)"
         },
         {
           "event": "PostToolUse",
           "matcher": "",
-          "script": "compaction-handoff.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main): turns the PostCompact marker into hookSpecificOutput.additionalContext on the next tool call in Grok Build"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Turns the PostCompact marker into hookSpecificOutput.additionalContext on the next tool call in Grok Build"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
-          "script": "session-archive.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/session_archive.py)",
+          "purpose": "Skips child subagent SessionEnd (subagentType set; PR #205 parity preserved in PR #226) and archives main session + nested Grok subagent transcripts"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
-          "script": "harvest-session.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/harvest_session.py)",
+          "purpose": "Skips child subagent SessionEnd (subagentType set; PR #205 parity preserved in PR #226) and harvests session scratch artifacts via installed ~/.aitools/bin/ait-harvest.py"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
-          "script": "tool-ops-session-audit.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
+          "purpose": "Skips child subagent SessionEnd (subagentType set; PR #205 parity preserved in PR #226), runs deployed tool-ops.json probes from a clean non-git CWD, and logs to ~/.aitools/logs/tool-ops-audit.jsonl"
         },
         {
           "event": "SessionEnd",
           "matcher": "",
-          "script": "harness-db-sessionend.sh",
-          "purpose": "Fires at every subagent's end as well as the session's, with subagentType and the child's own transcriptPath; SessionStart never fires for a child (F-7; b2eb-1 report (e)). PR #205 (v0.79.0, merged on main) skips subagent SessionEnd"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Skips child subagent SessionEnd (subagentType set; PR #205 parity preserved in PR #226) and finalizes session record in the Harness SQLite DB"
         },
         {
           "event": "Stop",
           "matcher": "",
-          "script": "command-channel-stop.sh",
-          "purpose": "Stop hooks fire at the end of each turn (reason end_turn) and again at session end (reason shutdown), where command-channel-stop can lose a directive (F-7; b2eb-1 report (g)). PR #205 (v0.79.0, merged on main) makes this script skip a Stop whose reason is not end_turn"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Skips Stop events whose reason is not end_turn (avoiding directive loss on shutdown/channel_closed; PR #205 parity preserved in PR #226)"
         },
         {
           "event": "Stop",
           "matcher": "",
-          "script": "compaction-handoff.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main): saves the last assistant reply at each end_turn Stop so /handoff survives Grok Build auto-compaction"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Saves the last assistant reply at each end_turn Stop so /handoff survives Grok Build auto-compaction"
         },
         {
           "event": "Stop",
           "matcher": "",
-          "script": "failure-mode-identity-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. The Stop event fires at end_turn and at shutdown (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn (baf2-6 report, What each hook does now)"
-        },
-        {
-          "event": "Stop",
-          "matcher": "",
-          "script": "failure-mode-verify-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn"
-        },
-        {
-          "event": "Stop",
-          "matcher": "",
-          "script": "intelligence-stop.sh",
-          "purpose": "Registered on Stop in shared/hooks/hooks-manifest.json. Same Stop event as the other Stop rows (b2eb-1 report (g)). What this script does in Grok Build: not probed. PR #205 (v0.79.0, merged on main) makes it skip a Stop whose reason is not end_turn"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/intelligence_stop.py)",
+          "purpose": "Skips Stop events whose reason is not end_turn (PR #205 parity preserved in PR #226) and checks session DB for unacknowledged intelligence"
         },
         {
           "event": "SessionStart",
           "matcher": "",
-          "script": "scratch-init.sh",
-          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. The event fires for a main session (source new or load), never for a child, not after compaction, and its output reaches no model (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Consolidated SessionStart initializer (replacing legacy scratch-init.sh and harness-db-sessionstart.sh); fires for main sessions (source new/load), never for child subagents, output reaches no model in Grok Build (b2eb-1 report (b), (d), (e))"
         },
         {
           "event": "SessionStart",
           "matcher": "",
-          "script": "session-catchup.sh",
-          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvests orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py on main SessionStart"
         },
         {
           "event": "SessionStart",
           "matcher": "",
-          "script": "dashboard-serve.sh",
-          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
-        },
-        {
-          "event": "SessionStart",
-          "matcher": "",
-          "script": "harness-db-sessionstart.sh",
-          "purpose": "Registered on SessionStart in shared/hooks/hooks-manifest.json. Same SessionStart event as scratch-init.sh (b2eb-1 report (b), (d), (e)). What this script does in Grok Build: not probed"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensures local harness dashboard service is running on main SessionStart"
         },
         {
           "event": "SessionStart",
           "matcher": "compact",
-          "script": "compaction-handoff.sh",
-          "purpose": "Added in PR #205 (v0.79.0, merged on main): registered on SessionStart (matcher compact) in shared/hooks/hooks-manifest.json; Grok Build does not fire SessionStart after compaction (b2eb-1 report (d)), so this registration serves Claude Code while Grok Build delivers the post-compaction note on PostToolUse"
+          "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Registered on SessionStart (matcher compact) in shared/hooks/hooks-manifest.json for Claude Code; Grok Build does not fire SessionStart after compaction (b2eb-1 report (d)) and delivers the post-compaction note on PostToolUse instead"
         }
       ],
       "contextInjection": {
@@ -307,11 +330,11 @@
         "localDocs": "~/.grok/docs/user-guide/ (the 2.0.15 set: 29 files, among them 10-hooks.md, 12-project-rules.md, 17-sessions.md, 26-config-reference.md); version-dependent, see docAccess (F-11)",
         "settingsFile": "$GROK_HOME/config.toml (default ~/.grok/config.toml); ~/.cursor/cli-config.json is never read (F-12)",
         "subagentContext": "A subagent (Task at levels 1 and 2, workflow host.agent) starts with the project Claude.md, every .claude/rules/*.md in full (paths: frontmatter ignored, F-4), .mdc rules in full or as a description stub when they have globs, the user CLAUDE.md, the user rules, ~/.cursor/AGENTS.md (the 84 KB relay mirror), memory, git status and the tool catalog: about 85k tokens (F-2). Task subagents nest 5 levels below the session (subagents.max_depth, default 5 on the daemon route; F-1)",
-        "skills": "The main session gets an <available_skills> block that lists ~/.claude/skills (measured: 2730-3 source table; b2eb-1 report (f) run T6), plus project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, <project>/.agents/skills, <project>/.grok/skills, $GROK_HOME/skills and $GROK_HOME/bundled/skills. A subagent starts with no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3; b2eb-1 (f)): every skill a delegate needs goes in its prompt (GB-6). PR #205 (v0.79.0, merged on main) adds subagent-skills-list.sh to deliver the list on the child's first PostToolUse in an isolated run (baf2-6 report, Bottom line); live deployment takes effect on the next aitools run",
+        "skills": "The main session gets an <available_skills> block that lists ~/.claude/skills (measured: 2730-3 source table; b2eb-1 report (f) run T6), plus project .claude/skills, ~/.cursor/skills, project .cursor/skills, ~/.agents/skills, <project>/.agents/skills, <project>/.grok/skills, $GROK_HOME/skills and $GROK_HOME/bundled/skills. A subagent starts with no skills list and no parent conversation, and @ references in CLAUDE.md are not resolved (F-3; b2eb-1 (f)): every skill a delegate needs goes in its prompt (GB-6). PR #205 (v0.79.0) and PR #226 (shared/hooks/ait_hooks/hooks/subagent_skills_list.py via shared/hooks/dispatch.py) deliver the skills list on the child's first PostToolUse; live deployment takes effect on the next aitools run",
         "hookChannels": {
-          "note": "Event channels whose direct output reaches no model (b2eb-1 capture probe, 2026-12-10, daemon route). Registered scripts live under hooks; this section records the underlying channel limits",
-          "SubagentStart": "Fires in the parent, with subagentId (the child's session id) and subagentType. systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result (b2eb-1 report (b), (c)). PR #205 (v0.79.0, merged on main) registers subagent-skills-list.sh here and delivers on the child's first PostToolUse",
-          "PreCompact": "source is manual (auto not reached), not trigger; transcriptPath is set; output reaches no model (b2eb-1 report (d)). PR #205 (v0.79.0, merged on main) registers compaction-handoff.sh on this event; the note still rides the next PostToolUse",
+          "note": "Event channels whose direct output reaches no model (b2eb-1 capture probe, 2026-12-10, daemon route). Registered hooks live under hooks; this section records the underlying channel limits",
+          "SubagentStart": "Fires in the parent, with subagentId (the child's session id) and subagentType. systemMessage, additionalContext and hookSpecificOutput.additionalContext reach no model. A child's PreToolUse or PostToolUse hookSpecificOutput.additionalContext does reach it, with its first tool result (b2eb-1 report (b), (c)). shared/hooks/ait_hooks/hooks/subagent_skills_list.py (via shared/hooks/dispatch.py) delivers on the child's first PostToolUse",
+          "PreCompact": "source is manual (auto not reached), not trigger; transcriptPath is set; output reaches no model (b2eb-1 report (d)). shared/hooks/ait_hooks/hooks/compaction_handoff.py (via shared/hooks/dispatch.py) registers on this event; the note still rides the next PostToolUse",
           "PostCompact": "source is manual; output reaches no model. A marker this event writes, turned into additionalContext by the next PostToolUse, does reach the model: the channel for /handoff around compaction (b2eb-1 report (d); GB-3)"
         },
         "sourceSwitches": {
@@ -342,18 +365,31 @@
       "verifications": [
         {
           "type": "mock-json-pipe",
-          "target": "standing-order-guard.sh",
+          "target": "standing-order-guard",
+          "harness": "claude-code",
           "cases": [
             {
-              "input": {"tool_name":"run_terminal_command","tool_input":{"command":"git status","description":"x"}},
+              "input": {"tool_name":"Bash","tool_input":{"command":"git status","description":"x"}},
               "expectExit": 0,
               "expectStdout": null
             },
             {
-              "input": {"tool_name":"run_terminal_command","tool_input":{"command":"git status && git log","description":"x"}},
+              "input": {"tool_name":"Bash","tool_input":{"command":"git status && git log","description":"x"}},
               "expectExit": 2,
               "expectStdout": null,
               "expectStderr": "Don't use '&&' to chain commands"
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "grok-build run_terminal_command native adapter parity (pending Tier-2 adapter under shared/hooks/ait_hooks/adapters/)",
+          "cases": [
+            {
+              "input": "mock JSON pipe with tool_name run_terminal_command and tool_input.command containing '&&' once Tier-2 grok-tui adapter ships under shared/hooks/ait_hooks/adapters/",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "native grok-tui adapter maps run_terminal_command -> shell capability (observe mode on initial rollout per HAK-11)"
             }
           ]
         },
@@ -377,7 +413,7 @@
         }
       ],
       "docAccess": "chrome-devtools skill: docs.grok.com/build/*.md (index https://docs.grok.com/llms.txt); the cursor.com CLI pages redirect there (HTTP 308). The local copy ~/.grok/docs/user-guide/ is version-dependent: agent-host 2.0.15 writes its 29-file set on app commands, legacy binaries wrote a 22-file set even on --version, so quote a local page with its version and read time (F-11). Never run grok or agent against the real home to refresh it (F-15)",
-      "verificationMethod": "isolated runs only (F-15): env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin, the project inside <iso>, and a copied auth.json for a model turn; the evidence is a canary in the stored first-turn context (session.sqlite) or a capture hook's log, not the model's answer; grok inspect --json lists project sources but not home sources (baf2-4 report, assumption A8). Hook scripts alone: echo JSON | bash hook.sh with an isolated HOME",
+      "verificationMethod": "isolated runs only (F-15): env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin, the project inside <iso>, and a copied auth.json for a model turn; the evidence is a canary in the stored first-turn context (session.sqlite) or a capture hook's log, not the model's answer; grok inspect --json lists project sources but not home sources (baf2-4 report, assumption A8). Hook dispatch alone: echo JSON | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --hook <id> with an isolated HOME",
       "cursorIde": {
         "note": "Facts recorded under the former key cursor (2026-10-22 to 2026-11-14) about the Cursor IDE and the Cursor CLI before it became Grok Build (CLI 2026.05.21). Kept as recorded; not maintained by the Grok Build work (GB-1). userRules.deployedBy also applies to Grok Build while compat.cursor.rules is on (reference/tool-ops-grok-build.md, \"Harness deployment\")",
         "contextInjection": {
@@ -427,8 +463,79 @@
       "governanceModes": {
         "hooks": "audit",
         "contextInjection": "audit",
-        "versionDeps": "audit"
+        "kpis": "audit",
+        "versionDeps": "audit",
+        "verifications": "audit"
       },
+      "hooksStatus": "Antigravity hooks run via shared/hooks/dispatch.py --harness antigravity (shipped in PRs #225-#227, shared/hooks/hooks-manifest.json v2.0) registered in ~/.gemini/config/hooks.json by scripts/register-hooks.py (invoked by scripts/setup-user-hooks.{sh,ps1}; presence-guarded, never creates ~/.gemini/config or touches config.json/mcp_config.json). All PreToolUse hooks start in observe mode on Antigravity (HAK-11), and all governanceModes stay 'audit' until 1+ week of zero-drift telemetry. Task 14 live real-HOME Antigravity canary (global hooks.json load, invoke_subagent args shape, PostToolUse overwriteResult, run_workflow/swarm hook firing) is PENDING commander real-HOME execution — no live canary results are claimed here",
+      "hooks": [
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Initialize session scratch directory, count stale scratch dirs, announce newest handoff, register session in Harness SQLite DB once (installed ~/.aitools/bin/harness-db.py only), without writing .scratch/.current-session on Antigravity"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvest orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py (compensating for Antigravity having no SessionEnd event)"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensure local harness dashboard service is running on SessionStart"
+        },
+        {
+          "event": "PreInvocation",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PreInvocation --group pre_model (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Drain queued .pending-context.jsonl notices into injectSteps.systemMessage (atomic single drain); subagent skills injection gated by antigravity_enabled: false until verified and invocationNum == 0"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "run_command",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group shell (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Check run_command CommandLine against all 13 shell standing orders (#51 grep/find allowed since Antigravity has no native Grep/Glob; #82 read-only sed -n exempt); observe mode on Antigravity (HAK-11), queuing [WOULD-BLOCK] notices for PreInvocation drain"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "read_file",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group files (shared/hooks/ait_hooks/hooks/glossary_skill_guard.py)",
+          "purpose": "Check read_file Path for governed glossary access and queue /glossary reminder for PreInvocation drain; observe mode (HAK-11)"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "invoke_subagent",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Score invoke_subagent Prompt for the eight /delegate v2.0 elements and queue reminder/gaps for PreInvocation drain; observe mode (HAK-11); live invoke_subagent args shape pending Task 14 canary"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "write_file|edit_file",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PostToolUse --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Normalize LF endings, ensure +x, and update git index mode on .sh writes via write_file or edit_file"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event Stop --group stop (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Checkpoint session record in Harness SQLite DB on Stop when fullyIdle == true (compensating for Antigravity having no SessionEnd event)"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event Stop --group stop (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Deliver unacknowledged commander directives/feedback from session DB via {\"decision\":\"continue\",\"reason\":\"...\"} when continuationActive is false"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event Stop --group stop (shared/hooks/ait_hooks/hooks/intelligence_stop.py)",
+          "purpose": "Tail-parse Antigravity transcript.jsonl and check session DB for unacknowledged intelligence, requesting continue via strict protojson when continuationActive is false"
+        }
+      ],
       "contextInjection": {
         "docLocation": "~/.gemini/antigravity/builtin/skills/agy-customizations/",
         "keyPages": [
@@ -440,11 +547,18 @@
         ],
         "rulesAndSkills": {
           "claudeFilesAutoLoaded": false,
-          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero app restart, stripped trigger: always_on frontmatter, self-subagent inheritance, injection order user_global -> plugin rules -> global rules, and zero <skills> pollution (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; planned aitools bootstrap plugin target: ~/.gemini/config/plugins/aitools/ (RFI 1d6c-9, presence-guarded, <2 KB pointer rule); research/browser inheritance and Windows %USERPROFILE%\\.gemini\\config (# UNVERIFIED) untested",
+          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero app restart, stripped trigger: always_on frontmatter, self-subagent inheritance, injection order user_global -> plugin rules -> global rules, and zero <skills> pollution (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; shipped aitools bootstrap plugin target: ~/.gemini/config/plugins/aitools/ (source shared/antigravity/, deployed by scripts/setup-user-antigravity.sh/.ps1, presence-guarded, <2 KB pointer rule); research/browser inheritance and Windows %USERPROFILE%\\.gemini\\config (# UNVERIFIED) untested",
           "rulesLimits": "24,000-byte per-file cap (truncated on line boundaries); 20,000-token aggregate defaultRulesBudget (over-budget rules demote to path pointers; builtin plugin rules exempt)",
           "skillLoading": "no Skill tool for ~/.claude/skills/; read SKILL.md via read_file (capped at 800 lines / 46,080 bytes per call — continue with ByteOffset and StartLine/EndLine past 800 lines on Partial read)",
           "delegateReadDepth": "Option (b) (commander, 2026-12-10, RFI 1d6c-6): full read of /delegate, /scratch, task skills, all user/project CLAUDE.md and rules, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills",
           "verifiedOn": "Antigravity 2.0, macOS Darwin arm64, 2026-12-10 (session 83f8be3d, probes 1d6c-1-probe-subagent and 1d6c-11-bootstrap-probe); Windows and Linux untested"
+        },
+        "hookChannels": {
+          "note": "Antigravity hook output channel constraints (agy-customizations/docs/hooks.md; implemented in shared/hooks/ait_hooks/adapters/antigravity.py). Registered hooks live under hooks; Task 14 live real-HOME canary is PENDING commander run",
+          "PreToolUse": "Strict protojson stdout with exit 0; supports decision (allow|deny|ask), reason, and overwrite, NOT injectSteps. Observe-mode context is queued atomically to .pending-context.jsonl (in session_dir or <artifactDirectoryPath>/scratch) and drained on the next PreInvocation",
+          "PostToolUse": "Strict protojson stdout with exit 0; no injectSteps. Any follow-up context is queued to .pending-context.jsonl and drained on the next PreInvocation (PostToolUse overwriteResult remains untested pending Task 14 live canary)",
+          "PreInvocation": "Drains .pending-context.jsonl once via atomic rename/unlink and emits injectSteps.systemMessage; per-turn static notices are gated on invocationNum == 0 to avoid repetition across multi-step turns",
+          "SessionEnd": "Event does not exist in Antigravity; compensated by SessionStart catchup (session_catchup.py) and Stop checkpoint on fullyIdle == true (harness_db_sessionend.py)"
         },
         "hooksContract": {
           "claudeHooksActive": false,
@@ -462,9 +576,9 @@
           ],
           "ioContract": "camelCase protojson on stdin (toolCall.name, toolCall.args.CommandLine); strict protojson on stdout; PreToolUse blocks via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"}; injectSteps works only on SessionStart, PreInvocation, and PostInvocation (NOT PreToolUse or PostToolUse)",
           "failureMode": "user and workspace hooks fail open on non-zero exit, invalid JSON, timeout, or unrecognized decision (PreToolUse ignores unknown keys when a valid decision is present; PreInvocation and other events fail open on unknown keys)",
-          "claudeHookReuse": "raw Antigravity PreToolUse JSON exits 0 (silently allowed) on standing-order-guard.sh; translating via jq adapter to {tool_name:\"Bash\",tool_input:{command:...}} exits 2 (verified 2026-12-10)",
-          "plannedEngine": "plans/harness-agnostic-hooks/design.md v1.1 (1d6c-10, planned): Python 3.10+ stdlib dispatch.py + ait_hooks/ registered in ~/.gemini/config/hooks.json; PreToolUse observe-mode context queued to .pending-context.jsonl and drained on next PreInvocation via injectSteps (turn notices gated on invocationNum == 0); missing SessionEnd handled by SessionStart:catchup + Stop:checkpoint (fullyIdle: true); all PreToolUse hooks start in observe mode (HAK-11); 4 empirical canary unknowns pending Task 14 (global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, run_workflow/swarm hook firing) plus Windows # UNVERIFIED",
-          "verifiedOn": "agy-customizations/docs/hooks.md + antigravity.google/docs/hooks.md + probe-hooks.sh on macOS, 2026-12-10"
+          "claudeHookReuse": "superseded by shipped Python engine (PRs #225-#227): shared/hooks/dispatch.py + shared/hooks/ait_hooks/adapters/antigravity.py natively parse camelCase protojson and emit strict Antigravity protojson with zero jq shims",
+          "shippedEngine": "PRs #225-#227 (v0.95.0-v0.97.0, plans/harness-agnostic-hooks/design.md v1.1): Python 3.10+ stdlib shared/hooks/dispatch.py + shared/hooks/ait_hooks/ registered in ~/.gemini/config/hooks.json by scripts/register-hooks.py; PreToolUse observe-mode context queued to .pending-context.jsonl and drained on next PreInvocation via injectSteps (turn notices gated on invocationNum == 0); missing SessionEnd handled by SessionStart:catchup + Stop:checkpoint (fullyIdle: true); all PreToolUse hooks start in observe mode (HAK-11); 4 empirical canary unknowns remain PENDING commander Task 14 live real-HOME run (global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, run_workflow/swarm hook firing) plus Windows # UNVERIFIED",
+          "verifiedOn": "agy-customizations/docs/hooks.md + antigravity.google/docs/hooks.md + unit/integration suites (tests/hooks/test-ait-hooks-{core,adapters,guards,lifecycle}.py, test-register-hooks.py) on macOS/Linux/Windows CI, 2026-12-11; live real-HOME Task 14 canary PENDING commander run"
         },
         "delegationAndOps": {
           "subagentLaunch": "invoke_subagent (self, research, browser, image-generator, firestore-rules-author) and run_workflow",
@@ -474,8 +588,82 @@
           "commitAttribution": "none — leave attribution line off on Antigravity commits (commander, 2026-12-10, RFI 1d6c-4)",
           "uiQueueSendNow": "while direct subagents run after a parent ends its turn, the parent remains in waiting_for_dependents and the Agents UI offers Queue; choosing Send now safely wakes the parent without killing or interrupting running subagents or level-2 dependents (verified session 1d6c, 2026-12-10T19:51Z: 1d6c-9 received a level-2 reply 12s after Send now)"
         },
-        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; read rules/skills via read_file (with ByteOffset over 46,080 bytes), self-enforce active guards, hand back via send_message, leave commit attribution off. Global rules auto-load on 7/9 verified paths (plain *.md in rules/ requires trigger: always_on). Full ops reference: reference/tool-ops-antigravity.md"
+        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; bootstrap plugin at ~/.gemini/config/plugins/aitools/ (shared/antigravity/) auto-loads into <user_rules> (7/9 verified global paths; plain *.md in rules/ requires trigger: always_on); hooks dispatch via shared/hooks/dispatch.py --harness antigravity registered in ~/.gemini/config/hooks.json (observe mode, Task 14 live canary pending commander run); read skills via read_file (with ByteOffset over 46,080 bytes), hand back via send_message, leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
       },
+      "kpis": [
+        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/ddg/gsg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per invoke_subagent call) in session events.jsonl", "unit": "elements present / 8" },
+        { "name": "stopCheckpointRate", "source": "harness_db_sessionend.py Stop (fullyIdle: true) and session_catchup.py SessionStart logs in ~/.aitools/logs/", "unit": "checkpoints/session" }
+      ],
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard",
+          "harness": "antigravity",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}},
+              "expectExit": 0,
+              "expectStdout": "\"decision\":\"allow\"",
+              "expectStderr": null
+            },
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"run_command","args":{"CommandLine":"git status && git log"}}},
+              "expectExit": 0,
+              "expectStdout": "\"decision\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
+          "harness": "antigravity",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"invoke_subagent","args":{"TypeName":"self","Prompt":"You are S2-Audit."}}},
+              "expectExit": 0,
+              "expectStdout": "\"decision\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "sh-file-fixup",
+          "harness": "antigravity",
+          "event": "PostToolUse",
+          "cases": [
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"write_file","args":{"Path":"/tmp/example.py"}}},
+              "expectExit": 0,
+              "expectStdout": "^\\{\\}\\s*$",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "Antigravity enforce-mode deny contract and Task 14 live real-HOME hooks canary (PENDING commander run)",
+          "cases": [
+            {
+              "input": "AntigravityAdapter enforce-mode PreToolUse deny unit test (tests/hooks/test-ait-hooks-adapters.py): camelCase toolCall {name:'run_command',args:{CommandLine:'git status && git log'}} under enforce mode",
+              "expectExit": 0,
+              "expectStdout": "\"decision\":\"deny\"",
+              "expectContext": "live hooks-manifest.json keeps Antigravity PreToolUse hooks in observe mode (HAK-11, emitting exit 0 + {\"decision\":\"allow\"} + .pending-context.jsonl queue); once graduated to enforce, AntigravityAdapter emits exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"}"
+            },
+            {
+              "input": "Task 14 live real-HOME canary (PENDING commander real-HOME run; NOT yet executed): deploy ~/.gemini/config/hooks.json via aitools and trigger run_command, invoke_subagent, write_file, and run_workflow in live Antigravity",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "PENDING commander real-HOME verification of live global hooks.json load, invoke_subagent args shape, PostToolUse overwriteResult, and run_workflow/swarm hook firing"
+            }
+          ]
+        }
+      ],
       "versionDeps": {
         "verifiedVersion": "Antigravity 2.0",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-10 (session 83f8be3d, probes 1d6c-1 and 1d6c-11); Windows and Linux untested",
@@ -485,13 +673,13 @@
           { "id": "global-rule-autoload", "fact": "7 of 9 candidate global rule paths auto-load dynamically into <user_rules> with zero app restart and self-subagent inheritance (user_global -> plugin rules -> global rules; zero <skills> pollution); plain named *.md files in rules/ without trigger: always_on frontmatter are silently ignored; per-file cap is 24,000 bytes and aggregate defaultRulesBudget is 20,000 tokens", "source": "probe 1d6c-11 (2026-12-10); agy-customizations/docs/rules.md" },
           { "id": "handback-channel", "fact": "Final plain-text output of a subagent is not relayed to its caller; send_message with Recipient set to the parent Conversation ID is required for AAR hand-back and D-DEL9 blocker reports", "source": "probe 1d6c-1 ambiguity 1 (2026-12-10)" },
           { "id": "missing-grep-glob", "fact": "No native Grep or Glob tool; agents use grep/find through run_command (simple commands, pipelines, or scratch scripts) and note it as a harness-forced deviation", "source": "probe 1d6c-1 item f (2026-12-10)" },
-          { "id": "hooks-contract", "fact": "No SessionEnd event; PreToolUse blocks only via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"} on stdout (non-zero exit fails open); injectSteps is unsupported on PreToolUse/PostToolUse (use PreInvocation queue); global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, and run_workflow/swarm hook firing remain untested", "source": "agy-customizations/docs/hooks.md; probe-hooks.sh; plans/harness-agnostic-hooks/design.md §7" },
+          { "id": "hooks-contract", "fact": "No SessionEnd event; PreToolUse blocks only via exit 0 + {\"decision\":\"deny\",\"reason\":\"...\"} on stdout (non-zero exit fails open); injectSteps is unsupported on PreToolUse/PostToolUse (use PreInvocation queue); global hooks.json live load, invoke_subagent args shape, PostToolUse overwriteResult, and run_workflow/swarm hook firing remain untested pending Task 14 live commander canary", "source": "agy-customizations/docs/hooks.md; shared/hooks/ait_hooks/adapters/antigravity.py; plans/harness-agnostic-hooks/design.md §7" },
           { "id": "transcript-format", "fact": "Transcripts live at ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl (+ transcript_full.jsonl); read-session.py returns no exchanges on this format — query with jq (USER_INPUT / SYSTEM_MESSAGE)", "source": "probe 1d6c-1 item b; session 1d6c (2026-12-10)" },
           { "id": "commit-attribution", "fact": "Antigravity defines no commit attribution trailer; leave Co-Authored-By: off on Antigravity commits", "source": "commander decision RFI 1d6c-4 (2026-12-10)" }
         ]
       },
       "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
-      "verificationMethod": "launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; pipe raw vs jq-adapted Antigravity PreToolUse JSON to shared/hooks/standing-order-guard.sh (expect exit 0 raw, exit 2 adapted)"
+      "verificationMethod": "echo camelCase JSON | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --hook <id> (expect exit 0 + strict protojson {\"decision\":\"allow\"} in observe mode or {\"decision\":\"deny\",\"reason\":\"...\"} in enforce mode; see tests/hooks/test-ait-hooks-adapters.py); launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; Task 14 live real-HOME hooks.json canary pending commander run"
     }
   }
 }
