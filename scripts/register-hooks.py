@@ -25,6 +25,13 @@ Managed fields (read-then-merge; all other keys and user hooks preserved):
       and NEVER touches `config.json` or `mcp_config.json`.
     - Cursor (`~/.cursor/hooks.json`): `version` and aitools-managed entries
       inside `hooks.<event>[]`.
+    - Grok TUI (`~/.grok/hooks/aitools.json`, Tier-2 opt-in): aitools-managed
+      command handlers inside `hooks.<Event>[]`.
+    - Codex CLI (`$CODEX_HOME/hooks.json` or `~/.codex/hooks.json`, Tier-2
+      opt-in): `description` (when absent) and aitools-managed command/
+      `commandWindows` handlers inside `hooks.<Event>[]`.
+    - Gemini CLI (`~/.gemini/settings.json`, Tier-2 opt-in): aitools-managed
+      command handlers inside `hooks.<Event>[]` with millisecond timeouts.
     - Legacy `~/.claude/hooks/`: backs up and removes ONLY filenames listed in
       manifest `retired[]` and `migrated_legacy[]`; preserves all other files.
     - `<hooks-root>/.deployed-harnesses.json`: sole owner (overwrites atomically).
@@ -63,6 +70,10 @@ _DEPLOYED_HARNESSES_FILENAME = ".deployed-harnesses.json"
 _MANIFEST_FILENAME = "hooks-manifest.json"
 _MIN_PYTHON_VERSION = (3, 10)
 _TIER1_AUTO_ORDER = ("claude-code", "antigravity", "cursor")
+_USER_ACTION_REMINDERS: dict[str, str] = {
+    "codex": "codex: run /hooks in Codex CLI to review and trust the updated hooks config",
+    "grok-tui": "grok-tui: run /hooks-trust in Grok TUI (or launch with --trust) if enabling project hooks",
+}
 _SHIM_SEGMENT_RE = re.compile(r"(?:^|/)(?:windowsapps|system32|sysnative)(?:/|$)", re.IGNORECASE)
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 _BAK_SUFFIX_RE = re.compile(r"\.bak\.\d{4}-\d{2}-\d{2}T\d{6}Z(?:\.\d+)?$")
@@ -324,6 +335,15 @@ def _is_aitools_command(command: Any, managed_filenames: set[str]) -> bool:
     return False
 
 
+def _is_aitools_handler(handler: Any, managed_filenames: set[str]) -> bool:
+    """Return True if a grouped handler object is aitools-managed via command or commandWindows."""
+    if not isinstance(handler, Mapping):
+        return False
+    return _is_aitools_command(handler.get("command"), managed_filenames) or _is_aitools_command(
+        handler.get("commandWindows"), managed_filenames
+    )
+
+
 def _merge_claude_or_grouped_config(
     existing: Mapping[str, Any],
     generated: Mapping[str, Any],
@@ -331,6 +351,9 @@ def _merge_claude_or_grouped_config(
 ) -> dict[str, Any]:
     """Read-then-merge for Claude Code / grouped-handler settings.json schemas."""
     merged: dict[str, Any] = dict(existing)
+    if "description" not in merged and isinstance(generated.get("description"), str):
+        merged["description"] = generated["description"]
+
     existing_hooks = existing.get("hooks")
     existing_map: Mapping[str, Any] = existing_hooks if isinstance(existing_hooks, Mapping) else {}
     gen_hooks = generated.get("hooks")
@@ -354,7 +377,7 @@ def _merge_claude_or_grouped_config(
             kept_handlers = [
                 h
                 for h in handlers
-                if not (isinstance(h, Mapping) and _is_aitools_command(h.get("command"), managed_filenames))
+                if not _is_aitools_handler(h, managed_filenames)
             ]
             if kept_handlers:
                 new_group = dict(group_obj)
@@ -506,6 +529,11 @@ def _resolve_harness_config_path(
     if harness_id == "antigravity":
         # Single global target (RFI 1d6c-19); honors AITOOLS_ANTIGRAVITY_CONFIG_DIR
         return _antigravity_config_dir(home, env) / "hooks.json"
+
+    if harness_id == "codex":
+        codex_home = env.get("CODEX_HOME", "").strip()
+        if codex_home:
+            return Path(codex_home) / "hooks.json"
 
     harnesses = manifest.get("harnesses")
     if isinstance(harnesses, Mapping):
@@ -949,6 +977,9 @@ def main(
         summary["actions"].append(
             f"{'updated' if existed else 'created'} {config_path} for {harness_id}"
         )
+        reminder = _USER_ACTION_REMINDERS.get(harness_id)
+        if reminder and reminder not in summary["user_actions"]:
+            summary["user_actions"].append(reminder)
         summary["harnesses"][harness_id] = {
             "status": outcome,
             "config_path": str(config_path),

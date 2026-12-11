@@ -338,12 +338,15 @@ Write-Host ""
 Write-Host "--- Step 16: Capability bypass audit ---" -ForegroundColor White
 # Governed JSON files that require skill access (capability-based security, Dennis & Van Horn 1966)
 # @reference/ prefix loads file into context, bypassing the governing skill
-# Scope: .claude/rules/*.md, .cursor/rules/*.mdc and CLAUDE.md (the @-referenced
-# files of CLAUDE.md are not scanned). Markdown table rows are exempt (#50).
+# Scope: .claude/rules/*.md, .cursor/rules/*.mdc, shared/rules/*.md,
+# shared/antigravity/rules/*.md and CLAUDE.md (the @-referenced files of
+# CLAUDE.md are not scanned). Markdown table rows are exempt (#50).
 # Same pattern and governed list as check-pre-commit.sh step 16 (#116 parity).
 # See .claude/rules/governed-data-access.md for the principle
 $rulesDir = Join-Path $script:RepoRoot ".claude/rules"
 $cursorRulesDir = Join-Path $script:RepoRoot ".cursor/rules"
+$sharedRulesDir = Join-Path $script:RepoRoot "shared/rules"
+$antigravityRulesDir = Join-Path $script:RepoRoot "shared/antigravity/rules"
 $claudeMd = Join-Path $script:RepoRoot "CLAUDE.md"
 $scanFiles = @()
 # A missing rules directory yields $null; the null checks below handle it.
@@ -351,6 +354,10 @@ $ruleFiles = Get-ChildItem "$rulesDir/*.md" -ErrorAction SilentlyContinue
 if ($ruleFiles) { $scanFiles += $ruleFiles }
 $cursorRuleFiles = Get-ChildItem "$cursorRulesDir/*.mdc" -ErrorAction SilentlyContinue
 if ($cursorRuleFiles) { $scanFiles += $cursorRuleFiles }
+$sharedRuleFiles = Get-ChildItem "$sharedRulesDir/*.md" -ErrorAction SilentlyContinue
+if ($sharedRuleFiles) { $scanFiles += $sharedRuleFiles }
+$antigravityRuleFiles = Get-ChildItem "$antigravityRulesDir/*.md" -ErrorAction SilentlyContinue
+if ($antigravityRuleFiles) { $scanFiles += $antigravityRuleFiles }
 if (Test-Path $claudeMd) { $scanFiles += Get-Item $claudeMd }
 $capHits = @()
 if ($scanFiles.Count -gt 0) {

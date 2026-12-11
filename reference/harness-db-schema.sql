@@ -35,7 +35,7 @@
 
 -- ============================================================================
 -- TIER 1: SESSION DB (.aitools/sessions/<prefix>.db)
--- One DB per Claude Code session, written by that session's agents only.
+-- One DB per harness session (Claude Code, Cursor/Grok Build, Antigravity), written by that session's agents only.
 -- ============================================================================
 
 -- Required pragmas, set on every connection by open_db():

@@ -44,6 +44,7 @@ if str(HOOKS_DIR) not in sys.path:
 
 import dispatch
 from ait_hooks import SCHEMA_VERSION
+from ait_hooks import runtime as ait_runtime
 from ait_hooks.adapters import (
     HarnessAdapter,
     get_adapter,
@@ -68,6 +69,7 @@ from ait_hooks.runtime import (
     drain_pending_context,
     emit_telemetry,
     enqueue_pending_context,
+    find_git_root,
     log_hook,
     parse_raw_stdin,
     resolve_hook_mode,
@@ -579,6 +581,186 @@ class TestCoreIRAndRuntime(unittest.TestCase):
             self.assertEqual(resolve_hook_mode(entry, "antigravity"), "observe")
             self.assertEqual(resolve_hook_mode(entry, "cursor"), "observe")
             self.assertEqual(resolve_hook_mode({"mode": "enforce"}, "cursor"), "enforce")
+
+    def test_resolve_home_platform_precedence_and_build_runtime_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            posix_home = root / "posix-home"
+            win_home = root / "win-home"
+            env_both = {"HOME": str(posix_home), "USERPROFILE": str(win_home)}
+
+            # Windows prefers USERPROFILE > HOME; skips empty/whitespace; falls back to Path.home()
+            self.assertEqual(ait_runtime.resolve_home(env_both, is_windows=True), win_home)
+            self.assertEqual(
+                ait_runtime.resolve_home({"HOME": str(posix_home), "USERPROFILE": "   "}, is_windows=True),
+                posix_home,
+            )
+            self.assertEqual(
+                ait_runtime.resolve_home({"HOME": "  ", "USERPROFILE": ""}, is_windows=True),
+                Path.home(),
+            )
+
+            # POSIX prefers HOME > USERPROFILE; skips empty/whitespace; falls back to Path.home()
+            self.assertEqual(ait_runtime.resolve_home(env_both, is_windows=False), posix_home)
+            self.assertEqual(
+                ait_runtime.resolve_home({"HOME": "  ", "USERPROFILE": str(win_home)}, is_windows=False),
+                win_home,
+            )
+            self.assertEqual(ait_runtime.resolve_home({}, is_windows=False), Path.home())
+
+            # Surrounding whitespace is stripped
+            self.assertEqual(
+                ait_runtime.resolve_home({"USERPROFILE": f"  {win_home}  ", "HOME": str(posix_home)}, is_windows=True),
+                win_home,
+            )
+
+            # build_runtime_context delegates to resolve_home (skips whitespace HOME, respects Windows precedence)
+            ctx_ws = build_runtime_context(
+                "claude-code",
+                env={"HOME": "   ", "USERPROFILE": str(win_home)},
+            )
+            self.assertEqual(ctx_ws.home, win_home)
+
+            orig_resolve_home = ait_runtime.resolve_home
+            with mock.patch.object(
+                ait_runtime,
+                "resolve_home",
+                side_effect=lambda env=None, *, is_windows=None: orig_resolve_home(env, is_windows=True),
+            ):
+                ctx_win = build_runtime_context("claude-code", env=env_both)
+            self.assertEqual(ctx_win.home, win_home)
+            self.assertEqual(ctx_win.hooks_root, win_home / ".aitools" / "hooks")
+
+            expected_native = win_home if os.name == "nt" else posix_home
+            ctx_native = build_runtime_context("claude-code", env=env_both)
+            self.assertEqual(ctx_native.home, expected_native)
+
+    def test_resolve_session_dir_and_emit_telemetry_outside_git_repo_incident_71(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            fake_home = root / "fake-home"
+            non_git = root / "plain-workspace"
+            non_git.mkdir(parents=True)
+            self.assertIsNone(find_git_root(non_git))
+
+            # 1) Non-git event.cwd sets ctx.cwd, resolves session_dir, and emit_telemetry writes JSONL
+            ev = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="nogit-71",
+                cwd=str(non_git),
+            )
+            ctx = build_runtime_context(
+                "claude-code",
+                event=ev,
+                env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+            )
+            self.assertIsNone(ctx.project_root)
+            self.assertEqual(ctx.cwd, non_git)
+            expected_sess_dir = non_git / ".scratch" / "session-nogit-71"
+            self.assertEqual(ctx.session_dir, expected_sess_dir)
+
+            emit_telemetry([{"type": "hook_block", "src": "sog", "d": {"check": "and"}}], ctx)
+            events_file = expected_sess_dir / "events.jsonl"
+            self.assertTrue(events_file.is_file())
+            lines = events_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            rec = json.loads(lines[0])
+            self.assertEqual(rec["type"], "hook_block")
+            self.assertEqual(rec["src"], "sog")
+            self.assertRegex(rec["t"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+            # 2) Direct resolve_session_dir falls back to event.cwd when ctx.project_root and ctx.cwd are None
+            ctx_direct = _make_ctx(root, project_root=None, session_dir=None)
+            ev_direct = CanonicalEvent(
+                harness="antigravity",
+                event="pre_tool_use",
+                session_id="direct-71",
+                cwd=str(non_git),
+            )
+            self.assertEqual(
+                resolve_session_dir(ev_direct, ctx_direct),
+                non_git / ".scratch" / "session-direct-71",
+            )
+
+            # 3) .current-session inside non-git dir works when event.session_id == ""
+            non_git_ptr = root / "plain-ptr-workspace"
+            ptr_target = non_git_ptr / ".scratch" / "session-ptr-71"
+            ptr_target.mkdir(parents=True)
+            (non_git_ptr / ".scratch" / ".current-session").write_text(
+                str(ptr_target),
+                encoding="utf-8",
+            )
+            ev_empty_sid = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="",
+                cwd=str(non_git_ptr),
+            )
+            ctx_ptr = build_runtime_context(
+                "claude-code",
+                event=ev_empty_sid,
+                env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+            )
+            self.assertIsNone(ctx_ptr.project_root)
+            self.assertEqual(ctx_ptr.cwd, non_git_ptr)
+            self.assertEqual(ctx_ptr.session_dir, ptr_target)
+
+            # 4) Empty cwd, non-existent cwd, and file-path cwd still return None without creating dirs
+            ev_empty_cwd = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="s-empty",
+                cwd="",
+            )
+            ctx_empty = build_runtime_context(
+                "claude-code",
+                event=ev_empty_cwd,
+                env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+            )
+            self.assertIsNone(ctx_empty.cwd)
+            self.assertIsNone(ctx_empty.session_dir)
+
+            missing_dir = root / "does-not-exist"
+            ev_missing = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="s-missing",
+                cwd=str(missing_dir),
+            )
+            ctx_missing = build_runtime_context(
+                "claude-code",
+                event=ev_missing,
+                env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+            )
+            self.assertIsNone(ctx_missing.cwd)
+            self.assertIsNone(ctx_missing.session_dir)
+            self.assertFalse(missing_dir.exists())
+
+            plain_file = root / "not-a-dir.txt"
+            plain_file.write_text("file\n", encoding="utf-8")
+            ev_file = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="s-file",
+                cwd=str(plain_file),
+            )
+            ctx_file = build_runtime_context(
+                "claude-code",
+                event=ev_file,
+                env={"HOME": str(fake_home), "USERPROFILE": str(fake_home)},
+            )
+            self.assertIsNone(ctx_file.cwd)
+            self.assertIsNone(ctx_file.session_dir)
+
+            # 5) Path traversal session IDs remain rejected in non-git dirs
+            ev_trav = CanonicalEvent(
+                harness="claude-code",
+                event="pre_tool_use",
+                session_id="../../etc",
+                cwd=str(non_git),
+            )
+            self.assertIsNone(resolve_session_dir(ev_trav, ctx))
 
     def test_state_dir_security_invariants(self) -> None:
         # Review Focus #6 (PR #205 B-1/B-2)
