@@ -57,20 +57,17 @@ adds an Antigravity paragraph (`jq` transcript query and Option (b)
 read-list re-read). File-handoff `SessionEnd` and `session-start-init`
 notes are qualified by harness; Cross-References adds aitools
 `reference/tool-ops-antigravity.md`.
-v2.5, 2026-12-11 (mission 9e9b-3-toolops-agy): updates merged PR #205
-compaction-handoff hook notes to aitools
-`shared/hooks/ait_hooks/hooks/compaction_handoff.py` invoked via aitools
-`shared/hooks/dispatch.py` (`shared/hooks/hooks-manifest.json` v2.0), and
-replaces legacy bash scratch-init hook mentions with `session-start-init`
-(aitools `shared/hooks/ait_hooks/hooks/session_start_init.py` via
-`shared/hooks/dispatch.py`).
+v2.5, 2026-12-11 (mission 9e9b-3-toolops-agy): marks PR #205
+compaction-handoff merged (`shared/hooks/ait_hooks/hooks/compaction_handoff.py`
+via `shared/hooks/dispatch.py`) and updates `scratch-init` to
+`shared/hooks/ait_hooks/hooks/session_start_init.py`.
 
 ## Harness support
 
 | Harness | Status |
 |---------|--------|
 | Claude Code | Tested: Claude Code 2.1.325, CLI, macOS, 2026-11-15, session a9074793-c. The handoff was printed as the last reply, the commander ran `/compact`, and the resumed session found it word for word after the compaction summary and confirmed it against the session transcript. Detail: aitools `reference/tool-ops-claude-code.md` item #36 |
-| Grok Build (the agent CLI; also called the Cursor CLI; `grok` and `agent`) | Compaction measured 2026-12-10, macOS, `grok` 2.0.15, on `claude-haiku-5-5`. The `/handoff` procedure is not tested end to end in Grok Build. Detail: aitools `reference/tool-ops-grok-build.md` "Compaction and pruning". A hosted model (served through the hosted backend, not a custom-endpoint model whose entry has `base_url`) ignores every threshold setting, including `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent` and `GROK_AUTO_COMPACT_THRESHOLD_PERCENT`, and compacts at a fixed 85% of the context window at the start of the next turn. No setting disables auto-compaction. The same fixed 85% for `claude-opus-5-5` is inferred from that hosted-model path (F-13). A 1M-context hosted model is expected to compact at about 850,000 tokens, inferred from that 85%, not measured; confirm when a real session reaches it (GB-23). Manual `/compact` kept the last user message verbatim. Auto-compaction kept nothing verbatim and lost the last assistant reply. Do not edit the live `~/.grok/config.toml`, and do not claim a threshold setting stops or delays compaction on a hosted model. A custom-endpoint model (`base_url`) honours its threshold and still cannot disable compaction; this skill does not edit the live file for that either. Compaction-handoff hooks (originally landed in [PR #205](https://github.com/nobul-tech/aitools/pull/205)) are now aitools `shared/hooks/ait_hooks/hooks/compaction_handoff.py` invoked via aitools `shared/hooks/dispatch.py` (`shared/hooks/hooks-manifest.json` v2.0; registered for Grok Build on `pre_compact`, `post_compact`, `post_tool_use`, and `stop` — see "Hooks in Grok Build"). Not verified on Windows or Linux. |
+| Grok Build (the agent CLI; also called the Cursor CLI; `grok` and `agent`) | Compaction measured 2026-12-10, macOS, `grok` 2.0.15, on `claude-haiku-5-5`. The `/handoff` procedure is not tested end to end in Grok Build. Detail: aitools `reference/tool-ops-grok-build.md` "Compaction and pruning". A hosted model (served through the hosted backend, not a custom-endpoint model whose entry has `base_url`) ignores every threshold setting, including `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent` and `GROK_AUTO_COMPACT_THRESHOLD_PERCENT`, and compacts at a fixed 85% of the context window at the start of the next turn. No setting disables auto-compaction. The same fixed 85% for `claude-opus-5-5` is inferred from that hosted-model path (F-13). A 1M-context hosted model is expected to compact at about 850,000 tokens, inferred from that 85%, not measured; confirm when a real session reaches it (GB-23). Manual `/compact` kept the last user message verbatim. Auto-compaction kept nothing verbatim and lost the last assistant reply. Do not edit the live `~/.grok/config.toml`, and do not claim a threshold setting stops or delays compaction on a hosted model. A custom-endpoint model (`base_url`) honours its threshold and still cannot disable compaction; this skill does not edit the live file for that either. Compaction-handoff hooks (merged in [PR #205](https://github.com/nobul-tech/aitools/pull/205)) now run via `shared/hooks/dispatch.py` (`compaction_handoff.py`; see "Hooks in Grok Build"). Not verified on Windows or Linux. |
 | Antigravity (Antigravity 2.0, `agy`) | Not yet tested. Whether Antigravity `/compact` keeps the last reply word for word is unknown: follow the untested-harness protocol below (tell the commander before he compacts, verify the handoff against the session transcript after compaction, and report the result as a session RFI). Antigravity has no `SessionEnd` hook and does not auto-load `~/.claude/` rules or skills across compaction. Detail: aitools `reference/tool-ops-antigravity.md` "Known Gaps and Untested Areas". |
 | Other harnesses aitools supports (Cursor IDE, Cursor cloud agents) | Not yet tested. Whether their compaction or summarisation keeps the last reply word for word is unknown: do not assume it does. Grok Build, the agent CLI also called the Cursor CLI, is the row above. |
 
@@ -311,12 +308,10 @@ root-session form. Grok Build JSONL uses
 return no exchanges on Grok Build transcripts (verified 2026-12-10); until
 a Grok Build reader ships, search the JSONL with `jq` or a short
 Python/Perl script (never loading it whole). That section names no reader
-for `session.sqlite`. Do not invent one. The compaction-handoff hook (originally merged in
-[PR #205](https://github.com/nobul-tech/aitools/pull/205)) is now
-aitools `shared/hooks/ait_hooks/hooks/compaction_handoff.py` invoked
-via aitools `shared/hooks/dispatch.py` (`shared/hooks/hooks-manifest.json`
-v2.0; registered for Grok Build on `pre_compact`, `post_compact`,
-`post_tool_use`, and `stop` — see "Hooks in Grok Build").
+for `session.sqlite`. Do not invent one. Compaction-handoff hooks
+(merged in [PR #205](https://github.com/nobul-tech/aitools/pull/205))
+now run via `shared/hooks/dispatch.py` (`compaction_handoff.py`; see
+"Hooks in Grok Build").
 
 On Antigravity, `/compact` is untested (see "Harness support"). After
 compaction:
@@ -358,13 +353,10 @@ machines, or to hand off to another session):
   file named `handoff*` to `.aitools/channel/handoffs/`, renamed;
   Antigravity has no `SessionEnd` hook, so nothing auto-harvests on exit).
 - Cite tracked paths only.
-- On harnesses with `SessionStart` hook registration active, the
-  `session-start-init` hook (aitools
-  `shared/hooks/ait_hooks/hooks/session_start_init.py`, invoked via
-  aitools `shared/hooks/dispatch.py`) announces the newest file in
-  `.aitools/channel/handoffs/`. Where that hook does not run (such as
-  Antigravity until live global `hooks.json` registration is verified),
-  check `.aitools/channel/handoffs/` explicitly at session start.
+- Where `SessionStart` hooks run, `session-start-init`
+  (`shared/hooks/ait_hooks/hooks/session_start_init.py` via
+  `shared/hooks/dispatch.py`) announces the newest
+  `.aitools/channel/handoffs/` file; otherwise check it at session start.
 - Commit it, run the repo's checks, and push under the repo's rules
   (aitools: "Channel exception").
 - Print it in the terminal as well, unless he says otherwise.
@@ -442,11 +434,9 @@ Each assumption gets tracked with:
   "Sessions and transcripts". Why a threshold never reaches a hosted
   model: "Relaunch and when settings apply" in the same file.
   PreCompact and PostCompact as a handoff channel: "Hooks in Grok
-  Build" (originally merged in
-  [PR #205](https://github.com/nobul-tech/aitools/pull/205); now aitools
-  `shared/hooks/ait_hooks/hooks/compaction_handoff.py` invoked via
-  aitools `shared/hooks/dispatch.py`, `shared/hooks/hooks-manifest.json`
-  v2.0).
+  Build" (merged in [PR #205](https://github.com/nobul-tech/aitools/pull/205);
+  `shared/hooks/ait_hooks/hooks/compaction_handoff.py` via
+  `shared/hooks/dispatch.py`).
 - Compaction, transcripts, and delegate tracking in Antigravity: aitools
   `reference/tool-ops-antigravity.md` "Loading the Harness", "Delegation
   and Subagent Behavior", and "Known Gaps and Untested Areas".
