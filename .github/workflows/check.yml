@@ -275,6 +275,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/grok-config/test-grok-config.sh --bash-only
 
+      - name: Antigravity + unified MCP config tests (.sh, bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/mcp/test-setup-user-mcp-antigravity.sh
+
+      - name: Antigravity + unified MCP config tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/mcp/test-setup-user-mcp-antigravity.sh --bash-only
+
       - name: build-package CLI tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/build-package/test-cli.sh
@@ -314,6 +322,14 @@ jobs:
       - name: setup-pywinpty n/a + MDM pin embed tests (macOS /bin/bash 3.2)
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/pywinpty/test-setup-pywinpty.sh
+
+      - name: setup-antigravity tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-setup-antigravity.sh
+
+      - name: setup-antigravity tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-setup-antigravity.sh
 
       - name: check-pre-push step 7 tests (.sh twin, bash 5)
         if: ${{ !cancelled() }}
@@ -602,6 +618,10 @@ jobs:
             scripts/setup-user-hooks.ps1 \
             scripts/build-deploy.sh
 
+      - name: Path references audit (check-path-refs.py)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-path-refs.py
+
       - name: OS guard tests (Windows-guarded .ps1 refuse Linux)
         run: bash tests/os-guards/test-os-guards.sh
 
@@ -697,6 +717,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/grok-config/test-grok-config.sh
 
+      - name: Antigravity + unified MCP config tests (.sh, incl. claude-code-web)
+        if: ${{ !cancelled() }}
+        run: bash tests/mcp/test-setup-user-mcp-antigravity.sh
+
       - name: build-package CLI tests (bash)
         if: ${{ !cancelled() }}
         run: bash tests/build-package/test-cli.sh
@@ -716,6 +740,10 @@ jobs:
       - name: setup-pywinpty n/a + MDM pin embed tests
         if: ${{ !cancelled() }}
         run: bash tests/pywinpty/test-setup-pywinpty.sh
+
+      - name: setup-antigravity tests
+        if: ${{ !cancelled() }}
+        run: bash tests/antigravity/test-setup-antigravity.sh
 
       - name: check-pre-push step 7 tests
         if: ${{ !cancelled() }}
@@ -1047,6 +1075,11 @@ jobs:
         shell: pwsh
         run: pwsh -NoProfile -File tests/pywinpty/test-setup-pywinpty.ps1
 
+      - name: setup-antigravity tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/antigravity/test-setup-antigravity.ps1
+
       - name: check-pre-push step 7 tests (check-pre-push.ps1, PowerShell, native)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1121,6 +1154,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/grok-config/test-grok-config.ps1
+
+      - name: Antigravity + unified MCP config tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/mcp/test-setup-user-mcp-antigravity.ps1
 
       - name: Claude skills fan-out tests (PowerShell, native)
         if: ${{ !cancelled() }}

@@ -3,20 +3,9 @@ name: a11y-debugging
 description: Uses Chrome DevTools MCP for accessibility (a11y) debugging and auditing based on web.dev guidelines. Use when testing semantic HTML, ARIA labels, focus states, keyboard navigation, tap targets, and color contrast.
 ---
 
-## Intent
-
-**Purpose**: Equip the agent with accessibility debugging and
-auditing workflows using Chrome DevTools MCP -- semantic structure
-verification, label checking, focus/keyboard testing, tap target
-measurement, color contrast analysis, global page checks, and ARIA
-live region validation. Based on web.dev guidelines. **Scope**:
-Accessibility-specific browser automation patterns only. NOT general
-browser automation or page interaction (see `/chrome-devtools`). NOT
-WCAG compliance certification (this is debugging assistance, not a
-formal audit tool). **Audience**: Any agent debugging accessibility
-issues on web pages using the chrome-devtools MCP server.
-
 ## Core Concepts
+
+**Page Targeting**: Page-scoped tools (`take_snapshot`, `list_console_messages`, `evaluate_script`, `press_key`, `take_screenshot`, `lighthouse_audit`, etc.) require a `pageId` parameter. Retrieve available page IDs using `list_pages` or from `new_page`.
 
 **Accessibility Tree vs DOM**: Visually hiding an element (e.g., `CSS opacity: 0`) behaves differently for screen readers than `display: none` or `aria-hidden="true"`. The `take_snapshot` tool returns the accessibility tree of the page, which represents what assistive technologies "see", making it the most reliable source of truth for semantic structure.
 
@@ -24,16 +13,34 @@ issues on web pages using the chrome-devtools MCP server.
 
 ## Workflow Patterns
 
-### 1. Browser Issues & Audits
+### 1. Automated Audit (Lighthouse)
 
-Chrome automatically checks for common accessibility problems. Use `list_console_messages` to check for these native audits first:
+Start by running a Lighthouse accessibility audit to get a comprehensive baseline. This tool provides a high-level score and lists specific failing elements with remediation advice.
+
+1.  Run the audit:
+    - Set `mode` to `"navigation"` to refresh the page and capture load issues.
+    - Omit `outputDirPath` to save reports to the default temporary directory (the exact path to `report.json` is returned under `Reports`), or set `outputDirPath` to a directory within the workspace.
+2.  **Analyze the Summary**:
+    - In the default text output, category scores use a 0-100 scale (100 is a perfect score), followed by `Passed: N` and `Failed: N` audit counts.
+    - If the server was started with `--experimentalStructuredContent`, inspect `summary.scores[].score` (0-1 scale) and `summary.audits.failed` in the structured content instead.
+3.  **Review the Report (CRITICAL)**:
+    - **Parsing**: Do not read the entire file line-by-line. Use a CLI tool like `jq` or a Node.js one-liner to filter for failures from the report path returned by `lighthouse_audit`:
+      ```bash
+      # Extract failing audits with their details (replace with report.json path from tool response)
+      node -e "const r=require('<path/to/report.json>'); Object.values(r.audits).filter(a=>a.score!==null && a.score<1).forEach(a=>console.log(JSON.stringify({id:a.id, title:a.title, items:a.details?.items})))"
+      ```
+    - This efficiently extracts the `selector` and `snippet` of failing elements without loading the full report into context.
+
+### 2. Browser Issues & Audits
+
+Chrome automatically checks for common accessibility problems. Use `list_console_messages` to check for these native audits:
 
 - `types`: `["issue"]`
 - `includePreservedMessages`: `true` (to catch issues that occurred during page load)
 
 This often reveals missing labels, invalid ARIA attributes, and other critical errors without manual investigation.
 
-### 2. Semantics & Structure
+### 3. Semantics & Structure
 
 The accessibility tree exposes the heading hierarchy and semantic landmarks.
 
@@ -42,31 +49,14 @@ The accessibility tree exposes the heading hierarchy and semantic landmarks.
 3.  **Check Heading Levels**: Ensure heading levels (`h1`, `h2`, `h3`, etc.) are logical and do not skip levels. The snapshot will include heading roles.
 4.  **Content Reordering**: Verify that the DOM order (which drives the accessibility tree) matches the visual reading order. Use `take_screenshot` to inspect the visual layout and compare it against the snapshot structure to catch CSS floats or absolute positioning that jumbles the logical flow.
 
-### 3. Labels, Forms & Text Alternatives
+### 4. Labels, Forms & Text Alternatives
 
 1.  Locate buttons, inputs, and images in the `take_snapshot` output.
 2.  Ensure interactive elements have an accessible name (e.g., a button should not just say `""` if it only contains an icon).
-3.  **Orphaned Inputs**: Verify that all form inputs have associated labels. Use `evaluate_script` to check for inputs missing `id` (for `label[for]`) or `aria-label`:
-    ```js
-    () =>
-      Array.from(document.querySelectorAll('input, select, textarea'))
-        .filter(i => {
-          const hasId = i.id && document.querySelector(`label[for="${i.id}"]`);
-          const hasAria =
-            i.getAttribute('aria-label') || i.getAttribute('aria-labelledby');
-          return !hasId && !hasAria && !i.closest('label');
-        })
-        .map(i => ({
-          tag: i.tagName,
-          id: i.id,
-          name: i.name,
-          placeholder: i.placeholder,
-        }));
-    ```
-
+3.  **Orphaned Inputs**: Verify that all form inputs have associated labels. Use `evaluate_script` with the **"Find Orphaned Form Inputs" snippet** found in [references/a11y-snippets.md](references/a11y-snippets.md).
 4.  Check images for `alt` text.
 
-### 4. Focus & Keyboard Navigation
+### 5. Focus & Keyboard Navigation
 
 Testing "keyboard traps" and proper focus management without visual feedback relies on tracking the focused element.
 
@@ -75,101 +65,22 @@ Testing "keyboard traps" and proper focus management without visual feedback rel
 3.  Locate the element marked as focused in the snapshot to verify focus moved to the expected interactive element.
 4.  If a modal opens, focus must move into the modal and "trap" within it until closed.
 
-### 5. Tap Targets and Visuals
+### 6. Tap Targets and Visuals
 
-According to web.dev, tap targets should be at least 48x48 pixels with sufficient spacing. Since the accessibility tree doesn't show sizes, use `evaluate_script`:
-
-```js
-// Usage in console: copy, paste, and call with element: fn(element)
-el => {
- const rect = el.getBoundingClientRect();
- return {width: rect.width, height: rect.height};
-};
-```
+According to web.dev, tap targets should be at least 48x48 pixels with sufficient spacing. Since the accessibility tree doesn't show sizes, use `evaluate_script` with the **"Measure Tap Target Size" snippet** found in [references/a11y-snippets.md](references/a11y-snippets.md).
 
 _Pass the element's `uid` from the snapshot as an argument to `evaluate_script`._
 
-### 6. Color Contrast
+### 7. Color Contrast
 
-To verify color contrast ratios, start by checking for native accessibility issues:
+To verify color contrast ratios, use the **"Check Color Contrast" snippet** found in [references/a11y-snippets.md](references/a11y-snippets.md) with `evaluate_script`.
 
-1.  Call `list_console_messages` with `types: ["issue"]`.
-2.  Look for "Low Contrast" issues in the output.
+### 8. Global Page Checks
 
-If native audits do not report issues (which may happen in some headless environments) or if you need to check a specific element manually, you can use the following script as a fallback approximation.
-
-**Note**: This script uses a simplified algorithm and may not account for transparency, gradients, or background images. For production-grade auditing, consider injecting `axe-core`.
-
-```js
-el => {
-  function getRGB(colorStr) {
-    const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    return match
-      ? [parseInt(match[1]), parseInt(match[2]), parseInt(match[3])]
-      : [255, 255, 255];
-  }
-  function luminance(r, g, b) {
-    const a = [r, g, b].map(function (v) {
-      v /= 255;
-      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    });
-    return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
-  }
-
-  const style = window.getComputedStyle(el);
-  const fg = getRGB(style.color);
-  let bg = getRGB(style.backgroundColor);
-
-  // Basic contrast calculation (Note: Doesn't account for transparency over background images)
-  const l1 = luminance(fg[0], fg[1], fg[2]);
-  const l2 = luminance(bg[0], bg[1], bg[2]);
-  const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-
-  return {
-    color: style.color,
-    bg: style.backgroundColor,
-    contrastRatio: ratio.toFixed(2),
-  };
-};
-```
-
-_Pass the element's `uid` to test the contrast against WCAG AA (4.5:1 for normal text, 3:1 for large text)._
-
-### 7. Global Page Checks
-
-Verify document-level accessibility settings often missed in component testing:
-
-```js
-() => ({
-  lang:
-    document.documentElement.lang ||
-    'MISSING - Screen readers need this for pronunciation',
-  title: document.title || 'MISSING - Required for context',
-  viewport:
-    document.querySelector('meta[name="viewport"]')?.content ||
-    'MISSING - Check for user-scalable=no (bad practice)',
-  reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 'Enabled'
-    : 'Disabled',
-});
-```
-
-### 8. ARIA Live Regions
-
-Live regions announce dynamic content updates to screen readers. Verify they work correctly:
-
-1. Use `take_snapshot` to identify elements with `aria-live`, `role="alert"`, `role="status"`, or `role="log"`
-2. Trigger the dynamic update (e.g., form submission, async load)
-3. `take_snapshot` again — check that the live region content changed
-4. Verify `aria-live` politeness: `"polite"` for non-urgent updates, `"assertive"` for critical alerts
-
-**Common mistakes:**
-- Adding `aria-live` to an element that already has content (screen readers only announce *changes*)
-- Using `aria-live="assertive"` for non-critical notifications (interrupts the user)
-- Nesting live regions (unpredictable behavior across screen readers)
+Verify document-level accessibility settings often missed in component testing using the **"Global Page Checks" snippet** found in [references/a11y-snippets.md](references/a11y-snippets.md).
 
 ## Troubleshooting
 
 If standard a11y queries fail or the `evaluate_script` snippets return unexpected results:
 
-- **Visual Inspection**: If automated scripts cannot determine contrast (e.g., text over gradient images or complex backgrounds), use `take_screenshot` to capture the element. While models cannot measure exact contrast ratios from images, they can visually assess legibility and identifying obvious issues.
+- **Visual Inspection**: If automated scripts cannot determine contrast (e.g., text over gradient images or complex backgrounds), use `take_screenshot` to capture the element. While models cannot measure exact contrast ratios from images, they can visually assess legibility and identify obvious issues.

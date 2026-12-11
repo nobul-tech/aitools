@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.86.0 -- Governed registries hygiene for Antigravity (/glossary, /frameworks, /incident) (2026-12-11)
 
-Not tagged. Branch `docs/1d6c-23-w1-4-registries` (mission `1d6c-23-w1-4-registries`, Wave 1 `PR-W1-4`). `v0.86.0` reserves `v0.82.0`–`v0.85.0` for parallel open missions (`#209`, `#212`, `PR-W1-5`, `PR-W1-1`).
+Not tagged. PR #215 from branch `docs/1d6c-23-w1-4-registries` (mission `1d6c-23-w1-4-registries`, Wave 1 `PR-W1-4`).
 
 ### Improvements
 
@@ -25,6 +25,114 @@ Not tagged. Branch `docs/1d6c-23-w1-4-registries` (mission `1d6c-23-w1-4-registr
 | 3 | `/incident`: Resolves Incident #93 (moved to `closed` array with full `correctiveAction`, `rootCause`, and `preventionLayer` covering PR #71 `6dc9c997` and this PR's `/frameworks` cleanup). Updated open incidents `#29` (multi-harness subagent context mitigations: PR `#205` `subagent-skills-list.sh`, PR `#209`, probe `1d6c-11`), `#51` (Antigravity lacks native `Grep`/`Glob`, linked to `plans/harness-agnostic-hooks/implementation-plan.md` Task 8 `standing_order_guard.py`), and `#126` (PR `#205` shipped `subagent-skills-list.sh` on `SubagentStart` + `PostToolUse`). Filed Incident `#184` (`medium`: `scripts/read-session.py` and `scripts/read-session-full.py` fail to parse Antigravity JSONL transcripts) with all 19 schema fields |
 
 **Verified on:** macOS (`Darwin arm64`): `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (Step 16: 0 raw registry paths; Step 20: 0 dead path refs), `bash scripts/check-pre-push.sh`, and Python JSON/schema/parity checks across `/glossary`, `/frameworks`, and `/incident`. Not tagged.
+
+---
+
+## v0.85.0 -- Antigravity tool-ops v1.1, reference index, and /tool-ops schema reconciliation (2026-12-11)
+
+Not tagged. PR #214 from branch `docs/1d6c-22-w1-1-tool-ops` (Wave 1 `PR-W1-1`, mission `1d6c-22-w1-1-tool-ops`).
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `/tool-ops` registry (`tools.antigravity`): reconciled with PR #210's schema (`displayName`, `synonyms` including `AGY`/`agy`/`Antigravity 2.0`/`Antigravity IDE`/`Antigravity CLI`, `formerKeys`, `reference`, `scope`, structured `versionDeps`), updated `nativeRuleLocations` with `1d6c-11` verified 7/9 paths and planned RFI `1d6c-9` bootstrap plugin, aligned `hooksContract` with `1d6c-10` (`plans/harness-agnostic-hooks/design.md` v1.1, RFI `1d6c-19`), kept all `governanceModes` at `"audit"`, and bumped `meta.lastUpdated` to `2026-12-11` |
+| 2 | `/tool-ops` registry (`tools.grok-build` & `tools.claude-code`): scrubbed stale `"PR #205 (open, not merged)"` wording now that PR #205 (`v0.79.0`) is merged on `main`, achieved 26/26 manifest hook parity (`subagent-skills-list.sh`, `compaction-handoff.sh` including `SessionStart` `compact`, and widened `workflow-delegation-guard.sh` matcher `Workflow\|Execute` across both `grok-build` and `claude-code`), and added `<project>/.agents/skills` and `$GROK_HOME/bundled/skills` to `contextInjection.skills` |
+| 3 | `shared/skills/tool-ops/SKILL.md` and `shared/skills/tool-ops/tests/expected-behaviors.md`: broadened frontmatter description and `Where the files live` to multi-harness (Claude Code, Grok Build, Antigravity), documented Antigravity synonym resolution and all four per-tool ops references, added an 8-row Antigravity operational lookup router, added a no-`SessionEnd` audit-evidence note under `Governance mode changes`, and added 3 Antigravity expected-behavior test cases |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 4 | `reference/tool-ops-antigravity.md` v1.1: added top-of-file Quick Tool Mapping with the *"Trust your actual tool list over any table — including this one — when they disagree"* safeguard, added zero-`<skills>`-pollution note to the 7/9 global rule auto-load matrix (`1d6c-11`), added `### Bootstrap Plugin Deployment` (RFI `1d6c-9`), and aligned `### Hooks Contract` with `1d6c-10` (`dispatch.py`, `PreInvocation` `.pending-context.jsonl` queue, `SessionStart:catchup` + `Stop:checkpoint`, 4 Task 14 empirical canary unknowns, Windows `# UNVERIFIED` paths) |
+| 5 | `reference/README.md`: indexed `tool-ops-antigravity.md` plus missing `artifact-manifests.md`, `managed-configuration.md`, and `managed-context.md`, and removed raw registry JSON filename from the deprecated `tool-registry.md` row per `.claude/rules/governed-data-access.md` |
+| 6 | Cross-linked `reference/tool-ops-antigravity.md` and added top-of-file Quick Tool Mapping (+ safeguard) in `reference/tool-ops-grok-build.md` v2.8 (also scrubbed stale PR #205 / pending `baf2-7` notes since PR #205 `v0.79.0` and PR #211 `v0.80.0` merged on `main`) and `reference/tool-ops-claude-code.md`, and added Antigravity `chrome-devtools-plugin` / `--isolated` concurrency notes + sibling cross-links in `reference/tool-ops-google-chrome.md` |
+
+**Verified on:** macOS (`Darwin arm64`): `python3 -m json.tool registries/tool-ops.json`, `python3 scripts/check-path-refs.py`, `bash scripts/check-pre-commit.sh` (Step 16: 0 raw registry paths), `bash scripts/check-pre-push.sh`, independent PR review (`b600-1-review-pr214`, `APPROVE`), and GitHub Actions CI.
+
+---
+
+## v0.84.0 -- Chrome DevTools v1.16.0 vendor refresh + unified Antigravity/Claude MCP config (2026-12-11)
+
+Not tagged. Wave 1 `PR-W1-5` from branch `feature/1d6c-21-mcp-chrome-devtools` (mission `1d6c-21-mcp-and-chrome-devtools`, Antigravity session `83f8be3d`). Commander RFIs `1d6c-21`, `1d6c-23`, `1d6c-24`, `1d6c-25`.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Vendored all 7 official `ChromeDevTools/chrome-devtools-mcp` `v1.16.0` MCP skills verbatim under `shared/skills/` (`a11y-debugging`, `chrome-devtools`, `cookie-debugging`, `debug-optimize-lcp`, `inspect-in-devtools`, `memory-leak-debugging`, `troubleshooting`, including `references/` subdirectories; excluding CLI-only `chrome-devtools-cli`), driven by pinned manifest `scripts/vendored-skills.json` and repeatable sync/drift utility `scripts/sync-vendored-skills.sh`. |
+| 2 | Added non-colliding companion skill `shared/skills/chrome-devtools-aitools/SKILL.md` carrying all `aitools` customizations (`--isolated` & D-CHR2 lifecycle, `v1.16.0` `--pageIdRouting` shared-browser `pageId` discipline, accordion/FAQ expansion, raw `.md`/`llms.txt` doc shortcuts, and Antigravity `filePath` workspace-root guidance) so future upstream skill syncs remain zero-conflict. |
+| 3 | Centralized canonical MCP coordinates, optional `profile.json` `mcp.chromeDevtoolsArgs` lookup, read-only 3-state Antigravity enabled-plugin inspection (`config.json.plugins` explicit `true`/`false` + omitted-key `plugin.json.disabled` fallback), and safe read-then-merge Antigravity `~/.gemini/config/mcp_config.json` reconciliation in `scripts/aitools-lib.sh` and `scripts/aitools-lib.ps1`. |
+| 4 | Extended `scripts/setup-user-mcp.sh` and `scripts/setup-user-mcp.ps1` (invoked by both `aitools install` and `aitools` no-args, and extracted into MDM `deploy/` by `build-deploy.sh`) to reconcile `chrome-devtools-mcp` (`--isolated`, D-CHR2 web flags, legacy `chrome-devtools` key deduplication, user extra flags preservation), `vercel` (`serverUrl`, `"disabled": true` on first create), and `webflow` (`serverUrl`, `"disabled": true` on first create) into Antigravity `~/.gemini/config/mcp_config.json` independently of whether `claude` CLI is installed. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 5 | Updated `registries/tool-registry.json` (via `/tool-registry`) for `chrome-devtools-mcp` (`v1.16.0`, all 7 skills + `chrome-devtools-aitools`), `vercel-mcp` (CIMD/DCR OAuth, `vercel/vercel-plugin` `v0.58.1`), `webflow-mcp` (`webflow/mcp-server` archived -> `webflow/webflow-skills` `v1.0.10`, EU/Docs companion endpoints), `mcpManagement.antigravity`, and `overrides` verification dates. |
+| 6 | Wired `python3 scripts/check-path-refs.py` into `.github/workflows/check.yml` (`linux` job) so dead repo path references fail CI automatically. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/vendored-skills.json` | Pinned upstream manifest for `ChromeDevTools/chrome-devtools-mcp@chrome-devtools-mcp-v1.16.0` (7 MCP skills, `chrome-devtools-cli` exclusion rationale) |
+| `scripts/sync-vendored-skills.sh` | Repeatable Bash 3.2-compatible verbatim sync and `--check` drift detector for vendored upstream skills |
+| `shared/skills/chrome-devtools-aitools/SKILL.md` | Non-colliding `aitools` companion addendum for Chrome DevTools MCP |
+| `shared/skills/{cookie-debugging,debug-optimize-lcp,inspect-in-devtools,memory-leak-debugging,troubleshooting}/` | Verbatim upstream `chrome-devtools-mcp` `v1.16.0` MCP skills (plus `shared/skills/a11y-debugging/references/a11y-snippets.md`) |
+| `tests/mcp/test-setup-user-mcp-antigravity.sh` | Isolated-`HOME` Bash 3.2/5 test suite for unified Claude/Antigravity MCP reconciliation, 3-state plugin guard, and offline `sync-vendored-skills.sh` |
+| `tests/mcp/test-setup-user-mcp-antigravity.ps1` | Isolated-`HOME` native Windows PowerShell test suite for `aitools-lib.ps1` and `setup-user-mcp.ps1` |
+
+**Verified on:** macOS (`Darwin arm64`, `/bin/bash` 3.2.57, GNU `bash` 5.3.15, `pwsh` 7.x): `test-setup-user-mcp-antigravity.sh` 66/66 PASS on both Bash 5 and Bash 3.2, `aitools-lib.ps1` runtime smoke tests PASS under `pwsh`, `test-os-guards.sh`, `check-script-compliance.sh` 14/14 PASS, `check-path-refs.py` 0 dead refs, `check-ci-suites.pl`, isolated-`HOME` `build-deploy.sh`, `check-pre-commit.sh`, and `check-pre-push.sh`; Linux and Windows verified by GitHub Actions CI.
+
+---
+
+## v0.83.0 -- Adopt Google Antigravity (CLI, Agents UI, IDE) (2026-12-10)
+
+Not tagged. PR #212 from branch `feature/1d6c-12-adopt-antigravity` (mission `1d6c-12-eval-antigravity` of session `83f8be3d`). Commander, 2026-12-10: adopt Antigravity CLI, IDE, and Agents UI across all supported platforms and environments, ordered adjacent to Claude Code in the install process, waiving the Phase 2 trial hard stop to produce the evaluation documentation and adoption implementation in parallel.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `scripts/setup-antigravity.sh` + `scripts/setup-antigravity.ps1`: unified cross-platform setup pair managing `antigravity cli` (`agy` via official native `install.sh` / `install.ps1` downloaded to temp file and run in a child process, `agy update`, `agy login --status` / `AGY_ADC_AUTH=true`, legacy 1.x dangling-symlink and Homebrew cask wrapper warnings), `antigravity` (Agents UI / App 2.0 via Homebrew cask on macOS with pre-existing direct-DMG `/Applications/Antigravity.app` detection, WinGet `Google.Antigravity` `Scope: user` on Windows 11, `n/a` in cloud/headless Linux, `ACTION` on local Linux Desktop), and `antigravity ide` (standalone IDE via Homebrew cask / WinGet `Google.AntigravityIDE`, reading macOS `Info.plist` `CFBundleShortVersionString` instead of `antigravity-ide --version`) |
+| 2 | `scripts/aitools-install.sh` + `scripts/aitools-install.ps1`: wired `Step 9b: Antigravity` immediately after `Step 9: Claude Code CLI` (and added `setup-antigravity` -> `antigravity cli` in `install_tool` / `Get-InstallTool`) |
+| 3 | `scripts/build-deploy.sh`: added copy-as-is pair block generating `deploy/setup-antigravity.sh` and `deploy/setup-antigravity.ps1` |
+| 4 | Tool registry (`/tool-registry` skill): added `antigravity-cli`, `antigravity`, and `antigravity-ide` entries with full provenance, health flags, versions, canonical authentication metadata, and non-preferred method detection |
+| 5 | `shared/claude-shared.md`: added `Antigravity CLI` (`agy`) row adjacent to `Claude Code` in Managed CLI Tools |
+| 6 | `scripts/check-post-push.sh` + `.ps1`: added `antigravity-cli` (`agy --version`) and macOS `PlistBuddy` checks for `antigravity` / `antigravity-ide` to Step 21 version freshness |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 7 | `reference/evaluations/antigravity-multiplatform-2026-12-10.md`: full `/tool-eval` provenance, method comparison, Homebrew/WinGet audit, local macOS verification snapshot, and disclosed yellow flags |
+| 8 | `reference/script-standards-detail.md`: added `antigravity cli`, `antigravity`, and `antigravity ide` to the canonical Tool Name Table |
+| 9 | `tests/antigravity/test-setup-antigravity.sh` + `.ps1` and `.github/workflows/check.yml`: isolated-`HOME` stubbed tests across macOS (bash 5 + `/bin/bash` 3.2), Linux (`local` headless, desktop, `claude-code-web`), and Windows (`pwsh`) |
+
+**Verified on:** macOS (`nobul-mac`, bash 5.3.15 and `/bin/bash` 3.2.57: `test-setup-antigravity.sh`, `check-script-compliance.sh`, `test-os-guards.sh`, `check-ci-suites.pl`, `check-pre-commit.sh`, `check-pre-push.sh`, isolated `build-deploy.sh`, and `pwsh` parser); Linux and Windows verified via GitHub Actions CI (`check.yml`). Independent review: `d22c-2-pr212-review` (PR #212 comments); all 5 blocking and 7 non-blocking findings addressed before merge. Live Windows 11 and Ubuntu Desktop trials remain follow-ups (`# UNVERIFIED`).
+
+---
+
+## v0.82.0 -- Subagent-first execution and recursive delegation read-list rules (2026-12-10)
+
+Not tagged. PR #209 from branch `feature/1d6c-9-subagent-first` (mission `1d6c-9-subagent-first` of Antigravity session `83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c`). Commander decisions (2026-12-10): RFI `1d6c-5` (superpowers available, aitools wins on conflict, extensive `writing-skills`/`writing-plans` use), RFI `1d6c-6` (Option b default read depth for routine delegates; full read for harness-audit missions), RFI `1d6c-7` (broad recursive subagent-first directive with agent flexibility on script vs delegate, no micromanagement), RFI `1d6c-8` (ship in `shared/rules/` now).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `shared/rules/subagent-first.md` v1.1: recursive subagent-first execution default (broad directive with agent flexibility on quick scripts vs delegation; no micromanagement), leaf-batch recursion base case and nesting-cap fallback, sequential delegation for `scripts/` and `shared/hooks/`, unified-PR shipping override pattern, D-DEL6 reconciliation of `prompt-turn.md` item 7.1 and `CLAUDE.md` large-context/`UCI: Subagent context gap` guidance, plus empirically derived rationalization table and red flags |
+| 2 | `shared/rules/delegation-read-list.md` v1.1: structural 4-part delegation prompt contract covering startup read order (D-DEL10 -> D-DEL13 -> full list), Option (b) default read list vs harness-audit full read, worktree rule shadowing, category handling instructions (`CLAUDE.md`/rules, aitools skills, non-executing hooks, superpowers availability and aitools-wins conflict precedence), subagent-first pass-down, and mandatory verbatim recursive pass-down |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/rules/subagent-first.md` | User-scope behavioral rule governing recursive subagent-first execution |
+| `shared/rules/delegation-read-list.md` | User-scope structural contract for mandatory delegation read lists, superpowers precedence, and recursive pass-down |
+
+**Verified on:** documentation/rules only; no scripts changed. Verified via `superpowers:writing-skills` TDD (RED -> GREEN -> REFACTOR) across 11 sub-delegate runs (S1-v2 baseline 3/3 A surfacing `prompt-turn.md` 7.1 + 1M-context friction; S1-v3 baseline 2/3 A, 1/3 B failing on 7.1/1M-context/sunk-cost/preload/flexibility; S1-v3 GREEN 3/3 A; v1.1 REFACTOR Stay-GREEN on S1-v3 and S1-v4 sequential `scripts/` probe, both A with `REMAINING_BLOCKERS: none`), plus `scripts/check-pre-commit.sh` and `scripts/check-pre-push.sh` on macOS.
 
 ---
 

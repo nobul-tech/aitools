@@ -19,6 +19,10 @@ Build, test it or delegate to it; agents that change `setup-user-cursor`,
 the harness rules fan-out, anything Grok Build or the Cursor IDE loads
 from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
 
+v2.8 (2026-12-11, mission `1d6c-22-w1-1-tool-ops`): adds top-of-file Quick Tool
+Mapping with the actual-tool-list safeguard, updates now-merged PR #205
+(`v0.79.0`) and PR #211 (`v0.80.0`) status notes throughout, and adds sibling
+Cross-References (including `reference/tool-ops-antigravity.md`).
 v2.7 (2026-12-10, remediation 1d6c-17-fix-pr210 after independent review
 1d6c-14-review-pr210): fixes B1 (Grok Build JSONL lacks top-level `"type"`,
 so `read-session.py` returns no exchanges; search with `jq`/Python/Perl
@@ -68,6 +72,26 @@ this work (GB-1).
 Decision ids (GB-n) and finding ids (F-n) in this file are those of
 `plans/grok-build-context-management.md`; the mission reports it cites are
 under `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/`.
+
+## Quick Tool Mapping
+
+> **Safeguard:** *Trust your actual tool list over any table — including this
+> one — when they disagree.*
+
+Fast lookup for Grok Build (`agent-host` 2.0.15) tools and their hook payload
+names (full hook table in "Hooks in Grok Build" below):
+
+| Action | Model-called tool | Hook payload `tool_name` | Claude Code equivalent |
+|---|---|---|---|
+| Run shell command | `Shell` | `run_terminal_command` | `Bash` |
+| Write / create file | `Write` | `write` | `Write` |
+| Edit file (replace string) | `StrReplace` | `search_replace` | `Edit` |
+| Read file | `Read` | `read_file` | `Read` |
+| Search file contents | `Grep` | `grep` | `Grep` |
+| Find files / list directory | `Glob` | `list_dir` | `Glob` |
+| Launch subagent | `Task` (`CallDynamicTool`) | `spawn_subagent` | `Agent` |
+| Run workflow cell (`host.agent`) | `Execute` | `Execute` | `Workflow` |
+| Message parent agent | `SendToAgent` (`agent_id: "parent"`) | — | `SendMessage` |
 
 ## Identity and binaries
 
@@ -169,16 +193,15 @@ documents only `config.toml` (2730-2 "Official web docs").
 What this means for the harness (F-9, F-12; session commander relay,
 2026-12-10):
 
-- Today `setup-user-cursor` step 3 merges `profile.json` `cursor.cli`
-  values into `cli-config.json`, which Grok Build ignores, and nothing
-  manages `config.toml`. The live session runs on `config.toml`'s model,
-  not on the drifted `cli-config.json` model.
-- Jose's decisions (2026-12-10 11:31): `profile.json` gets a top-level
-  `grok.config` section that mirrors `~/.grok/config.toml` (GB-18, "12)
-  yes"), and `setup-user-cursor` stops writing `~/.cursor/cli-config.json`
-  and leaves the user's file untouched (GB-19, "13) yes"). Pending: mission
-  baf2-7-profile-deploy owns both; until its PR merges, the harness still
-  writes `cli-config.json`.
+- Before PR #211 (`v0.80.0`), `setup-user-cursor` step 3 merged `profile.json`
+  `cursor.cli` values into `cli-config.json`, which Grok Build ignores, and
+  nothing managed `config.toml`.
+- Jose's decisions (2026-12-10 11:31) landed in PR #211 (`v0.80.0`, merged on
+  `main`): `setup-user-cursor` step 6 now read-then-merges `profile.json`
+  `grok.config` into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when
+  `GROK_HOME` is set; GB-18), and step 3 no longer writes
+  `~/.cursor/cli-config.json`, leaving any existing file untouched (GB-19).
+  (Reaches a machine's live config on the next `aitools` run.)
 
 Keys (2730-2 "Keys"; baf2-4 report "Settings files and keys honoured"):
 
@@ -290,7 +313,7 @@ missions" item 1; session commander relay, 2026-12-10; GB-20):
   installer do not expect.
 - Jose's decision GB-20 ("14) yes", 2026-12-10 11:31, to "Fix the agent
   CLI install step in this PR, or as a follow-up?"): a follow-up PR, after
-  and separate from baf2-7's PR. Not yet opened.
+  and separate from PR #211 (`v0.80.0`, merged). Follow-up PR not yet opened.
 
 ## Docs sets
 
@@ -608,9 +631,11 @@ as a stub when they have `globs`, the user CLAUDE.md, the user rules,
 tokens (F-2). It gets no skills list and no parent conversation, and `@`
 references are not resolved (F-3; b2eb-1 (f)). Memory is in that
 inventory because the probed sessions had it; the switch is in "Memory
-(memory-v2)". PR #205 (open, not merged) delivers that list on the
+(memory-v2)". PR #205 (`v0.79.0`, merged on `main`) adds
+`shared/hooks/subagent-skills-list.sh` to deliver that list on the
 child's first tool result in an isolated run (baf2-6 report, "Bottom
-line"); the hooks deployed today do not. At the start there
+line"); it reaches live sessions once `aitools` deploys the updated hooks.
+At launch there
 is still no skills list, so a delegation prompt names every skill and its
 `SKILL.md` path.
 
@@ -790,9 +815,9 @@ stale: two notes from session 91343f5b were corrected after the tests
 
 *Product: Grok Build, daemon route, `agent-host` 2.0.15, macOS,
 2026-12-10 (F-7; b2eb-1; 2730-3 for which files are listed). The aitools
-hook changes are PR #205, open and not merged; they are not in this tree
-and not in the live `~/.claude/settings.json` until that PR merges and
-Jose runs `aitools` (baf2-6 report, "Unknown or not tested"). Not
+hook changes landed in PR #205 (`v0.79.0`, merged on `main`); they reach
+the live `~/.claude/settings.json` once `aitools` is run on the machine
+(baf2-6 report, "Unknown or not tested"). Not
 verified on Windows or Linux. Not Claude Code's hook behaviour.*
 
 Hooks in `~/.claude/settings.json` run once the folder is trusted
@@ -817,18 +842,23 @@ camelCase keys (baf2-6 report, "Tool names and event shapes").
 `CallDynamicTool` never appears as a tool name. `Workflow` matches
 nothing. The Glob tool (`list_dir`) fired only `*`, and a `Glob` matcher
 was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit` matches the Write
-tool and StrReplace. As deployed on 2026-12-10, delegation-duty-guard does nothing on `Task`: its `Agent` matcher fires on `spawn_subagent`,
-then the script requires `tool_name` `Agent` or `Task` and exits 0
-(b2eb-1 (a); F-7). glossary-skill-guard's matcher fires: on main the script reads `file_path`
-and `path`, so Grep (`tool_input.path`) fires while Read
-(`tool_input.target_file`) sees no path and stays silent (b2eb-1 (a);
-verified on main 2026-12-10). Both are among the changes in PR #205
-(https://github.com/nobul-tech/aitools/pull/205).
+tool and StrReplace. When probed on 2026-12-10 (pre-PR #205),
+`delegation-duty-guard.sh` did nothing on `Task` (its `Agent` matcher fired on
+`spawn_subagent`, then the script required `tool_name` `Agent` or `Task` and
+exited 0; b2eb-1 (a); F-7), and `glossary-skill-guard.sh` fired on Grep
+(`tool_input.path`) while staying silent on Read (`tool_input.target_file`;
+b2eb-1 (a)). PR #205 (`v0.79.0`, merged on `main`;
+https://github.com/nobul-tech/aitools/pull/205) adds `spawn_subagent` to
+`delegation-duty-guard.sh`, `target_file` to `glossary-skill-guard.sh`,
+`Workflow|Execute` (`host.agent(` scoring) to `workflow-delegation-guard.sh`,
+and a `path` fallback to `sh-file-fixup.sh`.
 
-**Events that are channels, not registered hooks** (b2eb-1 capture; no
-aitools script was registered on them when probed). Their output reaches
-no model. The `/tool-ops` entry keeps them on `contextInjection.hookChannels`,
-not on `hooks`.
+**Events whose direct output reaches no model** (b2eb-1 capture; no aitools
+script was registered on them when probed; PR #205 `v0.79.0` now registers
+`shared/hooks/subagent-skills-list.sh` and `shared/hooks/compaction-handoff.sh`
+on them and delivers their model-visible notes via `PostToolUse`). The
+`/tool-ops` entry records the raw channel limits under
+`contextInjection.hookChannels` and the registered scripts under `hooks`.
 
 | Event | What was verified |
 |-------|-------------------|
@@ -844,8 +874,8 @@ makes no tool call never receives it (b2eb-1 (c)).
 with `subagentType` and the child's own `transcriptPath` (F-7; b2eb-1
 (e)). The four scripts on that event in `shared/hooks/hooks-manifest.json`
 are `session-archive.sh`, `harvest-session.sh`,
-`tool-ops-session-audit.sh` and `harness-db-sessionend.sh`. PR #205 makes
-them skip a subagent's own SessionEnd. Headless `claude -p` test runs
+`tool-ops-session-audit.sh` and `harness-db-sessionend.sh`. PR #205
+(`v0.79.0`, merged on `main`) makes them skip a subagent's own SessionEnd. Headless `claude -p` test runs
 fire the live `session-archive.sh` and archive into the dotprofile
 `sessions/` (the dotprofile ignores `sessions/ccprobe/*.jsonl`, commit
 779de58) (mission brief baf2-8, operational_learning). That is Claude
@@ -856,24 +886,30 @@ the end of a turn; a second has `reason` `shutdown` at session end, and
 its decision is ignored (b2eb-1 (g)). `command-channel-stop.sh` can lose
 a directive on that second Stop (F-7). The manifest also registers
 `failure-mode-identity-stop.sh`, `failure-mode-verify-stop.sh` and
-`intelligence-stop.sh` on Stop. What those three do in Grok Build: not
-probed. PR #205 makes all four skip a Stop whose `reason` is not
-`end_turn` (baf2-6 report, "What each hook does now").
+`intelligence-stop.sh` on Stop (plus `compaction-handoff.sh`, added in
+PR #205). What those three do in Grok Build: not
+probed. PR #205 (`v0.79.0`, merged on `main`) makes all five Stop hooks
+(the four pre-existing Stop scripts plus `compaction-handoff.sh`) skip a
+Stop whose `reason` is not `end_turn` (baf2-6 report, "What each hook does
+now").
 
 **SessionStart scripts**, same manifest: `scratch-init.sh`,
-`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`.
+`session-catchup.sh`, `dashboard-serve.sh`, `harness-db-sessionstart.sh`,
+plus `compaction-handoff.sh` (matcher `compact`, added in PR #205 `v0.79.0`).
 The SessionStart event fires for a main session (`source` `new` or `load`),
-never fires for a child, does not fire after compaction, and its output
-reaches no model (b2eb-1 (b), (d), (e)). What each script does in Grok
-Build: not probed.
+never fires for a child, does not fire after compaction (so the `compact`
+registration serves Claude Code while Grok Build delivers the
+post-compaction note on `PostToolUse`), and its output
+reaches no model (b2eb-1 (b), (d), (e)). What the four un-matched scripts
+do in Grok Build: not probed.
 
 `/handoff` is in a main session's skills list when
 `~/.claude/skills/handoff/` is present, and absent from a subagent's
 context (b2eb-1 (f)). A subagent runs it only from its prompt or from a
-hook. PR #205 adds `subagent-skills-list` (delivered on the child's first
-tool call) and `compaction-handoff` (the note rides the next PostToolUse,
-because PreCompact and PostCompact output is dropped). The hook code is
-in that PR, not here.
+hook. PR #205 (`v0.79.0`, merged on `main`) adds
+`shared/hooks/subagent-skills-list.sh` (delivered on the child's first
+tool call) and `shared/hooks/compaction-handoff.sh` (the note rides the
+next PostToolUse, because PreCompact and PostCompact output is dropped).
 
 ## Account-level rule
 
@@ -957,7 +993,8 @@ list with indented `  - ` items; items at column 0 are not read.
 *Product: both. The fan-out writes the files the Cursor IDE reads and that
 Grok Build reads while `compat.cursor.rules` is on; with it on, the five
 user rules load twice in Grok Build (F-5). The commander's decision GB-7
-is to turn it off (deploy: mission baf2-7).*
+is to turn it off (`profile.json` `grok.config` deployment to
+`~/.grok/config.toml` landed in PR #211, `v0.80.0`).*
 
 `setup-user-cursor` step 4 fans `~/.aitools/rules` out here: every rule
 except the ones the rules manifest retires (shared, aitools and dotprofile
@@ -1081,3 +1118,13 @@ rm ~/.cursor/rules/aitools-canary.mdc
 ```
 
 Expected result: `AITOOLS-CANARY-MDC-7Q4`.
+
+## Cross-References
+
+- Tool-ops registry metadata: `/tool-ops` skill (key `grok-build`, former key `cursor`)
+- Tool registry metadata: `/tool-registry` skill (key `grok-build`)
+- Grok Build context management plan & decisions (GB-n, F-n): `plans/grok-build-context-management.md`
+- Claude Code operational reference: `reference/tool-ops-claude-code.md`
+- Antigravity operational reference: `reference/tool-ops-antigravity.md`
+- Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
+- Hook manifest: `shared/hooks/hooks-manifest.json`

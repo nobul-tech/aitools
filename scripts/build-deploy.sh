@@ -1408,6 +1408,25 @@ log "Copying deploy/setup-google-chrome.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
+# deploy/setup-antigravity.sh and .ps1 (copy as-is)
+# ============================================================
+log "Copying deploy/setup-antigravity.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    tail -n +2 "$SCRIPTS_DIR/setup-antigravity.sh" | inline_lib_bash
+} > "$DEPLOY_DIR/setup-antigravity.sh"
+chmod +x "$DEPLOY_DIR/setup-antigravity.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Copying deploy/setup-antigravity.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    cat "$SCRIPTS_DIR/setup-antigravity.ps1" | inline_lib_ps1
+} > "$DEPLOY_DIR/setup-antigravity.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
 # deploy/setup-user-shell.sh and .ps1 (copy as-is) -- login-profile PATH block
 # ============================================================
 log "Copying deploy/setup-user-shell.sh"
