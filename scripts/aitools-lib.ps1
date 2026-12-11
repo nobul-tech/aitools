@@ -9,7 +9,10 @@
 # Get-AitErrorReason, Invoke-AI (Write-AiLog), Write-Summary, Start-AitSummary,
 # Complete-AitSummary, Show-Summary, Invoke-ChildRelayed, Invoke-NativeRelayed,
 # Send-ChildLog, Invoke-RelaySync, Refresh-Path, Log-WingetOutput, Repair-UvToolEnv,
-# Remove-OrphanedPythonDirs, Normalize-JsonForComparison.
+# Remove-OrphanedPythonDirs, Normalize-JsonForComparison,
+# Get-McpProfileChromeDevtoolsArgs, Get-AntigravityConfigDir,
+# Test-AntigravityInstalled, Get-AntigravityEnabledPluginInfo,
+# Invoke-AntigravityMcpReconcile.
 #
 # Usage:
 #   . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "aitools-lib.ps1")
@@ -6482,4 +6485,503 @@ function Diagnose-BuildFailure {
         }
     }
     return $null
+}
+
+# ---------------------------------------------------------------------------
+# Managed MCP server definitions & Antigravity reconciliation (PR-W1-5)
+# ---------------------------------------------------------------------------
+# Canonical server coordinates shared by setup-user-mcp.ps1 and tests.
+# Parity: scripts/aitools-lib.sh (MCP_URL_VERCEL, MCP_URL_WEBFLOW,
+# mcp_profile_chrome_devtools_args, antigravity_config_dir,
+# antigravity_is_installed, antigravity_enabled_plugin_info,
+# antigravity_reconcile_mcp).
+$script:McpChromeDevtoolsPkg = "chrome-devtools-mcp@latest"
+$script:McpUrlVercel = "https://mcp.vercel.com"
+$script:McpUrlWebflow = "https://mcp.webflow.com/mcp"
+
+function Get-AntigravityConfigDir {
+    # Global Antigravity config directory (~/.gemini/config).
+    # Honors AITOOLS_ANTIGRAVITY_CONFIG_DIR override (tests).
+    if ($env:AITOOLS_ANTIGRAVITY_CONFIG_DIR) {
+        return $env:AITOOLS_ANTIGRAVITY_CONFIG_DIR
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    return (Join-Path $homeDir ".gemini\config")
+}
+
+function Test-AntigravityInstalled {
+    # Returns $true if Antigravity config directory exists or agy CLI is on PATH.
+    $cfgDir = Get-AntigravityConfigDir
+    if (Test-Path -LiteralPath $cfgDir -PathType Container) {
+        return $true
+    }
+    # Get-Command exempt: command-existence check with explicit fallback
+    if (Get-Command agy -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    return $false
+}
+
+function Get-McpProfileChromeDevtoolsArgs {
+    # Reads optional mcp.chromeDevtoolsArgs (array of non-empty strings) from profile.json.
+    # Returns [string[]] (empty array if absent). Never fails on missing profile.json.
+    $pf = ""
+    if ($env:AITOOLS_PROFILE_FILE) {
+        $pf = $env:AITOOLS_PROFILE_FILE
+    } else {
+        $urp = ""
+        if ($env:AITOOLS_USER_REPO_PATH) {
+            $urp = $env:AITOOLS_USER_REPO_PATH
+        } else {
+            $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+            $cfgFile = Join-Path $homeDir ".aitools\config.json"
+            if (Test-Path -LiteralPath $cfgFile -PathType Leaf) {
+                $rawUrp = ReadConfigKey -File $cfgFile -Key "userRepoPath"
+                if ($rawUrp) {
+                    if ($rawUrp -eq "~") {
+                        $urp = $homeDir
+                    } elseif ($rawUrp.StartsWith("~/") -or $rawUrp.StartsWith("~\")) {
+                        $urp = Join-Path $homeDir $rawUrp.Substring(2)
+                    } else {
+                        $urp = $rawUrp
+                    }
+                }
+            }
+        }
+        if ($urp) {
+            $pf = Join-Path $urp "profile.json"
+        }
+    }
+    if (-not $pf -or -not (Test-Path -LiteralPath $pf -PathType Leaf)) {
+        return ,@()
+    }
+    $data = $null
+    try {
+        $rawText = [System.IO.File]::ReadAllText($pf, [System.Text.UTF8Encoding]::new($false))
+        $rawText = $rawText -replace '^\uFEFF', ''
+        $data = $rawText | ConvertFrom-Json
+    } catch {
+        LogWarn "profile.json could not be parsed for mcp.chromeDevtoolsArgs ($($_.Exception.Message))"
+        return ,@()
+    }
+    if ($null -eq $data -or $data -isnot [PSCustomObject]) { return ,@() }
+    if (-not ($data.PSObject.Properties.Name -contains "mcp")) { return ,@() }
+    $mcpObj = $data.mcp
+    if ($null -eq $mcpObj -or $mcpObj -isnot [PSCustomObject]) { return ,@() }
+    if (-not ($mcpObj.PSObject.Properties.Name -contains "chromeDevtoolsArgs")) { return ,@() }
+    $rawArgs = $mcpObj.chromeDevtoolsArgs
+    if ($null -eq $rawArgs -or $rawArgs -is [string] -or $rawArgs -is [PSCustomObject] -or $rawArgs -is [System.Collections.IDictionary]) {
+        LogWarn "profile.json mcp.chromeDevtoolsArgs must be an array of strings -- ignored"
+        return ,@()
+    }
+    $valid = New-Object System.Collections.Generic.List[string]
+    foreach ($item in @($rawArgs)) {
+        if ($item -is [string] -and $item.Trim().Length -gt 0) {
+            if (-not $valid.Contains($item)) {
+                [void]$valid.Add($item)
+            }
+        } else {
+            LogWarn "ignoring invalid entry in profile.json mcp.chromeDevtoolsArgs"
+        }
+    }
+    return ,@($valid.ToArray())
+}
+
+function Get-AntigravityEnabledPluginInfo {
+    # Read-only inspection of Antigravity installed plugins and 3-state enablement:
+    #   1. config.json.plugins[<dir>].enabled === false -> disabled
+    #   2. config.json.plugins[<dir>].enabled === true  -> enabled
+    #   3. enabled omitted (or dir absent from config.json.plugins) -> enabled unless
+    #      <dir>/plugin.json (or <dir>/.antigravity-plugin/plugin.json) sets disabled === true
+    # NEVER writes config.json.
+    # Returns [PSCustomObject]@{ Plugins = [string[]]; McpServers = @{ server -> plugin }; Skills = @{ skill -> plugin } }.
+    param(
+        [string]$GeminiConfigDir = ""
+    )
+    if (-not $GeminiConfigDir) { $GeminiConfigDir = Get-AntigravityConfigDir }
+
+    $configPath = Join-Path $GeminiConfigDir "config.json"
+    $pluginsRoot = Join-Path $GeminiConfigDir "plugins"
+
+    $configPlugins = @{}
+    if (Test-Path -LiteralPath $configPath -PathType Leaf) {
+        try {
+            $rawCfg = [System.IO.File]::ReadAllText($configPath, [System.Text.UTF8Encoding]::new($false))
+            $rawCfg = $rawCfg -replace '^\uFEFF', ''
+            $parsedCfg = $rawCfg | ConvertFrom-Json
+            if ($parsedCfg -is [PSCustomObject] -and ($parsedCfg.PSObject.Properties.Name -contains "plugins") -and $parsedCfg.plugins -is [PSCustomObject]) {
+                $configPlugins = ConvertPSObjectToHashtable $parsedCfg.plugins
+            }
+        } catch {
+            LogWarn "$configPath is invalid JSON: $($_.Exception.Message)"
+        }
+    }
+
+    $enabledPlugins = New-Object System.Collections.Generic.List[string]
+    $mcpOwners = @{}
+    $skillOwners = @{}
+
+    if (Test-Path -LiteralPath $pluginsRoot -PathType Container) {
+        $dirs = @([System.IO.Directory]::GetDirectories($pluginsRoot) | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+        [Array]::Sort($dirs, [StringComparer]::Ordinal)
+
+        foreach ($dirName in $dirs) {
+            if (-not $dirName -or $dirName.StartsWith(".")) { continue }
+            $pDir = Join-Path $pluginsRoot $dirName
+
+            # 3-state resolution: explicit config.json boolean wins; else plugin.json disabled !== true
+            $isEnabled = $true
+            $hasExplicitBool = $false
+            if ($configPlugins.ContainsKey($dirName) -and $configPlugins[$dirName] -is [System.Collections.IDictionary]) {
+                $cfgEntry = $configPlugins[$dirName]
+                if ($cfgEntry.ContainsKey("enabled") -and $cfgEntry["enabled"] -is [bool]) {
+                    $isEnabled = [bool]$cfgEntry["enabled"]
+                    $hasExplicitBool = $true
+                }
+            }
+            if (-not $hasExplicitBool) {
+                $manifestPath = Join-Path $pDir "plugin.json"
+                if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+                    $manifestPath = Join-Path $pDir ".antigravity-plugin\plugin.json"
+                }
+                if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+                    try {
+                        $rawMan = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false))
+                        $rawMan = $rawMan -replace '^\uFEFF', ''
+                        $manObj = $rawMan | ConvertFrom-Json
+                        if ($manObj -is [PSCustomObject] -and ($manObj.PSObject.Properties.Name -contains "disabled") -and $manObj.disabled -is [bool] -and $manObj.disabled -eq $true) {
+                            $isEnabled = $false
+                        }
+                    } catch {
+                        LogWarn "$manifestPath is invalid JSON: $($_.Exception.Message)"
+                    }
+                }
+            }
+
+            if (-not $isEnabled) { continue }
+            [void]$enabledPlugins.Add($dirName)
+
+            # Collect MCP server keys from <plugin>/mcp_config.json
+            $mcpPath = Join-Path $pDir "mcp_config.json"
+            if (Test-Path -LiteralPath $mcpPath -PathType Leaf) {
+                try {
+                    $rawMcp = [System.IO.File]::ReadAllText($mcpPath, [System.Text.UTF8Encoding]::new($false))
+                    $rawMcp = $rawMcp -replace '^\uFEFF', ''
+                    $mcpObj = $rawMcp | ConvertFrom-Json
+                    if ($mcpObj -is [PSCustomObject] -and ($mcpObj.PSObject.Properties.Name -contains "mcpServers") -and $mcpObj.mcpServers -is [PSCustomObject]) {
+                        $srvNames = @($mcpObj.mcpServers.PSObject.Properties.Name)
+                        [Array]::Sort($srvNames, [StringComparer]::Ordinal)
+                        foreach ($key in $srvNames) {
+                            if (-not $mcpOwners.ContainsKey($key)) {
+                                $mcpOwners[$key] = $dirName
+                            }
+                        }
+                    }
+                } catch {
+                    LogWarn "$mcpPath is invalid JSON: $($_.Exception.Message)"
+                }
+            }
+
+            # Collect skill directory names from <plugin>/skills/*
+            $skillsDir = Join-Path $pDir "skills"
+            if (Test-Path -LiteralPath $skillsDir -PathType Container) {
+                $skDirs = @([System.IO.Directory]::GetDirectories($skillsDir) | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+                [Array]::Sort($skDirs, [StringComparer]::Ordinal)
+                foreach ($sk in $skDirs) {
+                    if (-not $sk -or $sk.StartsWith(".")) { continue }
+                    if (-not $skillOwners.ContainsKey($sk)) {
+                        $skillOwners[$sk] = $dirName
+                    }
+                }
+            }
+        }
+    }
+
+    return [PSCustomObject]@{
+        Plugins    = @($enabledPlugins.ToArray())
+        McpServers = $mcpOwners
+        Skills     = $skillOwners
+    }
+}
+
+function Invoke-AntigravityMcpReconcile {
+    # Read-then-merge managed MCP servers (chrome-devtools-mcp, vercel, webflow) into
+    # <GeminiConfigDir>/mcp_config.json (Windows: cmd /c npx -y chrome-devtools-mcp@latest --isolated).
+    # Parity: antigravity_reconcile_mcp in scripts/aitools-lib.sh.
+    # Returns [PSCustomObject]@{ Status = "created"|"updated"|"verified"|"dry-run"|"failed"; Changed = [bool] }.
+    param(
+        [string]$GeminiConfigDir = "",
+        [switch]$DryRun,
+        [switch]$Force
+    )
+    if (-not $GeminiConfigDir) { $GeminiConfigDir = Get-AntigravityConfigDir }
+
+    $pluginInfo = Get-AntigravityEnabledPluginInfo -GeminiConfigDir $GeminiConfigDir
+    $pluginMcpOwners = $pluginInfo.McpServers
+    $profileExtraArgs = Get-McpProfileChromeDevtoolsArgs
+    $requiredChromeArgs = @("/c", "npx", "-y", $script:McpChromeDevtoolsPkg, "--isolated")
+
+    $mcpConfig = Join-Path $GeminiConfigDir "mcp_config.json"
+    $existed = Test-Path -LiteralPath $mcpConfig -PathType Leaf
+    if ($existed) {
+        Log "Merging managed servers into $mcpConfig"
+    } else {
+        Log "Creating $mcpConfig"
+    }
+
+    $config = @{}
+    $corrupt = $false
+    $corruptReason = ""
+    $existingNorm = $null
+
+    if ($existed) {
+        try {
+            $raw = [System.IO.File]::ReadAllText($mcpConfig, [System.Text.UTF8Encoding]::new($false))
+            $rawClean = $raw -replace '^\uFEFF', ''
+            $parsed = $rawClean | ConvertFrom-Json
+            if ($null -eq $parsed -or $parsed -isnot [PSCustomObject]) {
+                $corrupt = $true
+                $corruptReason = "top-level value must be a JSON object"
+                LogDetail "$mcpConfig is not a JSON object"
+            } else {
+                $config = ConvertPSObjectToHashtable $parsed
+                if ($config.ContainsKey("mcpServers") -and ($null -eq $config["mcpServers"] -or $config["mcpServers"] -isnot [System.Collections.IDictionary])) {
+                    $corrupt = $true
+                    $corruptReason = "mcpServers field must be a JSON object"
+                    LogDetail "$mcpConfig has non-object mcpServers"
+                } else {
+                    $existingNorm = Normalize-JsonForComparison $config -Depth 10
+                }
+            }
+        } catch {
+            $corrupt = $true
+            $corruptReason = $_.Exception.Message
+            LogDetail "$mcpConfig could not be parsed: $corruptReason"
+        }
+    }
+
+    if ($corrupt -and -not $Force) {
+        if ($DryRun) {
+            Log "[DRY RUN] $mcpConfig`: merge Antigravity MCP servers"
+            Write-AitWarn "antigravity mcp" "[DRY RUN] mcp_config.json is corrupt -- -Force required to overwrite"
+            return [PSCustomObject]@{ Status = "dry-run"; Changed = $false }
+        }
+        Write-AitError "antigravity mcp" "config corrupt" "$mcpConfig is not valid JSON ($corruptReason) -- fix it or re-run with -Force"
+        return [PSCustomObject]@{ Status = "failed"; Changed = $false }
+    }
+
+    $beforeKeys = if (-not $corrupt) { @($config.Keys) } else { @() }
+    $managedSet = @("chrome-devtools-mcp", "chrome-devtools", "vercel", "webflow")
+    $beforeUnmanagedServers = @()
+    if (-not $corrupt -and $config.ContainsKey("mcpServers") -and $config["mcpServers"] -is [System.Collections.IDictionary]) {
+        $beforeUnmanagedServers = @($config["mcpServers"].Keys | Where-Object { $_ -notin $managedSet })
+    }
+
+    if ($corrupt -and $Force) {
+        $config = @{}
+    }
+    if (-not $config.ContainsKey("mcpServers") -or $config["mcpServers"] -isnot [System.Collections.IDictionary]) {
+        $config["mcpServers"] = @{}
+    }
+
+    $beforeServers = @{}
+    foreach ($s in $managedSet) {
+        if ($config["mcpServers"].ContainsKey($s)) {
+            $beforeServers[$s] = Normalize-JsonForComparison $config["mcpServers"][$s] -Depth 5 -Compress
+        } else {
+            $beforeServers[$s] = $null
+        }
+    }
+
+    $extractExtra = {
+        param($rawArgs)
+        $extras = New-Object System.Collections.Generic.List[string]
+        if ($null -eq $rawArgs -or $rawArgs -is [string] -or $rawArgs -is [System.Collections.IDictionary]) {
+            return ,@()
+        }
+        foreach ($a in @($rawArgs)) {
+            if ($a -isnot [string] -or $a.Length -eq 0) { continue }
+            $low = $a.ToLowerInvariant()
+            if ($low -eq "/c" -or $low -eq "npx" -or $a -ceq "-y" -or $a -ceq "--yes" -or $a -ceq "--" -or $a -ceq "--isolated") { continue }
+            if ($a -cmatch '^chrome-devtools-mcp(?:@.*)?$') { continue }
+            if ($requiredChromeArgs -ccontains $a) { continue }
+            if (-not $extras.Contains($a)) { [void]$extras.Add($a) }
+        }
+        return ,@($extras.ToArray())
+    }
+
+    $pluginSkipped = @()
+    $changes = @()
+
+    # 1. chrome-devtools-mcp (plus legacy chrome-devtools migration/dedup)
+    if ($pluginMcpOwners.ContainsKey("chrome-devtools-mcp")) {
+        $pluginSkipped += [PSCustomObject]@{ Server = "chrome-devtools-mcp"; Plugin = $pluginMcpOwners["chrome-devtools-mcp"] }
+    } else {
+        $existingPrimary = if ($config["mcpServers"].ContainsKey("chrome-devtools-mcp") -and $config["mcpServers"]["chrome-devtools-mcp"] -is [System.Collections.IDictionary]) { $config["mcpServers"]["chrome-devtools-mcp"] } else { $null }
+        $existingLegacy = if ($config["mcpServers"].ContainsKey("chrome-devtools") -and $config["mcpServers"]["chrome-devtools"] -is [System.Collections.IDictionary]) { $config["mcpServers"]["chrome-devtools"] } else { $null }
+
+        $finalEntry = @{}
+        if ($null -ne $existingLegacy) {
+            foreach ($k in $existingLegacy.Keys) {
+                if ($k -cne "command" -and $k -cne "args") { $finalEntry[$k] = $existingLegacy[$k] }
+            }
+        }
+        if ($null -ne $existingPrimary) {
+            foreach ($k in $existingPrimary.Keys) {
+                if ($k -cne "command" -and $k -cne "args") { $finalEntry[$k] = $existingPrimary[$k] }
+            }
+        }
+
+        $finalArgs = New-Object System.Collections.Generic.List[string]
+        foreach ($a in $requiredChromeArgs) {
+            if (-not $finalArgs.Contains($a)) { [void]$finalArgs.Add($a) }
+        }
+        foreach ($a in @($profileExtraArgs)) {
+            if ($a -and -not $finalArgs.Contains($a)) { [void]$finalArgs.Add($a) }
+        }
+        if ($null -ne $existingPrimary -and $existingPrimary.ContainsKey("args")) {
+            foreach ($a in (& $extractExtra $existingPrimary["args"])) {
+                if (-not $finalArgs.Contains($a)) { [void]$finalArgs.Add($a) }
+            }
+        }
+        if ($null -ne $existingLegacy -and $existingLegacy.ContainsKey("args")) {
+            foreach ($a in (& $extractExtra $existingLegacy["args"])) {
+                if (-not $finalArgs.Contains($a)) { [void]$finalArgs.Add($a) }
+            }
+        }
+
+        $finalEntry["command"] = "cmd"
+        $finalEntry["args"] = @($finalArgs.ToArray())
+        $config["mcpServers"]["chrome-devtools-mcp"] = $finalEntry
+
+        if ($config["mcpServers"].ContainsKey("chrome-devtools")) {
+            $config["mcpServers"].Remove("chrome-devtools")
+            $changes += "chrome-devtools: migrated to chrome-devtools-mcp and removed"
+        }
+    }
+
+    # 2. Remote HTTP servers: vercel & webflow
+    $remoteSpecs = @(
+        @{ Name = "vercel";  Url = $script:McpUrlVercel },
+        @{ Name = "webflow"; Url = $script:McpUrlWebflow }
+    )
+    foreach ($spec in $remoteSpecs) {
+        $srvName = $spec.Name
+        $canonUrl = $spec.Url
+        if ($pluginMcpOwners.ContainsKey($srvName)) {
+            $pluginSkipped += [PSCustomObject]@{ Server = $srvName; Plugin = $pluginMcpOwners[$srvName] }
+            continue
+        }
+        if (-not $config["mcpServers"].ContainsKey($srvName) -or $config["mcpServers"][$srvName] -isnot [System.Collections.IDictionary]) {
+            $config["mcpServers"][$srvName] = @{
+                serverUrl = $canonUrl
+                disabled  = $true
+            }
+        } else {
+            $next = @{}
+            foreach ($k in $config["mcpServers"][$srvName].Keys) {
+                $next[$k] = $config["mcpServers"][$srvName][$k]
+            }
+            $hasCanonServerUrl = ($next.ContainsKey("serverUrl") -and $next["serverUrl"] -ceq $canonUrl)
+            $hasCanonUrlAlias = (-not $next.ContainsKey("serverUrl") -and $next.ContainsKey("url") -and $next["url"] -ceq $canonUrl)
+            if (-not $hasCanonServerUrl -and -not $hasCanonUrlAlias) {
+                $next["serverUrl"] = $canonUrl
+                if ($next.ContainsKey("url")) { $next.Remove("url") }
+            }
+            $config["mcpServers"][$srvName] = $next
+        }
+    }
+
+    foreach ($ps in $pluginSkipped) {
+        Log "Antigravity MCP: skipping $($ps.Server) -- provided by enabled plugin '$($ps.Plugin)'"
+        Write-Summary "DETAIL" "antigravity mcp" "$($ps.Server): owned by plugin $($ps.Plugin)"
+    }
+
+    # Clobber detection: top-level keys + unmanaged mcpServers entries
+    $lostTop = @($beforeKeys | Where-Object { -not $config.ContainsKey($_) })
+    $lostServers = @($beforeUnmanagedServers | Where-Object { -not $config["mcpServers"].ContainsKey($_) } | ForEach-Object { "mcpServers.$_" })
+    $lostKeys = @($lostTop) + @($lostServers)
+
+    if ($DryRun) {
+        Log "[DRY RUN] $mcpConfig`: merge Antigravity MCP servers"
+        Log "  Managed fields: mcpServers.chrome-devtools-mcp, mcpServers.vercel, mcpServers.webflow"
+        if ($lostKeys.Count -gt 0) {
+            Write-AitWarn "antigravity mcp" "[DRY RUN] would lose non-managed fields: $($lostKeys -join ', ')"
+        }
+        Log "[DRY RUN] Would reconcile Antigravity MCP config at $mcpConfig"
+        return [PSCustomObject]@{ Status = "dry-run"; Changed = $false }
+    }
+
+    if ($lostKeys.Count -gt 0 -and -not $Force) {
+        Write-AitError "antigravity mcp" "merge would lose fields" "would drop: $($lostKeys -join ', ') -- re-run with -Force to proceed"
+        return [PSCustomObject]@{ Status = "failed"; Changed = $false }
+    }
+
+    if ($corrupt) { Write-AitWarn "antigravity mcp" "overwrote corrupt $mcpConfig (-Force)" }
+    if ($lostKeys.Count -gt 0) { Write-AitWarn "antigravity mcp" "dropped fields under -Force: $($lostKeys -join ', ')" }
+
+    $afterNorm = Normalize-JsonForComparison $config -Depth 10
+    if ($existed -and -not $corrupt -and $lostKeys.Count -eq 0 -and $afterNorm -ceq $existingNorm) {
+        LogOk "Antigravity MCP config already up to date"
+        Write-Summary "OK" "antigravity mcp" "verified"
+        return [PSCustomObject]@{ Status = "verified"; Changed = $false }
+    }
+
+    if (-not (Test-Path -LiteralPath $GeminiConfigDir -PathType Container)) {
+        try {
+            New-Item -ItemType Directory -Path $GeminiConfigDir -Force | Out-Null
+        } catch {
+            Write-AitError "antigravity mcp" "cannot create $GeminiConfigDir" $_.Exception.Message
+            return [PSCustomObject]@{ Status = "failed"; Changed = $false }
+        }
+    }
+
+    if ($existed) {
+        Backup-File -FilePath $mcpConfig
+    }
+
+    $afterJson = (($config | ConvertTo-Json -Depth 10) -replace "`r`n", "`n").TrimEnd("`n") + "`n"
+    $resolvedPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($mcpConfig)
+    try {
+        [System.IO.File]::WriteAllText($resolvedPath, $afterJson, [System.Text.UTF8Encoding]::new($false))
+    } catch {
+        Write-AitError "antigravity mcp" "could not write $mcpConfig" $_.Exception.Message
+        return [PSCustomObject]@{ Status = "failed"; Changed = $false }
+    }
+
+    # Post-write validation
+    try {
+        $vContent = [System.IO.File]::ReadAllText($resolvedPath, [System.Text.UTF8Encoding]::new($false))
+        if (-not $vContent.Trim()) { throw "written file is empty" }
+        $vParsed = $vContent | ConvertFrom-Json
+        if ($vParsed -isnot [PSCustomObject] -or -not ($vParsed.PSObject.Properties.Name -contains "mcpServers") -or $vParsed.mcpServers -isnot [PSCustomObject]) {
+            throw "$mcpConfig has no 'mcpServers' object"
+        }
+    } catch {
+        Write-AitError "antigravity mcp" "post-write validation failed" "$mcpConfig is not valid JSON after the write: $($_.Exception.Message)"
+        return [PSCustomObject]@{ Status = "failed"; Changed = $false }
+    }
+
+    foreach ($s in @("chrome-devtools-mcp", "vercel", "webflow")) {
+        if ($pluginMcpOwners.ContainsKey($s)) { continue }
+        $newVal = Normalize-JsonForComparison $config["mcpServers"][$s] -Depth 5 -Compress
+        if ($beforeServers[$s] -cne $newVal) {
+            $oldDisplay = if ($beforeServers[$s]) { $beforeServers[$s] } else { "(unset)" }
+            $changes += "${s}: $oldDisplay -> $newVal"
+        }
+    }
+
+    if ($changes.Count -gt 0) {
+        Emit-MergeDetails -Changes $changes -ToolName "antigravity mcp"
+    }
+
+    if ($existed) {
+        LogOk "Antigravity MCP config updated at $mcpConfig"
+        Write-Summary "OK" "antigravity mcp" "updated"
+        return [PSCustomObject]@{ Status = "updated"; Changed = $true }
+    } else {
+        LogOk "Antigravity MCP config created at $mcpConfig"
+        Write-Summary "OK" "antigravity mcp" "created"
+        return [PSCustomObject]@{ Status = "created"; Changed = $true }
+    }
 }

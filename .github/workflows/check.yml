@@ -275,6 +275,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/grok-config/test-grok-config.sh --bash-only
 
+      - name: Antigravity + unified MCP config tests (.sh, bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/mcp/test-setup-user-mcp-antigravity.sh
+
+      - name: Antigravity + unified MCP config tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/mcp/test-setup-user-mcp-antigravity.sh --bash-only
+
       - name: build-package CLI tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/build-package/test-cli.sh
@@ -602,6 +610,10 @@ jobs:
             scripts/setup-user-hooks.ps1 \
             scripts/build-deploy.sh
 
+      - name: Path references audit (check-path-refs.py)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-path-refs.py
+
       - name: OS guard tests (Windows-guarded .ps1 refuse Linux)
         run: bash tests/os-guards/test-os-guards.sh
 
@@ -696,6 +708,10 @@ jobs:
       - name: Grok Build config.toml merge tests (.sh)
         if: ${{ !cancelled() }}
         run: bash tests/grok-config/test-grok-config.sh
+
+      - name: Antigravity + unified MCP config tests (.sh, incl. claude-code-web)
+        if: ${{ !cancelled() }}
+        run: bash tests/mcp/test-setup-user-mcp-antigravity.sh
 
       - name: build-package CLI tests (bash)
         if: ${{ !cancelled() }}
@@ -1121,6 +1137,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/grok-config/test-grok-config.ps1
+
+      - name: Antigravity + unified MCP config tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/mcp/test-setup-user-mcp-antigravity.ps1
 
       - name: Claude skills fan-out tests (PowerShell, native)
         if: ${{ !cancelled() }}

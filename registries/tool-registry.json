@@ -7,7 +7,7 @@
       "scope": "Tool data only. NOT lifecycle gates or onboarding checklists (shared/rules/tool-lifecycle.md). NOT evaluation process (/tool-eval skill). NOT per-tool ops metadata (tool-ops.json)",
       "audience": "/tool-registry skill, /tool-eval skill, setup scripts, check scripts, aitools-install"
     },
-    "lastUpdated": "2026-11-15",
+    "lastUpdated": "2026-12-11",
     "repositories": {
       "primary": "https://github.com/nobul-tech/aitools",
       "userTemplate": "https://github.com/nobul-jose/aitools-{username}"
@@ -1129,30 +1129,62 @@
         "linux": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--isolated"], "claudeCodeWebArgs": ["-y", "chrome-devtools-mcp@latest", "--isolated", "--headless", "--chromeArg=--no-sandbox"] },
         "windows": { "command": "cmd", "args": ["/c", "npx", "-y", "chrome-devtools-mcp@latest", "--isolated"] }
       },
+      "installAntigravity": {
+        "serverKey": "chrome-devtools-mcp",
+        "macos": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--isolated"] },
+        "linux": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--isolated"] },
+        "windows": { "command": "cmd", "args": ["/c", "npx", "-y", "chrome-devtools-mcp@latest", "--isolated"] },
+        "notes": "Server key is chrome-devtools-mcp (not chrome-devtools) to match Antigravity's native registration in ~/.gemini/config/mcp_config.json without spawning duplicate servers."
+      },
       "skills": {
         "vendoredIn": "shared/skills/",
-        "deployedTo": ["~/.claude/skills/", "~/.cursor/skills/"],
-        "deployScript": "setup-user-mcp.sh/.ps1",
+        "manifest": "scripts/vendored-skills.json",
+        "syncScript": "scripts/sync-vendored-skills.sh",
+        "pinnedTag": "chrome-devtools-mcp-v1.16.0",
+        "pinnedVersion": "1.16.0",
+        "pinnedReleaseDate": "2026-12-09",
+        "deployedTo": ["~/.aitools/skills/", "~/.claude/skills/", "~/.cursor/skills/", "~/.gemini/config/skills/"],
+        "deployScript": "deploy-harness.sh/.ps1 + setup-user-claude/cursor/antigravity fan-out",
+        "companionSkill": {
+          "name": "chrome-devtools-aitools",
+          "description": "aitools harness addenda (--isolated, D-CHR2, shared-browser pageId discipline, accordion/FAQ expansion, raw .md/llms.txt doc shortcuts, Antigravity filePath roots)",
+          "source": "shared/skills/chrome-devtools-aitools/SKILL.md"
+        },
+        "excluded": [
+          { "name": "chrome-devtools-cli", "reason": "CLI-only skill requiring global chrome-devtools CLI install; excluded by upstream MCP plugin and RFI 1d6c-24 (all 7 MCP skills only)" }
+        ],
         "items": [
-          { "name": "chrome-devtools", "description": "browser automation & debugging", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/skills/chrome-devtools/SKILL.md" },
-          { "name": "a11y-debugging", "description": "accessibility auditing", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/skills/a11y-debugging/SKILL.md" }
+          { "name": "a11y-debugging", "description": "accessibility auditing based on web.dev guidelines (includes references/a11y-snippets.md)", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/a11y-debugging" },
+          { "name": "chrome-devtools", "description": "core browser automation, debugging, CSS inspection, logpoints, network mocks, and extensions", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/chrome-devtools" },
+          { "name": "cookie-debugging", "description": "cookies, session state, auth redirects, and cookie consent debugging", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/cookie-debugging" },
+          { "name": "debug-optimize-lcp", "description": "Largest Contentful Paint performance analysis and optimization (includes 4 files in references/)", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/debug-optimize-lcp" },
+          { "name": "inspect-in-devtools", "description": "interactive Chrome DevTools UI inspection, selection, and comment threads", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/inspect-in-devtools" },
+          { "name": "memory-leak-debugging", "description": "JavaScript/Node.js heap snapshots and memory leak diagnosis (includes references/common-leaks.md)", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/memory-leak-debugging" },
+          { "name": "troubleshooting", "description": "diagnosing Chrome DevTools MCP connection, target, and server initialization issues", "source": "https://github.com/ChromeDevTools/chrome-devtools-mcp/tree/chrome-devtools-mcp-v1.16.0/skills/troubleshooting" }
         ]
       },
-      "notes": "The Claude Code plugin (/plugin install chrome-devtools-mcp) is NOT used. It bundles its own MCP server config without --isolated, causing config conflicts. Standalone skills + our user-scope MCP config provide the same functionality without conflicts.",
+      "notes": "The Claude Code plugin (/plugin install chrome-devtools-mcp) is NOT used: as of v1.16.0 its .claude-plugin/plugin.json still registers chrome-devtools without --isolated, causing profile lock and config conflicts. Verbatim vendored skills + non-colliding chrome-devtools-aitools companion skill + user-scope MCP config provide full functionality without conflicts. In Antigravity, the official Marketplace plugin (antigravity-plugins-official/plugin/chrome-devtools-plugin, v1.14.0 as of 2026-12-11) bundles the 7 MCP skills with no mcp_config.json; when enabled, Antigravity fan-out skips the 7 colliding skill names while still deploying chrome-devtools-aitools.",
       "lifecycle": {
         "platformStatus": { "macos": "supported", "windows": "supported", "linux": "evaluating" },
         "environments": {
-          "claude-code-web": { "status": "approved", "decision": "D-CHR2; written by setup-user-mcp and setup-cursor-ide-mcp when AITOOLS_ENVIRONMENT=claude-code-web (D-ENV2)", "args":["-y", "chrome-devtools-mcp@latest", "--isolated", "--headless", "--chromeArg=--no-sandbox"], "reference": "reference/tool-ops-google-chrome.md" }
+          "claude-code-web": { "status": "approved", "decision": "D-CHR2; written by setup-user-mcp and setup-cursor-ide-mcp when AITOOLS_ENVIRONMENT=claude-code-web (D-ENV2)", "args": ["-y", "chrome-devtools-mcp@latest", "--isolated", "--headless", "--chromeArg=--no-sandbox"], "reference": "reference/tool-ops-google-chrome.md" }
         },
         "concurrency": "Yes with --isolated; No without (Chrome profile lock prevents concurrent sessions)",
-        "postInstallConfig": "Skills deployed automatically by setup-user-mcp. No auth required.",
+        "postInstallConfig": "Vendored skills synced via scripts/sync-vendored-skills.sh and deployed via deploy-harness + client fan-out (with Antigravity enabled-plugin collision guard). No auth required.",
         "dependencies": ["Node.js (npx)", "Google Chrome (google-chrome)"],
         "invocation": null
       },
       "versions": {
         "pinned": false,
-        "lastReviewed": "2026-10-05",
-        "assumptions": ["--isolated flag required for concurrent Claude Code + Cursor sessions", "1.10.1: --headless defaults to false for the MCP server; --chromeArg is repeatable; --executablePath overrides the stable-channel path /opt/google/chrome/chrome"]
+        "lastReviewed": "2026-12-11",
+        "lastReviewedVersion": "1.16.0",
+        "lastReviewedReleaseDate": "2026-12-09",
+        "assumptions": [
+          "--isolated flag required for concurrent Claude Code + Cursor + Antigravity sessions",
+          "1.16.0 (2026-12-09): verified flags --isolated, --headless (default false), --chromeArg (repeatable), --categoryExtensions (default false), --memoryDebugging (alias --experimentalMemory, default false), --slim (default false), --categoryNetworkMocks (default false), --backgroundNewPages (default false), --filesystemRoot/--workspace (replaces deprecated --allowUnrestrictedPaths), --idleTimeout, --rpc-timeout",
+          "1.16.0 defaults: --pageIdRouting defaults to true (pageId required on page-scoped tools; --no-page-id-routing to disable); --devtoolsComments defaults to true",
+          "--executablePath overrides the stable-channel path /opt/google/chrome/chrome"
+        ]
       }
     },
     "vercel-mcp": {
@@ -1160,42 +1192,86 @@
       "officialDocs": "https://vercel.com/docs/agent-resources/vercel-mcp",
       "url": "https://mcp.vercel.com",
       "transport": "http",
-      "auth": "OAuth (browser flow)",
+      "transportDetail": "Streamable HTTP (MCP 2025-06-18)",
+      "auth": "OAuth 2.0 + PKCE (S256, browser flow); supports CIMD and DCR (https://vercel.com/api/login/oauth/register), plus EMA/XAA for Claude Enterprise",
       "scope": "User (disabled by default)",
       "installClaudeCode": "claude mcp add --transport http --scope user vercel https://mcp.vercel.com",
+      "installCursor": {
+        "url": "https://mcp.vercel.com"
+      },
+      "installAntigravity": {
+        "serverKey": "vercel",
+        "entry": { "serverUrl": "https://mcp.vercel.com", "disabled": true },
+        "notes": "Uses canonical serverUrl key in ~/.gemini/config/mcp_config.json (url also accepted as alias). disabled: true set on create only (existing user disabled state preserved). Skip writing if enabled Antigravity plugin vercel-plugin already provides server key vercel."
+      },
+      "officialPlugin": {
+        "repo": "https://github.com/vercel/vercel-plugin",
+        "latestVersion": "0.58.1",
+        "releaseDate": "2026-12-09",
+        "antigravityMarketplaceId": "antigravity-plugins-partners/plugin/vercel-plugin",
+        "notes": "39 skills, 3 agents, 4 commands; bundles mcp_config.json with server key vercel (serverUrl: https://mcp.vercel.com). Guard against MCP server collision when installed in Antigravity."
+      },
       "lifecycle": {
         "platformStatus": { "macos": "supported", "windows": "supported", "linux": "supported" },
         "concurrency": "Yes — HTTP remote server",
-        "postInstallConfig": "OAuth required — authenticate in Claude Code (/mcp) or Cursor (Settings > Tools & MCP) on first use. Tool appears configured but is non-functional until OAuth completes.",
+        "postInstallConfig": "OAuth required — authenticate in Claude Code (/mcp), Cursor (Settings > Tools & MCP), or Antigravity (OAuth CIMD/DCR flow on enable) on first use. Tool appears configured but is non-functional until OAuth completes.",
         "dependencies": [],
         "invocation": null
       },
       "versions": {
         "pinned": false,
-        "lastReviewed": "2026-03-02",
-        "assumptions": []
+        "lastReviewed": "2026-12-11",
+        "assumptions": [
+          "Hosted remote Streamable HTTP server at https://mcp.vercel.com (docs/mcp/vercel-mcp redirects to docs/agent-resources/vercel-mcp, last_updated 2026-09-15)",
+          "OAuth discovery verified 2026-12-11: client_id_metadata_document_supported=true (CIMD), DCR at https://vercel.com/api/login/oauth/register, PKCE S256"
+        ]
       }
     },
     "webflow-mcp": {
       "displayName": "Webflow MCP",
-      "officialDocs": "https://developers.webflow.com/mcp/reference/getting-started",
+      "officialDocs": "https://developers.webflow.com/mcp/reference/overview",
       "github": "https://github.com/webflow/mcp-server",
+      "githubStatus": "archived (2026-11-18; last release/npm webflow-mcp-server@1.0.0 on 2025-09-17; consolidated onto hosted remote server)",
+      "skillsRepo": "https://github.com/webflow/webflow-skills",
       "url": "https://mcp.webflow.com/mcp",
+      "companionEndpoints": {
+        "eu": "https://mcp.eu.webflow.com/mcp",
+        "docs": "https://developers.webflow.com/_mcp/server",
+        "betaDocs": "https://developers.webflow.com/mcp/installing/beta"
+      },
       "transport": "http",
-      "auth": "OAuth (browser flow)",
+      "transportDetail": "Streamable HTTP (legacy /sse endpoint and local stdio webflow-mcp-server are obsolete)",
+      "auth": "OAuth 2.0 + PKCE (S256, browser flow) with DCR (https://mcp.webflow.com/oauth/register; CIMD not supported); single-workspace per OAuth grant; auto-installs Webflow MCP Bridge App (needed only for live Designer canvas operations)",
       "scope": "User (disabled by default)",
       "installClaudeCode": "claude mcp add --transport http --scope user webflow https://mcp.webflow.com/mcp",
+      "installCursor": {
+        "url": "https://mcp.webflow.com/mcp"
+      },
+      "installAntigravity": {
+        "serverKey": "webflow",
+        "entry": { "serverUrl": "https://mcp.webflow.com/mcp", "disabled": true },
+        "notes": "Uses canonical serverUrl key in ~/.gemini/config/mcp_config.json (url also accepted as alias). disabled: true set on create only (existing user disabled state preserved)."
+      },
+      "officialPlugin": {
+        "repo": "https://github.com/webflow/webflow-skills",
+        "latestVersion": "1.0.10",
+        "antigravityMarketplaceId": null,
+        "notes": "~34 skills; includes .antigravity-plugin/plugin.json and mcp_config.json (not yet published in Antigravity Marketplace as of 2026-12-11)."
+      },
       "lifecycle": {
         "platformStatus": { "macos": "supported", "windows": "supported", "linux": "supported" },
         "concurrency": "Yes — HTTP remote server",
-        "postInstallConfig": "OAuth required — authenticate in Claude Code (/mcp) or Cursor (Settings > Tools & MCP) on first use. Tool appears configured but is non-functional until OAuth completes.",
+        "postInstallConfig": "OAuth required — authenticate in Claude Code (/mcp), Cursor (Settings > Tools & MCP), or Antigravity (OAuth DCR flow on enable) on first use. Single workspace per OAuth grant (switching workspaces requires re-auth). Webflow MCP Bridge App is auto-installed and needed only for live Designer canvas operations.",
         "dependencies": [],
         "invocation": null
       },
       "versions": {
         "pinned": false,
-        "lastReviewed": "2026-03-02",
-        "assumptions": []
+        "lastReviewed": "2026-12-11",
+        "assumptions": [
+          "Hosted remote Streamable HTTP server at https://mcp.webflow.com/mcp (EU workspaces: https://mcp.eu.webflow.com/mcp); legacy /sse and local webflow-mcp-server@1.0.0 are obsolete",
+          "OAuth discovery verified 2026-12-11: DCR at https://mcp.webflow.com/oauth/register, client_id_metadata_document_supported=false, PKCE S256; single-workspace per grant"
+        ]
       }
     },
     "datadog-mcp": {
@@ -1247,6 +1323,22 @@
     "cursorIde": {
       "docs": "https://cursor.com/docs/context/mcp",
       "notes": "Settings UI: Cursor Settings > Features > MCP — toggle servers on/off. Tools & MCP: Cursor Settings > Tools & MCP — see available tools, authenticate OAuth. Not automatable (UI-only toggles); managed manually."
+    },
+    "antigravity": {
+      "docs": "https://antigravity.google/docs/mcp.md",
+      "pluginsDocs": "https://antigravity.google/docs/plugins.md",
+      "config": "~/.gemini/config/mcp_config.json (global), <workspace>/.agents/mcp_config.json (workspace), <plugin-root>/mcp_config.json (plugin)",
+      "commands": [
+        { "command": "agy mcp add [-t stdio|http] [-e K=V] [-H \"K: V\"] <name> <commandOrUrl> [-- args...]", "description": "Add an MCP server" },
+        { "command": "agy mcp remove <name>", "description": "Remove an MCP server" },
+        { "command": "agy mcp list", "description": "List configured MCP servers and status" },
+        { "command": "agy mcp enable <name>", "description": "Enable an MCP server" },
+        { "command": "agy mcp disable <name>", "description": "Disable an MCP server" }
+      ],
+      "remoteTransport": "Streamable HTTP only via serverUrl (url also accepted as alias); legacy HTTP+SSE (httpUrl, sseUrl) is not supported",
+      "disableEnable": "Per-server boolean disabled (default false) in mcp_config.json, or agy mcp enable/disable <name>. Opt-in servers (vercel, webflow) are written with disabled: true on create only; existing user disabled state is preserved on re-run.",
+      "oauthTokenStorage": "~/.gemini/antigravity/mcp_oauth_tokens.json (managed by Antigravity; never modified by aitools)",
+      "pluginCollisionGuard": "Read-only inspection of ~/.gemini/config/config.json (never hand-edited) and ~/.gemini/config/plugins/<dir>/{plugin.json,.antigravity-plugin/plugin.json,mcp_config.json}: a plugin is enabled when config.json.plugins[<dir>].enabled === true, or when enabled is omitted and plugin.json.disabled !== true. Skip colliding skills and MCP server keys provided by enabled plugins."
     }
   },
   "overrides": [
@@ -1255,9 +1347,9 @@
       "override": "--isolated flag",
       "upstreamDefault": "Not included",
       "ourValue": "Added to all install commands",
-      "reason": "Enables concurrent Claude Code + Cursor sessions by using throwaway temp Chrome profiles",
+      "reason": "Enables concurrent Claude Code + Cursor + Antigravity sessions by using throwaway temp Chrome profiles",
       "added": "2026-02-19",
-      "lastVerified": "2026-02-27"
+      "lastVerified": "2026-12-11"
     },
     {
       "tool": "chrome-devtools-mcp",
@@ -1266,7 +1358,7 @@
       "ourValue": "Added in the Claude Code web environment",
       "reason": "No X server in the container (D-CHR2)",
       "added": "2026-10-05",
-      "lastVerified": "2026-10-05"
+      "lastVerified": "2026-12-11"
     },
     {
       "tool": "chrome-devtools-mcp",
@@ -1275,7 +1367,7 @@
       "ourValue": "Added in the Claude Code web environment",
       "reason": "Sessions run as root; commander accepted the sandbox-off risk (D-CHR2)",
       "added": "2026-10-05",
-      "lastVerified": "2026-10-05"
+      "lastVerified": "2026-12-11"
     }
   ]
 }
