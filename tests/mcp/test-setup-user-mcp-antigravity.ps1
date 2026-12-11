@@ -494,6 +494,21 @@ try {
     Run-Mcp
     Check "corrupt-null-servers: exits non-zero without -Force" { ($script:CaseRc -ne 0) -and (Summary-Contains "ERROR|antigravity mcp|config corrupt|") }
 
+    Write-Utf8 $mcpFile "{ not valid json`n"
+    Run-Mcp -ScriptArgs @("-Force")
+    Check "corrupt-force: exits 0" { $script:CaseRc -eq 0 }
+    Check "corrupt-force: warns about corrupt overwrite" { Summary-Contains "WARN|antigravity mcp|overwrote corrupt" }
+    Check "corrupt-force: 1 backup saved" { (Get-BackupCount $agyDir) -eq 1 }
+    Check "corrupt-force: valid JSON written" {
+        $d = Read-JsonFile $mcpFile
+        @($d.mcpServers.'chrome-devtools-mcp'.args) -ccontains "--isolated"
+    }
+
+    # Isolated case for non-array chromeDevtoolsArgs scalar so backup count cannot collide with corrupt-force
+    Setup-Case "bad-profile-scalar"
+    $agyDir = Join-Path $script:C "home\.gemini\config"
+    $mcpFile = Join-Path $agyDir "mcp_config.json"
+    MkDirs @($agyDir)
     $badProf = Join-Path $script:C "bad-profile.json"
     Write-Utf8 $badProf "{`"version`":2,`"mcp`":{`"chromeDevtoolsArgs`":123}}`n"
     Write-Utf8 $mcpFile "{}`n"
@@ -504,16 +519,6 @@ try {
         ($script:CaseRc -eq 0) -and $outTxt.Contains("must be an array of strings -- ignored")
     }
     $script:CaseProfile = ""
-
-    Write-Utf8 $mcpFile "{ not valid json`n"
-    Run-Mcp -ScriptArgs @("-Force")
-    Check "corrupt-force: exits 0" { $script:CaseRc -eq 0 }
-    Check "corrupt-force: warns about corrupt overwrite" { Summary-Contains "WARN|antigravity mcp|overwrote corrupt" }
-    Check "corrupt-force: 1 backup saved" { (Get-BackupCount $agyDir) -eq 1 }
-    Check "corrupt-force: valid JSON written" {
-        $d = Read-JsonFile $mcpFile
-        @($d.mcpServers.'chrome-devtools-mcp'.args) -ccontains "--isolated"
-    }
 
     # -----------------------------------------------------------------------
     # Case 9: -DryRun writes nothing

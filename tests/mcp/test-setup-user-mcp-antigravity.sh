@@ -411,14 +411,6 @@ printf '{"mcpServers": null}\n' > "$C/home/.gemini/config/mcp_config.json"
 run_mcp ""
 check "corrupt-null-servers: exits non-zero without --force" "[ $CASE_RC -ne 0 ] && grep -F 'ERROR|antigravity mcp|config corrupt|' '$C/summary' >/dev/null"
 
-# Non-array chromeDevtoolsArgs scalar warns and falls back cleanly
-printf '{"version":2,"mcp":{"chromeDevtoolsArgs":123}}\n' > "$C/bad-profile.json"
-printf '{}\n' > "$C/home/.gemini/config/mcp_config.json"
-CASE_PROFILE_FILE="$C/bad-profile.json"
-run_mcp ""
-check "bad-profile-scalar: warns and succeeds with default args" "[ $CASE_RC -eq 0 ] && grep -F 'must be an array of strings -- ignored' '$C/out' >/dev/null"
-CASE_PROFILE_FILE=""
-
 # --force recovers corrupt file with backup + warning
 printf '{ not valid json\n' > "$C/home/.gemini/config/mcp_config.json"
 run_mcp "" --force
@@ -426,6 +418,16 @@ check "corrupt-force: exits 0" "[ $CASE_RC -eq 0 ]"
 check "corrupt-force: warns about corrupt overwrite" "grep -F 'WARN|antigravity mcp|overwrote corrupt' '$C/summary' >/dev/null"
 check "corrupt-force: 1 backup saved" "[ \"\$(baks_count '$C/home/.gemini/config')\" = '1' ]"
 check "corrupt-force: valid JSON written" "json_check '$C/home/.gemini/config/mcp_config.json' 'd.mcpServers[\"chrome-devtools-mcp\"].args.includes(\"--isolated\")'"
+
+# Non-array chromeDevtoolsArgs scalar warns and falls back cleanly (isolated case so backup count does not collide with corrupt-force)
+setup_case bad-profile-scalar
+mkdir -p "$C/home/.gemini/config"
+printf '{"version":2,"mcp":{"chromeDevtoolsArgs":123}}\n' > "$C/bad-profile.json"
+printf '{}\n' > "$C/home/.gemini/config/mcp_config.json"
+CASE_PROFILE_FILE="$C/bad-profile.json"
+run_mcp ""
+check "bad-profile-scalar: warns and succeeds with default args" "[ $CASE_RC -eq 0 ] && grep -F 'must be an array of strings -- ignored' '$C/out' >/dev/null"
+CASE_PROFILE_FILE=""
 
 # ---------------------------------------------------------------------------
 # Case 9: --dry-run writes nothing
