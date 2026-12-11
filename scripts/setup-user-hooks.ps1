@@ -7,7 +7,9 @@
 # Closes the recurring "deployed but not registered" / parallel-list-drift class
 # (RCA: .scratch investigation 2026-06-20; issue #7 / plan §5).
 #
-# Managed fields: hooks.SessionEnd, hooks.SessionStart, hooks.PreToolUse, hooks.PostToolUse, hooks.Stop
+# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
+#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
+#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
 # Preserved: permissions, enabledPlugins, all other fields
 #
 # Claude preferences (autoMemoryEnabled/alwaysThinkingEnabled/effortLevel) and all
@@ -81,9 +83,13 @@ function Resolve-HookSource {
 
 # Registration list + file list, from the manifest (single source of truth).
 # build-deploy embeds $regs statically for the self-contained MDM path.
+# A file registered under several events is deployed once (first occurrence,
+# manifest order), so an interactive run reviews it once.
 $regs = @($manifestObj.hooks)
-$hookFiles = @($manifestObj.hooks | ForEach-Object { $_.file } | Where-Object { $_ })
-if ($manifestObj.deploy) { $hookFiles += @($manifestObj.deploy) }
+$hookFiles = @()
+foreach ($f in @(@($manifestObj.hooks | ForEach-Object { $_.file }) + @($manifestObj.deploy))) {
+    if ($f -and ($hookFiles -notcontains $f)) { $hookFiles += $f }
+}
 if ($hookFiles.Count -eq 0) {
     Write-AitError "claude hooks" "hooks not deployed" "manifest lists no hooks"
     exit 1

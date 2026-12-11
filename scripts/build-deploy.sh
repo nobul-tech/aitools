@@ -118,8 +118,10 @@ if ! command -v node >/dev/null 2>&1; then
     exit 0
 fi
 # The hook and helper file list; the embed loops below reuse it (one parse).
+# A file registered under several events is listed once (first occurrence,
+# manifest order), so each generated script embeds and deploys it once.
 _mf_rc=0
-_manifest_files=$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log([...m.hooks.map(h=>h.file),...(m.deploy||[])].join("\n"))' "$HOOKS_MANIFEST" 2> "$BUILD_TMP/manifest.err") || _mf_rc=$?
+_manifest_files=$(node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log([...new Set([...m.hooks.map(h=>h.file),...(m.deploy||[])])].join("\n"))' "$HOOKS_MANIFEST" 2> "$BUILD_TMP/manifest.err") || _mf_rc=$?
 if [ "$_mf_rc" -ne 0 ]; then
     write_error "build-deploy" "cannot parse $HOOKS_MANIFEST" "$(error_reason "$(cat "$BUILD_TMP/manifest.err")" "$_mf_rc")"
     exit 1
@@ -1712,7 +1714,9 @@ log "Generating deploy/setup-user-hooks.sh (extracted + embedded hooks)"
 # Self-contained: hook scripts are embedded below. No repo needed.
 # Safe to re-run -- merges the `hooks` key without clobbering existing settings.
 #
-# Managed fields: hooks.SessionEnd, hooks.SessionStart, hooks.PreToolUse, hooks.PostToolUse, hooks.Stop
+# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
+#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
+#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
 # Preserved: permissions, enabledPlugins, all other fields (prefs synced by setup-user-settings)
 #
 # Hooks deployed: every hook registered in shared/hooks/hooks-manifest.json
@@ -1846,7 +1850,9 @@ fi
 # Self-contained: hook scripts are embedded below. No repo needed.
 # Safe to re-run -- merges the `hooks` key without clobbering existing settings.
 #
-# Managed fields: hooks.SessionEnd, hooks.SessionStart, hooks.PreToolUse, hooks.PostToolUse, hooks.Stop
+# Managed fields: one entry per (event, file) of hooks-manifest.json, under every event it uses:
+#   hooks.SessionEnd, hooks.SessionStart, hooks.SubagentStart, hooks.PreToolUse,
+#   hooks.PostToolUse, hooks.PreCompact, hooks.PostCompact, hooks.Stop
 # Preserved: permissions, enabledPlugins, all other fields (prefs synced by setup-user-settings)
 #
 # Hooks deployed: every hook registered in shared/hooks/hooks-manifest.json

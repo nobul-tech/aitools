@@ -14,7 +14,7 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ## v0.81.0 -- Grok Build documentation: ops reference, skills, glossary and registry (2026-12-10)
 
-Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.78.5 (PR #206), v0.79.0 is PR #205, and v0.80.0 is claimed by the profile-deploy mission (baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
+Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is v0.79.0 (PR #205), and v0.80.0 is claimed by the profile-deploy mission (PR #211, baf2-7 / baf2-10). Branch `docs/baf2-8-grok-build-docs`. One row per task, Tasks 1 through 11.
 
 ### Improvements
 
@@ -24,7 +24,7 @@ Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is
 | 2 | Task 5. Registry slug `cursor-agent-cli` is `grok-build` (display name Grok Build; synonyms agent CLI and Cursor CLI). macOS last verified 2.0.15 on 2026-12-10; Windows and Linux are null. `~/.cursor/cli-config.json` is recorded as superseded by `~/.grok/config.toml`. The cursor.com/install command stays, preferred false, health red on macOS, because it reinstalls the Node Cursor CLI. `versions.maintenanceFile` stays absent so check-post-push step 21 still compares the installed binary with 2.0.15; the version notes (build hash f5c6f2a85b5a) sit on the top-level notes. `scripts/check-post-push.sh` and `scripts/check-post-push.ps1` use the `TOOL_CMDS` key `grok-build`; the command stays `agent --version`. `shared/claude-shared.md` Managed CLI Tools row is Grok Build (agent CLI), commands `agent` and `grok`. The matching dotprofile `claude/CLAUDE.md` row is already on `aitools-nobul-jose` `origin/main` (commit `f0c1406`, exact parity) |
 | 3 | Task 7. `shared/skills/tool-ops/SKILL.md` lookup resolves displayName, formerKeys and synonyms, so the key `cursor` and the synonyms agent CLI and Cursor CLI reach `tools.grok-build` and `reference/tool-ops-grok-build.md`. The expected-behaviors former-name case was added in Task 2 and left unchanged |
 | 4 | Task 8. `shared/skills/delegate/SKILL.md` v2.9 adds "Grok Build specifics" beside "Claude Code specifics" (preserving v2.8 "Antigravity equivalents"): the `Task` launch (`CallDynamicTool`, namespace `cursor`, `model` set explicitly), depth 5, no skills list so each prompt names a skill and its `SKILL.md` path (restoring the Claude Code skill-loading fallback), `$GROK_SESSION_ID` (clarifying launcher vs child referent), the root-session transcript form (noting `read-session.py` currently returns no exchanges on Grok Build JSONL so search with `jq`/Python/Perl), `SendToAgent` with agent_id `parent`, and `env -i` for `grok` and `agent`. "Environment limits" gains the Grok Build entries. "Direct-to-main documents" hashes outside-checkout files with `git hash-object -w` before `--cacheinfo`. The section links `reference/tool-ops-grok-build.md` by heading |
-| 5 | Task 9. `shared/skills/handoff/SKILL.md` v2.3 adds a Grok Build harness row. A hosted model compacts at a fixed 85% at the start of the next turn, and no setting disables that. The 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). Manual `/compact` is the last reply. The handoff procedure is not tested end to end in Grok Build. "After `/compact`" notes `read-session.py` returns no exchanges on Grok Build JSONL (search with `jq`/Python/Perl). PreCompact and PostCompact hooks are PR #205, open and not merged |
+| 5 | Task 9. `shared/skills/handoff/SKILL.md` v2.3 adds a Grok Build harness row. A hosted model compacts at a fixed 85% at the start of the next turn, and no setting disables that. The 85% was measured on claude-haiku-5-5. The same figure for claude-opus-5-5, and about 850,000 tokens for a 1M-context hosted model, are inferred (F-13, GB-23). Manual `/compact` is the last reply. The handoff procedure is not tested end to end in Grok Build. "After `/compact`" notes `read-session.py` returns no exchanges on Grok Build JSONL (search with `jq`/Python/Perl). PreCompact and PostCompact hooks shipped in PR #205 (`v0.79.0`) |
 | 6 | Task 10. `paths:` sentences that named no harness now name one. Claude Code honours `paths:`. Grok Build loads every `.claude/rules` `*.md` whole, and `paths:` does not scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope loading only as a description stub (never auto-attaching the body on file edit). Files: `reference/framework-three-layer-governance.md`, `shared/skills/planning/SKILL.md`, the last paragraph of `.claude/rules/hook-rollout.md` (enforcement tables unchanged), `.cursor/rules/hook-rollout.mdc`, and `reference/rules.md` v1.7 (promotes `### How the tools load rules` and distinguishes Claude Code vs Cursor IDE vs Grok Build) |
 
 ### Documentation
@@ -38,6 +38,58 @@ Not tagged. v0.81.0 is the next free version: the newest entry on origin/main is
 | 11 | Task 11. Incident #183, severity medium: the installed Grok Build 2.0.15 user-guide tells readers to tune `auto_compact_threshold_percent` and lists pruning and `features.compaction_*` keys that have no effect on the hosted daemon route. This branch records that in the reference and does not change the installed guide. A follow-up commit corrects the impact text: the 85% was measured on claude-haiku-5-5, and the same figure for claude-opus-5-5 is inferred (F-13) |
 
 **Verified on:** macOS. This entry records the commits on `docs/baf2-8-grok-build-docs`. Row 2 changes the `TOOL_CMDS` key in `scripts/check-post-push.sh` and `.ps1`; the command stays `agent --version`, and those scripts were not run in this mission. The task commits record their own checks. Not tagged.
+
+---
+
+## v0.79.0 -- The aitools hooks work in Grok Build; subagents get the skills list; /handoff survives a compaction (2026-12-10)
+
+Not tagged. PR #205 from branch `feature/baf2-6-grok-hooks` (mission baf2-6-hooks of Grok Build session 91343f5b, sid4 baf2; plan `plans/grok-build-context-management.md`). Commander, 2026-12-10: "i want to focus on skills, rules and hooks that help with delegation and other context management features"; GB-5: "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories"; GB-3: "for compaction we may want to use pre/post hooks for our /handoff skill (idk if we have it available for cursor.  we should)".
+
+Grok Build loads the hooks in `~/.claude/settings.json` and matches the Claude tool names to its own (`Bash` matches Shell, `Write|Edit` matches Write and StrReplace, `Read|Grep` matches Read and Grep, `Agent` matches Task, `Workflow` matches nothing), but the payload's `tool_name` is Grok Build's internal name (`run_terminal_command`, `write`, `search_replace`, `read_file` with `target_file`, `grep`, `spawn_subagent`, `Execute`), and only PreToolUse and PostToolUse output reaches the model (measured, grok 2.0.15, daemon route).
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `shared/hooks/subagent-skills-list.sh` (SubagentStart and PostToolUse): gathers the skills list at run time from the project, Claude Code, aitools harness, Cursor and Grok Build skill directories (each skill's frontmatter name and description and the directory of its `SKILL.md`, at most 9,000 characters) and adds it to a subagent's context: at SubagentStart in Claude Code, at the first tool call of a Grok Build subagent (once per subagent). When the list cannot be built, the block names the skill directories that exist |
+| 2 | `shared/hooks/compaction-handoff.sh` (Stop, PreCompact, PostCompact, SessionStart `compact`, PostToolUse): saves the last assistant reply at each turn end; before a compaction snapshots it and records the transcript path, and in Claude Code tells the summary what to keep word for word; after the compaction a factual note names the saved reply, the transcript and the `/handoff` steps for the accepting agent (Claude Code: SessionStart `compact`; Grok Build: the next tool call). On Grok Build auto-compaction cannot be turned off and drops the last reply (mission baf2-5), so the saved copy is the only one |
+| 3 | `shared/rules/delegation.md`: decision D-DEL15 (GB-5) and section "Skills list for delegates": the hook, the Grok Build channel, and what a delegate does when no `[skills-list]` block arrived (list the `SKILL.md` files under the repo, harness and user skill directories); "Detection" names the Grok Build tools the two delegation guards now check |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 4 | `delegation-duty-guard.sh`: checks Grok Build's Task launches (`tool_name` `spawn_subagent`); stays observe |
+| 5 | `workflow-delegation-guard.sh`: matcher `Workflow\|Execute`; scores each `host.agent(` prompt in a Grok Build Execute cell like an `agent(` prompt; a cell with no call site is silent; stays observe |
+| 6 | `glossary-skill-guard.sh` reads Grok Build's Read target (`target_file`); `sh-file-fixup.sh` falls back to the `path` key |
+| 7 | The SessionEnd hooks (session-archive, harvest-session, tool-ops-session-audit, harness-db-sessionend) skip a Grok Build subagent's own SessionEnd (payload `subagentType`), as Claude Code fires none for a subagent; the Stop hooks (command-channel-stop, intelligence-stop, failure-mode-identity-stop, failure-mode-verify-stop) skip Grok Build's session-end Stop (`reason` other than `end_turn`), where command-channel-stop marked a commander directive acknowledged and Grok Build never showed it |
+| 8 | `scripts/ait-harvest.py`: the parent session's archive copies Grok Build's nested subagent transcripts (`subagents/<id>/<id>.jsonl`), which item 7 no longer archives one by one |
+| 9 | `setup-user-hooks.sh`/`.ps1`, `build-deploy.sh`: a hook file registered under several events is deployed and embedded once, so an interactive `aitools` run reviews it once; the "Managed fields" headers list every event |
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 10 | Medium | `tool-ops-session-audit.sh` ran its contract tests from the session's checkout, so `block-claude-code-guide.sh` appended a fake `hook_block` ("claude-code-guide") to the live session's `events.jsonl` at every session end (and, in Grok Build, at every subagent end); the tests now run outside any repository |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 11 | `.claude/rules/hook-rollout.md` and `.cursor/rules/hook-rollout.mdc`: the delegation-duty-guard and workflow-delegation-guard rows record the Grok Build widenings (both stay observe) |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `shared/hooks/subagent-skills-list.sh` | The skills list for subagents (item 1) |
+| `shared/hooks/compaction-handoff.sh` | `/handoff` across a compaction (item 2) |
+| `tests/hooks/test-subagent-skills-list.sh` | Its suite |
+| `tests/hooks/test-compaction-handoff.sh` | Its suite |
+| `tests/hooks/test-grok-session-events.sh` | The SessionEnd and Stop filters and the audit fix (items 7, 10) |
+| `tests/hooks/fixtures/workflow/execute-gbprobe-t3.json` | A measured Grok Build Execute payload (item 5) |
+
+**Verified on:** macOS (bash 5.3.15 and `/bin/bash` 3.2.57) for every hook suite and `tests/harvest/test-ait-harvest.py`; isolated Grok Build 2.0.15 runs (`env -i`) for the skills list at a subagent's first tool call and for the compaction note with the saved reply; Claude Code 2.1.339 SubagentStart, PreCompact and SessionStart `compact` behaviour measured headless; `setup-user-hooks.sh` and `build-deploy.sh` under an isolated HOME. Linux and Windows: CI on the PR.
 
 ---
 

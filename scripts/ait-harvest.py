@@ -778,7 +778,16 @@ def _archive_subagents(
     subagent added later never shifts the names of earlier ones; the old
     positional names (<date>_<p8>_subagent-<n>.jsonl) did (gap G5). A copy
     that grew is replaced. A file already archived under a legacy positional
-    name (byte-identical) is not copied again."""
+    name (byte-identical) is not copied again.
+
+    Grok Build (observed 2026-12-10) keeps every descendant agent's full
+    transcript, at any nesting level, at
+    <transcript-dir>/subagents/<child id>/<child id>.jsonl, and some direct
+    children also as a flat <transcript-dir>/subagents/<child id>.jsonl. Its
+    child sessions are not archived on their own SessionEnd, so these copies
+    are the only ones. The nested layout is scanned first and wins: a flat
+    file is skipped when a nested file has the same stem. A nested directory
+    whose file is not named after the directory is ignored."""
     subagent_dirs = [
         transcript.parent / full_id / "subagents",
         transcript.parent / "subagents",
@@ -792,33 +801,58 @@ def _archive_subagents(
     except OSError as e:
         log_detail(f"cannot list legacy subagent archives in {dest_dir}: {e}")
 
-    written: list[str] = []
+    nested_root = transcript.parent / "subagents"
+    nested: list[Path] = []
+    if nested_root.is_dir() and not nested_root.is_symlink():
+        try:
+            nested = sorted(
+                p for p in nested_root.glob("*/*.jsonl")
+                if p.stem == p.parent.name
+                and not p.parent.is_symlink()
+                and p.is_file()
+                and not p.is_symlink()
+            )
+        except OSError as e:
+            log_warn(f"cannot list nested subagent transcripts in {nested_root}: {e}")
+    nested_stems = {p.stem for p in nested}
+
+    sub_files: list[Path] = list(nested)
     for sad in subagent_dirs:
-        if not sad.is_dir():
+        if not sad.is_dir() or sad.is_symlink():
             continue
         try:
-            sub_files = sorted(sad.glob("*.jsonl"))
+            flat = sorted(
+                p for p in sad.glob("*.jsonl")
+                if p.is_file() and not p.is_symlink()
+            )
         except OSError as e:
             log_warn(f"cannot list subagent transcripts in {sad}: {e}")
             continue
-        for sub in sub_files:
-            sub_dest = dest_dir / f"{date}_{prefix}_{sub.stem}.jsonl"
-            try:
-                src_size = sub.stat().st_size
-                if sub_dest.exists() and sub_dest.stat().st_size >= src_size:
-                    continue
-                if not sub_dest.exists() and any(
-                    p.stat().st_size == src_size
-                    and filecmp.cmp(str(p), str(sub), shallow=False)
-                    for p in legacy
-                ):
-                    continue
-                shutil.copy2(str(sub), str(sub_dest))
-            except OSError as e:
-                log_warn(f"failed to copy subagent {sub.name}: {e}")
+        for sub in flat:
+            if sub.stem in nested_stems:
+                log_detail(f"skipped flat subagent {sub.name}: nested transcript wins")
                 continue
-            written.append(sub_dest.name)
-            log_ok(f"archived subagent {sub_dest.name}")
+            sub_files.append(sub)
+
+    written: list[str] = []
+    for sub in sub_files:
+        sub_dest = dest_dir / f"{date}_{prefix}_{sub.stem}.jsonl"
+        try:
+            src_size = sub.stat().st_size
+            if sub_dest.exists() and sub_dest.stat().st_size >= src_size:
+                continue
+            if not sub_dest.exists() and any(
+                p.stat().st_size == src_size
+                and filecmp.cmp(str(p), str(sub), shallow=False)
+                for p in legacy
+            ):
+                continue
+            shutil.copy2(str(sub), str(sub_dest))
+        except OSError as e:
+            log_warn(f"failed to copy subagent {sub.name}: {e}")
+            continue
+        written.append(sub_dest.name)
+        log_ok(f"archived subagent {sub_dest.name}")
     return written
 
 
