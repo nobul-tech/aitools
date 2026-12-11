@@ -21,7 +21,11 @@ Per-source functions (plan imperative-gliding-newell.md §4):
     ahead. Single-flight heartbeat lock; mtime liveness for transcripts and
     scratch dirs; skip own session via stdin sid.
   Design and gaps: reference/artifact-harvesting.md.
-  - archive_cursor_session: ROADMAP stub (issue #5).
+  - archive_antigravity_sessions: scan ~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl
+    (rejecting symlinks, skipping active files < 30 min) and archive into sessions/<project>/;
+    wired into catchup() alongside Claude's _catchup_archive().
+  - archive_cursor_session: archive an explicit Cursor transcript path (rejecting symlinks)
+    into sessions/<project>/.
 
 Architecture (stdlib only): json, subprocess, pathlib, shutil, os, sys,
 datetime, time, argparse, re, socket, logging.
@@ -1286,6 +1290,16 @@ def catchup(
             _report_stale_index_lock(user_repo)
         recovered += _catchup_archive(user_repo, session_id, deadline, lock)
         lock.heartbeat()
+        if user_repo is not None:
+            recovered += archive_antigravity_sessions(
+                Path.home(),
+                user_repo,
+                session_id=session_id,
+                deadline=deadline,
+                lock=lock,
+                do_git=True,
+            )
+            lock.heartbeat()
         # Commit archive files an earlier failed git step left uncommitted
         # (gap G3); the push-if-ahead step below pushes them.
         if user_repo is not None:
@@ -1468,15 +1482,285 @@ def _catchup_harvest(
 
 
 # ---------------------------------------------------------------------------
-# archive_cursor_session (ROADMAP stub -- issue #5)
+# Multi-harness archivers: Antigravity & Cursor
 # ---------------------------------------------------------------------------
 
-def archive_cursor_session(*_args: Any, **_kwargs: Any) -> int:
-    """ROADMAP stub: Cursor CLI sessions live in ~/.cursor/chats/*/store.db
-    (SQLite with live WAL). Safe archiving requires a sqlite3 .backup / WAL
-    checkpoint plus a workspace-hash -> project mapping. Deferred to issue #5."""
-    log_detail("archive_cursor_session is a stub (issue #5); no-op")
-    return 0
+def _first_record_workspace_cwd(transcript: Path) -> Optional[str]:
+    """Return cwd or first workspace root from early JSONL records, else None.
+
+    Checks `cwd`, `workspacePath`, `workspace`, `workspacePaths`, and
+    `workspace_roots` across the first 50 non-empty lines so large transcripts
+    are never read in full. Never raises."""
+    try:
+        with open(transcript, "r", encoding="utf-8", errors="replace") as f:
+            checked = 0
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                checked += 1
+                if checked > 50:
+                    break
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                for key in ("cwd", "workspacePath", "workspace"):
+                    val = rec.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+                for list_key in ("workspacePaths", "workspace_roots"):
+                    vals = rec.get(list_key)
+                    if isinstance(vals, list):
+                        for item in vals:
+                            if isinstance(item, str) and item.strip():
+                                return item.strip()
+    except OSError as e:
+        log_detail(f"could not read transcript {transcript.name}: {e}")
+    return None
+
+
+def archive_antigravity_sessions(
+    home: Optional[Path] = None,
+    dotprofile: Optional[Path] = None,
+    *,
+    session_id: Optional[str] = None,
+    deadline: Optional[float] = None,
+    lock: Optional[HarvestLock] = None,
+    do_git: bool = True,
+) -> int:
+    """Scan ~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl
+    and archive idle, non-symlink transcripts into <dotprofile>/sessions/<project>/.
+
+    Skips active transcripts (mtime < LIVE_MTIME_SECONDS), the current running
+    session (`session_id`), zero-byte files, unchanged already-archived files,
+    and any symlinked directory or file along the scan path. Returns the number
+    of transcripts archived or updated."""
+    if home is None:
+        home = Path.home()
+    if dotprofile is None:
+        dotprofile = read_config_user_repo()
+        if dotprofile is None:
+            return 0
+    if deadline is None:
+        deadline = time.monotonic() + 10.0
+
+    gemini_dir = home / ".gemini"
+    try:
+        if gemini_dir.is_symlink() or not gemini_dir.is_dir():
+            return 0
+        ag_dirs = sorted(
+            p for p in gemini_dir.glob("antigravity*")
+            if not p.is_symlink() and p.is_dir()
+        )
+    except OSError as e:
+        log_warn(f"cannot scan Antigravity dirs under {gemini_dir}: {e}")
+        return 0
+
+    recovered = 0
+    now = time.time()
+
+    for ag_dir in ag_dirs:
+        brain_root = ag_dir / "brain"
+        try:
+            if brain_root.is_symlink() or not brain_root.is_dir():
+                continue
+            conv_dirs = sorted(brain_root.iterdir())
+        except OSError as e:
+            log_warn(f"cannot list Antigravity brain dir {brain_root}: {e}")
+            continue
+
+        for conv_dir in conv_dirs:
+            if deadline - time.monotonic() <= 0:
+                log_warn("antigravity archive: deadline reached, stopping sweep")
+                return recovered
+            if lock is not None:
+                lock.heartbeat()
+
+            try:
+                if conv_dir.is_symlink() or not conv_dir.is_dir():
+                    continue
+            except OSError:
+                continue
+
+            full_id = conv_dir.name
+            if not full_id or full_id.startswith(".") or "/" in full_id or "\\" in full_id:
+                continue
+
+            if session_id and (
+                full_id == session_id
+                or full_id.startswith(session_id[:max(8, len(session_id))])
+            ):
+                continue
+
+            sys_gen = conv_dir / ".system_generated"
+            logs_dir = sys_gen / "logs"
+            transcript = logs_dir / "transcript.jsonl"
+            try:
+                if (
+                    sys_gen.is_symlink()
+                    or logs_dir.is_symlink()
+                    or transcript.is_symlink()
+                    or not transcript.is_file()
+                ):
+                    continue
+                st = transcript.stat()
+            except OSError:
+                continue
+
+            if st.st_size == 0:
+                log_detail(f"skipped: empty Antigravity transcript {full_id}")
+                continue
+            if (now - st.st_mtime) < LIVE_MTIME_SECONDS:
+                log_detail(f"skipped: possibly-live Antigravity transcript {full_id} (recent mtime)")
+                continue
+
+            cwd = _first_record_workspace_cwd(transcript)
+            project = derive_project(transcript, cwd) if cwd else "antigravity"
+            safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", full_id)
+            prefix = safe_id[:ARCHIVE_PREFIX_LEN] or "agy"
+            date = transcript_date(transcript)
+
+            dest_dir = dotprofile / "sessions" / project
+            dest_name = f"{date}_{prefix}.jsonl"
+            dest_file = dest_dir / dest_name
+
+            try:
+                dest_size = dest_file.stat().st_size if dest_file.exists() else -1
+            except OSError as e:
+                log_warn(f"cannot stat Antigravity archive {dest_file}: {e}")
+                continue
+            if dest_size >= st.st_size:
+                log_detail(f"skipped: already archived Antigravity {project}/{dest_name}")
+                continue
+            grown = dest_size >= 0
+
+            try:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(transcript), str(dest_file))
+            except OSError as e:
+                log_error(f"failed to copy Antigravity transcript {full_id}: {e}")
+                continue
+
+            if grown:
+                log_ok(
+                    f"re-archived grown Antigravity transcript {project}/{dest_name} "
+                    f"({dest_size} -> {st.st_size} bytes)"
+                )
+            else:
+                log_ok(f"archived Antigravity {project}/{dest_name}")
+
+            if do_git:
+                verb = "Update archived" if grown else "Archive"
+                commit_msg = f"{verb} Antigravity session {date}_{prefix} ({project})"
+                commit_and_push(
+                    dotprofile,
+                    [f"sessions/{project}/{dest_name}"],
+                    commit_msg,
+                    deadline,
+                )
+
+            recovered += 1
+
+    return recovered
+
+
+def archive_cursor_session(
+    transcript: Optional[Path | str] = None,
+    cwd: Optional[str] = None,
+    session_id: Optional[str] = None,
+    *,
+    user_repo: Optional[Path] = None,
+    deadline: Optional[float] = None,
+    do_git: bool = True,
+) -> bool:
+    """Archive one Cursor transcript path into <dotprofile>/sessions/<project>/.
+
+    Rejects missing, zero-byte, or symlinked transcript paths. Idempotent:
+    re-copies only when the source transcript has grown. Returns True when a
+    file was written, False when skipped."""
+    if transcript is None or not str(transcript).strip():
+        log_detail("skipped: no Cursor transcript path provided")
+        return False
+
+    t_path = Path(transcript)
+    try:
+        if t_path.is_symlink():
+            log_warn(f"skipped: refusing symlink Cursor transcript {t_path}")
+            return False
+        if not t_path.is_file():
+            log_detail(f"skipped: Cursor transcript missing {t_path}")
+            return False
+        src_size = t_path.stat().st_size
+    except OSError as e:
+        log_detail(f"skipped: cannot stat Cursor transcript {t_path}: {e}")
+        return False
+
+    if src_size == 0:
+        log_detail(f"skipped: empty (zero-byte) Cursor transcript {t_path.name}")
+        return False
+
+    if user_repo is None:
+        user_repo = read_config_user_repo()
+        if user_repo is None:
+            return False
+
+    if cwd is None:
+        cwd = _first_record_workspace_cwd(t_path)
+
+    project = derive_project(t_path, cwd) if cwd else (
+        sanitize_project(t_path.parent.name) if t_path.parent.name else "cursor"
+    )
+    raw_id = (session_id or t_path.stem or "cursor").strip()
+    safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", raw_id)
+    prefix = safe_id[:ARCHIVE_PREFIX_LEN] or "cursor"
+    date = transcript_date(t_path)
+    ext = t_path.suffix.lower() if t_path.suffix else ".jsonl"
+
+    dest_dir = user_repo / "sessions" / project
+    dest_name = f"{date}_{prefix}{ext}"
+    dest_file = dest_dir / dest_name
+
+    try:
+        dest_size = dest_file.stat().st_size if dest_file.exists() else -1
+    except OSError as e:
+        log_warn(f"cannot stat Cursor archive for {t_path.name}: {e}")
+        return False
+    if dest_size >= src_size:
+        log_detail(f"skipped: already archived Cursor {project}/{dest_name}")
+        return False
+    grown = dest_size >= 0
+
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(t_path), str(dest_file))
+    except OSError as e:
+        log_error(f"failed to copy Cursor transcript {t_path.name}: {e}")
+        return False
+
+    if grown:
+        log_ok(
+            f"re-archived grown Cursor transcript {project}/{dest_name} "
+            f"({dest_size} -> {src_size} bytes)"
+        )
+    else:
+        log_ok(f"archived Cursor {project}/{dest_name}")
+
+    if do_git:
+        if deadline is None:
+            deadline = time.monotonic() + 10.0
+        verb = "Update archived" if grown else "Archive"
+        commit_msg = f"{verb} Cursor session {date}_{prefix} ({project})"
+        commit_and_push(
+            user_repo,
+            [f"sessions/{project}/{dest_name}"],
+            commit_msg,
+            deadline,
+        )
+
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1508,14 +1792,18 @@ def _read_stdin_json() -> dict[str, Any]:
 
 def cmd_archive(args: argparse.Namespace) -> int:
     payload = _read_stdin_json()
-    session_id = args.session or payload.get("session_id")
+    session_id = args.session or payload.get("session_id") or payload.get("conversation_id")
     cwd = args.cwd or payload.get("cwd")
     transcript_path = args.transcript or payload.get("transcript_path")
+    harness = getattr(args, "harness", None) or payload.get("harness") or ""
     if not transcript_path:
         log_detail("archive: no transcript_path on stdin/argv; nothing to do")
         return 0
     transcript = Path(transcript_path)
-    archive_claude_session(transcript, cwd, session_id)
+    if harness == "cursor":
+        archive_cursor_session(transcript, cwd, session_id)
+    else:
+        archive_claude_session(transcript, cwd, session_id)
     return 0
 
 
@@ -1542,10 +1830,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_archive = sub.add_parser("archive", help="archive a CC transcript")
+    p_archive = sub.add_parser("archive", help="archive a session transcript")
     p_archive.add_argument("--session", help="session id (else from stdin)")
     p_archive.add_argument("--cwd", help="working dir (else from stdin/transcript)")
     p_archive.add_argument("--transcript", help="transcript path (else from stdin)")
+    p_archive.add_argument("--harness", help="harness id (claude-code, cursor, etc.)")
     p_archive.set_defaults(func=cmd_archive)
 
     p_harvest = sub.add_parser("harvest", help="harvest a session's scratch dir")

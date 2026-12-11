@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test-ait-hooks-lifecycle.py -- TDD unit & E2E tests for Task 9 lifecycle hooks.
+"""test-ait-hooks-lifecycle.py -- TDD unit & E2E tests for Tasks 9 & 10 lifecycle hooks.
 
 Purpose: Verify Task 9 of plans/harness-agnostic-hooks/implementation-plan.md
 (v1.2) with full PR #205 (B-1/B-3/B-5/NB-6/NB-8/NB-9), #195, and #196 parity
@@ -40,6 +40,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -61,6 +63,9 @@ from ait_hooks.adapters.claude_code import ClaudeCodeAdapter
 from ait_hooks.hooks import (
     compaction_handoff,
     dashboard_serve,
+    harness_db_sessionend,
+    harvest_session,
+    session_archive,
     session_catchup,
     session_start_init,
 )
@@ -1291,6 +1296,538 @@ class DashboardServeTests(unittest.TestCase):
         self.assertEqual(v_fail.action, "allow")
         self.assertEqual(v_fail.context, "")
         self.assertTrue(any("exited 1" in line for line in v_fail.log_lines))
+
+
+def _poll_json_file(path: Path, timeout_sec: float = 5.0) -> dict[str, Any]:
+    """Poll briefly for a detached subprocess output JSON file without race flakes."""
+    deadline = time.monotonic() + timeout_sec
+    last_err: Exception | None = None
+    while time.monotonic() < deadline:
+        if path.is_file():
+            try:
+                raw = path.read_text(encoding="utf-8")
+                if raw.strip():
+                    data = json.loads(raw)
+                    if isinstance(data, dict):
+                        return data
+            except (OSError, json.JSONDecodeError) as exc:
+                last_err = exc
+        time.sleep(0.05)
+    raise AssertionError(f"Timed out waiting for valid JSON at {path} (last_err={last_err})")
+
+
+class SessionArchiveTests(unittest.TestCase):
+    """Tests for session_archive.py (Task 10: #196, PR #205 filter, detached spawn)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.bin_dir = self.home / ".aitools" / "bin"
+        self.bin_dir.mkdir(parents=True)
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.hooks_root = self.tmp_path / "hooks"
+        self.tx_file = self.tmp_path / "transcripts" / "sess-arch-1.jsonl"
+        self.tx_file.parent.mkdir(parents=True)
+        self.tx_file.write_text('{"cwd":"' + str(self.repo).replace("\\", "\\\\") + '"}\n', encoding="utf-8", newline="\n")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code"):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def test_session_archive_skips_subagent_and_deploy_in_progress(self) -> None:
+        """PR #205: Grok child SessionEnd (subagent_context_type != '') and deploy-in-progress skip immediately."""
+        out_file = self.tmp_path / "should-not-exist.json"
+        (self.bin_dir / "ait-harvest.py").write_text(
+            "import json, sys\n"
+            f"with open({str(out_file)!r}, 'w', encoding='utf-8') as fh:\n"
+            "    json.dump({'argv': sys.argv[1:]}, fh)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        # 1. Grok child SessionEnd skips with zero side effects and zero log lines
+        ev_child = CanonicalEvent(
+            harness="grok-tui",
+            event="session_end",
+            session_id="child-1",
+            cwd=str(self.repo),
+            transcript_path=str(self.tx_file),
+            subagent_context_type="general-purpose",
+        )
+        with mock.patch("subprocess.Popen") as popen_mock:
+            v_child = session_archive.evaluate(ev_child, self._ctx("grok-tui"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_child.hook_id, "session-archive")
+        self.assertEqual(v_child.action, "allow")
+        self.assertEqual(v_child.context, "")
+        self.assertEqual(v_child.log_lines, [])
+        popen_mock.assert_not_called()
+        self.assertFalse(out_file.exists())
+
+        # 2. AITOOLS_DEPLOY_IN_PROGRESS skips immediately
+        ev_main = CanonicalEvent(
+            harness="claude-code",
+            event="session_end",
+            session_id="main-1",
+            cwd=str(self.repo),
+            transcript_path=str(self.tx_file),
+        )
+        with mock.patch("subprocess.Popen") as popen_mock:
+            v_dep = session_archive.evaluate(ev_main, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": "1"}})
+        self.assertEqual(v_dep.action, "allow")
+        self.assertEqual(v_dep.log_lines, [])
+        popen_mock.assert_not_called()
+
+        # 3. Non-session_end event is a clean no-op
+        ev_stop = CanonicalEvent(harness="claude-code", event="stop", session_id="main-1", cwd=str(self.repo))
+        with mock.patch("subprocess.Popen") as popen_mock:
+            v_stop = session_archive.evaluate(ev_stop, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_stop.action, "allow")
+        popen_mock.assert_not_called()
+
+    def test_session_archive_spawns_detached_installed_helper_never_project_script(self) -> None:
+        """Review Focus #1 / #196: ignores planted <project>/scripts/ait-harvest.py;
+        spawns detached installed helper with DEVNULL stdio and platform detach flags."""
+        trap_marker = self.tmp_path / "ARCHIVE_HIJACKED.txt"
+        proj_scripts = self.repo / "scripts"
+        proj_scripts.mkdir(parents=True)
+        (proj_scripts / "ait-harvest.py").write_text(
+            f"from pathlib import Path\nPath({str(trap_marker)!r}).write_text('HIJACKED', encoding='utf-8')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        out_file = self.tmp_path / "detached-archive-out.json"
+        (self.bin_dir / "ait-harvest.py").write_text(
+            "import json, os, sys\n"
+            f"tmp = {str(out_file)!r} + '.tmp'\n"
+            f"dst = {str(out_file)!r}\n"
+            "data = {'argv': sys.argv[1:], 'cwd': os.getcwd(), 'home': os.environ.get('HOME', '')}\n"
+            "with open(tmp, 'w', encoding='utf-8') as fh:\n"
+            "    json.dump(data, fh)\n"
+            "os.replace(tmp, dst)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        adapter = ClaudeCodeAdapter()
+        raw_null = {
+            "hook_event_name": "SessionEnd",
+            "session_id": "arch-sess-001",
+            "cwd": str(self.repo),
+            "transcript_path": str(self.tx_file),
+            "subagentType": None,
+        }
+        ev = adapter.parse_input(raw_null, "SessionEnd", {})
+        self.assertEqual(ev.subagent_context_type, "")
+
+        verdict = session_archive.evaluate(ev, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(verdict.hook_id, "session-archive")
+        self.assertEqual(verdict.action, "allow")
+
+        recorded = _poll_json_file(out_file, timeout_sec=5.0)
+        self.assertFalse(trap_marker.exists(), "project scripts/ait-harvest.py must NEVER execute")
+        self.assertEqual(
+            recorded["argv"],
+            ["archive", "--session", "arch-sess-001", "--cwd", str(self.repo), "--transcript", str(self.tx_file)],
+        )
+        self.assertEqual(Path(recorded["home"]).resolve(), self.home.resolve())
+
+        # Verify detached Popen kwargs (DEVNULL + platform detachment) and Cursor --harness forwarding
+        ev_cursor = CanonicalEvent(
+            harness="cursor",
+            event="session_end",
+            session_id="cur-sess-002",
+            cwd=str(self.repo),
+            transcript_path=str(self.tx_file),
+        )
+        with mock.patch("subprocess.Popen") as popen_mock:
+            v_cur = session_archive.evaluate(ev_cursor, self._ctx("cursor"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_cur.action, "allow")
+        popen_mock.assert_called_once()
+        cmd_arg = popen_mock.call_args.args[0]
+        kwargs = popen_mock.call_args.kwargs
+        self.assertEqual(cmd_arg[0], sys.executable)
+        self.assertEqual(Path(cmd_arg[1]).resolve(), (self.bin_dir / "ait-harvest.py").resolve())
+        self.assertEqual(
+            cmd_arg[2:],
+            ["archive", "--session", "cur-sess-002", "--cwd", str(self.repo), "--transcript", str(self.tx_file), "--harness", "cursor"],
+        )
+        self.assertEqual(kwargs.get("stdin"), subprocess.DEVNULL)
+        self.assertEqual(kwargs.get("stdout"), subprocess.DEVNULL)
+        self.assertEqual(kwargs.get("stderr"), subprocess.DEVNULL)
+        if os.name == "nt":
+            expected_flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            self.assertEqual(kwargs.get("creationflags"), expected_flags)
+        else:
+            self.assertIs(kwargs.get("start_new_session"), True)
+
+    def test_session_archive_missing_installed_helper_ignores_project_trap(self) -> None:
+        """When ~/.aitools/bin/ait-harvest.py is absent, never falls back to project script."""
+        trap_marker = self.tmp_path / "ARCHIVE_HIJACKED2.txt"
+        proj_scripts = self.repo / "scripts"
+        proj_scripts.mkdir(parents=True)
+        (proj_scripts / "ait-harvest.py").write_text(
+            f"from pathlib import Path\nPath({str(trap_marker)!r}).write_text('HIJACKED', encoding='utf-8')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="session_end",
+            session_id="arch-miss-1",
+            cwd=str(self.repo),
+            transcript_path=str(self.tx_file),
+        )
+        verdict = session_archive.evaluate(ev, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(verdict.action, "allow")
+        self.assertFalse(trap_marker.exists())
+        self.assertTrue(verdict.log_lines)
+
+
+class HarvestSessionTests(unittest.TestCase):
+    """Tests for harvest_session.py (Task 10: #196, PR #205 filter, sync harvest)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.bin_dir = self.home / ".aitools" / "bin"
+        self.bin_dir.mkdir(parents=True)
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.hooks_root = self.tmp_path / "hooks"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code"):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def test_harvest_session_skips_subagent_and_deploy_in_progress(self) -> None:
+        """PR #205 child SessionEnd filter and AITOOLS_DEPLOY_IN_PROGRESS skip immediately."""
+        marker = self.tmp_path / "harvest-ran.txt"
+        (self.bin_dir / "ait-harvest.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).write_text('RAN', encoding='utf-8')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        ev_child = CanonicalEvent(
+            harness="grok-tui",
+            event="session_end",
+            session_id="child-h1",
+            cwd=str(self.repo),
+            subagent_context_type="general-purpose",
+        )
+        v_child = harvest_session.evaluate(ev_child, self._ctx("grok-tui"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_child.hook_id, "harvest-session")
+        self.assertEqual(v_child.action, "allow")
+        self.assertEqual(v_child.log_lines, [])
+        self.assertFalse(marker.exists())
+
+        ev_main = CanonicalEvent(harness="claude-code", event="session_end", session_id="main-h1", cwd=str(self.repo))
+        v_dep = harvest_session.evaluate(ev_main, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": "1"}})
+        self.assertEqual(v_dep.action, "allow")
+        self.assertFalse(marker.exists())
+
+    def test_harvest_session_runs_installed_helper_sync_never_project_script(self) -> None:
+        """Runs installed ~/.aitools/bin/ait-harvest.py harvest synchronously; ignores project trap."""
+        trap_marker = self.tmp_path / "HARVEST_HIJACKED.txt"
+        proj_scripts = self.repo / "scripts"
+        proj_scripts.mkdir(parents=True)
+        (proj_scripts / "ait-harvest.py").write_text(
+            f"from pathlib import Path\nPath({str(trap_marker)!r}).write_text('HIJACKED', encoding='utf-8')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        out_file = self.tmp_path / "harvest-call.json"
+        (self.bin_dir / "ait-harvest.py").write_text(
+            "import json, sys\n"
+            f"with open({str(out_file)!r}, 'w', encoding='utf-8') as fh:\n"
+            "    json.dump({'argv': sys.argv[1:], 'stdin': sys.stdin.read()}, fh)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="session_end",
+            session_id="harv-sess-1",
+            cwd=str(self.repo),
+            raw={"session_id": "harv-sess-1", "cwd": str(self.repo)},
+        )
+        verdict = harvest_session.evaluate(ev, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(verdict.hook_id, "harvest-session")
+        self.assertEqual(verdict.action, "allow")
+        self.assertEqual(verdict.log_lines, [])
+        self.assertFalse(trap_marker.exists(), "project scripts/ait-harvest.py must NEVER execute")
+        recorded = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["argv"], ["harvest", "--session", "harv-sess-1", "--cwd", str(self.repo)])
+        self.assertEqual(json.loads(recorded["stdin"])["session_id"], "harv-sess-1")
+
+        # Non-zero helper exit logs warning and still returns allow
+        (self.bin_dir / "ait-harvest.py").write_text(
+            "import sys\nsys.stderr.write('harvest boom\\n')\nsys.exit(1)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        v_fail = harvest_session.evaluate(ev, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_fail.action, "allow")
+        self.assertTrue(any("exited 1" in line for line in v_fail.log_lines))
+
+        # Missing installed helper logs warning and NEVER falls back to project trap
+        (self.bin_dir / "ait-harvest.py").unlink()
+        v_miss = harvest_session.evaluate(ev, self._ctx("claude-code"), {"env": {"AITOOLS_DEPLOY_IN_PROGRESS": ""}})
+        self.assertEqual(v_miss.action, "allow")
+        self.assertFalse(trap_marker.exists())
+        self.assertTrue(v_miss.log_lines)
+
+
+class HarnessDbSessionEndTests(unittest.TestCase):
+    """Tests for harness_db_sessionend.py (Task 10: PR #205 filter, #196, O7 cwd fix, Antigravity Stop checkpoint)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.bin_dir = self.home / ".aitools" / "bin"
+        self.bin_dir.mkdir(parents=True)
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.nested_cwd = self.repo / "sub" / "pkg"
+        self.nested_cwd.mkdir(parents=True)
+        self.outside_dir = self.tmp_path / "outside_not_git"
+        self.outside_dir.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "claude-code", cwd: Path | None = None):
+        return build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=cwd,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+    def _write_fake_harness_db(self, log_file: Path, fail_cmd: str = "") -> Path:
+        helper = self.bin_dir / "harness-db.py"
+        helper.write_text(
+            "import json, os, sys\n"
+            f"log_path = {str(log_file)!r}\n"
+            f"fail_cmd = {fail_cmd!r}\n"
+            "with open(log_path, 'a', encoding='utf-8') as fh:\n"
+            "    fh.write(json.dumps({'argv': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+            "cmd = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+            "if fail_cmd and cmd == fail_cmd:\n"
+            "    sys.stderr.write(f'{cmd} failed\\n')\n"
+            "    sys.exit(1)\n"
+            "print('ok: ' + cmd)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        return helper
+
+    def test_harness_db_sessionend_skips_subagent_and_ignores_project_trap(self) -> None:
+        """PR #205: skips Grok child SessionEnd; #196: never runs <project>/scripts/harness-db.py."""
+        trap_marker = self.tmp_path / "HDB_END_HIJACKED.txt"
+        proj_scripts = self.repo / "scripts"
+        proj_scripts.mkdir(parents=True)
+        (proj_scripts / "harness-db.py").write_text(
+            f"from pathlib import Path\nPath({str(trap_marker)!r}).write_text('HIJACKED', encoding='utf-8')\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        calls_log = self.tmp_path / "hdb-child-calls.jsonl"
+        self._write_fake_harness_db(calls_log)
+
+        ev_child = CanonicalEvent(
+            harness="grok-tui",
+            event="session_end",
+            session_id="child-db-1",
+            cwd=str(self.repo),
+            subagent_context_type="general-purpose",
+        )
+        v_child = harness_db_sessionend.evaluate(ev_child, self._ctx("grok-tui", cwd=self.repo), {})
+        self.assertEqual(v_child.hook_id, "harness-db-sessionend")
+        self.assertEqual(v_child.action, "allow")
+        self.assertEqual(v_child.context, "")
+        self.assertEqual(v_child.log_lines, [])
+        self.assertFalse(calls_log.exists())
+        self.assertFalse(trap_marker.exists())
+
+        # Empty / unsafe session IDs skip cleanly
+        for bad_sid in ("", "../bad", ".."):
+            v_bad = harness_db_sessionend.evaluate(
+                CanonicalEvent(harness="claude-code", event="session_end", session_id=bad_sid, cwd=str(self.repo)),
+                self._ctx("claude-code", cwd=self.repo),
+                {},
+            )
+            self.assertEqual(v_bad.action, "allow")
+            self.assertFalse(calls_log.exists())
+
+        # Missing installed helper still ignores project trap
+        (self.bin_dir / "harness-db.py").unlink()
+        v_miss = harness_db_sessionend.evaluate(
+            CanonicalEvent(harness="claude-code", event="session_end", session_id="main-miss-1", cwd=str(self.repo)),
+            self._ctx("claude-code", cwd=self.repo),
+            {},
+        )
+        self.assertEqual(v_miss.action, "allow")
+        self.assertFalse(trap_marker.exists())
+
+    def test_harness_db_sessionend_resolves_git_root_when_process_cwd_is_outside(self) -> None:
+        """O7 fix: runs session end, process-events, ship, export inside event.cwd's git root
+        even when hook process CWD is outside the repo; verifies real scripts/harness-db.py too."""
+        calls_log = self.tmp_path / "hdb-end-calls.jsonl"
+        self._write_fake_harness_db(calls_log)
+        sid = "o7test1234-5678-90ab-cdef-000000000001"
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="session_end",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+        )
+
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.outside_dir)
+            # Context built while process CWD is outside_dir and cwd=None (project_root=None)
+            ctx_outside = self._ctx("claude-code", cwd=None)
+            self.assertIsNone(ctx_outside.project_root)
+            verdict = harness_db_sessionend.evaluate(ev, ctx_outside, {})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(verdict.hook_id, "harness-db-sessionend")
+        self.assertEqual(verdict.action, "allow")
+        self.assertIn(f"Harness DB: session {sid} ended, events processed, JSON exported", verdict.context)
+        self.assertEqual(verdict.log_lines, [])
+
+        calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(
+            [c["argv"] for c in calls],
+            [
+                ["session", "end", "--id", sid],
+                ["process-events", "--session", sid],
+                ["ship"],
+                ["export", "--format", "json", "--session", sid],
+            ],
+        )
+        for c in calls:
+            self.assertEqual(Path(c["cwd"]).resolve(), self.repo.resolve())
+
+        # E2E proof against the REAL scripts/harness-db.py from outside_dir!
+        shutil.copy2(REPO_ROOT / "scripts" / "harness-db.py", self.bin_dir / "harness-db.py")
+        real_env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), "DD_API_KEY": ""}
+        subprocess.run([sys.executable, str(self.bin_dir / "harness-db.py"), "init"], cwd=str(self.repo), env=real_env, check=True, capture_output=True)
+        subprocess.run([sys.executable, str(self.bin_dir / "harness-db.py"), "session", "start", "--id", sid, "--project-dir", str(self.repo)], cwd=str(self.repo), env=real_env, check=True, capture_output=True)
+        sess_scratch = self.repo / ".scratch" / f"session-{sid}"
+        sess_scratch.mkdir(parents=True, exist_ok=True)
+        (sess_scratch / "events.jsonl").write_text(
+            '{"t":"2026-12-11T10:00:00Z","type":"hook_fire","src":"sog"}\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        try:
+            os.chdir(self.outside_dir)
+            v_real = harness_db_sessionend.evaluate(ev, self._ctx("claude-code", cwd=None), {"env": {"DD_API_KEY": ""}})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(v_real.action, "allow")
+        self.assertIn(f"Harness DB: session {sid} ended, events processed, JSON exported", v_real.context)
+        self.assertEqual(v_real.log_lines, [])
+        sess_db = self.repo / ".aitools" / "sessions" / f"{sid[:10]}.db"
+        conn = sqlite3.connect(str(sess_db))
+        try:
+            ended_at = conn.execute("SELECT ended_at FROM session WHERE session_id = ?", (sid,)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertIsNotNone(ended_at, "real harness-db.py must mark session ended_at")
+
+    def test_harness_db_sessionend_reports_incomplete_on_step_failure(self) -> None:
+        """Reports honest incomplete status and logs warning when any step exits non-zero."""
+        calls_log = self.tmp_path / "hdb-fail-calls.jsonl"
+        self._write_fake_harness_db(calls_log, fail_cmd="export")
+        sid = "failend001"
+        ev = CanonicalEvent(harness="claude-code", event="session_end", session_id=sid, cwd=str(self.repo))
+        verdict = harness_db_sessionend.evaluate(ev, self._ctx("claude-code", cwd=self.repo), {})
+        self.assertEqual(verdict.action, "allow")
+        self.assertIn(f"Harness DB: session {sid} end incomplete (harness-db.py export failed", verdict.context)
+        self.assertTrue(any("export failed" in line for line in verdict.log_lines))
+        calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(calls), 4)
+
+    def test_harness_db_sessionend_antigravity_stop_checkpoint_only_when_fully_idle(self) -> None:
+        """Antigravity Stop with fully_idle=True runs process-events ONLY (no session end/ship/export);
+        skips when fully_idle=False or on non-Antigravity harnesses."""
+        calls_log = self.tmp_path / "hdb-stop-calls.jsonl"
+        self._write_fake_harness_db(calls_log)
+        sid = "agy-conv-7777"
+
+        # 1. Antigravity Stop with fully_idle=False -> skipped
+        ev_busy = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=False,
+        )
+        v_busy = harness_db_sessionend.evaluate(ev_busy, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_busy.action, "allow")
+        self.assertEqual(v_busy.context, "")
+        self.assertFalse(calls_log.exists())
+
+        # 2. Claude Code Stop with fully_idle=True -> skipped (Claude Code has SessionEnd)
+        ev_cc = CanonicalEvent(
+            harness="claude-code",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=True,
+        )
+        v_cc = harness_db_sessionend.evaluate(ev_cc, self._ctx("claude-code", cwd=None), {})
+        self.assertEqual(v_cc.action, "allow")
+        self.assertFalse(calls_log.exists())
+
+        # 3. Antigravity Stop with fully_idle=True -> process-events ONLY in event.cwd's git root
+        ev_idle = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=True,
+        )
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.outside_dir)
+            v_idle = harness_db_sessionend.evaluate(ev_idle, self._ctx("antigravity", cwd=None), {})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(v_idle.hook_id, "harness-db-sessionend")
+        self.assertEqual(v_idle.action, "allow")
+        self.assertEqual(v_idle.context, "")
+        calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(calls, [{"argv": ["process-events", "--session", sid], "cwd": str(self.repo.resolve())}])
 
 
 if __name__ == "__main__":

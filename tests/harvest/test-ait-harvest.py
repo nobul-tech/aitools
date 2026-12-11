@@ -388,6 +388,214 @@ class GrokArchive(unittest.TestCase):
         self.assertFalse((self.dest / self.name("flat-link")).exists())
 
 
+class AntigravityArchive(unittest.TestCase):
+    """Antigravity transcripts under ~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl."""
+
+    AG1 = "83f8be3d-b7f9-4fd7-904e-1da3ce7d1d6c"
+    AG2 = "934e2219-b508-490b-bfa4-a7041f4b89cc"
+    AG_LIVE = "11112222-3333-4444-5555-666677778888"
+    AG_OWN = "aaaa1111-bbbb-2222-cccc-333344445555"
+
+    def setUp(self) -> None:
+        self.dot = make_repo("dotprofile-agy")
+        write(self.dot / "README.md", "dotprofile\n")
+        git(self.dot, "add", "README.md")
+        git(self.dot, "commit", "-q", "-m", "init")
+        self.proj = make_repo("agy-proj")
+        self.gemini = TMP_HOME / ".gemini"
+        if self.gemini.exists():
+            shutil.rmtree(self.gemini)
+        # Point isolated ~/.aitools/config.json to self.dot for catchup() E2E
+        cfg_path = TMP_HOME / ".aitools" / "config.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps({"userRepoPath": str(self.dot)}), encoding="utf-8")
+
+    def committed(self) -> list[str]:
+        return sorted(git(self.dot, "ls-files", "sessions").split())
+
+    def test_catchup_archives_antigravity_skips_active_and_own_and_handles_growth(self) -> None:
+        # 1. Idle Antigravity transcript with explicit cwd -> archived under project name
+        tx1 = write(
+            self.gemini / "antigravity" / "brain" / self.AG1 / ".system_generated" / "logs" / "transcript.jsonl",
+            json.dumps({"step_index": 0, "cwd": str(self.proj)}) + "\n",
+            mtime=OLD,
+        )
+        # 2. Idle variant directory (~/.gemini/antigravity-canary) with no cwd -> archived under 'antigravity'
+        tx2 = write(
+            self.gemini / "antigravity-canary" / "brain" / self.AG2 / ".system_generated" / "logs" / "transcript.jsonl",
+            json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "hi"}) + "\n",
+            mtime=OLD,
+        )
+        # 3. Active transcript (mtime = now, < 30 min) -> must be skipped
+        tx_live = write(
+            self.gemini / "antigravity" / "brain" / self.AG_LIVE / ".system_generated" / "logs" / "transcript.jsonl",
+            json.dumps({"step_index": 0, "cwd": str(self.proj)}) + "\n",
+            mtime=None,
+        )
+        # 4. Own running session -> must be skipped even when idle
+        write(
+            self.gemini / "antigravity" / "brain" / self.AG_OWN / ".system_generated" / "logs" / "transcript.jsonl",
+            json.dumps({"step_index": 0, "cwd": str(self.proj)}) + "\n",
+            mtime=OLD,
+        )
+
+        # Ensure no stale Claude transcripts interfere
+        claude_dir = TMP_HOME / ".claude" / "projects"
+        if claude_dir.exists():
+            shutil.rmtree(claude_dir)
+
+        n = ah.catchup(str(self.proj), self.AG_OWN, deadline_seconds=30.0)
+        self.assertGreaterEqual(n, 2)
+
+        d1 = ah.transcript_date(tx1)
+        d2 = ah.transcript_date(tx2)
+        d_live = ah.transcript_date(tx_live)
+        committed = self.committed()
+        self.assertIn(f"sessions/{self.proj.name}/{d1}_{self.AG1[:8]}.jsonl", committed)
+        self.assertIn(f"sessions/antigravity/{d2}_{self.AG2[:8]}.jsonl", committed)
+        self.assertNotIn(f"sessions/{self.proj.name}/{d_live}_{self.AG_LIVE[:8]}.jsonl", committed)
+        self.assertNotIn(f"sessions/{self.proj.name}/{d1}_{self.AG_OWN[:8]}.jsonl", committed)
+
+        # Idempotent when unchanged
+        self.assertEqual(
+            ah.archive_antigravity_sessions(TMP_HOME, self.dot, session_id=self.AG_OWN, deadline=time.monotonic() + 30),
+            0,
+        )
+
+        # Re-archives when transcript grows
+        with open(tx1, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE"}) + "\n")
+        os.utime(tx1, (OLD, OLD))
+        self.assertEqual(
+            ah.archive_antigravity_sessions(TMP_HOME, self.dot, session_id=self.AG_OWN, deadline=time.monotonic() + 30),
+            1,
+        )
+        archived_text = (self.dot / "sessions" / self.proj.name / f"{d1}_{self.AG1[:8]}.jsonl").read_text(encoding="utf-8")
+        self.assertIn("PLANNER_RESPONSE", archived_text)
+
+    def test_antigravity_symlink_safety(self) -> None:
+        ext_file = write(TMP / "outside-agy-data.jsonl", '{"external":true}\n', mtime=OLD)
+        ext_brain = TMP / "outside-agy-brain"
+        write(ext_brain / ".system_generated" / "logs" / "transcript.jsonl", '{"external_dir":true}\n', mtime=OLD)
+        link_logs = self.gemini / "antigravity" / "brain" / "symfile1-0000" / ".system_generated" / "logs"
+        link_logs.mkdir(parents=True, exist_ok=True)
+        try:
+            (link_logs / "transcript.jsonl").symlink_to(ext_file)
+            (self.gemini / "antigravity" / "brain" / "symdir01-0000").symlink_to(ext_brain)
+            (self.gemini / "antigravity-link").symlink_to(ext_brain)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this platform")
+
+        n = ah.archive_antigravity_sessions(TMP_HOME, self.dot, deadline=time.monotonic() + 30)
+        self.assertEqual(n, 0)
+        self.assertEqual(self.committed(), [])
+
+
+class CursorArchive(unittest.TestCase):
+    """Cursor transcript archiver (archive_cursor_session + cmd_archive --harness cursor)."""
+
+    CID = "c0ffee12-3456-7890-abcd-ef0123456789"
+
+    def setUp(self) -> None:
+        self.dot = make_repo("dotprofile-cursor")
+        write(self.dot / "README.md", "dotprofile\n")
+        git(self.dot, "add", "README.md")
+        git(self.dot, "commit", "-q", "-m", "init")
+        self.proj = make_repo("cursor-proj")
+        self.tx = write(
+            TMP / "cursor-tx" / f"{self.CID}.jsonl",
+            json.dumps({"role": "user", "cwd": str(self.proj), "text": "hello"}) + "\n",
+            mtime=OLD,
+        )
+
+    def committed(self) -> list[str]:
+        return sorted(git(self.dot, "ls-files", "sessions").split())
+
+    def test_archive_cursor_session_archives_grows_and_skips_symlinks(self) -> None:
+        # Calling with no args stays a safe no-op
+        self.assertFalse(ah.archive_cursor_session())
+
+        # Archives valid Cursor transcript into <dotprofile>/sessions/<project>/<date>_<p8>.jsonl
+        self.assertTrue(
+            ah.archive_cursor_session(
+                self.tx,
+                str(self.proj),
+                self.CID,
+                user_repo=self.dot,
+                deadline=time.monotonic() + 30,
+            )
+        )
+        date = ah.transcript_date(self.tx)
+        rel = f"sessions/{self.proj.name}/{date}_{self.CID[:8]}.jsonl"
+        self.assertIn(rel, self.committed())
+
+        # Idempotent when unchanged
+        self.assertFalse(
+            ah.archive_cursor_session(
+                self.tx,
+                str(self.proj),
+                self.CID,
+                user_repo=self.dot,
+                deadline=time.monotonic() + 30,
+            )
+        )
+
+        # Re-archives when grown
+        with open(self.tx, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"role": "assistant", "text": "done"}) + "\n")
+        self.assertTrue(
+            ah.archive_cursor_session(
+                self.tx,
+                str(self.proj),
+                self.CID,
+                user_repo=self.dot,
+                deadline=time.monotonic() + 30,
+            )
+        )
+        self.assertIn('"done"', (self.dot / rel).read_text(encoding="utf-8"))
+
+        # Rejects symlinked transcript path
+        ext = write(TMP / "outside-cursor.jsonl", '{"ext":1}\n', mtime=OLD)
+        sym_tx = TMP / "cursor-tx" / "sym-cursor.jsonl"
+        if sym_tx.exists() or sym_tx.is_symlink():
+            sym_tx.unlink()
+        try:
+            sym_tx.symlink_to(ext)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this platform")
+        self.assertFalse(
+            ah.archive_cursor_session(
+                sym_tx,
+                str(self.proj),
+                "symcurs1",
+                user_repo=self.dot,
+                deadline=time.monotonic() + 30,
+            )
+        )
+        self.assertFalse((self.dot / "sessions" / self.proj.name / f"{ah.transcript_date(ext)}_symcurs1.jsonl").exists())
+
+    def test_cmd_archive_dispatches_cursor_harness_flag(self) -> None:
+        cfg_path = TMP_HOME / ".aitools" / "config.json"
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        cfg_path.write_text(json.dumps({"userRepoPath": str(self.dot)}), encoding="utf-8")
+        cli_cid = "deadbeef-1111-2222-3333-444455556666"
+        cli_tx = write(
+            TMP / "cursor-tx" / f"{cli_cid}.jsonl",
+            json.dumps({"role": "user", "text": "cli test"}) + "\n",
+            mtime=OLD,
+        )
+        rc = ah.main([
+            "archive",
+            "--harness", "cursor",
+            "--session", cli_cid,
+            "--cwd", str(self.proj),
+            "--transcript", str(cli_tx),
+        ])
+        self.assertEqual(rc, 0)
+        date = ah.transcript_date(cli_tx)
+        self.assertIn(f"sessions/{self.proj.name}/{date}_{cli_cid[:8]}.jsonl", self.committed())
+
+
 class HarnessDbLookup(unittest.TestCase):
     """harness-db.py process-events finds full-id and legacy scratch dirs."""
 
