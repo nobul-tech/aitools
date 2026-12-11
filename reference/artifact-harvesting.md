@@ -1,29 +1,37 @@
 # Artifact Harvesting
 
-Version 1.2 (2026-11-01). Merges the rule `artifact-harvesting.md` and
-`reference/framework-artifact-harvesting.md` into one document, and adds a
+Version 1.3 (2026-12-11, mission 1d6c-39-w4-3a-frameworks-harvest-refs).
+v1.0 merged the rule `artifact-harvesting.md` and
+`reference/framework-artifact-harvesting.md` into one document, and added a
 description, rebuilt from the code, of what the SessionStart and SessionEnd
 hooks actually do. v1.1: the hook fixes for gaps G1–G6 are in the code, and
 sections 4–8 describe the fixed behaviour. v1.2: the Known gaps section was
 removed (commander); the gap ids G1–G6 used below are defined in
-`RELEASE_NOTES.md` v0.74.1.
+`RELEASE_NOTES.md` v0.74.1. v1.3: updated for the multi-harness Python v2.0
+hook engine (`shared/hooks/dispatch.py` + `shared/hooks/ait_hooks/hooks/*`),
+installed-only `~/.aitools/bin/ait-harvest.py` resolution (`#196` / `HAK-6`),
+session-ID-first scratch resolution (`HAK-7`), Antigravity no-`SessionEnd`
+recovery (`SessionStart` catch-up + `Stop` checkpoint), and Antigravity /
+Cursor transcript archiving (`archive_antigravity_sessions()` /
+`archive_cursor_session()`).
 
 **Intent**: **Purpose**: Be the single reference for artifact harvesting in
 aitools: why it exists (source discipline), what must and must not be
 harvested, promoted or pruned (criteria), and exactly how the
-SessionStart/SessionEnd hooks move files from session scratch into
+SessionStart/SessionEnd/Stop hooks move files from session scratch into
 `harvesting/`, the channel handoffs and the harvest manifest (mechanism).
 Spec and mechanism are kept side by side, so it is plain wherever the code
 is behind the spec. **Scope**: Source discipline and adoption rationale,
-harvest/prune/promote/generalize criteria, the hook pipeline
-(`scratch-init.sh`, `session-catchup.sh`, `harvest-session.sh`,
-`session-archive.sh` and their helper `scripts/ait-harvest.py`), the
-manifest lifecycle, channel touchpoints, safety guards and known gaps. NOT the
-step-by-step harvesting and promotion process or manifest edits (`/harvest`
-skill). NOT scratch directory conventions and naming (`/scratch` skill). NOT
-the harness DB, KPI telemetry or Stop hooks beyond the files they leave in
-scratch. **Audience**: Agents harvesting, promoting or pruning artifacts;
-agents changing the harvest hooks or `ait-harvest.py`; agents designing
+harvest/prune/promote/generalize criteria, the Python v2.0 hook pipeline
+(`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/hooks/{session_start_init,session_catchup,harvest_session,session_archive,harness_db_sessionend}.py`,
+and their installed helper `~/.aitools/bin/ait-harvest.py`, source
+`scripts/ait-harvest.py`), the manifest lifecycle, channel touchpoints,
+safety guards and multi-harness archiving. NOT the step-by-step harvesting
+and promotion process or manifest edits (`/harvest` skill). NOT scratch
+directory conventions and naming (`/scratch` skill). NOT the harness DB,
+KPI telemetry or Stop hooks beyond the files they leave in scratch.
+**Audience**: Agents harvesting, promoting or pruning artifacts; agents
+changing the harvest hooks or `scripts/ait-harvest.py`; agents designing
 harvesting improvements.
 
 ---
@@ -70,7 +78,7 @@ Extended with:
 
 | Concept | aitools implementation | Status |
 |---|---|---|
-| Identify / obtain | `.scratch/` → `harvesting/` copy at SessionEnd (`harvest-session.sh` → `ait-harvest.py harvest`), recovered at SessionStart (`session-catchup.sh` → `ait-harvest.py catchup`) | Implemented |
+| Identify / obtain | `.scratch/` → `harvesting/` copy at SessionEnd (`harvest_session.py` via `dispatch.py` → `~/.aitools/bin/ait-harvest.py harvest`), recovered at SessionStart (`session_catchup.py` via `dispatch.py` → `~/.aitools/bin/ait-harvest.py catchup`, which is also the primary path on harnesses without `SessionEnd` such as Antigravity) | Implemented |
 | Staging with expiry | Manifest `pruneAfter` = harvested + 30 days; SessionStart audit re-classifies past-due entries | Implemented (status only; files never deleted) |
 | Generalize / validate | `/harvest review`: AI analysis of artifacts against the harness inventory, git history and KPIs | On demand only |
 | Publish (promote) | `/harvest` skill: move or refactor into `scripts/`, `shared/skills/`, check scripts, `shared/shell/`; manifest `promoted` | Manual |
@@ -98,7 +106,7 @@ that represents reusable work:
 
 | Spec | Implemented as (`_is_ephemeral()` in `scripts/ait-harvest.py`) |
 |---|---|
-| Harness bookkeeping (not in the original spec) | `.harvested`, `.intelligence-last-check`, `events.jsonl`, and every name starting with `.` |
+| Harness bookkeeping (not in the original spec) | `.harvested`, `.intelligence-last-check`, `.pending-context.jsonl`, `events.jsonl`, and every name starting with `.` |
 | Commit message files | Only names starting `commit-msg`. Other message files (`msg-*.txt`, `commit-1.txt`, PR bodies) are harvested |
 | Build/check logs | Names ending `.log`; `.md` names containing `log`, `output` or `dump` |
 | Temp output captures | Names ending `.tmp`. Other captures (`.txt`, `.out`, `.json`, `.tar`) are harvested |
@@ -149,14 +157,14 @@ harness inventory, git history and KPIs). Triggers:
 
 ## 4. Components
 
-| Event | Hook (`shared/hooks/`) | Calls | Role in harvesting | Blocking |
+| Canonical Event | Hook module (`shared/hooks/ait_hooks/hooks/`) | Calls | Role in harvesting | Blocking |
 |---|---|---|---|---|
-| SessionStart | `scratch-init.sh` | `harness-db.py` | Creates `.scratch/session-<full session id>/` (reuses the session's legacy `session-<id[:10]>/` if it exists), writes `.scratch/.current-session`, reports stale dirs and the newest handoff | Synchronous |
-| SessionStart | `session-catchup.sh` | `ait-harvest.py catchup --deadline 10` | Recovers what SessionEnd missed: reports a stale dotprofile `index.lock`, archives orphan or grown transcripts, commits archives left uncommitted, harvests scratch dirs with pending files; audits the manifest; pushes the dotprofile | Synchronous, ~10 s budget |
-| SessionEnd | `harvest-session.sh` | `ait-harvest.py harvest` | Harvests this session's scratch dir (new or changed files only) | Synchronous |
-| SessionEnd | `session-archive.sh` | `ait-harvest.py archive` | Copies the transcript and subagent transcripts to the dotprofile, commits those paths only, pushes | Detached (`nohup` + `disown`); returns at once |
-| SessionEnd | `harness-db-sessionend.sh` | `harness-db.py` | Not harvesting: ends the DB session, processes `events.jsonl` (finds the full-id or legacy scratch dir), exports `.aitools/channel/running-estimate.json` | Synchronous |
-| Stop | `intelligence-stop.sh`/`.py`, `command-channel-stop.sh` | | Not harvesting, but they write `.intelligence-last-check` and `events.jsonl` into the scratch dir; the harvester never copies them | Every turn |
+| `session_start` | `session_start_init.py` (`session-start-init`) | `~/.aitools/bin/harness-db.py` | Consolidates scratch init and DB registration: creates `.scratch/session-<full session id>/` (reuses the session's legacy `session-<id[:10]>/` if it exists; `mktemp` fallback on unsafe/empty ID), writes `.scratch/.current-session` **only for `claude-code`** (preventing Antigravity/Cursor from clobbering live Claude Code sessions), counts stale dirs (>24 h), announces the newest handoff, and registers the session in Harness DB once | Synchronous |
+| `session_start` | `session_catchup.py` (`session-catchup`) | `~/.aitools/bin/ait-harvest.py catchup --deadline 10` | Recovers what `SessionEnd` missed (and serves as the primary archiver/harvester on harnesses without `SessionEnd` such as Antigravity): reports a stale dotprofile `index.lock`, archives orphaned/grown Claude Code transcripts (`_catchup_archive`) and idle Antigravity transcripts (`archive_antigravity_sessions`), commits archives left uncommitted, harvests idle scratch dirs with pending files, audits the manifest, and pushes the dotprofile | Synchronous, ~10 s budget |
+| `session_end` | `harvest_session.py` (`harvest-session`) | `~/.aitools/bin/ait-harvest.py harvest` | Harvests this session's scratch dir (new or changed files only); skips Grok Build child `SessionEnd` events (`subagent_context_type`) and `AITOOLS_DEPLOY_IN_PROGRESS`. Registered on harnesses with `SessionEnd` (`claude-code`, `cursor`, `grok-tui`, `codex`, `gemini-cli`) | Synchronous |
+| `session_end` | `session_archive.py` (`session-archive`) | `~/.aitools/bin/ait-harvest.py archive` | Copies Claude Code transcripts (and subagent transcripts) or Cursor transcripts (`--harness cursor` → `archive_cursor_session()`) to the dotprofile, commits those paths only, pushes; skips Grok Build child `SessionEnd` events | Detached (`start_new_session` / Windows `DETACHED_PROCESS`); returns at once |
+| `session_end` / `stop` (`antigravity`) | `harness_db_sessionend.py` (`harness-db-sessionend`, `harness-db-stop-checkpoint`) | `~/.aitools/bin/harness-db.py` | Not harvesting: on `SessionEnd`, ends the DB session, processes `events.jsonl`, ships, and exports `.aitools/channel/running-estimate.json` (with `cwd=project_root`); on Antigravity `Stop` with `fully_idle: true`, runs a lightweight `process-events --session <id>` checkpoint only | Synchronous |
+| `stop` | `intelligence_stop.py`, `command_channel_stop.py` | | Not harvesting, but write `.intelligence-last-check` and `events.jsonl` into the scratch dir (and Antigravity's egress adapter writes `.pending-context.jsonl` for single-drain `PreInvocation` delivery); the harvester never copies them | Every turn |
 
 **Scratch names are never truncated.** A dir name is used verbatim
 everywhere (harvested file names, routed handoff names, manifest `session`).
@@ -165,37 +173,63 @@ for dirs created before 2026-10-31, and as the session DB file name
 (`.aitools/sessions/<id[:10]>.db`) and Session Commander ID, which were
 left as they are.
 
-All four hook shims are standalone bash (no aitools-lib), pass the raw hook
-stdin JSON to Python, and always exit 0. They resolve the helper in this
-order: `<git root>/scripts/ait-harvest.py`, `~/.claude/hooks/ait-harvest.py`
-(deployed through the `deploy` list of the hooks manifest), then
-`~/repos/aitools/scripts/ait-harvest.py`. Hook registration lives in the
-hooks manifest in `shared/hooks/`.
+All lifecycle hooks are Python 3.10+ stdlib modules executed by
+`@shared/hooks/dispatch.py` under per-hook exception isolation
+(`fail_mode: "open"`). Hook registration lives in
+`@shared/hooks/hooks-manifest.json` (v2.0) and is materialized into native
+harness configs (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`,
+`~/.cursor/hooks.json`) by `@scripts/register-hooks.py` via
+`scripts/setup-user-hooks.sh/.ps1`.
 
-Claude Code starts all hooks of one event in parallel, so `scratch-init.sh`
-and `session-catchup.sh` race each other. Since v1.1 that race is harmless:
-catch-up never resolves a dir through `.current-session` and skips the
-current session's own dir by name (G1).
+- **Installed-only helper resolution (`#196` / `HAK-6`)**: `resolve_installed_bin()`
+  in `@shared/hooks/ait_hooks/runtime.py` resolves `ait-harvest.py` and
+  `harness-db.py` **exclusively** from `~/.aitools/bin/` (deployed by
+  `scripts/deploy-harness.sh/.ps1`). Hooks never execute
+  `<project_root>/scripts/ait-harvest.py`, `~/.claude/hooks/ait-harvest.py`,
+  or `~/repos/aitools/scripts/ait-harvest.py`, preventing untrusted project
+  repositories from hijacking hook execution.
+- **Session-ID-first scratch resolution (`HAK-7`)**: `resolve_session_dir()`
+  in `@shared/hooks/ait_hooks/runtime.py` resolves
+  `<project>/.scratch/session-<id>` (falling back to an existing legacy
+  `session-<id[:10]>` dir) whenever `event.session_id` is non-empty, and
+  never falls back to `.scratch/.current-session` for a known session ID.
+  Only `claude-code` writes `.scratch/.current-session` during transition;
+  Antigravity and Cursor never write it. For Antigravity sessions outside a
+  git repo, scratch/pending-context can fall back to
+  `<artifactDirectoryPath>/scratch/` (e.g.
+  `~/.gemini/antigravity/brain/<id>/scratch/`), which sits outside any repo's
+  `.scratch/` and is not swept by `_catchup_harvest()`.
+
+Harnesses may invoke hooks of one event in parallel or sequentially in a
+`dispatch.py` group (`session_start`). Since v1.1 any startup race between
+`session_start_init.py` and `session_catchup.py` is harmless: catch-up never
+resolves a dir through `.current-session` and skips the current session's
+own dir by `session_id` (G1).
 
 ## 5. Flow
 
 ### 5.1 Session lifecycle
 
 ```
- SESSION START   (SessionStart hooks run in parallel)
+ SESSION START   (dispatch.py --event SessionStart --group session_start)
  ==========================================================================================
-  scratch-init.sh                              session-catchup.sh
-  |- dir = .scratch/session-<full id>/         '- ait-harvest.py catchup --deadline 10
+  session_start_init.py                        session_catchup.py
+  |- dir = .scratch/session-<full id>/         '- ~/.aitools/bin/ait-harvest.py catchup --deadline 10
   |    (legacy session-<id[:10]>/ of the          |- AITOOLS_DEPLOY_IN_PROGRESS set? -> skip all
   |     same session reused if present;           |- acquire ~/.aitools/locks/harvest.lock
   |     unsafe or empty id -> mktemp)             |    live holder -> skip all (never blocks)
   |- write .scratch/.current-session              |- [L] dotprofile .git/index.lock > 10 min old?
-  |- print "Stale scratch dirs: N"                |      -> log + print a warning (never deleted)
-  |- print "Handoff available: <newest>"          |- [A] ARCHIVE transcripts, ALL projects
-  |    (every *.md in .aitools/channel/           |      ~/.claude/projects/*/*.jsonl
-  |     handoffs/, newest by leading date)        |      skip: own session, empty, mtime < 30 min,
-  '- harness-db init + session start              |            < 3 records, archive not smaller
-                                                  |      --> archive_claude_session()  (5.4)
+  |    (claude-code ONLY; never Antigravity/      |      -> log + print a warning (never deleted)
+  |     Cursor)                                   |- [A1] ARCHIVE Claude transcripts, ALL projects
+  |- print "Stale scratch dirs: N"                |      ~/.claude/projects/*/*.jsonl
+  |- print "Handoff available: <newest>"          |      skip: own session, empty, mtime < 30 min,
+  |    (every *.md in .aitools/channel/           |            < 3 records, archive not smaller
+  |     handoffs/, newest by leading date)        |      --> archive_claude_session()  (5.4)
+  '- ~/.aitools/bin/harness-db.py init +          |- [A2] ARCHIVE Antigravity transcripts, ALL projects
+       session start (once)                       |      ~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl
+                                                  |      skip: symlinks, own session, empty, mtime < 30 min,
+                                                  |            archive not smaller
+                                                  |      --> archive_antigravity_sessions()  (5.4)
                                                   |- [C] COMMIT archive files left uncommitted
                                                   |      under <dotprofile>/sessions/
                                                   |- [H] HARVEST scratch dirs, THIS repo
@@ -209,21 +243,31 @@ current session's own dir by name (G1).
 
  DURING THE SESSION
  ==========================================================================================
-  agents (Write tool) ---------------------> .scratch/session-<full id>/<files>
-  delegates (any name length) -------------> .scratch/session-<name>/<files>   (/scratch skill)
-  intelligence-stop (Stop) ----------------> <session dir>/.intelligence-last-check
-  Stop + PreToolUse guards ----------------> <session dir>/events.jsonl
-                                              (via .current-session, when it exists)
+  agents (Write / write_file) --------------> .scratch/session-<full id>/<files>
+  delegates (any name length) --------------> .scratch/session-<name>/<files>   (/scratch skill)
+  Antigravity out-of-repo scratch ----------> ~/.gemini/antigravity/brain/<id>/scratch/  (not harvested)
+  intelligence_stop.py (Stop) --------------> <session dir>/.intelligence-last-check
+  Antigravity PreToolUse/PostToolUse -------> <session dir>/.pending-context.jsonl
+                                               (drained on next PreInvocation injectSteps)
+  Stop + PreToolUse guards -----------------> <session dir>/events.jsonl
+                                               (session-ID-first via resolve_session_dir(), HAK-7)
 
- SESSION END   (SessionEnd hooks run in parallel; nothing they print reaches Claude)
+ SESSION END   (harnesses with supportsSessionEnd: true — Claude Code, Cursor, Grok TUI, Codex, Gemini CLI)
  ==========================================================================================
-  harvest-session.sh --------> ait-harvest.py harvest --> harvest_scratch(own dir)  (5.2)
-  session-archive.sh --nohup-> ait-harvest.py archive --> archive_claude_session()  (5.4)
-  harness-db-sessionend.sh --> harness-db.py end / process-events / ship / export
-                                  '--> .aitools/channel/running-estimate.json  (tracked)
+  harvest_session.py ---------> ~/.aitools/bin/ait-harvest.py harvest --> harvest_scratch(own dir)  (5.2)
+  session_archive.py (detach)-> ~/.aitools/bin/ait-harvest.py archive --> archive_claude_session() /
+                                                                          archive_cursor_session()  (5.4)
+  harness_db_sessionend.py ---> ~/.aitools/bin/harness-db.py end / process-events / ship / export
+                                   '--> .aitools/channel/running-estimate.json  (tracked)
 
-  If any of these is cut off (crash, sleep, kill, offline), the next
-  SessionStart catch-up [A]/[C]/[H] recovers it.
+  Harnesses WITHOUT SessionEnd (Antigravity: supportsSessionEnd: false):
+  - Stop (`fully_idle: true`): harness_db_sessionend.py (`harness-db-stop-checkpoint`) runs
+    `harness-db.py process-events --session <id>` only (lightweight non-blocking checkpoint).
+  - Transcript archiving and repo `.scratch/session-*` harvesting run at the next SessionStart
+    through `session_catchup.py` ([A2] and [H]) once idle >= 30 min.
+
+  If any SessionEnd hook is cut off (crash, sleep, kill, offline), the next
+  SessionStart catch-up [A1]/[A2]/[C]/[H] recovers it.
 ```
 
 ### 5.2 `harvest_scratch()`: scratch to harvesting
@@ -278,7 +322,7 @@ Checked in this order, on the file name (case-insensitive):
 
 | Rule | Result |
 |---|---|
-| `.harvested`, `.intelligence-last-check`, `events.jsonl`, or any name starting with `.` | Ephemeral (harness bookkeeping) |
+| `.harvested`, `.intelligence-last-check`, `.pending-context.jsonl`, `events.jsonl`, or any name starting with `.` | Ephemeral (harness bookkeeping) |
 | Starts with `commit-msg`, or ends with `.log` or `.tmp` | Ephemeral |
 | Extension `.py .sh .ps1 .js .ts .go .rs .pl` | Harvest |
 | `.json`: starts with `package-lock`, `node_modules` or `tsconfig`, or ends with `.config.json` | Ephemeral |
@@ -291,9 +335,13 @@ Checked in this order, on the file name (case-insensitive):
 Handoff routing (`handoff*`) is decided after this check: `handoff-notes.log`
 is ephemeral, not routed.
 
-### 5.4 `archive_claude_session()`: transcripts to the dotprofile
+### 5.4 Transcript archiving: transcripts to the dotprofile
 
-Not harvesting proper, but it shares the helper, the lock and the catch-up.
+Not harvesting proper, but multi-harness transcript archiving shares the
+installed helper (`~/.aitools/bin/ait-harvest.py`), the single-flight lock,
+and `SessionStart` catch-up.
+
+**Claude Code (`archive_claude_session()` in `scripts/ait-harvest.py`):**
 
 ```
   transcript (~/.claude/projects/<dir>/<session-id>.jsonl)
@@ -319,8 +367,28 @@ Not harvesting proper, but it shares the helper, the lock and the catch-up.
   (any failure: log the reason; files left uncommitted are committed by catch-up [C])
 ```
 
-The archive file prefix stays 8 characters; that is an archive name, not a
-scratch name.
+**Antigravity (`archive_antigravity_sessions()` in `scripts/ait-harvest.py`):**
+Wired into `catchup()` because Antigravity has no `SessionEnd` event. Scans
+`~/.gemini/antigravity*/brain/<id>/.system_generated/logs/transcript.jsonl`,
+rejecting any symlinked directory or file along the scan path, and skipping
+zero-byte files, active transcripts (mtime < 30 min), the current `session_id`,
+and unchanged archives (`dest_size >= src_size`). Derives `project` from the
+first recorded workspace path (`_first_record_workspace_cwd()` inspecting up
+to 50 leading JSONL records; fallback `"antigravity"`), copies to
+`<dotprofile>/sessions/<project>/<date>_<id8>.jsonl`, and commits/pushes only
+that path.
+
+**Cursor (`archive_cursor_session()` in `scripts/ait-harvest.py`):**
+Invoked on Cursor `SessionEnd` by `session_archive.py`
+(`~/.aitools/bin/ait-harvest.py archive --harness cursor --transcript <path>`).
+Rejects missing, zero-byte, or symlinked transcript paths, derives `project`
+from `cwd` / first recorded workspace / parent directory (fallback `"cursor"`),
+copies idempotently (re-copying only when grown) to
+`<dotprofile>/sessions/<project>/<date>_<id8><ext>`, and commits/pushes only
+that path.
+
+The archive file prefix stays 8 characters across all harnesses; that is an
+archive name, not a scratch name.
 
 ## 6. The harvest manifest
 
@@ -376,22 +444,29 @@ is gitignored, so only the harvested files are committed). Because
 | Touchpoint | Direction | Detail |
 |---|---|---|
 | `.aitools/channel/handoffs/` | scratch → channel | `harvest_scratch()` copies every non-ephemeral `handoff*` file from scratch to `<date>_session-<tag>_<name>` here (tracked, Channel exception: committed direct to main). No manifest entry. Copied again only when the scratch file changed |
-| `.aitools/channel/handoffs/` | channel → session | `scratch-init.sh` counts every top-level `*.md` here and announces the one with the latest leading `YYYY-MM-DD` (undated legacy names rank last). Issue #138 tracks settling one naming scheme |
-| `.aitools/channel/running-estimate.json` | DB → channel | Written by `harness-db-sessionend.sh` at SessionEnd, not by the harvester; listed because it is the other SessionEnd carry-forward into the channel |
+| `.aitools/channel/handoffs/` | channel → session | `session_start_init.py` counts every top-level `*.md` here and announces the one with the latest leading `YYYY-MM-DD` (undated legacy names rank last). Issue #138 tracks settling one naming scheme |
+| `.aitools/channel/running-estimate.json` | DB → channel | Written by `harness_db_sessionend.py` at `SessionEnd` on harnesses that support it (not by the harvester; Antigravity's `Stop` checkpoint only runs `process-events`); listed because it is the other `SessionEnd` carry-forward into the channel |
 | `.aitools/channel/relay.md`, `channel/session-*/` | none | The harvester neither reads nor writes them |
 
 ## 8. Safety guards
 
-- **Never deletes scratch.** `scratch-init.sh` once removed stale dirs and
-  destroyed 30 unharvested artifacts (2026-03-21). Since then stale dirs are
-  only counted, `harvest_scratch()` only copies, and the audit only changes
-  status. The harvest record (not deletion) makes a dir settle.
-- **Hooks never break Claude Code.** Every shim and subcommand exits 0. When
-  Python or the helper is missing, or the helper exits non-zero, the shim
-  writes one line to its own fallback log (`harvest-session.log`,
-  `session-catchup.log`, `session-archive.log`). The helper logs to
-  `~/.aitools/logs/ait-harvest.log` (5 MB × 5, `[UTC] [ait-harvest] [level]`);
-  a top-level `except` logs any unhandled error and returns 0.
+- **Never deletes scratch.** An early `SessionStart` scratch initializer once
+  removed stale dirs and destroyed 30 unharvested artifacts (2026-03-21).
+  Since then `session_start_init.py` only counts stale dirs,
+  `harvest_scratch()` only copies, and the audit only changes status. The
+  harvest record (not deletion) makes a dir settle.
+- **Installed-only helper execution (`#196` / `HAK-6`) & symlink rejection.**
+  Hooks resolve `ait-harvest.py` and `harness-db.py` exclusively from
+  `~/.aitools/bin/` (never `<project_root>/scripts/`), and
+  `archive_antigravity_sessions()` / `archive_cursor_session()` refuse
+  symlinked directories and transcript files.
+- **Hooks never break the host harness.** `@shared/hooks/dispatch.py`
+  isolates every hook exception (`fail_mode: "open"`), absorbs
+  `BrokenPipeError`, and logs dispatcher/hook warnings to
+  `~/.aitools/logs/hook-dispatch.log` (5 MB × 5, `[UTC] [hook-dispatch]
+  [level]`). `ait-harvest.py` logs to `~/.aitools/logs/ait-harvest.log`
+  (5 MB × 5, `[UTC] [ait-harvest] [level]`), and its top-level `except` logs
+  any unhandled error and returns 0.
 - **Single-flight catch-up.** `~/.aitools/locks/harvest.lock`, created with
   `O_CREAT|O_EXCL` (atomic on POSIX and Windows). The holder refreshes a
   heartbeat; a contender steals only when the heartbeat is older than 90 s
@@ -400,23 +475,27 @@ is gitignored, so only the harvested files are committed). Because
   `finally` and `atexit`. SessionEnd `harvest` and `archive` do not take the
   lock.
 - **Stale dotprofile index lock.** Catch-up reports a `.git/index.lock` older
-  than 10 minutes in the log and on stdout (SessionStart adds it to Claude's
-  context). It never deletes it: a live git may own it.
+  than 10 minutes in the log and on stdout (`SessionStart` injects it into
+  agent context — stdout on Claude Code, `injectSteps.systemMessage` on
+  Antigravity). It never deletes it: a live git may own it.
 - **Archive commits are scoped.** `git commit -- <paths>`: only the archive
   files, never other work staged in the dotprofile.
-- **Liveness.** The global transcript sweep skips any transcript modified in
-  the last 30 minutes and its own session (stdin `session_id`, never a DB
-  lookup). The scratch sweep skips the current session's own dir by name and
-  any dir modified in the last 30 minutes (another live session or delegate
-  in the same repo).
+- **Liveness.** The global transcript sweeps (Claude Code and Antigravity)
+  skip any transcript modified in the last 30 minutes and the current session
+  (stdin `session_id`, never a DB lookup). The scratch sweep skips the
+  current session's own dir by name and any dir modified in the last 30
+  minutes (another live session or delegate in the same repo).
 - **Deadline.** Catch-up has a 10 s budget enforced in Python (no portable
   `timeout(1)`); each sweep stops cleanly when it is spent.
 - **Atomic writes** for the manifest and the harvest record (temp file +
   `os.replace`).
-- **Deploy guard.** `AITOOLS_DEPLOY_IN_PROGRESS=1` makes catch-up skip.
+- **Deploy guard.** `AITOOLS_DEPLOY_IN_PROGRESS=1` makes catch-up and
+  `SessionEnd` harvest/archive hooks skip.
 - **Detached archive.** Claude Code gives SessionEnd hooks a short grace
   window; the synchronous copy + commit + push overran it ("Hook cancelled"
-  on every exit), so since 2026-06-21 the archive runs detached.
+  on every exit), so `session_archive.py` spawns `~/.aitools/bin/ait-harvest.py
+  archive` detached (`start_new_session=True` on POSIX; `DETACHED_PROCESS |
+  CREATE_NEW_PROCESS_GROUP` on Windows).
 
 ## 9. Maintenance and implementing artifacts
 
@@ -424,18 +503,21 @@ is gitignored, so only the harvested files are committed). Because
 |---|---|
 | `shared/skills/harvest/SKILL.md` (`/harvest`) | Process: harvest by hand, manifest schema and edits, promotion, pruning, `/harvest review`, KPI definitions |
 | `/scratch` skill, user rule `scratch.md` | Scratch directory, naming, delegate scratch dirs |
-| `shared/hooks/scratch-init.sh` | SessionStart: scratch dir, pointer, handoff discovery |
-| `shared/hooks/session-catchup.sh` | SessionStart shim → `ait-harvest.py catchup` |
-| `shared/hooks/harvest-session.sh` | SessionEnd shim → `ait-harvest.py harvest` |
-| `shared/hooks/session-archive.sh` | SessionEnd shim (detached) → `ait-harvest.py archive` |
-| `scripts/ait-harvest.py` | All archive, harvest, catch-up and audit logic (stdlib Python 3.10+; macOS, Linux, Windows Git Bash) |
-| `scripts/harness-db.py` (`find_session_scratch_dir`), `shared/hooks/intelligence-stop.py` | Find the full-id or legacy scratch dir for `events.jsonl` and the intelligence marker |
-| `tests/harvest/test-ait-harvest.py` | Unit tests for G1–G6 (CI: linux, macOS, Windows) |
+| `shared/hooks/dispatch.py`, `shared/hooks/hooks-manifest.json` | Multiplexed cross-harness hook dispatcher and v2.0 registration manifest |
+| `shared/hooks/ait_hooks/hooks/session_start_init.py` | SessionStart: scratch dir, Claude-only pointer, handoff discovery, Harness DB init |
+| `shared/hooks/ait_hooks/hooks/session_catchup.py` | SessionStart → installed `~/.aitools/bin/ait-harvest.py catchup` |
+| `shared/hooks/ait_hooks/hooks/harvest_session.py` | SessionEnd → installed `~/.aitools/bin/ait-harvest.py harvest` |
+| `shared/hooks/ait_hooks/hooks/session_archive.py` | SessionEnd (detached) → installed `~/.aitools/bin/ait-harvest.py archive` |
+| `shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` | SessionEnd DB finalizer + Antigravity `Stop` (`fully_idle`) `process-events` checkpoint |
+| `scripts/ait-harvest.py` | All Claude Code, Antigravity, and Cursor archive, harvest, catch-up, and audit logic (stdlib Python 3.10+; deployed to `~/.aitools/bin/ait-harvest.py` by `scripts/deploy-harness.sh/.ps1`) |
+| `scripts/harness-db.py` (`find_session_scratch_dir`), `shared/hooks/ait_hooks/hooks/intelligence_stop.py` | Find the full-id or legacy scratch dir for `events.jsonl` and the intelligence marker |
+| `tests/harvest/test-ait-harvest.py`, `tests/hooks/test-ait-hooks-lifecycle.py` | Unit tests for G1–G6, Antigravity/Cursor archiving, `#196` installed-only bin resolution, and lifecycle hooks (CI: linux, macOS, Windows) |
 | `harvesting/` | Tracked staging directory and the harvest manifest (`/harvest` skill) |
 
 When changing the harvest logic: change `scripts/ait-harvest.py`, keep the
-shims thin, keep the never-delete and always-exit-0 guards, run
-`tests/harvest/test-ait-harvest.py`, and update sections 5 and 6 of this
+hook modules thin, preserve the installed-only `~/.aitools/bin/` resolution,
+never-delete, and fail-open guards, run `tests/harvest/test-ait-harvest.py`
+and `tests/hooks/test-ait-hooks-lifecycle.py`, and update sections 4–6 of this
 file in the same change.
 
 ## Cross-references
@@ -446,6 +528,7 @@ file in the same change.
 - Workspace layout (`.scratch/`, `harvesting/`, channel): `@.claude/rules/aitools-workspace.md`
 - Logging: `@reference/logging.md`
 - Hook rollout and lifecycle: `@.claude/rules/hook-rollout.md`, `@.claude/rules/hook-lifecycle.md`
+- Per-harness operational contracts: `@reference/tool-ops-claude-code.md`, `@reference/tool-ops-antigravity.md`
 - Datadog integration (planned KPIs): `@plans/datadog-log-integration.md`
 - Archive design: `@plans/harvest-archive-resilience.md`
 - Handoff naming incident: issue #138

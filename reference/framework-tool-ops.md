@@ -42,15 +42,28 @@ Three disciplines converge:
   operational complexity causes incidents, scattered knowledge, or
   repeated agent mistakes. Claude Code was the first entry — its deny
   rules, hooks, and version dependencies were scattered across
-  multiple harness files before consolidation.
+  multiple harness files before consolidation. The same pull model now
+  covers Grok Build / Cursor (`@reference/tool-ops-grok-build.md`),
+  Antigravity (`@reference/tool-ops-antigravity.md`), and hosted
+  browser tooling (`@reference/tool-ops-google-chrome.md`).
 
 ## How It's Maintained
 
 - Governance modes tracked in the tool-ops registry (`/tool-ops` skill) per tool,
   per category
-- SessionEnd hook (`tool-ops-session-audit.sh`) collects drift
-  telemetry: did deny rules fire? Did hooks behave as specified?
-  Did agents access docs via the correct method?
+- The harness-parameterized Python hook `tool-ops-session-audit`
+  (`@shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` via
+  `@shared/hooks/dispatch.py`) collects drift telemetry on `SessionEnd`
+  for harnesses that support it (`claude-code`, `cursor`, `grok-tui`,
+  skipping Grok child `SessionEnd` events): it loads the deployed
+  tool-ops registry from `~/.aitools/registries/` (managed via `/tool-ops`
+  skill; never reading `<project>/registries/` per `#196`), runs
+  `mock-json-pipe` verification probes against `dispatch.py` from a clean
+  non-git temp directory, and appends UTC Z JSONL records to
+  `~/.aitools/logs/tool-ops-audit.jsonl`. Harnesses without `SessionEnd`
+  (such as Antigravity) cannot trigger `SessionEnd` audit automatically
+  and rely on on-demand verification runs or future `SessionStart`/`Stop`
+  integration (`@reference/tool-ops-antigravity.md`).
 - Zero-drift across sessions promotes `audit` -> `active`
 - Mode changes require `/tool-ops` skill (governed data access)
 - New tools enter with all categories in `audit` mode
@@ -61,7 +74,7 @@ Three disciplines converge:
 - `shared/skills/tool-ops/SKILL.md` (governed access to registry)
 - Tool-ops registry (per-tool metadata, via `/tool-ops` skill)
 - `reference/tool-ops-*.md` (per-tool ops references — full detail)
-- `shared/hooks/tool-ops-session-audit.sh` (SessionEnd drift telemetry)
+- `@shared/hooks/dispatch.py` and `@shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` (harness-parameterized SessionEnd drift telemetry, writing `~/.aitools/logs/tool-ops-audit.jsonl`)
 
 ## Cross-References
 

@@ -145,12 +145,16 @@ on significant writes -- analogous to a developer adding `trace_id`
 to log messages. One SQLite INSERT per observation/decision. No hooks,
 no regex, no /tmp.
 
-**Cold path** (at session boundary, can take seconds): The SessionEnd
-hook walks the session DB, builds the dependency graph from
-`derived_from_ids` and read-before-write inference, classifies items
-by significance (tail-based sampling from Honeycomb), promotes
-significant items to the harness DB `knowledge_items` table, writes
-`provenance_edges`, and propagates staleness.
+**Cold path** (at session boundary, can take seconds): The `SessionEnd`
+hook (where supported — Claude Code, Cursor, Grok TUI, Codex, Gemini CLI)
+walks the session DB, builds the dependency graph from `derived_from_ids`
+and read-before-write inference, classifies items by significance
+(tail-based sampling from Honeycomb), promotes significant items to the
+harness DB `knowledge_items` table, writes `provenance_edges`, and
+propagates staleness. On harnesses without `SessionEnd` (Antigravity,
+Cursor Cloud), cold-path processing degrades to `SessionStart` catch-up
+plus `Stop` (`fully_idle`) checkpoints (`harness-db-stop-checkpoint` via
+`@shared/hooks/ait_hooks/hooks/harness_db_sessionend.py`, `HAK-4`).
 
 ### Level separation
 
@@ -199,9 +203,10 @@ CLI commands:
 - `knowledge invalidate <id>` sets `t_invalid` and propagates to every
   dependent item at once.
 - `knowledge list --stale` reports items past `warn_after_days`.
-- Not automated yet: promotion at SessionEnd, staleness checks at
-  SessionStart, read-before-write inference (see "Implementing Artifacts",
-  Future).
+- Not automated yet: promotion at `SessionEnd` (or `Stop` checkpoint /
+  `SessionStart` catch-up on harnesses without `SessionEnd` such as
+  Antigravity), staleness checks at `SessionStart`, read-before-write
+  inference (see "Implementing Artifacts", Future).
 
 ## Implementing Artifacts
 
@@ -219,7 +224,9 @@ CLI commands:
 - Future: `shared/skills/provenance/SKILL.md` (user-level access to
   provenance data; no separate reference card, since reference cards are
   retired)
-- Future: SessionEnd hook extension for provenance extraction
+- Future: `SessionEnd` hook extension for provenance extraction (with
+  `SessionStart` catch-up / `Stop` checkpoint fallback on harnesses
+  without `SessionEnd` such as Antigravity)
 - Future: SessionStart hook extension for staleness checking
 
 ## Cross-References

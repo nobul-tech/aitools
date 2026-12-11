@@ -31,13 +31,27 @@ stating WHEN to invoke their corresponding skill. Claude Code honours
 scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
 loading only as a description stub (never auto-attaching the body on file
 edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
-and `@reference/rules.md` "How the tools load rules"). The skill provides
-the governed process (loaded on demand). This is the primary enforcement
-mechanism in the prevention layer. Hook messages reference skills to close
-the detection-to-prevention remediation loop: a blocking hook (exit 2)
-sends them on stderr, an observe-mode hook (exit 0) as stdout JSON
-`hookSpecificOutput.additionalContext`, because Claude never sees stderr
-from a hook that exits 0 (`@reference/tool-ops-claude-code.md` item #34).
+and `@reference/rules.md` "How the tools load rules"). Antigravity does
+not auto-load `.claude/rules/` or `.cursor/rules/`; it auto-loads the
+`<2 KB` `trigger: always_on` plugin rule
+`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md` (subject to
+Antigravity's 24 KB per-file cap and 20k-token rules budget), which
+instructs agents to `read_file` all user and project rules up front
+(`paths:` does not scope loading; `@reference/tool-ops-antigravity.md`).
+The skill provides the governed process (loaded on demand). This is the
+primary enforcement mechanism in the prevention layer. Hook messages
+reference skills to close the detection-to-prevention remediation loop,
+translated per harness by `@shared/hooks/dispatch.py` and the adapters in
+`shared/hooks/ait_hooks/adapters/`: on Claude Code, a blocking hook
+(exit 2) sends them on stderr and an observe-mode hook (exit 0) sends
+stdout JSON `hookSpecificOutput.additionalContext`, because Claude never
+sees stderr from a hook that exits 0 (`@reference/tool-ops-claude-code.md`
+item #34); on Antigravity, hooks always exit 0 with strict camelCase
+protojson (`{"decision":"deny","reason":"..."}` to block — `exit 2` fails
+open) and queue `PreToolUse`/`PostToolUse` observe context into
+`.pending-context.jsonl` for single-drain `PreInvocation` `injectSteps`
+delivery because `PreToolUse` has no context-injection channel
+(`@reference/tool-ops-antigravity.md`).
 
 A rule without a trigger directive for its skill is a governance gap.
 A skill without a corresponding rule trigger is ungoverned process —
@@ -88,10 +102,15 @@ purpose, scope, and audience fields.
 
 **Skill** — loads the JSON on demand and presents it with its process
 (`/incident`, `/frameworks`, `/glossary`, `/tool-registry`, `/tool-ops`).
-Sub-agents may not receive every skill or rule (they get what Claude Code
-loads from the session's working directory, not their worktree:
-`@reference/tool-ops-claude-code.md` item #5); delegation prompts name them
-(user rule `delegation.md`). Each registry skill both reads and writes.
+Sub-agents may not receive every skill or rule (in Claude Code, they get
+what loads from the session's working directory, not their worktree:
+`@reference/tool-ops-claude-code.md` item #5; in Antigravity, `self`
+subagents automatically inherit deployed global/plugin `<user_rules>`
+including `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`,
+while Claude-scope rules and skills still require explicit absolute-path
+instructions: `@reference/tool-ops-antigravity.md`); delegation prompts
+name them (user rule `delegation.md`). Each registry skill both reads and
+writes.
 
 **Per-entry reference files** (`reference/<concept>-*.md`) — when
 entries have enough detail to stand alone. Frameworks and tools
@@ -177,9 +196,9 @@ When adopting or reviewing a framework, verify three-layer coverage:
 ## Implementing Artifacts
 
 - `@reference/harness.md` and this file (define the model)
-- `@.claude/rules/*.md` (prevention layer)
+- `@.claude/rules/*.md`, `@shared/rules/`, and `@shared/antigravity/rules/aitools-bootstrap.md` (prevention layer)
 - `@shared/skills/` and `@.claude/skills/` (prevention + audit)
-- `@shared/hooks/*.sh` (detection layer)
+- `@shared/hooks/dispatch.py`, `@shared/hooks/hooks-manifest.json`, `@shared/hooks/ait_hooks/`, and `@shared/hooks/legacy/workflow-delegation-guard.sh` (detection layer)
 - `@plans/governance-and-compliance-framework.md` (implementation)
 
 ## Cross-References

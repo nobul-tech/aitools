@@ -212,28 +212,52 @@ interrupted work — happens in the session, not the incident.
 ### Hook specifications
 
 Designed in `@plans/governance-and-compliance-framework.md` §Hook
-Specifications; of the hooks designed there, **only the PostToolUse fixup
-is implemented**. Registered hooks are listed in
-`shared/hooks/hooks-manifest.json`.
+Specifications; of the hooks designed there, the PostToolUse `.sh` fixup
+and child-scoped skills-list injection are implemented. Registered hooks
+are listed in `@shared/hooks/hooks-manifest.json` (v2.0) and dispatched
+through `@shared/hooks/dispatch.py`.
 
 Implemented:
-- **PostToolUse on Write/Edit** (command): `sh-file-fixup.sh` (CRLF, chmod, git index).
+- **PostToolUse on `file_write`** (`Write|Edit` in Claude Code,
+  `write_file|edit_file` in Antigravity, `Write` in Cursor,
+  `write|search_replace` in Grok TUI, `write_file|replace` in Gemini CLI):
+  `sh-file-fixup` (`@shared/hooks/ait_hooks/hooks/sh_file_fixup.py`:
+  pure-Python CRLF strip, POSIX `+x`, git index mode).
+- **Child-scoped skills-list injector** (partial realization of
+  SubagentStart context injection): `subagent-skills-list`
+  (`@shared/hooks/ait_hooks/hooks/subagent_skills_list.py`), firing on
+  Claude Code `SubagentStart`, Grok TUI first child `PostToolUse`, and
+  canary-gated Antigravity `PreInvocation` (`antigravity_enabled: false`
+  by default).
 
-Designed, not implemented (no script, not in the manifest):
-- **SubagentStart** context injector (pre-built skill cache + governance
-  duty + scratch namespace). Until it exists, general-purpose subagents get
-  the rules Claude Code loads at launch (those without `paths:`, from the
-  session's working directory; Explore and Plan skip CLAUDE.md:
-  `@reference/tool-ops-claude-code.md` item #5) and the
-  rest only through the delegation prompt (`/delegate` skill); they are sensors, not
-  filers — they report `INCIDENT:` findings and the delegating agent files them.
-- **PreToolUse on incidents.json** (agent): field, enum and sequential-ID validation.
+Designed, not implemented (no module, not in the manifest; any future
+implementation targets `@shared/hooks/dispatch.py` and
+`@shared/hooks/ait_hooks/hooks/`):
+- **Full SubagentStart governance/scratch injector** (governance duty +
+  scratch namespace beyond the dynamic skills list). Until it exists,
+  Claude Code general-purpose subagents get only the rules Claude Code
+  loads at launch (those without `paths:`, from the session's working
+  directory; Explore and Plan skip CLAUDE.md:
+  `@reference/tool-ops-claude-code.md` item #5), while Antigravity `self`
+  subagents automatically inherit deployed global/plugin `<user_rules>`
+  including `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
+  (`@reference/tool-ops-antigravity.md`), and everything else reaches
+  subagents through the delegation prompt (`/delegate` skill); subagents
+  are sensors, not filers — they report `INCIDENT:` findings and the
+  delegating agent files them.
+- **PreToolUse on incidents.json** (agent/validator): field, enum and
+  sequential-ID validation.
 - **PreToolUse on protected files**: cross-reference reminder.
-- **PreToolUse on Edit/Write**: error-suppression detection.
-- **PreToolUse on Bash git commands**: checklist reminder.
+- **PreToolUse on `file_write` (`Write|Edit` / `write_file|edit_file`)**:
+  error-suppression detection.
+- **PreToolUse on `shell` (`Bash` / `run_command`) git commands**:
+  checklist reminder.
 - **Stop**: surfacing-duty reminder and incident-acknowledgment detection.
-  NOTE: Claude Code `type: "prompt"` hooks require a static `prompt` string;
-  a dynamic Stop hook must be `type: "command"`. Its stderr reaches Claude
-  only when it exits 2, which also keeps Claude from stopping (hooks docs,
-  read 2026-11-14), never on exit 0 (`@reference/tool-ops-claude-code.md`
-  item #34).
+  NOTE: Claude Code `type: "prompt"` hooks require a static `prompt`
+  string and Antigravity has no `prompt`-type hooks; a cross-harness
+  dynamic Stop hook must be a Python command hook via
+  `@shared/hooks/dispatch.py`. On Claude Code, stderr reaches the model
+  only when it exits 2 (which also keeps Claude from stopping, never on
+  exit 0: `@reference/tool-ops-claude-code.md` item #34); on Antigravity,
+  hooks always exit 0 and return `{"decision":"continue","reason":"..."}`
+  on `Stop` (`@reference/tool-ops-antigravity.md`).

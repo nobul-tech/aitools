@@ -17,8 +17,11 @@ options, and track outcomes.
 
 ## How We Adopted It
 
-- **Deployment types** → markdown, JSON config, shell script — each
-  with appropriate merge strategy
+- **Deployment types** → markdown, JSON config, scripts and hook modules
+  (including Python hook packages in `@shared/hooks/ait_hooks/`) — each
+  with an appropriate merge strategy across supported harnesses (Claude
+  Code, Cursor / Grok Build, and Antigravity plugin manifests, bootstrap
+  rules, and native hook configs)
 - **Interactive review** → diff display for text, field-level review
   for JSON. User sees what changes before it happens.
 - **Adoption flow** → user modifications flow back to source (adopt),
@@ -50,6 +53,8 @@ options, and track outcomes.
 - `@.claude/rules/interactive-menus.md` (menu patterns)
 - `@.claude/rules/config-file-safety.md` (JSON write safety)
 - `scripts/deploy-harness.sh/.ps1` (deployed harness staging to `~/.aitools/`)
+- `scripts/setup-user-antigravity.sh/.ps1` (Antigravity bootstrap plugin deployment to `~/.gemini/config/plugins/aitools/`)
+- `scripts/setup-user-hooks.sh/.ps1` and `scripts/register-hooks.py` (cross-harness native hook registration)
 - `deploy_managed_file()` / `Deploy-ManagedFile` in aitools-lib
 
 ## Cross-References
