@@ -10,9 +10,9 @@ Every agent, every session.
 ### Governing principle
 
 Channel, scratch, harvesting, and operational learning are harness
-capabilities. The harness (aitools + Claude Code) provides these to
-every project it works on. Any project aitools touches gets these
-capabilities.
+capabilities. The harness (aitools across Claude Code, Antigravity, and
+Cursor / Grok Build) provides these to every project it works on. Any project
+aitools touches gets these capabilities.
 
 ### Cross-machine carry-forward principle
 
@@ -36,7 +36,7 @@ Project-scoped (`<repo>/.aitools/`, plus two directories at the repo root):
 
 | Directory | Tracked | Purpose |
 |-----------|---------|---------|
-| `<repo>/.scratch/` (repo root) | gitignored | Session-ephemeral working files; one `session-<id>/` per session, path in `.scratch/.current-session` (`scratch-init.sh`) |
+| `<repo>/.scratch/` (repo root) | gitignored | Session-ephemeral working files; one `session-<id>/` per session, path in `.scratch/.current-session` (`scratch-init.sh` in Claude Code). In Antigravity, repo work uses `<repo>/.scratch/session-<id10>/` (created manually; NEVER touch `.scratch/.current-session`, shared with live Claude Code sessions), while `<appDataDir>/brain/<id>/scratch/` is reserved for non-repo ephemeral files only |
 | `channel/session-*/` | gitignored | Session-ephemeral messages (SITREPs, SPOTREPs) |
 | `channel/running-estimate.json` | tracked | Carry-forward state between sessions and machines |
 | `channel/handoffs/` | tracked | Handoff files, written when the commander asks for one; by default `/handoff` prints the handoff in the terminal and writes no file (tested on Claude Code, other harnesses not yet tested; see `/handoff` skill) |
@@ -52,7 +52,8 @@ User-scoped (`~/.aitools/`):
 | `registries/` | Copy of the aitools repo `registries/` (the registries stay in the repo; SD-8-reg) — deployed by `deploy-harness` |
 | `hooks/` | Hook scripts from `shared/hooks/` and `.claude/hooks/`, one flat directory — deployed by `deploy-harness` (settings.json still points at `~/.claude/hooks`) |
 | `rules/` | Rules from aitools `shared/rules/` only (commander, 2026-11-06), one flat directory, plus `.aitools-rules-manifest` (each rule's source, or `retired`) — deployed by `deploy-harness`; every non-retired rule is copied to `~/.claude/rules/` by `setup-user-claude` and converted into `~/.cursor/rules/*.mdc` by `setup-user-cursor` |
-| `skills/` | Skill directories from aitools `shared/skills/` only (commander, 2026-11-06), plus `.aitools-skills-manifest` (each skill's source, or `retired`) — deployed by `deploy-harness`; every non-retired skill is copied to `~/.claude/skills/` by `setup-user-claude` and to `~/.cursor/skills/` by `setup-user-cursor` |
+| `skills/` | Skill directories from aitools `shared/skills/` only (commander, 2026-11-06), plus `.aitools-skills-manifest` (each skill's source, or `retired`) — deployed by `deploy-harness`; every non-retired skill is copied to `~/.claude/skills/` by `setup-user-claude`, to `~/.cursor/skills/` by `setup-user-cursor`, and (collision-guarded against other enabled plugins) to `~/.gemini/config/plugins/aitools/skills/` by `setup-user-antigravity` |
+| `antigravity/` | Local Antigravity bootstrap plugin (`plugin.json` + `<2 KB` `rules/aitools-bootstrap.md` with `trigger: always_on`) from `shared/antigravity/` — deployed by `deploy-harness`; copied to `~/.gemini/config/plugins/aitools/` by `setup-user-antigravity` (presence-guarded on `~/.gemini/config`; never edits `~/.gemini/config/config.json`) |
 | `bin/` | Deployed harness Python CLIs (`harness-db.py`, `read-session.py`, `read-session-full.py`) — deployed by `deploy-harness` (installer Step 8b), called by hooks via absolute path so every project resolves them |
 | `logs/` | Unified component logs (`deploy.log`, `checks.log`, `ait-harvest.log`, `harness-db.log`), 5 MB × 5 rotation — see `@reference/logging.md` |
 | `auth/` | Per-user credentials (proposed) |

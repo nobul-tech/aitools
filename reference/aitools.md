@@ -12,10 +12,11 @@ NOT deploy mechanics (`reference/managed-file-deployment.md`,
 the map before the detail, and the commander when explaining aitools.
 
 v1.0 (2026-11-04)
+v1.1 (2026-12-11, mission 1d6c-32-w4-1-antigravity-plugin-refs): adds Antigravity (`shared/antigravity/`, `~/.aitools/antigravity/`, `~/.gemini/config/plugins/aitools/`, `~/.gemini/config/mcp_config.json`, `scripts/setup-antigravity.*`, `scripts/setup-user-antigravity.*`), updates the deployed harness and scope tables for `shared/`-only rules and skills (R-8, S-7) plus vendored skill sync, and cross-references `reference/tool-ops-antigravity.md` and `reference/tool-ops-grok-build.md`.
 
 ## In one sentence
 
-aitools installs and manages the lifecycle of AI tools (Claude Code, Cursor, MCP servers and
+aitools installs and manages the lifecycle of AI tools (Antigravity, Claude Code, Cursor / Grok Build, MCP servers and
 CLI tools) on every machine and environment supported. It also ships the
 **harness**: the rules, skills, hooks, references and registries that make
 every agent session in every repo work the same way and start from what
@@ -49,31 +50,36 @@ the last session learned.
                                      v
   +-----------------------------------------------------------------------+
   | ~/.aitools/   the deployed harness  (deploy-harness, runs first)      |
-  |   rules/  skills/  hooks/  reference/  registries/  bin/              |
+  |   rules/  skills/  hooks/  reference/  registries/  antigravity/ bin/ |
   |   config.json (generated from profile.json)      logs/                |
   +-----------------------------------+-----------------------------------+
                                       |
-         fan-out (setup-user-claude, setup-user-cursor) + setup-user-hooks,
-         -settings, -mcp, -shell, setup-<tool>
+         fan-out (setup-user-claude, setup-user-cursor, setup-user-antigravity)
+         + setup-user-hooks, -settings, -mcp, -shell, setup-<tool>
                                       |
-        +-----------------------------+-----------------------------+
-        v                             v                             v
-   ~/.claude/                    ~/.cursor/                    the machine
-   CLAUDE.md  rules/  skills/    rules/*.mdc  skills/          CLI tools: gh uv
-   hooks/  settings.json         mcp.json                      go rust typst
-   MCP servers                                                 pandoc python ...
-        |                             |                        shell aliases,
-        +--------------+--------------+                        PATH block
-                       v
+     +-------------------+------------+-----------+-------------------+
+     v                   v                        v                   v
+  ~/.claude/        ~/.cursor/             ~/.gemini/config/     the machine
+  CLAUDE.md         rules/*.mdc  skills/   plugins/aitools/      CLI tools: gh uv
+  rules/  skills/   mcp.json                 plugin.json         go rust typst
+  hooks/            AGENTS.md (Grok Build)   rules/  skills/     pandoc python ...
+  settings.json                            mcp_config.json       Antigravity (agy,
+  MCP servers                                                    Agents UI, IDE)
+     |                   |                        |              shell aliases,
+     +-------------------+-----------+------------+              PATH block
+                                     v
      an agent session in ANY repo: macOS, Windows 11, Linux (Ubuntu);
      local, Claude Code web or Cursor cloud
 ```
 
-Grok Build settings are `~/.grok/config.toml`, written by setup-user-cursor step 6.
+Grok Build settings are `~/.grok/config.toml`, written by `setup-user-cursor` step 6.
+Antigravity MCP servers (`~/.gemini/config/mcp_config.json`) are reconciled by
+`setup-user-mcp` (`~/.gemini/config/config.json` is inspected read-only and never edited).
 
 The dotprofile wins for personal content (the CLAUDE.md template,
-`profile.json`). For rules and skills the first source wins a name clash:
-`shared/`, then `.claude/`, then the dotprofile.
+`profile.json`). Under R-8 and S-7, deployed rules and skills come from
+`shared/rules/` and `shared/skills/` only; `shared/antigravity/` provides
+the isolated `<2 KB` Antigravity bootstrap plugin.
 
 ## 2. The learning loop
 
@@ -101,7 +107,7 @@ The dotprofile wins for personal content (the CLAUDE.md template,
             the next `aitools` run deploys it to every machine ------+
 ```
 
-Hooks and their events: `shared/hooks/hooks-manifest.json`.
+Hooks and their events: `shared/hooks/hooks-manifest.json` (currently registered in Claude Code; Antigravity sessions self-enforce standing orders per `reference/tool-ops-antigravity.md` until multi-harness hook dispatch ships).
 
 ## 3. The harness: five artifact kinds
 
@@ -110,6 +116,7 @@ Hooks and their events: `shared/hooks/hooks-manifest.json`.
   ---------   ----------------   --------------------   ------------------------
   rule        always in context  what must be true      shared/rules/
                                                         .claude/rules/
+                                                        shared/antigravity/rules/
   skill       on demand          how to do it           shared/skills/
                                                         .claude/skills/
   registry    through its skill  the data               registries/
@@ -120,7 +127,7 @@ Hooks and their events: `shared/hooks/hooks-manifest.json`.
 They form three governance layers:
 
 ```
-  PREVENTION  ------->  DETECTION & ENFOCEMENT  ----->  AUDIT
+  PREVENTION  ------->  DETECTION & ENFORCEMENT  --->  AUDIT
   rules, skills,        hooks, pre-commit and      post-push checks, CI on
   CLAUDE.md             pre-push checks            macOS / Linux / Windows,
                                                    incidents (/incident), hook KPI metrics
@@ -135,9 +142,16 @@ tools (`/tool-registry`), tool operations (`/tool-ops`), incidents
 ```
   SOURCE                        WRITTEN FOR             REACHES
   ---------------------------   ---------------------   ----------------------
-  shared/skills, shared/rules   any repo, any user      every repo (user scope)
+  shared/skills, shared/rules   any repo, any user      every repo (user scope:
+                                                        ~/.claude/, ~/.cursor/,
+                                                        and collision-guarded
+                                                        ~/.gemini/config/plugins/aitools/skills/)
+  shared/antigravity/           Antigravity bootstrap   ~/.gemini/config/plugins/aitools/
+                                                        (plugin.json + <2 KB rule; never
+                                                        fanned to ~/.claude/ or ~/.cursor/)
   .claude/rules, .claude/skills work on aitools itself  aitools (project)
-  <dotprofile>/claude/...       one user                that user's machines
+  <dotprofile>/                 one user (profile.json, that user's machines
+                                claude/CLAUDE.md)       (claude/{rules,skills} not deployed)
   .cursor/rules                 Cursor in aitools       aitools (project)
 ```
 
@@ -152,9 +166,10 @@ aitools/
 |-- RELEASE_NOTES.md       version history
 |
 |-- shared/                SOURCE of everything deployed to user scope
-|   |-- skills/            user-level skills, one directory each
+|   |-- skills/            user-level skills, one directory each (incl. vendored Chrome DevTools)
 |   |-- rules/             user-level rules
-|   |-- hooks/             Claude Code hooks + hooks-manifest.json
+|   |-- antigravity/       local Antigravity plugin (plugin.json + <2 KB bootstrap rule)
+|   |-- hooks/             harness hooks + hooks-manifest.json
 |   |-- claude-shared.md   fallback template for ~/.claude/CLAUDE.md
 |   |-- shell/             aliases.sh, aliases.ps1
 |   |-- cursor-rules/      Cursor User Rules to paste by hand (not deployed)
@@ -166,9 +181,11 @@ aitools/
 |   |-- aitools  aitools.ps1           CLI entry points
 |   |-- aitools-install.*  bootstrap.* installers
 |   |-- aitools-lib.*  check-lib.*     shared libraries
-|   |-- deploy-harness.*               fills ~/.aitools
-|   |-- setup-user-*.*                 ~/.claude, ~/.cursor, settings, shell
-|   |-- setup-<tool>.*                 one .sh/.ps1 pair per managed tool
+|   |-- deploy-harness.*               fills ~/.aitools (7 directories + config.json)
+|   |-- setup-user-*.*                 ~/.claude, ~/.cursor, ~/.gemini/config/plugins/aitools,
+|   |                                  mcp (Claude Code + Antigravity), settings, shell
+|   |-- setup-<tool>.*                 one .sh/.ps1 pair per managed tool (incl. setup-antigravity.*)
+|   |-- sync-vendored-skills.sh        syncs pinned upstream skills (vendored-skills.json)
 |   |-- build-deploy.sh                MDM build -> <dotprofile>/deploy/
 |   |-- build-package.sh               package build (scaffold)
 |   |-- check-*.*                      pre-commit / pre-push / post-push
@@ -211,6 +228,7 @@ Both platforms, every flag: `README.md` "Quick start".
 | The three delivery paths | `.claude/rules/deploy-paths.md` |
 | Dotprofile, profile.json, machine profiles | `reference/user-repo.md` |
 | Platforms and environments supported | `reference/cross-platform-detail.md` |
+| Harness operational behavior (per tool) | `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md` |
 | How the harness grows (frameworks) | `reference/framework-adoption.md` |
 | Script conventions | `.claude/rules/script-standards.md` |
 | Why it exists (the origins) | `reference/do-what-feels-right.md` |

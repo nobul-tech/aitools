@@ -24,6 +24,8 @@ defeating the skill gate.
 ### What MUST NOT reference JSON file paths
 
 - `.claude/rules/*.md` — reference the skill instead
+- `shared/rules/*.md` — reference the skill instead
+- `shared/antigravity/rules/*.md` — reference the skill instead
 - `CLAUDE.md` — reference the skill instead
 - `reference/*.md` — reference the skill instead
 - `.cursor/rules/*.mdc` — reference the skill instead
@@ -33,9 +35,11 @@ defeating the skill gate.
 
 - **Prevention**: this rule (always in context)
 - **Detection**: pre-commit step 16 (capability bypass audit)
-- **Scope**: pre-commit step 16 scans `.claude/rules/`, `.cursor/rules/`
-  and `CLAUDE.md` for direct governed-JSON paths (Markdown table rows are
-  exempt; `@`-referenced files are not scanned)
+- **Scope**: pre-commit step 16 currently scans `.claude/rules/`,
+  `.cursor/rules/` and `CLAUDE.md` for direct governed-JSON paths (Markdown
+  table rows are exempt; `@`-referenced files are not scanned); extending
+  step 16 to `shared/rules/` and `shared/antigravity/rules/` is tracked for
+  the Wave 4 checklists/scripts pass
 
 ### Cross-references
 
