@@ -79,11 +79,26 @@ skeleton's D-DEL6 block to all four tiers; "Shipping" step 2 notes the
 Antigravity commit attribution exemption; "Environment limits" points to
 aitools `reference/tool-ops-antigravity.md` and "Cross-references" broadens
 `/tool-ops` to cover Claude Code, Cursor, and Antigravity.
+v2.9 (2026-12-10, mission baf2-8; merged with v2.8 and remediated by
+1d6c-17-fix-pr210): "Grok Build specifics" beside "Claude Code specifics",
+and Grok Build entries in "Environment limits" (the `Task` launch, the
+`model` argument, no skills list, `$GROK_SESSION_ID`, transcripts — noting
+`read-session.py` currently returns no exchanges on Grok Build JSONL so
+search with `jq`/Python/Perl — `SendToAgent` `parent`, `env -i` for
+`grok`/`agent`, `paths:` rules load whole, depth 5); restores the Claude
+Code skill-loading fallback in step 5 and Prompt skeleton; clarifies the
+Grok Build `<NAME>` launcher vs child `$GROK_SESSION_ID` referent;
+"Direct-to-main documents" hashes outside-checkout files with
+`git hash-object -w` before `--cacheinfo`; "Cross-references" updates
+Cursor to Grok Build and adds `reference/tool-ops-grok-build.md`.
 
 ## When to use
 
 - Before ANY Agent tool call, of any `subagent_type` (general-purpose,
   Explore, Plan, claude-code-guide, custom types), foreground or background
+- Before any Grok Build `Task` launch (`CallDynamicTool`, namespace
+  `cursor`), including `run_in_background` and `resume` (section "Grok
+  Build specifics")
 - Before ANY Workflow tool call, and before writing a workflow script: every
   `agent()` prompt in the script is a delegation prompt
 - Before starting a parallel, background or cloud session, or writing a
@@ -126,11 +141,11 @@ An agent launching a subagent by any tool call or other means has the duty to fu
 |---|---------|------------------------------|
 | 1 | Identity | Name and role: `You are 03af-Audit, ...`, who delegated it, and the parallel missions it must not overlap. The delegation prompt should include the name of the identity field. |
 | 2 | Rules and CLAUDE.md files | An explicit instruction to read IN FULL, before other work, every user-scope and project-scope CLAUDE.md and rule, listed by absolute path (`~/.claude/CLAUDE.md`, every user scope rule, `<repo>/CLAUDE.md`, every repo-scope rule, nested CLAUDE.md files in the directories it works in), plus mission-specific references; the critical rules restated in the prompt |
-| 3 | Skills | `/delegate` first, always, with the instruction to load it at start, before any other work (D-DEL13), and in any case before launching any delegate of its own, and to pass the same instruction down (the duty recurses); then the task skills by name, what to do if one will not load, and each skill's conflicts with the prompt pre-resolved (allowed or overridden) |
+| 3 | Skills | `/delegate` first, always, with the instruction to load it at start, before any other work (D-DEL13), and in any case before launching any delegate of its own, and to pass the same instruction down (the duty recurses); then the task skills by name, what to do if one will not load, and each skill's conflicts with the prompt pre-resolved (allowed or overridden). In Grok Build there is no skills list: each skill is its name and the absolute path of its `SKILL.md`, and the delegate Reads that file (section "Grok Build specifics") |
 | 4 | Operational learning | Carry-forward items relevant to the task, each with its source, including the environment limits below and what worked or failed in earlier missions |
-| 5 | Instructions on where to find and how to read the session file of its parent agent or subagent: directories/paths/databases/tools/naming conventions.  When an agent has a question it should look in these sessions first for an answer, use disciplined initiative to infer an answer, or if it can't, surface the question to the commanding user or agent to fulfill surfacing duty
+| 5 | Instructions on where to find and how to read the session file of its parent agent or subagent: directories/paths/databases/tools/naming conventions.  When an agent has a question it should look in these sessions first for an answer, use disciplined initiative to infer an answer, or if it can't, surface the question to the commanding user or agent to fulfill surfacing duty. In Grok Build the parent's path is the root-session form in "Grok Build specifics", written in full |
 | 6 | Conflict priority | The resolution order: 1) the user/ommander's own words, newest first; 2) its delegation prompt and briefing; 3) session and subagent transcripts, newest first 4) skills, rules, reference files and other harness artifacts; each conflict recorded in the AAR as an ambiguity (its readings are the conflicting instructions; resolved by the tier that won, D-DEL11); never drop a mandated skill or rule silently |
-| 7 | Permissions handling | The exact `WRITE_BLOCKED` signal format and "do not retry or route around a denial"; a denial is recorded in the AAR as a deviation (cause `blocker`, from a rule) and reported at once (D-DEL9, D-DEL11) |
+| 7 | Permissions handling | The exact `WRITE_BLOCKED` signal format and "do not retry or route around a denial"; a denial is recorded in the AAR as a deviation (cause `blocker`, from a rule) and reported at once (D-DEL9, D-DEL11). In Grok Build that report is `SendToAgent` with agent_id `parent` (section "Grok Build specifics") |
 | 8 | Mission manifest | Absolute paths to every file and directory the delegate needs, read-only or writable, and where its scratch lives |
 | 9 | Naming conventionis | The prefix verbatim (`03af-Audit-`), required on every `*.md` file the delegate creates |
 | 10 | Mission brief | The path of the mission brief file (section "Mission brief file") and the explicit instruction: "Before any other work, read your mission brief in full, line by line: `<path>`" (D-DEL10). The brief holds the structured mission content, citing the source of every directive verbatim. The mission objectives also appear verbatim in the prompt, each with its source (D-DEL8). Unstructured context, such as facts or background, goes in the prompt body, not the brief (D-DEL12). Reporting a blocker at once is a standing duty (duty 8, D-DEL9); the brief does not restate it |
@@ -174,7 +189,9 @@ schema v1):
 - `provenance`: document (mission-brief), schema_version, version, mission,
   session_id (the top-level session's), session_db (the session DB's path,
   once the DB ships), session_scratch, written_by, chain_of_command (the
-  transcript path of every agent above the delegate), created_at
+  transcript path of every agent above the delegate; in Grok Build each
+  path is the root-session form in "Grok Build specifics", written in
+  full), created_at
 - `identity`: name, level, delegated_by, parallel missions and their scopes
 - `intent`: purpose, scope, out of scope, audience
 - `objectives`: each verbatim, with its source (D-DEL8)
@@ -184,7 +201,9 @@ schema v1):
 - `ambiguities`: points already resolved for the delegate, or flagged
 - `operational_learning`: carried forward, each with its source
 - `rules`: every CLAUDE.md file and rule to read in full, absolute paths
-- `skills`: `/delegate` first, then the task skills, with overrides
+- `skills`: `/delegate` first, then the task skills, with overrides. In
+  Grok Build, each skill is its name and the absolute path of its
+  `SKILL.md` (there is no skills list; section "Grok Build specifics")
 - `access`: read-only and writable paths, the delegate's scratch
 - `name_prefix`: `<mission name>-` (D-DEL1)
 - `duties`: the duties specific to this mission (for example shipping a code
@@ -229,7 +248,9 @@ every delegate loads at start (D-DEL13).
    missions. ie: sessionMission->subagentMission->subsubagentMission.
    In this example, subsubagentMission has two parents, and the first level
    subagent would need to give the paths of its session and its parent session to
-   the second level subagent.
+   the second level subagent. In Grok Build each of those paths is the
+   root-session form in "Grok Build specifics", written in full, not a
+   directory.
 5. **Broad Scope.** The delegate finds the facts. The operational learning,
    delegate prompt, mission briefing, and all other artifacts passed to the delegate
    are a starting set, not the ceiling — it extends them by testing and
@@ -244,7 +265,8 @@ every delegate loads at start (D-DEL13).
    or its hand-back if it cannot continue), with a recommended course of
    action. It does not hold the blocker for its final report, and records it
    there again. This is a standing duty on every mission; a brief does not
-   restate it (D-DEL9).
+   restate it (D-DEL9). In Grok Build the channel is `SendToAgent` with
+   agent_id `parent`.
 9. **Objectives verbatim, down the chain.** When the delegate delegates, it
    writes each of its delegates' mission objectives verbatim and explicitly
    in their prompts, and tells them to do the same (D-DEL8).
@@ -252,8 +274,11 @@ every delegate loads at start (D-DEL13).
 ## Claude Code specifics (substitute your harness's equivalents)
 These instructions were written for the **Claude Code** harness (with the
 aitools layer); the tool, id and path names here are Claude Code's. On Claude
-Code web, Cursor CLI, Cursor cloud or another harness, map each one to that
-harness's equivalent for your operating environment.
+Code web, Cursor cloud or another harness, map each one to that
+harness's equivalent for your operating environment. Antigravity
+equivalents are below; Grok Build (the agent
+CLI, also called the Cursor CLI) is the next section: use those forms.
+Do not invent the mapping from the Claude Code names below.
 - **Commander id.** `<commanderid>` is your **session id** if you are a
   top-level session, or your **agent id** if you are yourself a subagent. In
   Claude Code a subagent learns its own id from either:
@@ -291,6 +316,94 @@ verified detail and gaps: aitools `reference/tool-ops-antigravity.md` and the
 | File ops & hooks | `read_file` / `edit_file` / `write_file`; no `Grep`/`Glob` tool (use `grep`/`find` via `run_command` simple commands or scratch scripts and record the harness-forced deviation). Claude Code hooks do not fire automatically: self-enforce active guards (`standing-order-guard`, `delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`). |
 | Scratch & commits | Create `<repo-or-worktree>/.scratch/session-<name10>/` manually (never write `.scratch/.current-session`). Commits made from Antigravity carry **no attribution line** (commander, 2026-12-10, RFI `1d6c-4`). |
 
+## Grok Build specifics
+
+These are Grok Build's forms. They sit beside "Claude Code specifics";
+they do not replace it. Product: Grok Build (the agent CLI; also called
+the Cursor CLI). Verified agent-host 2.0.15, 2026-12-10, macOS. Not
+verified on Windows or Linux. The facts are in aitools
+`reference/tool-ops-grok-build.md`. This section states what the launch
+and the prompt contain, and names the heading. It does not restate the
+reference.
+
+- **Your id.** `$GROK_SESSION_ID`. Read it with `printenv GROK_SESSION_ID`.
+  `<commanderid>` is the last 4 hex digits of that value. The top-level
+  session id is your id only when you are the session agent.
+- **Name and level.** The name is `<commanderid>-<n>-<slug>` from
+  "Naming conventions". `<n>` is your own mission counter. The
+  delegate's level is your level plus one. Do not insert your own
+  mission number as an extra segment
+  (`<commanderid>-<your n>-<child n>-<slug>` is not the name). Section
+  "Recursion" is not a Grok Build name. Depth is 5 below the session: a
+  level-5 agent has no `Task` tool and does not launch. Heading
+  "Subagents".
+- **Launch call.** A new delegate is this call:
+
+```
+CallDynamicTool
+  namespace: cursor
+  toolName: Task
+  arguments:
+    description: <commanderid>-<n>-<slug>: <short title>
+    prompt: <the delegation prompt>
+    subagent_type: <the type the task needs>
+    model: <the model the commander ordered for this launch>
+    run_in_background: <true or false>
+```
+
+  `model` is that ordered slug. The prompt quotes the order and tells
+  the delegate to set the same argument on every new launch of its own.
+  This skill names no standing model. A `resume` of an existing agent id
+  does not pass `model` (the prior model is kept); set `resume` only when
+  continuing that agent. A background launch (`run_in_background` true)
+  completes as a notification after you end your turn. `Task` is not a
+  bare tool name: the call is `CallDynamicTool`, namespace `cursor`,
+  toolName `Task`. The Claude Code hooks in "Writing the prompt" step 14
+  do not check a `Task` launch as deployed (PR #205 pending; heading
+  "Hooks in Grok Build"), so the prompt carries every element.
+- **Skills in the prompt.** The delegate gets no skills list and no
+  parent conversation (heading "Subagents"). The prompt lists every
+  skill it loads, `/delegate` first, each as its name and the absolute
+  path of its `SKILL.md`. The delegate Reads that file. There is no
+  loader, so "if it will not load" is not a Grok Build line. Pass the
+  same list, with paths, to every delegate it launches.
+- **Parent transcript.** Write the parent's file path in full. Grok Build
+  JSONL uses `{"role":"user"|"assistant","message":{"content":[...]}}`
+  with no top-level `"type"` key, so `read-session.py` and
+  `read-session-full.py` currently return no exchanges on Grok Build
+  transcripts (verified 2026-12-10). Until a Grok Build reader ships,
+  search the JSONL with `jq` or a short Python/Perl script (never loading
+  it whole), using the root-session form.
+  `$AGENT_TRANSCRIPTS` is
+  `$GROK_HOME/agent-host/projects/<encoded workspace>/agent-transcripts/`.
+  When the parent is the session, the file is
+  `$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`.
+  When the parent is a subagent, the file is
+  `$AGENT_TRANSCRIPTS/<root session id>/subagents/<parent id>/<parent id>.jsonl`.
+  The `Task` launch result prints the flat file
+  `agent-transcripts/<launcher id>/subagents/<child id>.jsonl`. That
+  file is the child's index, not the parent's transcript. A directory
+  is not the path. Heading "Sessions and transcripts".
+- **Blockers and `WRITE_BLOCKED`.** `SendToAgent` with agent_id
+  `parent`, at once, and again in the report. The signal stays
+  `WRITE_BLOCKED: <what> -- <exact denial text>`. Do not retry the
+  denied call in another form.
+- **`grok`, `agent` and `cursor-agent`.** Any of those commands in the
+  delegate's work is this, with `<iso>` inside the delegate's scratch:
+
+```
+env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin <binary> <args>
+```
+
+  The command still runs. `inspect`, `--help` and `--version` are
+  included. App commands write state into their home. A read-only flag
+  is not this form. Dropping the command is not this form. Heading
+  "Test isolation".
+- **Rules.** Grok Build loads every `.claude/rules` `*.md` file whole.
+  `paths:` does not scope that load. The `paths:` sentence in
+  "Environment limits" is Claude Code's. Heading "Context sources and
+  switches".
+
 ## Writing the prompt
 
 1. **Decide the slug and Name the delegate.** Follow naming convention guidelines and fulfill delegation duty.
@@ -313,8 +426,11 @@ verified detail and gaps: aitools `reference/tool-ops-antigravity.md` and the
    `/delegate` at start, before any other work (D-DEL13), and in any case
    before launching any delegate of its own, and to give its delegates the
    same instruction, so the duty reaches every level. Then
-   name other task skills which you are using, with the SKILL.md path
-   to read by hand if one will not load.
+   name every other task skill; in Claude Code include the `SKILL.md` path
+   to read by hand if one will not load. In Grok Build there is no skills
+   list and no loader: the prompt lists each skill, `/delegate` first, as
+   its name and the absolute path of its `SKILL.md`, and the delegate Reads
+   that file (section "Grok Build specifics").
 6. **Pre-resolve skill conflicts.** Before naming a skill, read its SKILL.md
    for anything the prompt contradicts: where it writes files, a process it
    mandates (its own sub-agents, a coordinator-only role, asking the user),
@@ -463,6 +579,10 @@ read-tree origin/main`, `git update-index --add --cacheinfo`, `git write-tree`,
 `git commit-tree -p origin/main`, `git push origin <sha>:main`; written as a
 scratch script), rerun if the push is rejected because main moved, then
 `git pull --ff-only`. Stage only your own paths; never `git add -A`.
+Write the document outside the shared checkout, hash it with
+`git hash-object -w <outside-path>`, and pass that blob SHA to
+`git update-index --add --cacheinfo`: an untracked copy of the same file
+in the shared checkout blocks the next `git pull --ff-only`.
 
 ### Reviews
 
@@ -573,6 +693,10 @@ covered>. NOT <exclusion>. NOT <exclusion>. **Audience**: <who consumes it>.
 You are <NAME>, delegated by <delegating agent> (level <N>). <Parallel
 missions and their scopes, so you do not overlap.> <Orchestrator: you split
 the work into small batches and delegate them; you do not do them yourself.>
+<Grok Build: <NAME> uses the last 4 hex of the launcher's $GROK_SESSION_ID
+followed by -<n>-<slug>, and <N> is the launcher's level plus one; your own
+id (used as <commanderid> if you launch delegates) is $GROK_SESSION_ID.
+Section "Grok Build specifics".>
 
 ## Rules and CLAUDE.md files
 Before other work, read IN FULL every file below that is not already in your
@@ -585,11 +709,14 @@ Critical rules restated: <list>.
 
 ## Skills
 Load /delegate now, before any other work (D-DEL13), and give every
-delegate you launch (Agent tool, workflow, background session) this same
-instruction, so the duty reaches every level. Then invoke: <skill
-names>. If one will not load, read its SKILL.md at <path> and follow it by
-hand. Skill overrides: <skill>: <allowed behaviour, or "write its files
-under <path> instead">.
+delegate you launch (Agent tool, Task, workflow, background session) this
+same instruction, so the duty reaches every level. In Claude Code, invoke
+it, then invoke <skill names>; if one will not load, read its SKILL.md at
+<path> and follow it by hand. In Grok Build there is no skills list: Read
+<absolute path of delegate/SKILL.md>, then each other skill the same way,
+/delegate first, each as its name and the absolute path of its SKILL.md.
+Skill overrides: <skill>: <allowed behaviour, or "write its files under
+<path> instead">.
 
 ## Conflicts (D-DEL6)
 If this prompt, a skill or a rule conflict, resolve in this order: 1) the
@@ -611,6 +738,8 @@ non-conflicting parts and record each conflict in your AAR as an ambiguity
 Explicit absolute paths only:
 - <path> -- <what it is, read-only or writable>
 - Scratch: <worktree>/.scratch/session-<name10>/
+- Grok Build parent transcript: <the root-session form from "Grok Build
+  specifics", written in full>
 
 ## Name prefix (D-DEL1)
 Start every *.md file you create with `<PREFIX>-` (e.g. `<PREFIX>-notes.md`).
@@ -620,7 +749,9 @@ A file that mirrors a repo path keeps the repo file name.
 If any write or tool call is denied by a permission check or hook, do not
 retry it in another form. Report it at once (`WRITE_BLOCKED: <what> --
 <exact denial text>`), put the content in your response, record it in your
-AAR as a deviation (cause `blocker`), and continue.
+AAR as a deviation (cause `blocker`), and continue. In Grok Build, send
+that report at once with SendToAgent, agent_id `parent`. In Claude Code,
+SendMessage to the delegating agent.
 
 ## Mission brief
 Before any other work, read your mission brief in full, line by line:
@@ -653,9 +784,13 @@ review (AAR), in the shape of /delegate "Final response shape".
 
 ## Environment limits that shape delegation
 
-Verify these before relying on them; versions move. Source of record:
-`/tool-ops` skill, aitools `reference/tool-ops-claude-code.md`, and (for
-Antigravity) aitools `reference/tool-ops-antigravity.md`.
+Verify these before relying on them; versions move. Claude Code source
+of record: `/tool-ops` skill and aitools
+`reference/tool-ops-claude-code.md`. Antigravity source of record:
+aitools `reference/tool-ops-antigravity.md`. Grok Build source of record:
+aitools `reference/tool-ops-grok-build.md` (the headings named on the
+Grok Build bullets). The Grok Build bullets are Grok Build. The other
+bullets are Claude Code.
 
 - **Nesting depth.** Claude Code caps sub-agent nesting with
   `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (documented default 3). The Claude
@@ -739,6 +874,22 @@ Antigravity) aitools `reference/tool-ops-antigravity.md`.
   wait ends both.
 - **The chrome-devtools browser is shared** between parallel delegates: the
   selected page can switch under them, so pass `pageId` on every call.
+- **Grok Build nesting.** 5 levels below the session. A level-5 agent has
+  no `Task` tool and does not launch (heading "Subagents"; the launch
+  form is in "Grok Build specifics"). Not the Claude Code depth cap
+  above.
+- **Grok Build subagent context.** No skills list and no parent
+  conversation (heading "Subagents"). Every `.claude/rules` `*.md` loads
+  whole; `paths:` does not scope it (heading "Context sources and
+  switches"). The `paths:` sentence above is Claude Code's.
+- **Grok Build `grok` / `agent` / `cursor-agent`.** Only under
+  `env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin`
+  with `<iso>` in the delegate's scratch (heading "Test isolation"; the
+  output form is in "Grok Build specifics"). Not the Claude Code
+  worktree `HOME` bullet above.
+- **Grok Build parent channel.** `SendToAgent` with agent_id `parent`.
+  The parent transcript uses the root-session form in "Grok Build
+  specifics" (heading "Sessions and transcripts").
 
 ## In the aitools repo
 
@@ -907,7 +1058,9 @@ recorded.
 A delegate that delegates bears this duty toward its own delegates: it loads
 `/delegate`, writes the eight elements, passes down the operational learning
 it received plus its own, and tells its delegates to do the same. Compose
-names so provenance survives the chain (`S4-A`, prefix `S4-A-`).
+names so provenance survives the chain (`S4-A`, prefix `S4-A-`). In
+Grok Build the name stays `<last 4 hex of your own $GROK_SESSION_ID>-<n>-<slug>`
+(section "Grok Build specifics"). The `S4-A` chain is not that name.
 
 ## What this does NOT do
 
@@ -924,7 +1077,9 @@ names so provenance survives the chain (`S4-A`, prefix `S4-A-`).
   `shared/rules/delegation.md`, the only maintained copy; the dotprofile
   `claude/rules/delegation.md` is legacy: commander, 2026-11-15)
 - Detection hook: `delegation-duty-guard.sh` (aitools `shared/hooks/`)
-- Harness limits (Claude Code, Cursor, Antigravity): `/tool-ops` skill
+- Harness limits (Claude Code, Grok Build, Antigravity): `/tool-ops` skill,
+  aitools `reference/tool-ops-claude-code.md`,
+  `reference/tool-ops-grok-build.md`, and `reference/tool-ops-antigravity.md`
 - Handoffs: `/handoff` skill (written by the session agent itself and
   printed in the terminal, with no delegates and no artifacts unless the
   commander asks; tested on Claude Code, other harnesses not yet tested)

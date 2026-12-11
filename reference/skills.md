@@ -35,6 +35,13 @@ references to the deleted `sources-of-truth.md` rule, `/audit` skill and
 `incident` are project skills (S-8, 3cebd24); sections 1, 3, 4, 5, 7, 8,
 9 and 10 updated.
 
+v1.3 (2026-12-10, mission baf2-8-grok-build-docs): the Cursor ops
+reference is now `@reference/tool-ops-grok-build.md` (renamed; Grok Build
+is the agent CLI, GB-1); the cross-reference follows. Sections 5.2 and
+10: the "agent CLI does not read `~/.claude/skills/`" statements are scoped
+to the Cursor CLI before the switch; Grok Build reads it in the main
+session (F-3, F-10).
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
 124, 123 and 125); section 6.2 names the PR that built each step. Where nothing says, this file says
@@ -258,8 +265,12 @@ From cursor.com/docs/skills (read with chrome-devtools, 2026-10-27):
   loads skills from Claude and Codex directories: .claude/skills/,
   .codex/skills/, ~/.claude/skills/, and ~/.codex/skills/." The page does
   not say whether this covers the agent CLI as well as the IDE;
-  `@reference/cursor-practices.md` "Rule Sources (Agent CLI)" said the CLI
-  does not read `~/.claude/skills/` (date of that check unknown). Unknown.
+  `@reference/cursor-practices.md` "Rule Sources (Agent CLI)" said the
+  Cursor CLI before its switch to Grok Build does not read
+  `~/.claude/skills/` (date of that check unknown). Unknown for that CLI.
+  Grok Build, the agent CLI since 2026-12-10, lists `~/.claude/skills` in
+  the main session's skills block; a subagent gets no skills list
+  (`plans/grok-build-context-management.md` F-3, F-10).
 - **Discovery**: "Cursor walks the skills root recursively and picks up any
   SKILL.md it finds"; nested project skills are scoped to their directory.
   So a backup kept inside a skills root would load as a skill: the fan-out
@@ -545,8 +556,9 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
   copy is unmodified. Delete them by hand (back them up first) until a
   follow-up retires them.
 - `@reference/cursor-practices.md` said the Cursor agent CLI does not read
-  `~/.claude/skills/`; Cursor's docs say Cursor loads it. Which holds for the
-  CLI: unknown.
+  `~/.claude/skills/`; Cursor's docs say Cursor loads it. Which held for the
+  Cursor CLI before its switch to Grok Build: unknown. Grok Build reads it
+  in the main session (F-3, F-10; section 5.2).
 - Cursor duplicate resolution for one skill name seen in `~/.cursor/skills/`,
   `~/.claude/skills/` and `.claude/skills/`: unknown.
 - `tests/expected-behaviors.md` in 6 skills has no governing spec (who runs <!-- path-ref: ignore (a path inside a skill directory) -->
@@ -574,5 +586,5 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
 - Deployment paths: `@.claude/rules/deploy-paths.md`
 - Plan: `@plans/skills-and-rules-fanout.md`
 - Claude Code skill loading: `@reference/tool-ops-claude-code.md` item #29
-- Cursor: `@reference/cursor-practices.md`, `@reference/tool-ops-cursor.md`
+- Cursor: `@reference/cursor-practices.md`, `@reference/tool-ops-grok-build.md` (Grok Build, the agent CLI, and the Cursor IDE sections)
 - Vocabulary: `/glossary` skill
