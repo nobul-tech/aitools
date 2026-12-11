@@ -133,6 +133,14 @@ jobs:
       - name: ait-harvest harvest/archive tests (Python)
         run: python3 tests/harvest/test-ait-harvest.py
 
+      - name: ait_hooks core IR/runtime/dispatcher tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-core.py
+
+      - name: ait_hooks Tier-1 adapter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-adapters.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -666,6 +674,14 @@ jobs:
       - name: ait-harvest harvest/archive tests (Python)
         run: python3 tests/harvest/test-ait-harvest.py
 
+      - name: ait_hooks core IR/runtime/dispatcher tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-core.py
+
+      - name: ait_hooks Tier-1 adapter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-adapters.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -1033,6 +1049,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/harvest/test-ait-harvest.py
+
+      - name: ait_hooks core IR/runtime/dispatcher tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-ait-hooks-core.py
+
+      - name: ait_hooks Tier-1 adapter tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-ait-hooks-adapters.py
 
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}
