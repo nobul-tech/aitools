@@ -60,7 +60,7 @@ through their skills, not listed here.
 | `tool-evaluation-playbook.md` | Install method discovery process |
 | `tool-support-decision-tree.md` | The decision tree every tool setup script follows (design; implementation status at the top) |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
-| `tool-ops-cursor.md` | Cursor operations: user rule files, loader behaviour, verification |
+| `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |
 | `evaluations/` | Dated install-method evaluation records (`/tool-eval`) |
 | `cursor-practices.md` | Cursor rules system, MCP config, CLI, skills |

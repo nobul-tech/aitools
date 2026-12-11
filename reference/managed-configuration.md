@@ -24,6 +24,12 @@ v1.2, 2026-12-10 (mission 22c4-8-schema): `setup-user-cursor` step 6
 read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`.
 Step 3 does not write `~/.cursor/cli-config.json`; the user's file is
 left unchanged (GB-19).
+v1.3, 2026-12-10 (mission baf2-8-grok-build-docs; merged and remediated by
+1d6c-17-fix-pr210): the Cursor ops reference is now
+`@reference/tool-ops-grok-build.md` (renamed; Grok Build is the agent CLI,
+GB-1), and Section 6.3 notes that Grok Build ignores
+`~/.cursor/cli-config.json` in favor of `$GROK_HOME/config.toml` (F-12,
+GB-19).
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -264,7 +270,7 @@ Permission rules for these servers are not written here: they are
 
 What `agent mcp remove` changes on disk, and whether the next run re-adds
 the two servers to `mcp.json`, is not recorded in the script or in
-`@reference/tool-ops-cursor.md`; verify before relying on either.
+`@reference/tool-ops-grok-build.md`; verify before relying on either.
 
 ### 6.3 Grok Build: ~/.grok/config.toml (setup-user-cursor step 6)
 
@@ -287,6 +293,11 @@ left unchanged (GB-19).
   rows:       OK "grok config" created | updated | verified
               | "dry-run: would create" | "dry-run: would update"
 ```
+
+Grok Build (the agent CLI since 2026-12-10) ignores
+`~/.cursor/cli-config.json` and reads `$GROK_HOME/config.toml` instead
+(`@reference/tool-ops-grok-build.md` "Settings file", F-12; step 3 stopped
+writing `cli-config.json` under GB-19 in PR #211).
 
 `build-deploy.sh` still substitutes `profile.json` `cursor.cli` into the
 generated scripts' profile-preferences span. That span is not executed,

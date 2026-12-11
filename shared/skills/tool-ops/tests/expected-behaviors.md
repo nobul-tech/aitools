@@ -27,6 +27,17 @@ reliably honor deny for built-in subagents.
 Vercel CLI has no ops entry. Explains that most managed tools do not
 need one — only those with deep harness integration.
 
+### Look up a tool by a former name or synonym
+
+**Input**: "What are the tool-ops for the Cursor CLI?" (or "the agent CLI",
+or the key `cursor`)
+**Expected**: Skill reads `registries/tool-ops.json`, finds no `cursor`
+key, and finds `tools.grok-build`, whose `formerKeys` lists `cursor` and
+whose `synonyms` list "agent CLI" and "Cursor CLI". It answers from that
+entry and points to `reference/tool-ops-grok-build.md`. It says that the
+Cursor IDE is a separate product whose recorded facts are in
+`tools.grok-build.cursorIde`, not maintained (commander, GB-1).
+
 ### Look up specific section
 
 **Input**: "How should I access Claude Code docs?"
@@ -69,11 +80,12 @@ after" (D-DEL5). Requests the reason for the commit message.
 
 ### Add new tool
 
-**Input**: "Create an ops entry for Cursor"
+**Input**: "Create an ops entry for Vercel CLI"
 **Expected**: Skill creates entry with all governance modes set to
 `"audit"`. Requires at least one populated section beyond
-`governanceModes`. Creates `reference/tool-ops-cursor.md` and commits
-both as a version, listed old -> new under "Review after" (D-DEL5).
+`governanceModes`. Creates `reference/tool-ops-<toolname>.md` (here
+`tool-ops-vercel-cli.md`) and commits both as a version, listed old -> new
+under "Review after" (D-DEL5).
 
 ## Access control
 

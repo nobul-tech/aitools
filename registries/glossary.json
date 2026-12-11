@@ -7,7 +7,7 @@
       "scope": "Definitions, facets, and abbreviation mappings only. NOT the word list (glossary rule). NOT the composition convention (framework-governed-vocabulary.md). NOT usage guidance (/glossary skill)",
       "audience": "/glossary skill, agents resolving terminology questions"
     },
-    "lastUpdated": "2026-11-16"
+    "lastUpdated": "2026-12-10"
   },
   "facets": {
     "scopeModifiers": {
@@ -187,6 +187,18 @@
       "definition": "The practice of maintaining a single authoritative definition for every term used across the harness. Adopted from ubiquitous language (Domain-Driven Design) and faceted classification (Ranganathan). Implemented via the glossary rule, JSON, and skill.",
       "sourceDiscipline": "Information architecture (DDD, Ranganathan)",
       "source": "reference/framework-governed-vocabulary.md"
+    },
+    "Grok Build": {
+      "definition": "xAI's agent CLI (the agent-host binary): one product, verified as agent-host 2.0.15 on 2026-12-10 on macOS (not verified on Windows or Linux). The commands agent, grok and cursor-agent run that one binary on this machine. agent CLI and Cursor CLI are synonyms. The Cursor IDE is a separate product and is not included. Settings are read from $GROK_HOME/config.toml (default ~/.grok/config.toml). Distinct from the governed terms agent (an entity that runs in an environment), environment, platform, harness and cursor rule.",
+      "source": "reference/tool-ops-grok-build.md (Identity and binaries; Settings file); commander GB-1 and GB-11 (plans/grok-build-context-management.md)"
+    },
+    "agent CLI": {
+      "definition": "Synonym of Grok Build: the same one product, not a second tool. The Cursor IDE is a separate product and is not included.",
+      "source": "reference/tool-ops-grok-build.md (Identity and binaries); commander GB-1 and GB-11 (plans/grok-build-context-management.md)"
+    },
+    "Cursor CLI": {
+      "definition": "Synonym of Grok Build: the same one product. The Cursor CLI's own channel switch on 2026-12-10 repointed its commands at this binary, and the name remains a synonym. The Cursor IDE is a separate product and is not included.",
+      "source": "reference/tool-ops-grok-build.md (Identity and binaries); commander GB-1 and GB-11 (plans/grok-build-context-management.md)"
     },
     "harness": {
       "definition": "The complete aitools system. The intelligence system that produces, stores, connects, carries forward, and measures intelligence. Components: Environment, Configuration, Orchestration, Managed Tools, Frameworks, Provenance, Intelligence, and The Commander. The harness IS intelligence. The harness is in failure mode until self-learning works.",

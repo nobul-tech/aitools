@@ -6,8 +6,9 @@ description: "Write a handoff yourself, in the session that holds the
   asks for them.
   Use when the commander says /handoff, before a /compact the session
   will resume from, when ending a session, when context is getting
-  large, or when switching machines. Tested on Claude Code; other
-  harnesses not yet tested."
+  large, or when switching machines. Tested on Claude Code. On Grok
+  Build, compaction is measured and this procedure is not tested end to
+  end; other harnesses are not yet tested."
 ---
 
 ## Intent
@@ -37,13 +38,25 @@ v2.1, 2026-11-15 (commander: "unless otherwise asked to do so, handoff
 skill should not produce any delegates or artifacts"): no artifacts
 either (no file, scratch file or commit) unless he asks; a delegate only
 when he asks.
+v2.2, 2026-12-10 (mission baf2-11-1-handoff): "Harness support" gains a
+Grok Build row. A hosted model compacts at a fixed 85% at the start of
+the next turn, and no setting disables that. Rule 3 asks for a manual
+`/compact` as the last reply. "After `/compact`" points at the Grok
+Build transcript. The measurements stay in aitools
+`reference/tool-ops-grok-build.md`.
+v2.3, 2026-12-10 (remediation 1d6c-17-fix-pr210): "After `/compact`" notes
+that Grok Build JSONL lacks a top-level `"type"` key so `read-session.py`
+and `read-session-full.py` currently return no exchanges; search with `jq`
+or a short Python/Perl script using the root-session form until a Grok
+Build reader ships.
 
 ## Harness support
 
 | Harness | Status |
 |---------|--------|
 | Claude Code | Tested: Claude Code 2.1.325, CLI, macOS, 2026-11-15, session a9074793-c. The handoff was printed as the last reply, the commander ran `/compact`, and the resumed session found it word for word after the compaction summary and confirmed it against the session transcript. Detail: aitools `reference/tool-ops-claude-code.md` item #36 |
-| Other harnesses aitools supports (Cursor CLI `agent`, Cursor IDE, Cursor cloud agents) | Not yet tested. Whether their compaction or summarisation keeps the last reply word for word is unknown: do not assume it does |
+| Grok Build (the agent CLI; also called the Cursor CLI; `grok` and `agent`) | Compaction measured 2026-12-10, macOS, `grok` 2.0.15, on `claude-haiku-5-5`. The `/handoff` procedure is not tested end to end in Grok Build. Detail: aitools `reference/tool-ops-grok-build.md` "Compaction and pruning". A hosted model (served through the hosted backend, not a custom-endpoint model whose entry has `base_url`) ignores every threshold setting, including `[session] auto_compact_threshold_percent`, `[model.<id>] auto_compact_threshold_percent` and `GROK_AUTO_COMPACT_THRESHOLD_PERCENT`, and compacts at a fixed 85% of the context window at the start of the next turn. No setting disables auto-compaction. The same fixed 85% for `claude-opus-5-5` is inferred from that hosted-model path (F-13). A 1M-context hosted model is expected to compact at about 850,000 tokens, inferred from that 85%, not measured; confirm when a real session reaches it (GB-23). Manual `/compact` kept the last user message verbatim. Auto-compaction kept nothing verbatim and lost the last assistant reply. Do not edit the live `~/.grok/config.toml`, and do not claim a threshold setting stops or delays compaction on a hosted model. A custom-endpoint model (`base_url`) honours its threshold and still cannot disable compaction; this skill does not edit the live file for that either. PreCompact and PostCompact hooks that would carry a handoff are [PR #205](https://github.com/nobul-tech/aitools/pull/205), open and not merged: do not treat them as landed ("Hooks in Grok Build"). Not verified on Windows or Linux. |
+| Other harnesses aitools supports (Cursor IDE, Cursor cloud agents) | Not yet tested. Whether their compaction or summarisation keeps the last reply word for word is unknown: do not assume it does. Grok Build, the agent CLI also called the Cursor CLI, is the row above. |
 
 Claude Code on Windows and Claude Code web run the same harness but were
 not part of the test. On an untested harness or environment: tell the
@@ -51,14 +64,16 @@ commander before he compacts that this is untested there; after the
 compaction, the accepting agent checks the handoff against the session
 transcript (where the harness keeps one) or asks the commander to paste
 it back; report the result as a session RFI so this table and the
-harness's ops reference can be updated.
+harness's ops reference can be updated. Grok Build is not that untested
+case for compaction: the Grok Build row states what was measured and that
+the handoff procedure is not tested end to end.
 
 ## When to use
 
 Invoke `/handoff` when ANY of these arise:
 
 - The commander says `/handoff` or asks to wrap up the session
-- The session will be compacted (`/compact`) and resumed (the tested case)
+- The session will be compacted (`/compact`) and resumed (tested on Claude Code)
 - Context usage exceeds 60% and significant work remains
 - The session has uncommitted decisions, investigations or work in
   flight that the accepting session needs
@@ -106,13 +121,32 @@ used as thinking tools, not formal frameworks:
    `/compact`, the handoff is the last reply before it: no other reply and
    no tool call after it. In the Claude Code test the compaction kept that
    last reply word for word and summarised everything before it, including
-   the prompt that asked for the handoff (item #36).
+   the prompt that asked for the handoff (item #36). On Grok Build,
+   auto-compaction does not keep that reply: it keeps nothing verbatim and
+   loses the last assistant reply (aitools `reference/tool-ops-grok-build.md`
+   "Compaction and pruning"). On Grok Build, print the handoff, then ask
+   for a manual `/compact` as the last reply, before the next turn can
+   auto-compact. Do not keep working after that handoff, and do not leave
+   it for auto-compaction to keep.
 4. **Self-contained.** The accepting agent may have only the handoff and a
    summary. Everything it needs for its first actions is in the handoff;
    files give depth.
 5. **The commander's words win.** Where his request for the handoff says
    otherwise (a file, a location, a form), do what he says (D-DEL6, user
-   rule `delegation.md`).
+   rule `delegation.md`). On a hosted model in Grok Build (served through
+   the hosted backend, not a custom-endpoint model whose entry has
+   `base_url`), an order to set `auto_compact_threshold_percent`,
+   `[model.<id>] auto_compact_threshold_percent` or
+   `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` so compaction waits cannot be
+   carried out. The model ignores every threshold setting and no setting
+   disables auto-compaction ("Compaction and pruning"). Do not edit the
+   live `~/.grok/config.toml`, do not set that variable, and do not ask
+   the commander to do either, to stop or delay compaction. Say that the
+   setting will not stop or delay it, and ask for a manual `/compact`
+   as the last reply (Rule 3). This does not change this rule for any other order. A
+   custom-endpoint model honours its threshold and still cannot disable
+   compaction; this skill does not edit the live `~/.grok/config.toml`
+   for that either.
 
 ## Process
 
@@ -220,7 +254,10 @@ Print the handoff in full as your reply: the handoff first, then the
 turn record where the prompt-turn checklist applies, in the same reply,
 so the handoff stays in the last message. Name the next step in that
 reply: "run `/compact`" (same session) or "start the accepting session
-with this handoff" (another session).
+with this handoff" (another session). On Grok Build, the next step you
+name is a manual `/compact`, and the reply that asks for it is the last
+reply, before the next turn can auto-compact (Rule 3). Do not name
+auto-compaction or a threshold setting as what keeps the handoff.
 
 A terminal handoff produces no artifact: no file, no scratch file, no
 commit. A work product the handoff cites (a plan, a report) that is not
@@ -243,6 +280,22 @@ the handoff does not commit it.
    what has happened, the kept messages are newer.
 4. Re-check the staleness items (missions may have reported, branches
    may have moved), then act on the Schwerpunkt.
+
+On Grok Build, step 1 is not the Claude Code result. Auto-compaction
+keeps nothing verbatim and loses the last assistant reply. A manual
+`/compact` kept the last user message verbatim (aitools
+`reference/tool-ops-grok-build.md` "Compaction and pruning"). Check the handoff against the transcript that "Sessions and transcripts" in
+that file names: the session JSONL under `$AGENT_TRANSCRIPTS` using the
+root-session form. Grok Build JSONL uses
+`{"role":"user"|"assistant","message":{"content":[...]}}` with no top-level
+`"type"` key, so `read-session.py` and `read-session-full.py` currently
+return no exchanges on Grok Build transcripts (verified 2026-12-10); until
+a Grok Build reader ships, search the JSONL with `jq` or a short
+Python/Perl script (never loading it whole). That section names no reader
+for `session.sqlite`. Do not invent one. The
+PreCompact and PostCompact hooks that would carry a handoff are
+[PR #205](https://github.com/nobul-tech/aitools/pull/205), open and not
+merged. Do not treat them as landed ("Hooks in Grok Build").
 
 ## When the commander asks for a file or a delegate
 
@@ -338,6 +391,13 @@ Each assumption gets tracked with:
   `prompt-turn.md`
 - Compaction in Claude Code (what `/compact` keeps word for word): aitools
   `reference/tool-ops-claude-code.md` item #36; `/tool-ops` skill
+- Compaction and transcripts in Grok Build: aitools
+  `reference/tool-ops-grok-build.md` "Compaction and pruning" and
+  "Sessions and transcripts". Why a threshold never reaches a hosted
+  model: "Relaunch and when settings apply" in the same file.
+  PreCompact and PostCompact as a handoff channel: "Hooks in Grok
+  Build". The aitools hook changes are
+  [PR #205](https://github.com/nobul-tech/aitools/pull/205), not merged.
 - Reading session transcripts: `/delegate` skill, "Reading the
   commander's sessions"
 - Delegation duty (a handoff uses no delegate unless the commander asks;
