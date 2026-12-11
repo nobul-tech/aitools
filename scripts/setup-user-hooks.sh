@@ -208,7 +208,10 @@ for name in (data.get("removed") or []):
     print(sep.join(["REMOVED", "claude hooks", clean(name), dry, ""]))
 
 for act in (data.get("actions") or []):
-    print(sep.join(["ACTION", "claude hooks", clean(act), dry, ""]))
+    print(sep.join(["AUDIT", "claude hooks", clean(act), dry, ""]))
+
+for uact in (data.get("user_actions") or []):
+    print(sep.join(["USER_ACTION", "claude hooks", clean(uact), dry, ""]))
 
 for warn in (data.get("warnings") or []):
     w = clean(warn)
@@ -256,13 +259,10 @@ else
                     log_ok "Removed legacy hook: $rec_b"
                     write_summary DETAIL "claude hooks" "removed legacy: $rec_b"
                 fi ;;
-            ACTION)
-                case "$rec_b" in
-                    *"/hooks"*)
-                        write_summary ACTION "" "$rec_b" ;;
-                    *)
-                        log_detail "register-hooks: $rec_b" ;;
-                esac ;;
+            AUDIT)
+                log_detail "register-hooks: $rec_b" ;;
+            USER_ACTION)
+                write_summary ACTION "" "$rec_b" ;;
             WARN)
                 write_warn "$rec_a" "$rec_b" ;;
             ERROR)

@@ -1038,6 +1038,8 @@ class TestTask13SetupAndParity(unittest.TestCase):
         self.assertFalse((hooks_root / ".deployed-harnesses.json").exists())
         self.assertTrue(legacy_hook.is_file())
         self.assertTrue(custom_hook.is_file())
+        sum_dry_text = sum_dry.read_text(encoding="utf-8") if sum_dry.is_file() else ""
+        self.assertNotIn("ACTION|", sum_dry_text, f"Unexpected ACTION row in dry-run summary:\n{sum_dry_text}")
 
         # 2. Live run: registers Claude Code, Antigravity, Cursor; migrates legacy; preserves custom
         sum_live = self.root / "sum_live.txt"
@@ -1073,6 +1075,7 @@ class TestTask13SetupAndParity(unittest.TestCase):
         self.assertIn("OK|claude hooks|", sum_live_text)
         self.assertIn("OK|antigravity hooks|", sum_live_text)
         self.assertIn("OK|cursor hooks|", sum_live_text)
+        self.assertNotIn("ACTION|", sum_live_text, f"Unexpected ACTION row in live summary:\n{sum_live_text}")
 
         # 3. Second live run: idempotent (verified, exit 0)
         sum_rerun = self.root / "sum_rerun.txt"
@@ -1088,6 +1091,43 @@ class TestTask13SetupAndParity(unittest.TestCase):
         self.assertIn("OK|claude hooks|verified", sum_rerun_text)
         self.assertIn("OK|antigravity hooks|verified", sum_rerun_text)
         self.assertIn("OK|cursor hooks|verified", sum_rerun_text)
+        self.assertNotIn("ACTION|", sum_rerun_text, f"Unexpected ACTION row in rerun summary:\n{sum_rerun_text}")
+
+    def test_resolve_home_platform_precedence_and_empty_harnesses_error(self) -> None:
+        """PR #227 B-2 / NB-1 / NB-3: Windows USERPROFILE>HOME precedence, case-insensitive legacy, empty --harnesses."""
+        mod = _load_register_module()
+        env_both = {"HOME": "/posix/home", "USERPROFILE": "C:\\Users\\winuser"}
+        self.assertEqual(mod._resolve_home(env_both, is_windows=False), Path("/posix/home"))
+        self.assertEqual(mod._resolve_home(env_both, is_windows=True), Path("C:\\Users\\winuser"))
+
+        hooks_root = self.root / "hooks_empty_arg"
+        _stage_hooks_root(hooks_root)
+        home = self.root / "home_empty_arg"
+        home.mkdir(parents=True)
+
+        # Empty explicit --harnesses must fail exit 1 (NB-3)
+        proc_empty = _run_register(
+            ["--hooks-root", str(hooks_root), "--python", sys.executable, "--harnesses", " , "],
+            home,
+        )
+        self.assertEqual(proc_empty.returncode, 1)
+        summary_empty = json.loads(proc_empty.stdout)
+        self.assertTrue(any("empty --harnesses" in e for e in summary_empty["errors"]))
+
+        # Case-insensitive legacy migration (NB-1) + user_actions key present (B-1)
+        legacy_dir = home / ".claude" / "hooks"
+        legacy_dir.mkdir(parents=True)
+        mixed_case = legacy_dir / "Standing-Order-Guard.sh"
+        mixed_case.write_text("#!/bin/sh\necho legacy\n", encoding="utf-8")
+        proc_ok = _run_register(
+            ["--hooks-root", str(hooks_root), "--python", sys.executable, "--harnesses", "claude-code"],
+            home,
+        )
+        self.assertEqual(proc_ok.returncode, 0, proc_ok.stdout + proc_ok.stderr)
+        summary_ok = json.loads(proc_ok.stdout)
+        self.assertEqual(summary_ok["user_actions"], [])
+        self.assertFalse(mixed_case.exists())
+        self.assertIn("Standing-Order-Guard.sh", summary_ok["removed"])
 
 
 if __name__ == "__main__":

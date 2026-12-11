@@ -190,12 +190,14 @@ if ($DryRun) { $regArgs += "--dry-run" }
 if ($Force) { $regArgs += "--force" }
 
 $prevAgyEnv = [Environment]::GetEnvironmentVariable("AITOOLS_ANTIGRAVITY_CONFIG_DIR")
+$prevHomeEnv = [Environment]::GetEnvironmentVariable("HOME")
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 $regOut = ""
 $regRc = 1
 try {
     $env:AITOOLS_ANTIGRAVITY_CONFIG_DIR = $agyConfigDir
+    $env:HOME = $homeDir
     $regOut = (& $pythonExe @regArgs 2>&1 | Out-String)
     $regRc = $LASTEXITCODE
 } catch {
@@ -203,6 +205,7 @@ try {
     $regRc = 1
 } finally {
     [Environment]::SetEnvironmentVariable("AITOOLS_ANTIGRAVITY_CONFIG_DIR", $prevAgyEnv)
+    [Environment]::SetEnvironmentVariable("HOME", $prevHomeEnv)
     $ErrorActionPreference = $prevEap
 }
 
@@ -271,11 +274,12 @@ if ($null -eq $summaryObj) {
 
     foreach ($actMsg in @($summaryObj.actions)) {
         if (-not $actMsg) { continue }
-        if ($actMsg -like "*/hooks*") {
-            Write-Summary "ACTION" "" ([string]$actMsg)
-        } else {
-            LogDetail "register-hooks: $actMsg"
-        }
+        LogDetail "register-hooks: $actMsg"
+    }
+
+    foreach ($userAct in @($summaryObj.user_actions)) {
+        if (-not $userAct) { continue }
+        Write-Summary "ACTION" "" ([string]$userAct)
     }
 
     foreach ($warnMsg in @($summaryObj.warnings)) {

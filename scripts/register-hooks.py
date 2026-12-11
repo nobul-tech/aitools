@@ -85,10 +85,13 @@ def _default_platform() -> str:
     return "linux"
 
 
-def _resolve_home(env: Mapping[str, str]) -> Path:
-    raw = env.get("HOME") or env.get("USERPROFILE")
-    if raw and raw.strip():
-        return Path(raw.strip())
+def _resolve_home(env: Mapping[str, str], *, is_windows: bool | None = None) -> Path:
+    win = (os.name == "nt") if is_windows is None else is_windows
+    keys = ("USERPROFILE", "HOME") if win else ("HOME", "USERPROFILE")
+    for key in keys:
+        raw = env.get(key)
+        if raw and raw.strip():
+            return Path(raw.strip())
     return Path.home()
 
 
@@ -560,6 +563,8 @@ def _detect_target_harnesses(
             errors.append(f"unknown harness in --harnesses: {hid}")
             continue
         selected_explicit.append(hid)
+    if not selected_explicit and not errors:
+        errors.append(f"empty --harnesses list: {harnesses_arg!r}")
     return selected_explicit
 
 
@@ -581,7 +586,7 @@ def _migrate_legacy_claude_hooks(
         if isinstance(items, list):
             for item in items:
                 if isinstance(item, str) and item.strip():
-                    removable.add(Path(item.strip()).name)
+                    removable.add(Path(item.strip()).name.lower())
 
     try:
         entries = sorted(legacy_dir.iterdir(), key=lambda p: p.name.lower())
@@ -596,7 +601,7 @@ def _migrate_legacy_claude_hooks(
         if entry.is_dir() and not entry.is_symlink():
             continue
 
-        if name in removable:
+        if name.lower() in removable:
             if dry_run:
                 summary["removed"].append(name)
                 summary["actions"].append(f"[dry-run] would back up and remove legacy hook {entry}")
@@ -750,6 +755,7 @@ def main(
         "warnings": [],
         "errors": [],
         "actions": [],
+        "user_actions": [],
     }
 
     # 1. Validate Python 3.10+ absolute non-shim path (Review Focus #2)
