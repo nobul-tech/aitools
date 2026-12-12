@@ -104,7 +104,7 @@ function Make-UvStub([string]$BinDir) {
     $psStub = Join-Path $BinDir "uv-stub.ps1"
     $cmdStub = Join-Path $BinDir "uv.cmd"
     $stubBody = @'
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$UvArgs)
+$UvArgs = @($args)
 if ($env:STUB_UV_LOG) {
     Add-Content -LiteralPath $env:STUB_UV_LOG -Value ($UvArgs -join " ")
 }
@@ -242,7 +242,8 @@ function Run-PyCase {
         [string]$CatalogJson = "[]",
         [string]$InitialPyVer = "",
         [string]$InitialPyStderr = "",
-        [string]$InteractiveInput = $null,
+        [switch]$Interactive,
+        [string]$InteractiveInput = "",
         [string[]]$ScriptArgs = @(),
         [hashtable]$ExtraEnv = @{}
     )
@@ -290,7 +291,7 @@ function Run-PyCase {
         [Environment]::SetEnvironmentVariable($k, $vars[$k])
     }
     try {
-        if ($null -ne $InteractiveInput) {
+        if ($Interactive) {
             # Copy setup-python.ps1 beside a thin aitools-lib.ps1 shim that loads the real
             # library and overrides ONLY Test-InteractiveConsole to return $true, while feeding
             # real Read-MenuChoice / Read-ConsoleChoice via [Console]::SetIn(StringReader).
@@ -302,7 +303,7 @@ function Run-PyCase {
             $inFile = Join-Path $c "input.txt"
             Write-NoBom $inFile $InteractiveInput
             $runnerFile = Join-Path $c "runner.ps1"
-            $argList = ($ScriptArgs | ForEach-Object { "'$_'" }) -join ", "
+            $invokeLine = if ($ScriptArgs.Count -gt 0) { "& `"$runDir\setup-python.ps1`" " + ($ScriptArgs -join " ") } else { "& `"$runDir\setup-python.ps1`"" }
             $runnerBody = @"
 `$ErrorActionPreference = "Stop"
 [Console]::SetIn([IO.StringReader]::new([IO.File]::ReadAllText("$inFile")))
@@ -311,7 +312,7 @@ function Run-PyCase {
 [Console]::SetOut(`$sw)
 `$rc = 0
 try {
-    & "$runDir\setup-python.ps1" @($argList)
+    $invokeLine
     `$rc = `$LASTEXITCODE
 } finally {
     [Console]::SetOut(`$origOut)
@@ -352,7 +353,7 @@ try {
 
     # --- 2. Already on latest minor (3.15.2 -> 3.15.3 patch upgrade, no prompt)
     $uvBin = Join-Path $tmpRoot "patch-upgrade-latest\home\.local\bin"
-    $c = Run-PyCase -Name "patch-upgrade-latest" -CatalogJson (Json-315Patch $uvBin) -InitialPyVer "3.15.2" -InteractiveInput "" -ExtraEnv @{ STUB_UV_UPGRADE_VER = "3.15.3" }
+    $c = Run-PyCase -Name "patch-upgrade-latest" -CatalogJson (Json-315Patch $uvBin) -InitialPyVer "3.15.2" -Interactive -InteractiveInput "" -ExtraEnv @{ STUB_UV_UPGRADE_VER = "3.15.3" }
     Check "patch-upgrade-latest: exit 0" ((Rc $c) -eq "0")
     Check "patch-upgrade-latest: runs uv python upgrade" (HasCall $c "python upgrade")
     Check "patch-upgrade-latest: zero prompt" (-not (ConsoleOut $c).Contains("choice [u/i/s/x]"))
@@ -360,7 +361,7 @@ try {
 
     # --- 3. Interactive [u] -> replace 3.14 with 3.15, no [y/n] prompt -------
     $uvBin = Join-Path $tmpRoot "interactive-u\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-u" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "u`n"
+    $c = Run-PyCase -Name "interactive-u" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "u`n"
     Check "interactive-u: exit 0" ((Rc $c) -eq "0")
     Check "interactive-u: installs 3.15 --default --upgrade" (HasCall $c "python install 3.15 --default --upgrade --preview-features python-install-default")
     Check "interactive-u: uninstalls 3.14 after verify" (HasCall $c "python uninstall 3.14")
@@ -369,14 +370,14 @@ try {
 
     # --- 4. Interactive [u] safety guard -> shim stays 3.14 -> NO uninstall --
     $uvBin = Join-Path $tmpRoot "interactive-u-guard\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-u-guard" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "u`n" -ExtraEnv @{ STUB_UV_NO_SHIM_SWITCH = "1" }
+    $c = Run-PyCase -Name "interactive-u-guard" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "u`n" -ExtraEnv @{ STUB_UV_NO_SHIM_SWITCH = "1" }
     Check "interactive-u-guard: exit 1" ((Rc $c) -eq "1")
     Check "interactive-u-guard: MUST NOT uninstall 3.14" (-not (HasCall $c "python uninstall"))
     Check "interactive-u-guard: ERROR row recorded" (HasRowPrefix $c "ERROR|python|")
 
     # --- 5. Interactive [i] + [y] -> installs 3.15 --default, keeps 3.14 -----
     $uvBin = Join-Path $tmpRoot "interactive-i-yes\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-i-yes" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "i`ny`n"
+    $c = Run-PyCase -Name "interactive-i-yes" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "i`ny`n"
     Check "interactive-i-yes: exit 0" ((Rc $c) -eq "0")
     Check "interactive-i-yes: asks lowercase [y/n]" ((ConsoleOut $c).Contains("Set Python 3.15 as default? [y/n]:"))
     Check "interactive-i-yes: installs 3.15 --default --upgrade" (HasCall $c "python install 3.15 --default --upgrade --preview-features python-install-default")
@@ -385,7 +386,7 @@ try {
 
     # --- 6. Interactive [i] + [n] -> installs 3.15 --upgrade (NO --default) --
     $uvBin = Join-Path $tmpRoot "interactive-i-no\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-i-no" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "i`nn`n"
+    $c = Run-PyCase -Name "interactive-i-no" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "i`nn`n"
     Check "interactive-i-no: exit 0" ((Rc $c) -eq "0")
     Check "interactive-i-no: installs 3.15 --upgrade without --default" ((HasCall $c "python install 3.15 --upgrade") -and -not (HasCall $c "python install 3.15 --default"))
     Check "interactive-i-no: runs uv python upgrade" (HasCall $c "python upgrade")
@@ -394,7 +395,7 @@ try {
 
     # --- 7. Interactive [s] skip -> stays on 3.14, runs uv python upgrade ----
     $uvBin = Join-Path $tmpRoot "interactive-skip\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-skip" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "s`n"
+    $c = Run-PyCase -Name "interactive-skip" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "s`n"
     Check "interactive-skip: exit 0" ((Rc $c) -eq "0")
     Check "interactive-skip: does NOT install 3.15" (-not (HasCall $c "python install 3.15"))
     Check "interactive-skip: runs uv python upgrade" (HasCall $c "python upgrade")
@@ -403,34 +404,34 @@ try {
 
     # --- 8. Interactive [x] abort -> exits 2, no mutations -------------------
     $uvBin = Join-Path $tmpRoot "interactive-abort\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-abort" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "x`n"
+    $c = Run-PyCase -Name "interactive-abort" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "x`n"
     Check "interactive-abort: exit 2" ((Rc $c) -eq "2")
     Check "interactive-abort: no mutations" (-not (HasCall $c "python install 3.") -and -not (HasCall $c "python install --default") -and -not (HasCall $c "python upgrade") -and -not (HasCall $c "python uninstall"))
 
     # --- 9. Invalid input & empty Enter -> re-asks ---------------------------
     $uvBin = Join-Path $tmpRoot "interactive-reask\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-reask" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "`nbogus`nz`ns`n"
+    $c = Run-PyCase -Name "interactive-reask" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "`nbogus`nz`ns`n"
     Check "interactive-reask: exit 0" ((Rc $c) -eq "0")
     Check "interactive-reask: prints please type one of u/i/s/x" ((ConsoleOut $c).Contains("please type one of u/i/s/x"))
     Check "interactive-reask: runs skip path" (HasCall $c "python upgrade")
 
     # --- 10. EOF at main menu -> safe default s ------------------------------
     $uvBin = Join-Path $tmpRoot "interactive-eof-main\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-eof-main" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput ""
+    $c = Run-PyCase -Name "interactive-eof-main" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput ""
     Check "interactive-eof-main: exit 0" ((Rc $c) -eq "0")
     Check "interactive-eof-main: defaults to s" (-not (HasCall $c "python install 3.15") -and (HasCall $c "python upgrade"))
     Check "interactive-eof-main: EOF warning logged" ((LogText $c).Contains("No input at prompt (EOF)"))
 
     # --- 11. EOF at [y/n] -> safe default n ----------------------------------
     $uvBin = Join-Path $tmpRoot "interactive-eof-def\home\.local\bin"
-    $c = Run-PyCase -Name "interactive-eof-def" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "i`n"
+    $c = Run-PyCase -Name "interactive-eof-def" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "i`n"
     Check "interactive-eof-def: exit 0" ((Rc $c) -eq "0")
     Check "interactive-eof-def: defaults to n (no --default)" ((HasCall $c "python install 3.15 --upgrade") -and -not (HasCall $c "python install 3.15 --default"))
     Check "interactive-eof-def: EOF warning logged" ((LogText $c).Contains("No input at prompt (EOF)"))
 
     # --- 12. AITOOLS_FORCE=1 on interactive console -> no prompt, install + default
     $uvBin = Join-Path $tmpRoot "force-flag\home\.local\bin"
-    $c = Run-PyCase -Name "force-flag" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -InteractiveInput "" -ExtraEnv @{ AITOOLS_FORCE = "1" }
+    $c = Run-PyCase -Name "force-flag" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "" -ExtraEnv @{ AITOOLS_FORCE = "1" }
     Check "force-flag: exit 0" ((Rc $c) -eq "0")
     Check "force-flag: zero prompt" (-not (ConsoleOut $c).Contains("choice [u/i/s/x]"))
     Check "force-flag: installs 3.15 --default --upgrade" (HasCall $c "python install 3.15 --default --upgrade --preview-features python-install-default")

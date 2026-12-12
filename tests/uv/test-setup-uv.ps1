@@ -70,7 +70,7 @@ function Write-NoBom([string]$Path, [string]$Text) {
 function Make-Stubs([string]$BinDir) {
     $uvPs = Join-Path $BinDir "uv-stub.ps1"
     Write-NoBom $uvPs @'
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$UvArgs)
+$UvArgs = @($args)
 if ($env:STUB_UV_LOG) { Add-Content -LiteralPath $env:STUB_UV_LOG -Value ($UvArgs -join " ") }
 if ($UvArgs.Count -ge 1 -and $UvArgs[0] -eq "--version") {
     if ($env:STUB_UV_VER_FILE -and (Test-Path -LiteralPath $env:STUB_UV_VER_FILE)) {
@@ -98,7 +98,7 @@ exit 0
 
     $wgPs = Join-Path $BinDir "winget-stub.ps1"
     Write-NoBom $wgPs @'
-param([Parameter(ValueFromRemainingArguments = $true)][string[]]$WgArgs)
+$WgArgs = @($args)
 if ($env:STUB_WINGET_LOG) { Add-Content -LiteralPath $env:STUB_WINGET_LOG -Value ($WgArgs -join " ") }
 if ($env:STUB_WINGET_OUT) { Write-Output $env:STUB_WINGET_OUT }
 exit ([int]$env:STUB_WINGET_RC)
