@@ -659,6 +659,7 @@ with open(sys.argv[1]) as f:
     data = json.load(f)
 today = datetime.date.today()
 TOOL_CMDS = {
+    'brew':             ['brew', '--version'],
     'vercel-cli':       ['vercel', '--version'],
     'antigravity-cli':  ['agy', '--version'],
     'grok-build':       ['agent', '--version'],

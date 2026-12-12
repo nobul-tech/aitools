@@ -7,7 +7,7 @@
       "scope": "Tool data only. NOT lifecycle gates or onboarding checklists (shared/rules/tool-lifecycle.md). NOT evaluation process (/tool-eval skill). NOT per-tool ops metadata (tool-ops.json)",
       "audience": "/tool-registry skill, /tool-eval skill, setup scripts, check scripts, aitools-install"
     },
-    "lastUpdated": "2026-12-11",
+    "lastUpdated": "2026-12-12",
     "repositories": {
       "primary": "https://github.com/nobul-tech/aitools",
       "userTemplate": "https://github.com/nobul-jose/aitools-{username}"
@@ -1626,6 +1626,78 @@
       ],
       "pathIssues": "Direct-DMG install on macOS does not add `antigravity-ide` to PATH automatically; Homebrew cask links `antigravity-ide` and `agy-ide` into $HOMEBREW_PREFIX/bin/.",
       "platformGotchas": "`antigravity-ide --version` prints upstream VS Code version (1.107.0), NOT Antigravity IDE's release version (2.10.0). Always read Info.plist CFBundleShortVersionString (macOS) or product.json ideVersion."
+    },
+    "brew": {
+      "displayName": "Homebrew",
+      "source": "https://docs.brew.sh/Installation",
+      "purpose": "macOS package manager (brew) used as the primary distribution channel for managed CLI tools and casks on macOS (gh, node@22, pandoc, uv, go, pup, perl, bash, antigravity, antigravity-ide). Managed as a first-class macOS-only tool per commander decision (2026-12-12), installed/updated in Step 0b before Step 1 (gh CLI) and all brew-dependent tools.",
+      "install": {
+        "macos": [
+          { "method": "official-installer", "command": "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"", "preferred": true, "autoUpdates": false, "ccCompatible": true, "notes": "Official Homebrew installer from https://docs.brew.sh/Installation (verified via chrome-devtools-mcp 2026-12-12). Prepend NONINTERACTIVE=1 for unattended/non-interactive/--force runs. Default macOS prefixes: /opt/homebrew (Apple Silicon) and /usr/local (Intel)." }
+        ],
+        "windows": [],
+        "linux": []
+      },
+      "update": {
+        "official-installer": "brew update (refreshes Homebrew and formula/cask index only; NEVER runs global `brew upgrade`, per commander decision 2026-12-12)"
+      },
+      "versionCheck": "brew --version",
+      "systemRequirements": "macOS only (Apple Silicon arm64 or Intel x86_64); curl and Xcode Command Line Tools (prompted/installed by Homebrew installer if absent). Windows and Linux are n/a in aitools (Linuxbrew out of scope per commander decision 2026-12-12).",
+      "notes": "Commander explicitly authorized skipping /tool-eval on 2026-12-12 ('new decision: we are managing brew. you can skip its evals. we need to /tool-adopt it.') and scoped management to macOS only with `brew update` only ('1) macos only, brew update only. the install/update check of brew should be one of the first things we do, well before any apps like claude code.'). Official install/update commands and default prefixes verified from https://docs.brew.sh/Installation on 2026-12-12.",
+      "delivery": {
+        "macos": { "packageMaintainer": "Homebrew Project (github.com/Homebrew)", "upstreamSource": "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh (repository https://github.com/Homebrew/install)", "officialEndorsement": "docs.brew.sh/Installation: sole official interactive and NONINTERACTIVE=1 macOS installer", "provenanceVerified": "2026-12-12 (docs.brew.sh/Installation verified via chrome-devtools-mcp; live Homebrew 7.0.21 verified at /opt/homebrew/bin/brew on nobul-mac; full /tool-eval waived by commander 2026-12-12)" }
+      },
+      "health": {
+        "macos": { "flag": "green", "reasons": ["Official Homebrew installer and `brew update` verified 2026-12-12 (Homebrew 7.0.21 on nobul-mac, docs.brew.sh/Installation); /tool-eval waived by commander 2026-12-12"] }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": null,
+        "pendingChanges": "Commander explicitly authorized skipping /tool-eval on 2026-12-12 (no reference/evaluations/brew-*.md required; upstream install/update commands verified from https://docs.brew.sh/Installation on 2026-12-12)."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-brew.sh + .ps1 (aitools-install Step 0b, immediately after Step 0 prereqs and before Step 1 gh CLI)",
+        "platforms": { "macos": "Discovers brew on PATH or standard prefixes (/opt/homebrew/bin/brew, /usr/local/bin/brew) via `brew shellenv`; runs `brew update` only if installed (WARN + OK on update failure); installs via official install.sh (NONINTERACTIVE=1 when non-interactive or --force) if missing; verifies `brew --version`", "windows": "OK row n/a (windows); macOS-only in aitools", "linux": "OK row n/a (linux); macOS-only in aitools" }
+      },
+      "lifecycle": {
+        "setupScript": "setup-brew",
+        "platformStatus": { "macos": "supported", "windows": "n/a", "linux": "n/a" },
+        "concurrency": "Yes for read/version checks; serialize `brew update` / `brew install` calls (Homebrew holds prefix locks)",
+        "postInstallConfig": "Ensure `eval \"$(/opt/homebrew/bin/brew shellenv)\"` (Apple Silicon) or `eval \"$(/usr/local/bin/brew shellenv)\"` (Intel) is loaded in login shell profile (handled by aitools-install Step 0/0b and setup-user-shell Step 7)",
+        "dependencies": ["curl (macOS system)", "Xcode Command Line Tools (installed by Homebrew installer if missing)"],
+        "invocation": { "command": "brew", "antiPatterns": ["Running global `brew upgrade` inside setup-brew (updates all unmanaged packages; setup-brew runs `brew update` only)", "Using Linuxbrew in aitools (Linux is n/a)"] }
+      },
+      "versions": {
+        "macos": { "lastVerifiedVersion": "7.0.21", "lastVerified": "2026-12-12" },
+        "windows": { "lastVerifiedVersion": null, "lastVerified": null },
+        "linux": { "lastVerifiedVersion": null, "lastVerified": null },
+        "minVersion": null,
+        "blocked": [],
+        "notes": "macOS verified 2026-12-12 on nobul-mac (Darwin arm64): /opt/homebrew/bin/brew --version -> Homebrew 7.0.21."
+      },
+      "maintenance": {
+        "harness": "scripts/setup-brew.sh + .ps1 (aitools-install Step 0b); check-post-push Step 21 TOOL_CMDS",
+        "lastRun": {
+          "macos": "2026-12-12 (isolated-HOME smoke test on nobul-mac, Homebrew 7.0.21)",
+          "windows": null,
+          "linux": null
+        },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Interactive first-time macOS install requires sudo / Xcode CLT when /opt/homebrew does not yet exist; unattended runs pass NONINTERACTIVE=1"
+        ]
+      },
+      "authentication": null,
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          { "tool": "brew", "installMethod": "official-installer", "standardPath": "/opt/homebrew/bin/brew", "verified": "2026-12-12 (v7.0.21)", "notes": "Apple Silicon default prefix (verified live on nobul-mac)" },
+          { "tool": "brew", "installMethod": "official-installer", "standardPath": "/usr/local/bin/brew", "verified": null, "notes": "# UNVERIFIED on live Intel Mac; documented Intel macOS default prefix at https://docs.brew.sh/Installation" }
+        ]
+      },
+      "nonPreferredMethods": [],
+      "pathIssues": "Fresh macOS shells before profile setup may not have /opt/homebrew/bin or /usr/local/bin on PATH; aitools-install.sh Step 0 and Step 0b plus setup-brew.sh evaluate `brew shellenv` automatically.",
+      "platformGotchas": "Running setup-brew.sh as a child process cannot mutate the parent installer's PATH, so aitools-install.sh re-evaluates `brew shellenv` immediately after Step 0b when brew was freshly installed."
     }
   },
   "mcpServers": {
