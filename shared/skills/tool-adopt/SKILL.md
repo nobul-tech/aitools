@@ -81,9 +81,9 @@ reference existing is not enough).
 | Step | Today (current rules, hand-written scripts) | After M2 |
 |------|----------------------|----------|
 | 3 Registry data | Fields the current `/tool-registry` skill requires | Every field in the tree reference "Tool registry schema 1.1" |
-| 4 Setup scripts | `.claude/rules/script-standards.md` and `shared/rules/tool-lifecycle.md` ("Install cleanup", "PATH refresh after install") | The tree reference "Setup script shape after migration" |
+| 4 Setup scripts | `.claude/rules/script-standards.md` and `shared/rules/tool-lifecycle.md` ("Already-installed upgrade requirement", "Install cleanup", "PATH refresh after install") | The tree reference "Setup script shape after migration" |
 | 5 Onboarding | As written | Plus: regenerate tool specs (`scripts/gen-tool-specs.py`) and commit them with the registry change |
-| 6 Verify | Smoke test pattern, `bash -n`, PS1 parser | Plus: the tree reference "Test matrix" and the pre-commit "Tool support conformance" step |
+| 6 Verify | Rerun-Upgrade Verification Gate (`tests/`), smoke test pattern, `bash -n`, PS1 parser | Plus: the tree reference "Test matrix" and the pre-commit "Tool support conformance" step |
 
 ## Load first (every run)
 
@@ -112,12 +112,16 @@ Read these before step 1; do not work from memory:
 
 For each target, check that exactly one preferred method applies.
 
-- **None, or more than one**: invoke the `/tool-eval` skill now and run it
-  with the commander interactively — automated research (official docs via
-  the chrome-devtools skill, method catalog, provenance checks), then the
-  commander's decision at the Phase 2 gate. Return here with its
-  recommendation; write it through `/tool-registry` as a version and list
-  it old -> new under "Review after".
+- **None, more than one, or changing an existing tool's install method**:
+  invoke the `/tool-eval` skill now and run it with the commander interactively
+  — automated research (official docs via the chrome-devtools skill, method
+  catalog, provenance checks, and the mandatory Already-Installed Upgrade &
+  Version-Transition Matrix), then the commander's decision at the Phase 2
+  gate. Never skip `/tool-eval` on a method migration because the target
+  manager is already approved (`shared/rules/tool-lifecycle.md` "No-skip gate
+  on install-method migrations"). Return here with its recommendation; write it
+  through `/tool-registry` as a version and list it old -> new under "Review
+  after".
 - Do not continue a target without an approved preferred method. After M2 a
   setup script for that target ends at NO-METHOD, which is the correct state
   until the evaluation lands.
@@ -142,6 +146,29 @@ Create or migrate `scripts/setup-<tool>.sh` and `.ps1` (always both):
   approved preferred method; detect and replace old installs from
   non-preferred sources (`shared/rules/tool-lifecycle.md` "Install
   cleanup").
+- **Already-installed upgrade branch (REQUIRED on every supported OS/channel)**:
+  - Every supported platform branch in `scripts/setup-<tool>.sh` (macOS, Linux)
+    and `.ps1` (Windows) MUST run the `/tool-eval`-verified upgrade command
+    when the tool is already installed — never silently skip on `command -v` /
+    `Get-Command`.
+  - **Provenance check before upgrade**: Confirm the detected binary came from
+    the preferred channel (never bare `command -v` where system/bundled
+    binaries such as macOS `/usr/bin/perl`, `/usr/bin/bash`, or Git Bash `perl`
+    shadow the preferred install). Replace non-preferred installs
+    install-first: verify the preferred binary works before removing the old
+    one.
+  - **Ban `"No installed package"` false-OK**: In `winget upgrade` output
+    checks, NEVER treat `"No installed package"` as equivalent to
+    `"No available upgrade"` / `"already up to date"`. `"No installed package"`
+    means the binary on PATH was installed outside winget and will not upgrade
+    through winget — treat it as non-preferred detection/migration or an
+    explicit warning.
+  - **Approved exceptions only**: Omit unpinned latest upgrades ONLY when the
+    tool qualifies for an approved `# Upgrade-Policy:` exception in
+    `shared/rules/tool-lifecycle.md` (`vendor-auto-update` for desktop GUI
+    apps, or `supply-chain-hash-pin` for hash-pinned dependencies), declared in
+    BOTH the script header (`# Upgrade-Policy: <value>`) and the tool's
+    `/tool-registry` `updatePolicy` field.
 - After M2: shape per the tree reference "Setup script shape after
   migration" (bash and PowerShell): lib, OS guard, spec,
   `rc=0; tool_support_run ... || rc=$?` (never a bare call under `set -e`),
@@ -195,6 +222,23 @@ the commander's dotprofile):
 
 ### 6. Verify
 
+- **Mandatory Rerun-Upgrade Verification Gate**: Before a PR ships, test every
+  changed `scripts/setup-<tool>.sh` and `.ps1` under an isolated `HOME` / stub
+  harness covering all four required cases, and commit the test suite under
+  `tests/` registered in `.github/workflows/check.yml` so CI prevents
+  regressions permanently:
+  1. **Fresh install** — tool absent -> preferred install command executes and
+     reports `OK`.
+  2. **Already installed (outdated)** — tool present at an older patch (and
+     older minor/major for version-managed tools) -> confirms the upgrade
+     command executes with the expected upgrade flags (not a no-op or silent
+     skip).
+  3. **Already installed (up-to-date)** — tool already at latest (or matching
+     hash pin) -> exits `0` with `OK` and zero spurious warnings/errors.
+  4. **Already installed (non-preferred channel)** — binary present from a
+     non-preferred source (system binary, standalone installer, non-winget
+     install) -> migrates install-first or warns explicitly (never reports
+     silent false-`OK`).
 - Smoke test each changed script under an isolated `HOME`
   (`.claude/rules/smoke-test-pattern.md`: log to file, check exit code).
 - `bash -n` and the PS1 parser on every changed script.

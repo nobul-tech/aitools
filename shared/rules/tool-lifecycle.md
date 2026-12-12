@@ -19,8 +19,10 @@ paths:
 
 **Intent**: **Purpose**: Govern the lifecycle gates and onboarding
 requirements for managed tools — ensuring tools pass evaluation
-before integration, and all onboarding artifacts are completed.
-**Scope**: Phase 2 gate, Under Evaluation guard, onboarding
+before integration, upgrade cleanly when already installed, and complete
+all onboarding artifacts.
+**Scope**: Phase 2 gate, Under Evaluation guard, already-installed upgrade
+policy and approved exceptions, install-method migration gate, onboarding
 checklist, bundled dependency graduation. NOT evaluation principles
 (user rule `tool-evaluation.md`, aitools `shared/rules/tool-evaluation.md`).
 NOT the evaluation process (`/tool-eval` skill). NOT registry data
@@ -68,6 +70,46 @@ Cursor / Grok Build, or Antigravity), then verify.
 Setup scripts installing via a preferred method SHOULD detect and
 remove old installs from non-preferred sources. Prevents PATH
 shadowing.
+
+### Already-installed upgrade requirement
+
+Every managed-tool setup script (`scripts/setup-<tool>.sh` and `.ps1`) and
+every inline installer step in `@scripts/aitools-install.sh` / `.ps1` MUST
+upgrade the tool through its approved preferred distribution channel on every
+supported platform when the tool is already installed during `aitools install`
+(commander, 2026-12-12).
+
+- **No silent skip on detect**: Never short-circuit an existing install with a
+  bare `command -v` / `Get-Command` `OK` return, and never treat winget's
+  `"No installed package"` as `"already up to date"` (it means the binary on
+  PATH was not installed by winget and will never upgrade through it).
+- **Version-manager and side-by-side tools**: Tools managed by a version
+  manager or supporting side-by-side minor/major versions (e.g., `uv`-managed
+  Python, `rustup`, Node.js) MUST NOT hardcode a stale minor version without a
+  documented upgrade and transition policy (verified via `/tool-eval` and
+  recorded via `/tool-registry`) covering:
+  1. Same-minor patch upgrades on rerun
+  2. Cross-minor and cross-major transitions (replace vs install-alongside)
+  3. Default-shim / PATH updates verified before uninstalling an old version
+  4. Idempotent reruns when already on the latest stable release
+- **Approved `# Upgrade-Policy:` exceptions (closed list)**: A setup script
+  may skip unpinned latest upgrades ONLY when it matches one of these two
+  approved exceptions (commander, RFI `689c-6`, 2026-12-12):
+  - `# Upgrade-Policy: vendor-auto-update` — desktop GUI apps with
+    vendor-verified native auto-update where a package-manager upgrade can
+    force-close a live IDE or app session (e.g., Antigravity GUI apps, Cursor,
+    VS Code, Claude Desktop). Companion CLIs (e.g., `agy`) MUST still upgrade
+    on rerun.
+  - `# Upgrade-Policy: supply-chain-hash-pin` — explicitly hash-pinned
+    dependencies that converge to a committed pin file on rerun (e.g.,
+    `pywinpty` via `scripts/requirements-pywinpty.txt`; pin update/upgrade
+    cadence tracked in GitHub issue `#238`).
+  - Every exception MUST be recorded in BOTH the tool's `/tool-registry` entry
+    (`updatePolicy`) AND the setup script header (`# Upgrade-Policy: <value>`).
+  - **Not exempt**: headless/browser CLI dependencies
+    (`scripts/setup-google-chrome.sh` in `claude-code-web`), shells
+    (`scripts/setup-bash.sh` / `.ps1`), and all other CLI tools MUST upgrade on
+    rerun.
 
 ### Install method discovery
 
@@ -149,13 +191,32 @@ status `n/a`). Verify them before committing.
 ### Install command verification gate
 
 Before writing or modifying a setup script for any managed tool (new
-onboarding, bug fixes, upgrades, platform additions, install-failure RCA),
-verify the current upstream install method with the chrome-devtools skill:
-the official README or docs install section, the GitHub releases page, and
-the package-manager presence (Homebrew, crates.io, npm, winget, apt).
-Record the findings, date and source URL through the `/tool-registry`
-skill first, then change the scripts to match. The same gate applies to
-`BuildPrereqs` entries and `BuildFailureSignatures` remedies.
+onboarding, install-method migration, bug fixes, upgrades, platform additions,
+install-failure RCA), verify the current upstream install AND already-installed
+upgrade commands with a real browser (`chrome-devtools` skill, or Antigravity
+`browser` subagent per user rule `web-sources.md`): the official README or docs
+install/upgrade sections, the GitHub releases page, and package-manager
+presence (Homebrew, crates.io, npm, winget, apt). Record the findings, date,
+and source URL through the `/tool-registry` skill first, then change the
+scripts to match. The same gate applies to `BuildPrereqs` entries and
+`BuildFailureSignatures` remedies.
+
+#### No-skip gate on install-method migrations
+
+Changing an existing managed tool's install method on any platform (e.g.,
+Homebrew/pymanager -> `uv`, or changing package managers) is a **mandatory
+`/tool-eval` re-evaluation**, including updating or creating its evaluation
+record in `reference/evaluations/` with the completed Already-Installed Upgrade
+& Version-Transition Matrix. Agents MUST NEVER recommend skipping `/tool-eval`
+or `reference/evaluations/` because the target package or version manager is
+already an approved managed tool (Incident `#186`).
+
+| Rationalization to reject | Reality |
+|---|---|
+| "The target manager (`uv`, Homebrew, winget) is already approved" | Approving the manager does not verify how it installs, upgrades, transitions minors, or updates default shims for *this* tool. Run `/tool-eval`. |
+| "`reference/evaluations/` wasn't populated for older tools" | Prior omissions are tracked debt (Incident `#106`), never permission to bypass the gate. |
+| "I checked `--help` and ran a fresh install, so it works" | `--help` output and fresh installs do not prove already-installed patch upgrades, minor transitions, or idempotent reruns. Verify the full matrix. |
+| "This is just a quick bug fix in `setup-<tool>`" | Any edit touching install or upgrade commands obeys this gate; verify upstream docs and rerun-upgrade behavior first. |
 
 ### Cross-platform vetting
 

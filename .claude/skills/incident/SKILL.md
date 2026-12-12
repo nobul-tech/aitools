@@ -44,14 +44,12 @@ clone apply only if the skill is deployed to user scope again:
 
 ## Known Limitations
 
-This skill is outdated and ineffective in its current form. It does not
-reflect the current state of the harness — specifically, it lacks
-escalation awareness (pattern matching against existing incidents),
-does not enforce structural fixes for recurring root causes (3+
-occurrences), and suggests behavioral coaching (UCIs) as resolutions
-when hooks are the most effective structural mechanism. Fixing this
-skill needs further investigation. See planning brief decision #35
-and incident #48.
+Recurrence pattern checking and 3+ structural-fix escalation are now enforced
+by Step 1b below (closing the escalation gap from planning brief decision #35
+and incident #48). Two gaps remain open:
+- No automated `PreToolUse` validator hook guards `registries/incidents.json`
+  writes yet (`.claude/rules/incident-governance.md` "Hook specifications").
+- There is no dedicated read/query skill for browsing incidents (incident #22).
 
 ## When to use
 
@@ -83,6 +81,30 @@ across both the `incidents` and the `closed` arrays. The new entry gets
 python3 -c 'import json; d=json.load(open("registries/incidents.json")); print(max(i["id"] for i in d["incidents"] + d["closed"]))'
 ```
 
+### Step 1b: Recurrence & pattern check (REQUIRED)
+
+Before formatting a new incident, search all open and closed entries in
+`registries/incidents.json` for the same root-cause class (e.g.,
+`skip-on-detect`, bypassed `/tool-eval`, untested platform push, missing
+parity, missing backup, broken cross-reference) or overlapping `affected`
+files.
+
+- **1–2 total occurrences** (including this incident): cite any related
+  incident ID(s) in `discoveryContext` or `suggestedResolution`.
+- **3+ total occurrences (AUTO-ESCALATION — matches `/investigate`
+  "Escalation")**:
+  1. **Structural fix required**: Behavioral coaching (UCIs/PCIs) or one-off
+     patches are NOT sufficient as `suggestedResolution`.
+  2. **Name missing governance layers**: `suggestedResolution` MUST specify a
+     structural fix across the missing layer(s) (**Prevention**: rule/skill
+     gate; **Detection**: hook or pre-commit check; **Audit**: post-push check
+     or CI test suite) and prefix with the recurrence count and prior IDs
+     (e.g., `Recurrence (3rd of class; see #A, #B): structural fix required — ...`).
+  3. **Populate `preventionLayer`**: Record the target governance layer(s)
+     instead of leaving `preventionLayer` `null`.
+  4. **Check severity**: Recurring silent wrong behavior or repeated rule
+     bypasses are at least `high` severity.
+
 ### Step 2: Classify severity
 
 | Level | Meaning |
@@ -101,8 +123,10 @@ python3 -c 'import json; d=json.load(open("registries/incidents.json")); print(m
   "status": "open",
   "severity": "<critical|high|medium|low>",
   "affected": ["file1.sh", "file2.ps1"],
-  "linked": null,
+  "linked": "plan, roadmap item, PR #N, or GH #N (null if none)",
   "referenceFile": null,
+  "prOrIssue": "optional: PR URL or GitHub issue URL(s) carrying RCA findings (omit if unused)",
+  "rcaRef": "optional: /investigate mission ID or report reference (omit if unused)",
   "observation": "What concrete state did you observe?",
   "expected": "What spec says the state should be different?",
   "impact": "What breaks if this is not fixed?",
@@ -165,5 +189,6 @@ File them one at a time, incrementing IDs. List all entries together under
 
 - Framework: `@reference/framework-incident-governance.md`
 - Operational rule: `@.claude/rules/incident-governance.md`
+- Root cause investigation & escalation: `@shared/skills/investigate/SKILL.md`
 - Discovery cycle: `@reference/framework-adoption.md`
 - Incident data: `@registries/incidents.json`
