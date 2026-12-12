@@ -368,6 +368,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/brew/test-setup-brew.sh
 
+      - name: setup-python tests (bash 5, pty menus)
+        if: ${{ !cancelled() }}
+        run: bash tests/python/test-setup-python.sh
+
+      - name: setup-python tests (macOS /bin/bash 3.2, pty menus)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/python/test-setup-python.sh
+
+      - name: setup-uv P0 regression tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/uv/test-setup-uv.sh
+
+      - name: setup-uv P0 regression tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/uv/test-setup-uv.sh
+
       - name: Antigravity bootstrap plugin + dynamic skill collision guard tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/antigravity/test-antigravity-plugin.sh
@@ -831,6 +847,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/brew/test-setup-brew.sh
 
+      - name: setup-python tests (pty menus)
+        if: ${{ !cancelled() }}
+        run: bash tests/python/test-setup-python.sh
+
+      - name: setup-uv P0 regression tests
+        if: ${{ !cancelled() }}
+        run: bash tests/uv/test-setup-uv.sh
+
       - name: Antigravity bootstrap plugin + dynamic skill collision guard tests
         if: ${{ !cancelled() }}
         run: bash tests/antigravity/test-antigravity-plugin.sh
@@ -1238,6 +1262,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/brew/test-setup-brew.ps1
+
+      - name: setup-python tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/python/test-setup-python.ps1
+
+      - name: setup-uv P0 regression tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/uv/test-setup-uv.ps1
 
       - name: Antigravity bootstrap plugin + dynamic skill collision guard tests (PowerShell, native)
         if: ${{ !cancelled() }}

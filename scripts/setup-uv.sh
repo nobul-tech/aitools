@@ -2,11 +2,14 @@
 # setup-uv.sh -- Installs/updates uv (fast Python package installer)
 # Safe to re-run -- detects existing install and upgrades as needed.
 #
-# macOS: Uses Homebrew (preferred). An existing non-Homebrew uv is kept (WARN)
-#        when Homebrew is unavailable or its install fails -- the tool still works.
-# Linux: Homebrew-only until Linux support lands (nobul-tech/aitools#14).
+# macOS: Uses Homebrew (preferred). When a non-Homebrew install (such as
+#        ~/.local/bin/uv) shadows Homebrew, installs/upgrades Homebrew uv first,
+#        verifies it works, and then removes the shadowing user binary so
+#        Homebrew uv wins on PATH.
+# Linux: Upgrades existing installs via `uv self update` when Homebrew is absent
+#        (or via Homebrew when installed under `brew --prefix`).
 #
-# See the /tool-registry skill (registries/tool-registry.json) for install source details.
+# See the /tool-registry skill for install source details.
 
 set -euo pipefail
 
@@ -24,7 +27,20 @@ esac
 # --- Install/update ---
 if command -v uv >/dev/null 2>&1; then
     uv_path=$(command -v uv)
-    if [[ "$uv_path" == /opt/homebrew/* ]] || [[ "$uv_path" == /usr/local/* ]]; then
+    BREW_PREFIX=""
+    if command -v brew >/dev/null 2>&1; then
+        # 2>/dev/null: brew --prefix probe; empty string falls through cleanly below
+        BREW_PREFIX=$(brew --prefix 2>/dev/null || echo "")
+    fi
+
+    is_brew_uv=0
+    if [ -n "$BREW_PREFIX" ] && [[ "$uv_path" == "$BREW_PREFIX/"* ]]; then
+        is_brew_uv=1
+    elif [ -n "$BREW_PREFIX" ] && { [[ "$uv_path" == /opt/homebrew/* ]] || [[ "$uv_path" == /usr/local/* ]]; }; then
+        is_brew_uv=1
+    fi
+
+    if [ "$is_brew_uv" -eq 1 ]; then
         log "uv already installed via Homebrew -- upgrading..."
         # The exit code is kept (C-F2); the output grep stays for brew upgrade (Standard 3)
         UPGRADE_RC=0
@@ -50,42 +66,94 @@ if command -v uv >/dev/null 2>&1; then
         # 2>/dev/null: version probe only; falls back to a placeholder string
         UV_VERSION=$(uv --version 2>/dev/null || echo "version unknown")
         if ! command -v brew >/dev/null 2>&1; then
-            # The existing uv works; without Homebrew there is nothing to migrate to
-            write_warn "uv" "uv at $uv_path is not a Homebrew install and Homebrew is not available -- keeping it"
-            write_summary OK "uv" "$UV_VERSION"
+            # Linux / non-Homebrew environment: upgrade via `uv self update`
+            log "uv found at $uv_path (Homebrew unavailable) -- upgrading via 'uv self update'..."
+            SELF_RC=0
+            SELF_OUT=$(uv self update 2>&1) || SELF_RC=$?
+            if [ "$SELF_RC" -eq 0 ]; then
+                if [ -n "$SELF_OUT" ]; then
+                    printf '%s\n' "$SELF_OUT" | while IFS= read -r line; do
+                        if [ -n "$line" ]; then log "$line"; fi
+                    done
+                fi
+                hash -r 2>/dev/null || true
+                UV_VERSION=$(uv --version 2>/dev/null || echo "version unknown")
+                log_ok "$UV_VERSION"
+                write_summary OK "uv" "$UV_VERSION"
+            else
+                # Existing uv still works: warn rather than fatal
+                write_warn "uv" "uv self update failed: $(error_reason "$SELF_OUT" "$SELF_RC")"
+                write_summary OK "uv" "$UV_VERSION"
+            fi
         else
-            write_warn "uv" "installed via a non-preferred method at $uv_path -- installing the Homebrew copy"
-            log "Installing via Homebrew (will take precedence on PATH)..."
-            # brew's output streams to the console and deploy.log as it arrives and is
-            # teed to a temporary file for the reason (a failed install's output is then
-            # in deploy.log twice: logging.md 8.2). The || records the pipeline status
-            # (pipefail) so set -e does not abort before it is reported.
+            write_warn "uv" "installed via a non-preferred method at $uv_path -- migrating to Homebrew"
+            BREW_UV="$BREW_PREFIX/bin/uv"
             INSTALL_OUTPUT=""
             INSTALL_RC=0
             # A failed mktemp is checked on the next line: the install then streams uncaptured
             INSTALL_FILE=$(mktemp "${TMPDIR:-/tmp}/setup-uv.XXXXXX") || INSTALL_FILE=""
-            if [ -n "$INSTALL_FILE" ]; then
-                brew install uv 2>&1 | tee "$INSTALL_FILE" | while IFS= read -r line; do log "$line"; done || INSTALL_RC=$?
-                INSTALL_OUTPUT=$(cat "$INSTALL_FILE")
-                rm -f "$INSTALL_FILE"
+            if [ -x "$BREW_UV" ]; then
+                log "Homebrew uv already exists at $BREW_UV -- upgrading via Homebrew..."
+                INSTALL_OUTPUT=$(brew upgrade uv 2>&1) || INSTALL_RC=$?
+                if [ "$INSTALL_RC" -ne 0 ] && printf '%s\n' "$INSTALL_OUTPUT" | grep -i 'already installed\|up.to.date\|No available upgrade' >/dev/null; then
+                    INSTALL_RC=0
+                fi
+                if [ -n "$INSTALL_FILE" ]; then rm -f "$INSTALL_FILE"; fi
             else
-                log_detail "mktemp failed -- the brew install output is not captured; the reason falls back to its exit code"
-                brew install uv 2>&1 | while IFS= read -r line; do log "$line"; done || INSTALL_RC=$?
+                log "Installing uv via Homebrew (will remove shadowing binary after verification)..."
+                if [ -n "$INSTALL_FILE" ]; then
+                    brew install uv 2>&1 | tee "$INSTALL_FILE" | while IFS= read -r line; do log "$line"; done || INSTALL_RC=$?
+                    INSTALL_OUTPUT=$(cat "$INSTALL_FILE")
+                    rm -f "$INSTALL_FILE"
+                else
+                    log_detail "mktemp failed -- the brew install output is not captured; the reason falls back to its exit code"
+                    brew install uv 2>&1 | while IFS= read -r line; do log "$line"; done || INSTALL_RC=$?
+                fi
             fi
-            BREW_UV="$(brew --prefix)/bin/uv"
+
+            # Verify Homebrew uv works BEFORE removing any shadowing binary (install-first cleanup)
+            BREW_VER=""
+            BREW_VER_RC=1
             if [ "$INSTALL_RC" -eq 0 ] && [ -x "$BREW_UV" ]; then
-                # 2>/dev/null: version probe only; falls back to a placeholder string
-                UV_VERSION=$("$BREW_UV" --version 2>/dev/null || echo "version unknown")
-                log_ok "uv installed via Homebrew ($UV_VERSION)"
-                write_summary OK "uv" "$UV_VERSION"
+                # 2>/dev/null: verification probe; exit code and prefix checked immediately below
+                BREW_VER=$("$BREW_UV" --version 2>/dev/null) && BREW_VER_RC=0 || BREW_VER_RC=$?
+            fi
+
+            if [ "$INSTALL_RC" -eq 0 ] && [ "$BREW_VER_RC" -eq 0 ] && [[ "$BREW_VER" == uv\ * ]]; then
+                log_ok "Verified Homebrew uv ($BREW_VER at $BREW_UV)"
+                # Remove shadowing user-local binary only when safely under user bin dirs
+                case "$uv_path" in
+                    "$HOME/.local/bin/"*|"$HOME/.cargo/bin/"*)
+                        if [ "$uv_path" != "$BREW_UV" ]; then
+                            if rm -f "$uv_path"; then
+                                hash -r 2>/dev/null || true
+                                log_ok "Removed shadowing $uv_path (Homebrew uv now active)"
+                                uv_dir=$(dirname "$uv_path")
+                                if [ -e "$uv_dir/uvx" ] && [ -x "$BREW_PREFIX/bin/uvx" ]; then
+                                    if rm -f "$uv_dir/uvx"; then
+                                        log_detail "Removed shadowing $uv_dir/uvx"
+                                    else
+                                        log_warn "Could not remove shadowing $uv_dir/uvx"
+                                    fi
+                                fi
+                            else
+                                write_action "uv" "Homebrew uv installed ($BREW_VER) but could not remove shadowing $uv_path" "Remove $uv_path so Homebrew uv wins on PATH"
+                            fi
+                        fi ;;
+                    *)
+                        write_action "uv" "Homebrew uv installed ($BREW_VER) but non-preferred $uv_path remains on PATH" "Remove $uv_path or place $BREW_PREFIX/bin earlier in PATH" ;;
+                esac
+                write_summary OK "uv" "$BREW_VER"
             else
-                # The pre-existing uv still works, so this is a warning, not a failure
+                # The pre-existing uv still works -- keep it intact!
                 if [ "$INSTALL_RC" -ne 0 ]; then
                     keep_reason="$(error_reason "$INSTALL_OUTPUT" "$INSTALL_RC")"
-                else
+                elif [ ! -x "$BREW_UV" ]; then
                     keep_reason="brew exited 0 but $BREW_UV is not executable"
+                else
+                    keep_reason="Homebrew uv verification failed ($BREW_UV --version exited $BREW_VER_RC)"
                 fi
-                write_warn "uv" "brew install failed, keeping $uv_path ($UV_VERSION): $keep_reason"
+                write_warn "uv" "brew migration failed, keeping $uv_path ($UV_VERSION): $keep_reason"
                 write_summary OK "uv" "$UV_VERSION"
             fi
         fi

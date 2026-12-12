@@ -1,9 +1,11 @@
 # setup-uv.ps1 -- Installs/updates uv (fast Python package installer) on Windows
 # Safe to re-run -- detects existing install and upgrades as needed.
 #
-# Windows: Uses winget (preferred).
+# Windows: Uses winget (preferred). When an existing uv on PATH is not managed
+# by winget ('No installed package'), never treats it as up to date -- attempts
+# `uv self update` and warns about the non-winget install.
 #
-# See the /tool-registry skill (registries/tool-registry.json) for install source details.
+# See the /tool-registry skill for install source details.
 
 # --- Shared library ---
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "aitools-lib.ps1")
@@ -22,12 +24,27 @@ Refresh-Path
 # Get-Command exempt: command-existence check with if/else fallback
 $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
 if ($uvCmd) {
-    Log "uv found -- upgrading via winget..."
-    $wingetOutput = winget upgrade --id=astral-sh.uv --accept-package-agreements --accept-source-agreements 2>&1 | Out-String
+    Log "uv found at $($uvCmd.Source) -- upgrading via winget..."
+    $wingetOutput = winget upgrade --id=astral-sh.uv -e --accept-package-agreements --accept-source-agreements 2>&1 | Out-String
     $upgradeRc = $LASTEXITCODE
-    if ($wingetOutput -match 'No available upgrade|No newer package versions|No installed package') {
+    if ($wingetOutput -match 'No available upgrade|No newer package versions') {
         Log-WingetOutput $wingetOutput
         LogOk "uv already up to date"
+    } elseif ($wingetOutput -match 'No installed package') {
+        # Non-winget uv on PATH (e.g. standalone installer, cargo, pip):
+        # NEVER treat 'No installed package' as up to date!
+        Log-WingetOutput $wingetOutput
+        Log "uv at $($uvCmd.Source) is not managed by winget -- running 'uv self update'..."
+        $selfOut = uv self update 2>&1 | Out-String
+        $selfRc = $LASTEXITCODE
+        if ($selfRc -eq 0) {
+            foreach ($line in ($selfOut.Trim() -split "`r?`n")) {
+                if ($line.Trim()) { Log $line.TrimEnd() }
+            }
+            Write-AitWarn "uv" "uv at $($uvCmd.Source) is not managed by winget -- upgraded via 'uv self update' (standardize with winget when convenient)"
+        } else {
+            Write-AitAction "uv" "uv at $($uvCmd.Source) is not managed by winget and 'uv self update' failed: $(Get-AitErrorReason -Output $selfOut -ExitCode $selfRc)" "Upgrade uv manually or reinstall via: winget install --id=astral-sh.uv -e"
+        }
     } elseif ($upgradeRc -ne 0) {
         # The installed uv still works: a warning, not an error (Standard 3); the
         # $errors gate below still writes the OK record. Get-AitErrorReason logs the
