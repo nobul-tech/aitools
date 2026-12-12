@@ -7,6 +7,7 @@ Specification for the interactive file deployment system used by setup scripts
 `setup-user-mcp` (Claude Code + Antigravity MCP), the library's skills
 fan-out, and the skill and harness blocks that `build-deploy.sh` generates).
 
+v1.2 (2026-12-12, mission `689c-5-fix-uv-python-upgrade`): adds `setup-python` (`scripts/setup-python.sh/.ps1`) to `read_menu_choice` / `Read-MenuChoice` users for its interactive Python minor/major upgrade menu (`[u/i/s/x]` + `[y/n]` default prompt).
 v1.1 (2026-12-11, mission `1d6c-37-w4-2a-deploy-config-refs`): updated for
 shipped Antigravity plugin deployment (`shared/antigravity/` ->
 `~/.aitools/antigravity/` -> `~/.gemini/config/plugins/aitools/`),
@@ -239,9 +240,12 @@ $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -P
   functions return their default before showing a menu.
 
 Users: the review menus, the AI merge preview (`y r n`, EOF `n`), the
-user-init menus and confirms in `scripts/aitools` / `aitools.ps1`, and
+user-init menus and confirms in `scripts/aitools` / `aitools.ps1`,
 reverse discovery in `setup-user-hooks` / `setup-user-skills` (`a adopt s
-skip`, EOF `s`), and the PowerShell relay-outbound prompt
+skip`, EOF `s`), the Python minor/major upgrade menu in
+`scripts/setup-python.sh` / `setup-python.ps1` (`u i s x`, EOF `s`, `[x]abort`
+exit 2; plus `y yes n no`, EOF `n` for `[i]nstall` default confirmation),
+and the PowerShell relay-outbound prompt
 (`Read-RelayOutboundChoice` in `scripts/relay-outbound-prompt.ps1`; under
 `hh.ps1` it dot-sources the library itself, inside the function, and logs as
 `relay-outbound`; without the library it falls back to a local loop).

@@ -12,6 +12,47 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.102.0 -- Fix uv-Managed Python Upgrades, Runtime Minor/Major Detection Menu & P0 setup-uv Bugs (Resolves Incident `#186`) (2026-12-12)
+
+Not tagged. Resolves Incident `#186` from branch `fix/689c-5-uv-python-upgrade` (mission `689c-5-fix-uv-python-upgrade`, incorporating empirical `uv 0.13.15` findings and RCA from `689c-2-investigate-uv-python-rca`, Antigravity session `85163e9d`). Removes the hardcoded `3.14` minor pin in `scripts/setup-python.{sh,ps1}`, adds runtime detection of newer stable CPython minor/major releases with `read_menu_choice`/`Read-MenuChoice` interactive prompting, fixes cascading P0 `scripts/setup-uv.{sh,ps1}` upgrade bugs, adds TDD test suites across all 3 CI OSes, and writes the retrospective `/tool-eval` provenance record.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | High | Resolves Incident `#186`: removed hardcoded `TARGET_PY_VERSION="3.14"` / `$targetPyVersion = "3.14"` in `scripts/setup-python.sh` and `scripts/setup-python.ps1`. Reruns on the latest stable minor now execute `uv python upgrade` to keep all installed managed minors patch-fresh (fixing the no-op bug on older/flagless `uv python install`). Older `uv` versions lacking `--upgrade` or `--output-format json` emit `write_action` and fall back gracefully to unpinned `uv python install --default`. |
+| 2 | High | Fixed P0 cascading `scripts/setup-uv.ps1` bug: stopped matching winget's `'No installed package'` as `LogOk "uv already up to date"`. Non-winget Windows `uv` installs now run `uv self update` and emit a visible `WARN` (or `ACTION` if `uv self update` fails) instead of silently staying frozen. |
+| 3 | High | Fixed P0 cascading `scripts/setup-uv.sh` bugs: (a) macOS non-Homebrew `~/.local/bin/uv` installs now migrate install-first — installing/upgrading Homebrew `uv`, verifying `$BREW_UV --version` works, and then removing the shadowing `~/.local/bin/uv` so Homebrew `uv` wins on `PATH` (leaving the old binary untouched if verification fails); (b) Linux environments without Homebrew now upgrade existing `uv` via `uv self update` instead of warning and skipping, and detect Homebrew via `brew --prefix` rather than blindly treating `/usr/local/*` as Homebrew. |
+| 4 | Medium | Isolated stderr from `uv python list --managed-python --output-format json` and `python3 --version` / `python --version` in `scripts/setup-python.{sh,ps1}` (logging stderr at `detail` instead of merging `2>&1`) so non-fatal warnings never corrupt JSON parsing or summary rows. |
+
+### New features
+
+| # | Change |
+|---|--------|
+| 5 | Added runtime stable CPython minor/major detection in `scripts/setup-python.sh` (core Perl `JSON::PP`, zero `python3` bootstrap dependency, bash 3.2 compatible) and `scripts/setup-python.ps1` (`ConvertFrom-Json`), filtering `implementation == "cpython"`, `variant == "default"`, and 3-part numeric `^\d+\.\d+\.\d+$` versions (excluding prereleases like `3.16.0a2` and `+freethreaded`) and comparing `(major, minor)` tuples. |
+| 6 | Added interactive minor/major upgrade menu via `read_menu_choice` / `Read-MenuChoice` (`@.claude/rules/interactive-menus.md`, verified identical by `scripts/check-menu-parity.pl`): `[u]pgrade` (installs latest `--default --upgrade`, verifies `python3`/`python` resolves to the new uv-managed shim before calling `uv python uninstall <old_default_minor>`, aborting uninstall if verification fails), `[i]nstall` (installs latest alongside + prompts lowercase `Set Python <minor> as default? [y/n]:`, running `uv python upgrade` when keeping old default), `[s]kip` (stays on current minor, patch-upgrades via `uv python upgrade`, asks again next run), and `[x]abort` (exits `2` via `_managed_abort` / `Invoke-ManagedAbort`). Fresh machines install the latest stable minor as default; `--force` / `AITOOLS_FORCE=1` and non-interactive runs install latest alongside as default without prompting; `--dry-run` / `-DryRun` / `AITOOLS_DRY_RUN=1` reports planned actions without prompting or mutating. |
+| 7 | Added TDD test suites `tests/python/test-setup-python.{sh,ps1}` (68 checks on bash 5 & `/bin/bash` 3.2; native PowerShell twin on Windows) and `tests/uv/test-setup-uv.{sh,ps1}` (21 checks on bash 5 & `/bin/bash` 3.2; native PowerShell twin on Windows), registered across macOS, Linux, and Windows in `.github/workflows/check.yml`. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 8 | Created `reference/evaluations/python-uv-2026-12-12.md` with the 6-row Already-Installed Upgrade & Version-Transition Matrix verified empirically on `uv 0.13.15` (`689c-2-investigate-uv-python-rca`), updated `tools.python` and `tools.uv` in `registries/tool-registry.json` (`uv 0.13.15`, `python 3.15.3` macOS verified `2026-12-12`), closed Incident `#186` in `registries/incidents.json`, and added `setup-python` to `read_menu_choice`/`Read-MenuChoice` users in `reference/managed-file-deployment.md`. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `reference/evaluations/python-uv-2026-12-12.md` | Formal `/tool-eval` provenance and 6-row upgrade/transition matrix for `uv`-managed Python |
+| `tests/python/test-setup-python.sh` | Isolated-HOME macOS/Linux TDD & PTY menu test suite for `setup-python.sh` (bash 5 & 3.2) |
+| `tests/python/test-setup-python.ps1` | Isolated-HOME Windows native PowerShell TDD & menu test suite for `setup-python.ps1` |
+| `tests/uv/test-setup-uv.sh` | Isolated-HOME macOS/Linux P0 regression test suite for `setup-uv.sh` (bash 5 & 3.2) |
+| `tests/uv/test-setup-uv.ps1` | Isolated-HOME Windows native PowerShell P0 regression test suite for `setup-uv.ps1` |
+
+**Verified on:** macOS (`Darwin arm64`, `bash` 5.3.20 & `/bin/bash` 3.2.57, `pwsh`, `python3`, `perl`, isolated `HOME`): `tests/python/test-setup-python.sh` (68/68 PASS on Bash 5 & `/bin/bash` 3.2), `tests/uv/test-setup-uv.sh` (21/21 PASS on Bash 5 & `/bin/bash` 3.2), `scripts/check-menu-parity.pl` (`menus i,s,u,x; prompts i,s,u,x|n,y`), live canonicalized isolated-`HOME` `setup-python.sh --dry-run` (`OK|python|dry-run: would install 3.15`), isolated `build-deploy.sh` (`bash -n` & `pwsh` AST `ParseFile` OK on generated `deploy/setup-{python,uv}.{sh,ps1}`), `tests/os-guards/test-os-guards.sh`, `scripts/check-ci-suites.pl`, `scripts/check-script-compliance.sh`, `scripts/check-path-refs.py`, `scripts/check-pre-commit.sh --fix`, and `scripts/check-pre-push.sh`. Windows `.ps1` suites and Linux checks verified via GitHub Actions CI.
+
+---
+
 ## v0.101.0 -- Adopt Homebrew (`brew`) as Managed macOS Tool (Step 0b) (2026-12-12)
 
 Not tagged. Adopts Homebrew (`brew`) as a first-class managed CLI tool in `aitools` via `/tool-adopt` (skipping `/tool-eval` per explicit commander decision, 2026-12-12) from branch `feature/689c-3-tool-adopt-brew` (mission `689c-3-tool-adopt-brew`, Antigravity session `85163e9d`). Scoped to macOS only (`supported`, `brew update` only when already installed — never global `brew upgrade`), reporting `n/a (windows)` / `n/a (linux)` on Windows and Linux, and wired into `aitools-install.sh/.ps1` as Step 0b immediately after Step 0 prerequisites and before Step 1 (`gh cli`) and all brew-dependent tools.

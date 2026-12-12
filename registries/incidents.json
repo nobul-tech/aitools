@@ -4048,35 +4048,6 @@
       "updated": "2026-12-11"
     },
     {
-      "id": 186,
-      "title": "setup-python hardcodes minor version 3.14 and uv migration bypassed /tool-eval",
-      "status": "open",
-      "severity": "high",
-      "affected": [
-        "scripts/setup-python.sh",
-        "scripts/setup-python.ps1",
-        "registries/tool-registry.json",
-        "shared/rules/tool-lifecycle.md",
-        "shared/skills/tool-eval/SKILL.md",
-        "shared/skills/tool-adopt/SKILL.md"
-      ],
-      "linked": null,
-      "referenceFile": null,
-      "rcaRef": "689c-2-investigate-uv-python-rca",
-      "observation": "scripts/setup-python.sh:29 and scripts/setup-python.ps1:30 hardcode TARGET_PY_VERSION=\"3.14\" / $targetPyVersion = \"3.14\", blocking upgrades to Python 3.15+. On older uv lacking --upgrade (e.g. 0.8.17), lines 47-56 fall back to flagless `uv python install 3.14 --default`, which empirically does nothing (`Python 3.14 is already installed`). No evaluation document exists in reference/evaluations/ for the brew/pymanager -> uv migration (v0.69.0, commits 2e702a99, 3c4bba49, b2641c09). Empirical uv 0.13.15 tests also proved that `uv python upgrade 3.15` installs 3.15 alongside 3.14 without moving default shims or creating a python3.15 shim.",
-      "expected": "shared/rules/tool-evaluation.md:Gates requires every install method decision to go through /tool-eval and be documented in reference/evaluations/. shared/rules/tool-lifecycle.md:Install command verification gate requires verifying official upstream docs via chrome-devtools before writing setup scripts. Commander directive (2026-12-12): aitools install must upgrade already-installed managed tools through their preferred distribution channel, and /tool-eval + /tool-adopt must verify upgrade behavior.",
-      "impact": "Every macOS, Linux, and Windows machine running aitools install remains frozen on Python 3.14.x (or an older 3.14 patch if uv is stale) while reporting OK, never receiving Python 3.15+ minor upgrades.",
-      "discoveryContext": "Investigated per commander directive (2026-12-12) in mission 689c-2-investigate-uv-python-rca; filed in mission 689c-6-tool-lifecycle-upgrade-gate. Audited git history (2e702a99, 3c4bba49, b2641c09, fa303e5c, fdeea0c1, 62ce3b70), originating session archive aitools-nobul-jose/sessions/aitools/2026-06-15_65627566.jsonl (L752-L1149), scripts/setup-python.{sh,ps1}, registries/tool-registry.json, shared/rules/tool-lifecycle.md, shared/skills/{tool-eval,tool-adopt}/SKILL.md, registries/incidents.json in full (max id 185; recurrence match with #105 and #106), and isolated empirical uv 0.13.15 tests. Session: 2026-12-12.",
-      "discipline": "Software asset management / safety engineering",
-      "frameworks": "Incident investigation (5 Whys, Swiss cheese model, barrier analysis) and three-layer governance (Prevention, Detection, Audit).",
-      "suggestedResolution": "Recurrence (3rd of bypassed/missing /tool-eval class; see #105, #106): structural fix required — 1) Prevention (landed in 689c-6): add binding already-installed upgrade policy, no-skip /tool-eval migration gate, 6-row Already-Installed Upgrade & Version-Transition Matrix, and mandatory rerun-upgrade verification gate to shared/rules/tool-lifecycle.md, /tool-eval, and /tool-adopt. 2) Remediation (689c-5): update scripts/setup-python.{sh,ps1} for automatic patch upgrades and guided minor upgrades ([u] install latest --default --upgrade -> verify python3 -> uninstall old minor; [i] install alongside + default prompt), write reference/evaluations/python-uv-*.md, and update /tool-registry. 3) Detection/Audit: add compliance check and committed tests/ setup-python CI suite.",
-      "rootCause": "Session 65627566 (2026-06-15) authored and pushed the uv-Python rewrite directly to main from an unconfigured download dir without consulting official uv docs, copied hardcoded 3.14 from pymanager, tested rerun only against an already-latest patch (3.14.6), and explicitly recommended skipping /tool-eval at release time (L1148). Neither tool-lifecycle.md, /tool-eval, nor /tool-adopt required verifying already-installed upgrade or minor-transition behavior.",
-      "correctiveAction": null,
-      "preventionLayer": "Prevention (tool-lifecycle.md, /tool-eval, /tool-adopt upgrade & no-skip migration gates) + Detection/Audit (compliance check + committed CI test suite)",
-      "created": "2026-12-12",
-      "updated": "2026-12-12"
-    },
-    {
       "id": 187,
       "title": "Systemic already-installed upgrade gaps and silent false-OK bugs across setup-*.{sh,ps1} and aitools-install",
       "status": "open",
@@ -4308,6 +4279,16 @@
       "rootCause": "Two design decisions collided on live v1.0->v2.0 hooks-manifest.json upgrade (46dad2cf, 2026-12-11): (1) S3-SpecRewrite Q7 (2026-10-21, PR #68) banned [o]verwrite on local-only JSON keys under the assumption that every local-only key is user-authored data, overlooking upstream key removals under 2-way diffing (no ancestor) and leaving even --force unable to converge LOCAL to SOURCE; (2) ce182570 (2026-11-13) scoped MANAGED_NO_REVIEW=true / -NoReview only to reference/* and registries/*, leaving internal schema manifests (hooks/hooks-manifest.json, antigravity/plugin.json) in interactive per-key JSON review with no PTY schema-upgrade test.",
       "preventionLayer": "Prevention: updated rules/specs (.claude/rules/{interactive-menus,agentic-standards,managed-file-deployment,hook-lifecycle}.md, .cursor/rules/*.mdc, reference/{managed-file-deployment,artifact-manifests,harness}.md) and classified internal schema manifests as MANAGED_NO_REVIEW=true / -NoReview while enabling [o]verwrite deletion on local-only JSON review keys. Detection/Audit: PTY regression tests for local-only [o], [o/s/x], safe EOF s, non-interactive keep, --force removal, and v1.0->v2.0 hooks-manifest.json & plugin.json read-only upgrades across tests/{managed-files,menus,deploy-harness,antigravity,logging} on 3-OS CI.",
       "updated": "2026-12-11"
+    },
+    {
+      "id": 186,
+      "title": "setup-python hardcodes minor version 3.14 and uv migration bypassed /tool-eval",
+      "rootCause": "Session 65627566 (2026-06-15) authored and pushed the uv-Python rewrite directly to main from an unconfigured download dir without consulting official uv docs, copied hardcoded 3.14 from pymanager, tested rerun only against an already-latest patch (3.14.6), and explicitly recommended skipping /tool-eval at release time (L1148). Neither tool-lifecycle.md, /tool-eval, nor /tool-adopt required verifying already-installed upgrade or minor-transition behavior.",
+      "correctiveAction": "Resolved across PR #239 (mission 689c-6-tool-lifecycle-upgrade-gate: Prevention gates in shared/rules/tool-lifecycle.md, shared/skills/tool-eval/SKILL.md, shared/skills/tool-adopt/SKILL.md, and .claude/skills/incident/SKILL.md) and branch fix/689c-5-uv-python-upgrade (v0.102.0, mission 689c-5-fix-uv-python-upgrade): (1) removed hardcoded 3.14 pin in scripts/setup-python.{sh,ps1} and implemented runtime stable CPython minor/major detection via `uv python list --managed-python --output-format json` (stderr-isolated, filtering cpython/default/M.m.p), automatic `uv python upgrade` patch upgrades, interactive read_menu_choice/Read-MenuChoice menu ([u] install-verify-uninstall, [i] alongside + [y/n] default, [s] skip, [x] abort exit 2), --force/non-interactive install+default, --dry-run support, and old-uv fallback; (2) fixed P0 cascading setup-uv.{sh,ps1} bugs (Windows 'No installed package' false-OK, macOS shadowing ~/.local/bin/uv install-first cleanup, Linux `uv self update`); (3) added formal evaluation provenance reference/evaluations/python-uv-2026-12-12.md with 6-row Already-Installed Upgrade & Version-Transition Matrix, updated registries/tool-registry.json and reference/managed-file-deployment.md; (4) added TDD test suites tests/python/test-setup-python.{sh,ps1} and tests/uv/test-setup-uv.{sh,ps1} registered across 3-OS CI.",
+      "preventionLayer": "Prevention (tool-lifecycle.md, /tool-eval, /tool-adopt upgrade & no-skip migration gates) + Detection/Audit (compliance check + committed CI test suite)",
+      "closedIn": "v0.102.0 (branch fix/689c-5-uv-python-upgrade, mission 689c-5-fix-uv-python-upgrade)",
+      "closedDate": "2026-12-12",
+      "updated": "2026-12-12"
     }
   ]
 }
