@@ -1,11 +1,11 @@
 # aitools-install.ps1 -- Install aitools command + configure environment
 # Run once for first-time setup, or re-run via `aitools` to stay current.
 #
-# Installs/updates gh CLI, configures repos directory, auto-detects Google
-# Drive mounts, writes ~/.aitools/config.json, installs the
-# aitools command to ~/.local/bin/, adds shell integration, deploys the
-# harness to ~/.aitools (deploy-harness.ps1, Step 8b), and deploys
-# all configuration scripts.
+# Installs/updates managed runtimes (brew, uv, python, pywinpty, perl, bash,
+# node, rust, go), configures gh CLI, repos directory, Google Drive mounts,
+# ~/.aitools/config.json, aitools/hh commands, shell integration, AI apps/CLIs,
+# deploys the harness to ~/.aitools (deploy-harness.ps1, Step 23), and deploys
+# all user configurations.
 
 param(
     [string]$ReposPath = "",
@@ -61,19 +61,19 @@ if ($DryRun) { $env:AITOOLS_DRY_RUN = "1" }
 # and the relay sync (Invoke-RelaySync) come from aitools-lib: one copy for the
 # installers, user init and deploy-harness (audit A-1). A record that cannot be
 # written is one warning and the run goes on (A-16). This block keeps only the
-# installer's own Step 3 / Step 5 helpers.
+# installer's own Step 11 / Step 12 helpers.
 
-# Invoke-ConfigWriter WRITER ARGS -- Step 5: run setup-user-config.ps1 in-process
+# Invoke-ConfigWriter WRITER ARGS -- Step 12: run setup-user-config.ps1 in-process
 # through the lib relay. The writer logs and records its own warnings and errors;
 # the relay shows and mirrors its lines to deploy.jsonl, counts a failed writer
 # (exit code or throw) as one error of the installer and records "ERROR|aitools
-# config|Step 5: setup-user-config.ps1 failed (...)|<reason>" when the writer
+# config|Step 12: setup-user-config.ps1 failed (...)|<reason>" when the writer
 # recorded no error of its own (reference/logging.md 8.3; A-1, A-18). Returns
 # nothing.
 function Invoke-ConfigWriter([string]$Writer, [hashtable]$WriterArgs) {
-    $writerRc = Invoke-ChildRelayed "Step 5: setup-user-config.ps1" $Writer $WriterArgs "aitools config"
+    $writerRc = Invoke-ChildRelayed "Step 12: setup-user-config.ps1" $Writer $WriterArgs "aitools config"
     if ($writerRc -ne 0) {
-        LogDetail "Step 5: config writer step failed (exit $($script:AitLibChildRc); logged and counted by the relay)"
+        LogDetail "Step 12: config writer step failed (exit $($script:AitLibChildRc); logged and counted by the relay)"
     }
 }
 
@@ -222,8 +222,8 @@ function Invoke-ValidatedScript {
     }
 }
 
-# Invoke-HarnessStep SCRIPT [ARGS] -- Step 8b: run deploy-harness.ps1 (SCRIPT) with the
-# ARGS hashtable (the caller passes @{ SkipConfig = $true } when Step 5 ran the config
+# Invoke-HarnessStep SCRIPT [ARGS] -- Step 23: run deploy-harness.ps1 (SCRIPT) with the
+# ARGS hashtable (the caller passes @{ SkipConfig = $true } when Step 12 ran the config
 # writer) in-process and relayed (aitools-lib Invoke-ChildRelayed "harness files"
 # -AbortAsWarning: its Write-Host lines go to the console and deploy.jsonl; the
 # review menu reads and writes the console directly). A parse error throws, which
@@ -237,10 +237,10 @@ function Invoke-HarnessStep([string]$Harness, [hashtable]$HarnessArgs = @{}) {
         Write-AitWarn "harness files" "deploy-harness.ps1 not found -- skipped (MDM deploy)"
         return 0
     }
-    $harnessRc = Invoke-ChildRelayed "Step 8b: deploy-harness.ps1" $Harness $HarnessArgs "harness files" -AbortAsWarning
+    $harnessRc = Invoke-ChildRelayed "Step 23: deploy-harness.ps1" $Harness $HarnessArgs "harness files" -AbortAsWarning
     if ($harnessRc -eq 0) { return 0 }
     if ($script:AitLibChildRc -eq 2) {
-        Log "Step 8b: aborted by user at a review menu -- install stopped (exit 2)"
+        Log "Step 23: aborted by user at a review menu -- install stopped (exit 2)"
         return 2
     }
     return 0
@@ -290,7 +290,11 @@ $aitoolsRepo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ($DryRun) { Log "[DRY RUN] Preview mode -- no files will be written" }
 
 # ============================================================
-# 0. System prerequisites (Windows long paths)
+# PHASE A: SYSTEM & PACKAGE MANAGER FOUNDATION
+# ============================================================
+
+# ============================================================
+# 0. System prerequisites (Windows long paths & session PATH)
 # ============================================================
 # Windows has a 260-char path limit by default. Many tools (git, cargo, node)
 # need longer paths. Enable both the OS-level setting and git's own flag.
@@ -325,36 +329,166 @@ if ($gitLongPaths -ne "true") {
 } else {
     LogOk "git core.longpaths already enabled"
 }
+Refresh-Path
 
 # ============================================================
-# 0b. Homebrew (macOS only; Windows reports n/a)
+# 1. Homebrew (macOS only; Windows reports n/a)
 # ============================================================
 # Parity with aitools-install.sh: on Windows setup-brew.ps1 reports "n/a (windows)".
-Log "Step 0b: Homebrew"
+Log "Step 1: Homebrew"
 
 $brewScript = Join-Path $PSScriptRoot "setup-brew.ps1"
 if (Test-Path $brewScript) {
-    Invoke-ValidatedScript "Step 0b" $brewScript
+    Invoke-ValidatedScript "Step 1" $brewScript
 } else {
     Write-AitWarn "brew" "setup-brew.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 1. Install/update gh CLI
+# PHASE B: CORE RUNTIMES & LANGUAGE TOOLCHAINS
+# (brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go)
 # ============================================================
-Log "Step 1: gh CLI"
+
+# ============================================================
+# 2. uv  (MUST precede Python -- uv is the Python manager)
+# ============================================================
+Log "Step 2: uv"
+
+$uvScript = Join-Path $PSScriptRoot "setup-uv.ps1"
+if (Test-Path $uvScript) {
+    Invoke-ValidatedScript "Step 2" $uvScript
+} else {
+    Write-AitWarn "uv" "setup-uv.ps1 not found -- skipped (MDM deploy)"
+}
+Refresh-Path
+
+# ============================================================
+# 3. Python  (via uv -- requires Step 2)
+# ============================================================
+Log "Step 3: Python"
+
+$pythonScript = Join-Path $PSScriptRoot "setup-python.ps1"
+if (Test-Path $pythonScript) {
+    Invoke-ValidatedScript "Step 3" $pythonScript
+} else {
+    Write-AitWarn "python" "setup-python.ps1 not found -- skipped (MDM deploy)"
+}
+Refresh-Path
+
+# ============================================================
+# 3b. pywinpty (Windows test library; macOS/Linux report n/a -- requires Step 3)
+# ============================================================
+# Parity with aitools-install.sh: the .sh reports "n/a (<platform>)". The pin is
+# scripts/requirements-pywinpty.txt, next to the script.
+Log "Step 3b: pywinpty"
+
+$pywinptyScript = Join-Path $PSScriptRoot "setup-pywinpty.ps1"
+if (Test-Path $pywinptyScript) {
+    Invoke-ValidatedScript "Step 3b" $pywinptyScript
+} else {
+    Write-AitWarn "pywinpty" "setup-pywinpty.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
+# 4. Perl
+# ============================================================
+Log "Step 4: Perl"
+
+$perlScript = Join-Path $PSScriptRoot "setup-perl.ps1"
+if (Test-Path $perlScript) {
+    Invoke-ValidatedScript "Step 4" $perlScript
+} else {
+    Write-AitWarn "perl" "setup-perl.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
+# 5. Bash
+# ============================================================
+Log "Step 5: Bash"
+
+$bashScript = Join-Path $PSScriptRoot "setup-bash.ps1"
+if (Test-Path $bashScript) {
+    Invoke-ValidatedScript "Step 5" $bashScript
+} else {
+    Write-AitWarn "bash" "setup-bash.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
+# 6. Node.js
+# ============================================================
+# Source: https://nodejs.org
+Log "Step 6: Node.js"
+
+if (Get-Command node -ErrorAction SilentlyContinue) {
+    LogOk "Node.js already installed ($(node --version))"
+    Write-Summary "OK" "node.js" "$(node --version)"
+} else {
+    Log "Installing Node.js via winget..."
+    $wingetOutput = winget install OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements 2>&1 | Out-String
+    $nodeRc = $LASTEXITCODE
+    if ($nodeRc -ne 0) {
+        # Get-AitErrorReason logs winget's output as detail lines
+        Write-AitError "node.js" "winget install of Node.js failed (exit $nodeRc)" (Get-AitErrorReason -Output $wingetOutput -ExitCode $nodeRc)
+    } else {
+        $wingetOutput.Trim().Split("`n") | ForEach-Object { Log $_.TrimEnd() }
+    }
+    Refresh-Path
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        LogOk "Node.js installed ($(node --version))"
+        Write-Summary "OK" "node.js" "$(node --version)"
+    } elseif ($nodeRc -ne 0) {
+        # The failed install is the error (one cause, one red line)
+        Log "Step 6: 'node' not found in PATH after the failed winget install"
+    } else {
+        Write-AitError "node.js" "installed but not on PATH" "restart the terminal and re-run"
+    }
+}
+
+# ============================================================
+# 7. Rust (cargo)
+# ============================================================
+Log "Step 7: Rust (cargo)"
+
+$rustScript = Join-Path $PSScriptRoot "setup-rust.ps1"
+if (Test-Path $rustScript) {
+    Invoke-ValidatedScript "Step 7" $rustScript
+} else {
+    Write-AitWarn "rust/cargo" "setup-rust.ps1 not found -- skipped (MDM deploy)"
+}
+Refresh-Path
+
+# ============================================================
+# 8. Go
+# ============================================================
+Log "Step 8: Go"
+
+$goScript = Join-Path $PSScriptRoot "setup-go.ps1"
+if (Test-Path $goScript) {
+    Invoke-ValidatedScript "Step 8" $goScript
+} else {
+    Write-AitWarn "go" "setup-go.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
+# PHASE C: GITHUB IDENTITY, MACHINE CONFIG & SHELL INTEGRATION
+# ============================================================
+
+# ============================================================
+# 9. Install/update gh CLI
+# ============================================================
+Log "Step 9: gh CLI"
 
 $ghScript = Join-Path $PSScriptRoot "setup-gh-cli.ps1"
 if (Test-Path $ghScript) {
-    Invoke-ValidatedScript "Step 1" $ghScript
+    Invoke-ValidatedScript "Step 9" $ghScript
 } else {
     Write-AitWarn "gh cli" "setup-gh-cli.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 2. Authenticate gh
+# 10. Authenticate gh
 # ============================================================
-Log "Step 2: gh authentication"
+Log "Step 10: gh authentication"
 
 if ($SkipGhAuth) {
     Log "Skipping gh auth (-SkipGhAuth)"
@@ -392,9 +526,9 @@ if ($SkipGhAuth) {
 }
 
 # ============================================================
-# 3. Configure repos directory
+# 11. Configure repos directory
 # ============================================================
-Log "Step 3: repos directory"
+Log "Step 11: repos directory"
 
 $resolvedReposPath = ""
 if ($ReposPath) {
@@ -433,13 +567,13 @@ if ($reposAbs) {
     $resolvedReposPath = $reposAbs
     LogOk "Repos directory: $resolvedReposPath"
 } else {
-    $reposOk = $false   # logged with its ERROR row; Step 5 is skipped
+    $reposOk = $false   # logged with its ERROR row; Step 12 is skipped
 }
 
 # ============================================================
-# 4. Detect Google Drive mounts
+# 11b. Detect Google Drive mounts
 # ============================================================
-Log "Step 4: Google Drive detection"
+Log "Step 11b: Google Drive detection"
 
 $drives = @()
 
@@ -471,16 +605,16 @@ if ($SkipDriveDetection) {
 }
 
 # ============================================================
-# 5. Write config file
+# 12. Write config file
 # ============================================================
-Log "Step 5: Writing config"
+Log "Step 12: Writing config"
 
 # config.json has one writer: setup-user-config.ps1 (bootstrap keys from this
 # installer + values derived from profile.json; no node needed, P-Q3).
 $configWriter = Join-Path $PSScriptRoot "setup-user-config.ps1"
-$configWriterRan = $false   # true: Step 8b passes -SkipConfig (the writer runs once)
+$configWriterRan = $false   # true: Step 23 passes -SkipConfig (the writer runs once)
 if (-not $reposOk) {
-    Log "Step 5: skipped -- the repos path is unusable (see the error above); config.json not written"
+    Log "Step 12: skipped -- the repos path is unusable (see the error above); config.json not written"
 } elseif (-not (Test-Path $configWriter)) {
     Write-AitError "aitools config" "config.json not written" "setup-user-config.ps1 not found next to the installer"
 } else {
@@ -494,9 +628,9 @@ if (-not $reposOk) {
 }
 
 # ============================================================
-# 6. Install aitools command
+# 13. Install aitools command
 # ============================================================
-Log "Step 6: Install aitools command"
+Log "Step 13: Install aitools command"
 
 $localBin = Join-Path $env:USERPROFILE ".local\bin"
 if (-not (Test-Path $localBin)) { New-Item -ItemType Directory -Path $localBin -Force | Out-Null }
@@ -530,76 +664,32 @@ if (Test-Path $hhPs1Src) {
     Write-AitWarn "aitools install" "hh.ps1 not found -- skipped (MDM deploy)"
 }
 
-# The harness Python CLIs (.aitools\bin) are deployed by deploy-harness (Step 8b).
+# The harness Python CLIs (.aitools\bin) are deployed by deploy-harness (Step 23).
 
 # ============================================================
-# 7. Shell integration
+# 14. Shell integration
 # ============================================================
-Log "Step 7: Shell integration"
+Log "Step 14: Shell integration"
 
 # setup-user-shell.ps1 is the single owner of $PROFILE (incident #173): the
 # PATH block, the shell integration block (aliases.ps1, aitools, hh) and the
 # migration of the legacy "# aitools shell integration" lines.
 $shellScript = Join-Path $PSScriptRoot "setup-user-shell.ps1"
 if (Test-Path $shellScript) {
-    Invoke-ValidatedScript "Step 7" $shellScript
+    Invoke-ValidatedScript "Step 14" $shellScript
 } else {
     Write-AitWarn "shell" "setup-user-shell.ps1 not found -- the PowerShell profile blocks skipped (MDM deploy)"
 }
 
 # ============================================================
-# 8. Node.js
+# PHASE D: AI HARNESSES, DEVELOPER CLIS & BROWSER RUNTIME (APPS)
 # ============================================================
-# Source: https://nodejs.org
-Log "Step 8: Node.js"
-
-if (Get-Command node -ErrorAction SilentlyContinue) {
-    LogOk "Node.js already installed ($(node --version))"
-    Write-Summary "OK" "node.js" "$(node --version)"
-} else {
-    Log "Installing Node.js via winget..."
-    $wingetOutput = winget install OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements 2>&1 | Out-String
-    $nodeRc = $LASTEXITCODE
-    if ($nodeRc -ne 0) {
-        # Get-AitErrorReason logs winget's output as detail lines
-        Write-AitError "node.js" "winget install of Node.js failed (exit $nodeRc)" (Get-AitErrorReason -Output $wingetOutput -ExitCode $nodeRc)
-    } else {
-        $wingetOutput.Trim().Split("`n") | ForEach-Object { Log $_.TrimEnd() }
-    }
-    Refresh-Path
-    if (Get-Command node -ErrorAction SilentlyContinue) {
-        LogOk "Node.js installed ($(node --version))"
-        Write-Summary "OK" "node.js" "$(node --version)"
-    } elseif ($nodeRc -ne 0) {
-        # The failed install is the error (one cause, one red line)
-        Log "Step 8: 'node' not found in PATH after the failed winget install"
-    } else {
-        Write-AitError "node.js" "installed but not on PATH" "restart the terminal and re-run"
-    }
-}
 
 # ============================================================
-# 8b. Deployed harness (%USERPROFILE%\.aitools) -- deploy-harness.ps1
-# ============================================================
-# After Node (Step 8). deploy-harness fills .aitools\{reference,registries,hooks,
-# rules,skills,bin} (bin was this installer's own step before). When Step 5 ran the
-# config writer, deploy-harness gets -SkipConfig, so the writer runs once per
-# install (OK "config.json" "n/a (written by installer)"). When Step 5 skipped it
-# (repos path unusable, writer missing), deploy-harness runs the writer itself.
-Log "Step 8b: Deployed harness"
-
-$harnessStepArgs = if ($configWriterRan) { @{ SkipConfig = $true } } else { @{} }
-$harnessStepRc = Invoke-HarnessStep (Join-Path $PSScriptRoot "deploy-harness.ps1") $harnessStepArgs
-if ($harnessStepRc -eq 2) {
-    Complete-AitSummary
-    exit 2
-}
-
-# ============================================================
-# 9. Claude Code CLI
+# 15. Claude Code CLI
 # ============================================================
 # Source: https://code.claude.com/docs/en/setup
-Log "Step 9: Claude Code CLI"
+Log "Step 15: Claude Code CLI"
 
 if (Get-Command claude -ErrorAction SilentlyContinue) {
     LogOk "Claude Code already installed ($(claude --version 2>$null | Select-Object -First 1))"
@@ -645,191 +735,129 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
 }
 
 # ============================================================
-# 9b. Antigravity (CLI, Agents UI, IDE)
+# 16. Antigravity (CLI, Agents UI, IDE)
 # ============================================================
-# Ordered adjacent to Step 9 (Claude Code CLI) per commander directive (2026-12-10).
+# Ordered adjacent to Step 15 (Claude Code CLI) per commander directive (2026-12-10).
 # Unified setup-antigravity.ps1 manages antigravity-cli (native), antigravity
 # (Agents UI via winget), and antigravity-ide (standalone IDE via winget).
-Log "Step 9b: Antigravity"
+Log "Step 16: Antigravity"
 
 $antigravityScript = Join-Path $PSScriptRoot "setup-antigravity.ps1"
 if (Test-Path $antigravityScript) {
-    Invoke-ValidatedScript "Step 9b" $antigravityScript
+    Invoke-ValidatedScript "Step 16" $antigravityScript
 } else {
     Write-AitWarn "antigravity cli" "setup-antigravity.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 10. Vercel CLI
+# 17. Vercel CLI
 # ============================================================
-Log "Step 10: Vercel CLI"
+Log "Step 17: Vercel CLI"
 
 $vercelScript = Join-Path $PSScriptRoot "setup-vercelcli.ps1"
 if (Test-Path $vercelScript) {
-    Invoke-ValidatedScript "Step 10" $vercelScript
+    Invoke-ValidatedScript "Step 17" $vercelScript
 } else {
     Write-AitWarn "vercel cli" "setup-vercelcli.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 11. Pandoc
+# 18. Pandoc
 # ============================================================
-Log "Step 11: Pandoc"
+Log "Step 18: Pandoc"
 
 $pandocScript = Join-Path $PSScriptRoot "setup-pandoc.ps1"
 if (Test-Path $pandocScript) {
-    Invoke-ValidatedScript "Step 11" $pandocScript
+    Invoke-ValidatedScript "Step 18" $pandocScript
 } else {
     Write-AitWarn "pandoc" "setup-pandoc.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 12. Rust (cargo)
+# 19. Typst
 # ============================================================
-Log "Step 12: Rust (cargo)"
-
-$rustScript = Join-Path $PSScriptRoot "setup-rust.ps1"
-if (Test-Path $rustScript) {
-    Invoke-ValidatedScript "Step 12" $rustScript
-} else {
-    Write-AitWarn "rust/cargo" "setup-rust.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 13. Typst
-# ============================================================
-Log "Step 13: Typst"
+Log "Step 19: Typst"
 
 $typstScript = Join-Path $PSScriptRoot "setup-typst.ps1"
 if (Test-Path $typstScript) {
-    Invoke-ValidatedScript "Step 13" $typstScript
+    Invoke-ValidatedScript "Step 19" $typstScript
 } else {
     Write-AitWarn "typst" "setup-typst.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 14. uv  (MUST precede Python -- uv is the Python manager)
+# 20. Modal CLI
 # ============================================================
-Log "Step 14: uv"
-
-$uvScript = Join-Path $PSScriptRoot "setup-uv.ps1"
-if (Test-Path $uvScript) {
-    Invoke-ValidatedScript "Step 14" $uvScript
-} else {
-    Write-AitWarn "uv" "setup-uv.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 15. Python  (via uv -- requires Step 14)
-# ============================================================
-Log "Step 15: Python"
-
-$pythonScript = Join-Path $PSScriptRoot "setup-python.ps1"
-if (Test-Path $pythonScript) {
-    Invoke-ValidatedScript "Step 15" $pythonScript
-} else {
-    Write-AitWarn "python" "setup-python.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 15b. pywinpty (Windows test library; macOS/Linux report n/a -- requires Step 15)
-# ============================================================
-# Parity with aitools-install.sh: the .sh reports "n/a (<platform>)". The pin is
-# scripts/requirements-pywinpty.txt, next to the script.
-Log "Step 15b: pywinpty"
-
-$pywinptyScript = Join-Path $PSScriptRoot "setup-pywinpty.ps1"
-if (Test-Path $pywinptyScript) {
-    Invoke-ValidatedScript "Step 15b" $pywinptyScript
-} else {
-    Write-AitWarn "pywinpty" "setup-pywinpty.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 16. Modal CLI
-# ============================================================
-Log "Step 16: Modal CLI"
+Log "Step 20: Modal CLI"
 
 $modalScript = Join-Path $PSScriptRoot "setup-modal.ps1"
 if (Test-Path $modalScript) {
-    Invoke-ValidatedScript "Step 16" $modalScript
+    Invoke-ValidatedScript "Step 20" $modalScript
 } else {
     Write-AitWarn "modal cli" "setup-modal.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 17. Go
+# 21. Datadog CLI
 # ============================================================
-Log "Step 17: Go"
-
-$goScript = Join-Path $PSScriptRoot "setup-go.ps1"
-if (Test-Path $goScript) {
-    Invoke-ValidatedScript "Step 17" $goScript
-} else {
-    Write-AitWarn "go" "setup-go.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 18. Datadog CLI
-# ============================================================
-Log "Step 18: Datadog CLI"
+Log "Step 21: Datadog CLI"
 
 $datadogScript = Join-Path $PSScriptRoot "setup-datadog.ps1"
 if (Test-Path $datadogScript) {
-    Invoke-ValidatedScript "Step 18" $datadogScript
+    Invoke-ValidatedScript "Step 21" $datadogScript
 } else {
     Write-AitWarn "datadog cli" "setup-datadog.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 19. Perl
-# ============================================================
-Log "Step 19: Perl"
-
-$perlScript = Join-Path $PSScriptRoot "setup-perl.ps1"
-if (Test-Path $perlScript) {
-    Invoke-ValidatedScript "Step 19" $perlScript
-} else {
-    Write-AitWarn "perl" "setup-perl.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 20. Bash
-# ============================================================
-Log "Step 20: Bash"
-
-$bashScript = Join-Path $PSScriptRoot "setup-bash.ps1"
-if (Test-Path $bashScript) {
-    Invoke-ValidatedScript "Step 20" $bashScript
-} else {
-    Write-AitWarn "bash" "setup-bash.ps1 not found -- skipped (MDM deploy)"
-}
-
-# ============================================================
-# 20b. Google Chrome (managed in the Claude Code web environment only, D-CHR1)
+# 22. Google Chrome (managed in the Claude Code web environment only, D-CHR1)
 # ============================================================
 # Parity with aitools-install.sh (D-ENV8): on Windows the script reports "n/a (local)".
-Log "Step 20b: Google Chrome"
+Log "Step 22: Google Chrome"
 
 $chromeScript = Join-Path $PSScriptRoot "setup-google-chrome.ps1"
 if (Test-Path $chromeScript) {
-    Invoke-ValidatedScript "Step 20b" $chromeScript
+    Invoke-ValidatedScript "Step 22" $chromeScript
 } else {
     Write-AitWarn "google chrome" "setup-google-chrome.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
-# 21. Deploy configurations
+# PHASE E: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT
+# (Unified identically across aitools-install and aitools daily sync)
 # ============================================================
-Log "Step 21: Deploy configurations"
+
+# ============================================================
+# 23. Deployed harness (%USERPROFILE%\.aitools) -- deploy-harness.ps1
+# ============================================================
+# Immediately before Step 24 user-config consumers and after AI merge backends
+# (Claude Code Step 15) are installed (Issue #236 H4). deploy-harness fills
+# .aitools\{reference,registries,hooks,rules,skills,antigravity,bin}. When
+# Step 12 ran the config writer, deploy-harness gets -SkipConfig, so the writer
+# runs once per install (OK "config.json" "n/a (written by installer)"). When
+# Step 12 skipped it (repos path unusable, writer missing), deploy-harness runs
+# the writer itself. Exit 2 ([x]abort) stops the install before Step 24/25.
+Log "Step 23: Deployed harness"
+
+$harnessStepArgs = if ($configWriterRan) { @{ SkipConfig = $true } } else { @{} }
+$harnessStepRc = Invoke-HarnessStep (Join-Path $PSScriptRoot "deploy-harness.ps1") $harnessStepArgs
+if ($harnessStepRc -eq 2) {
+    Complete-AitSummary
+    exit 2
+}
+
+# ============================================================
+# 24. Deploy configurations
+# ============================================================
+Log "Step 24: Deploy configurations"
 
 $deployScripts = @(
     "setup-user-claude.ps1",
     "setup-user-cursor.ps1",
     "setup-user-antigravity.ps1",
     "setup-user-mcp.ps1",
-    "setup-user-skills.ps1",
     "setup-cursor-ide-mcp.ps1",
+    "setup-user-skills.ps1",
     "setup-user-settings.ps1",
     "setup-user-hooks.ps1"
 )
@@ -837,19 +865,21 @@ $deployScripts = @(
 foreach ($script in $deployScripts) {
     $scriptPath = Join-Path $PSScriptRoot $script
     if (Test-Path $scriptPath) {
-        Invoke-ValidatedScript "Step 21" $scriptPath
+        Invoke-ValidatedScript "Step 24" $scriptPath
     } else {
         Write-AitWarn (Get-InstallTool $script) "$script not found -- skipped (MDM deploy)"
     }
 }
 
 # ============================================================
-# 22. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
+# 25. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
 # ============================================================
-Log "Step 22: Relay → Cursor AGENTS.md mirror"
+Log "Step 25: Relay → Cursor AGENTS.md mirror"
 
 # Invoke-RelaySync (aitools-lib) logs the sync's output as detail lines and records
-# a failure as one warning, "relay sync" (with its reason); nothing more here
+# a failure as one warning, "relay sync" (with its reason); nothing more here.
+# Resolves Python via Get-HarnessPython (uv shim -> python3 -> python; Issue #236 H7),
+# falling back to `py -3` on Windows only.
 $syncPy = Join-Path $PSScriptRoot "sync-relay-to-cursor-agents.py"
 if (Test-Path $syncPy) {
     if (-not $DryRun) { $env:AITOOLS_SYNC_DEPLOY_LOG = "1" }
@@ -857,8 +887,9 @@ if (Test-Path $syncPy) {
     $syncArgs = @($syncPy, "--target", $target)
     if ($DryRun) { $syncArgs += "--dry-run" }
     $exitCode = -1
-    if (Get-Command python3 -ErrorAction SilentlyContinue) {
-        $exitCode = Invoke-RelaySync "python3" $syncArgs
+    $syncPyExe = Get-HarnessPython
+    if ($syncPyExe) {
+        $exitCode = Invoke-RelaySync $syncPyExe $syncArgs
     } elseif (Get-Command py -ErrorAction SilentlyContinue) {
         $pyArgs = @("-3") + $syncArgs
         $exitCode = Invoke-RelaySync "py" $pyArgs

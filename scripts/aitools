@@ -4,7 +4,7 @@
 #
 # The entire script is wrapped in main() so bash reads it fully into memory
 # before executing. This prevents corruption when the installer overwrites
-# this file on disk during Step 6.
+# this file on disk during Step 13.
 
 AITOOLS_INSTALLED_VERSION="dev"
 
@@ -1177,8 +1177,10 @@ deploy_configs() {
     if $dry_run; then export AITOOLS_DRY_RUN=1; fi
     if $force; then export AITOOLS_FORCE=1; fi
     # deploy-harness first: it fills ~/.aitools and runs the config writer
-    # (setup-user-config) itself, so the writer is not in this list (once per run)
-    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-settings.sh setup-user-hooks.sh"
+    # (setup-user-config) itself, so the writer is not in this list (once per run).
+    # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
+    # (setup-user-cursor runs before setup-cursor-ide-mcp so `agent` exists).
+    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
     for script in $deploy_scripts; do
         local script_path="$script_dir/$script" tool
         # The tool name the script records under (the tool name table,
@@ -1241,12 +1243,9 @@ deploy_configs() {
         if $dry_run; then sync_args+=(--dry-run); fi
         # Deploy-formatted line comes from Python when AITOOLS_SYNC_DEPLOY_LOG=1 (not --dry-run).
         if ! $dry_run; then export AITOOLS_SYNC_DEPLOY_LOG=1; fi
-        if command -v python3 &>/dev/null; then
-            if run_relay_sync python3 "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
-                if $dry_run; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
-            fi
-        elif command -v py &>/dev/null; then
-            if run_relay_sync py -3 "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
+        local sync_py_exe=""
+        if sync_py_exe=$(harness_python); then
+            if run_relay_sync "$sync_py_exe" "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
                 if $dry_run; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
             fi
         else

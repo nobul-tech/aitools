@@ -192,22 +192,22 @@ row_re() { grep -qE "$1" "$C/summary"; }
 calls() { perl -pe 's/\n/ /' "$H/calls"; }
 count() { grep -c -- "$1" "$2"; }   # count LINES-MATCHING FILE
 
-ALL_STUBS="setup-user-claude setup-user-cursor setup-user-antigravity setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-settings setup-user-hooks "
-LOOP_STUBS="setup-user-claude setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-cursor setup-user-antigravity setup-user-settings setup-user-hooks "
+ALL_STUBS="setup-user-claude setup-user-cursor setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
+LOOP_STUBS="setup-user-claude setup-user-cursor setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
 
 # ---------------------------------------------------------------------------
 # Static checks (both platforms' files; file reads)
 # ---------------------------------------------------------------------------
 C=""
-check "static: aitools-install.sh Step 8b passes --skip-config after Step 5 ran the writer" \
+check "static: aitools-install.sh Step 23 passes --skip-config after Step 12 ran the writer" \
     "grep -qE '^ +run_harness_step \"\\\$SCRIPT_DIR/deploy-harness.sh\" --skip-config ' '$ROOT/scripts/aitools-install.sh' && grep -qE '^ +CONFIG_WRITER_RAN=true\$' '$ROOT/scripts/aitools-install.sh'"
-check "static: aitools-install.ps1 Step 8b passes SkipConfig after Step 5 ran the writer" \
+check "static: aitools-install.ps1 Step 23 passes SkipConfig after Step 12 ran the writer" \
     "grep -qF 'if (\$configWriterRan) { @{ SkipConfig = \$true } }' '$ROOT/scripts/aitools-install.ps1' && grep -qE '^ +\\\$configWriterRan = \\\$true' '$ROOT/scripts/aitools-install.ps1'"
 for f in aitools-install.sh aitools-install.ps1; do
     check "static: $f has no harness bin step" \
         "! grep -qE 'harness bin|_hbin_deployed|hbinDeployed' '$ROOT/scripts/$f'"
-    check "static: $f Step 8b between Step 8 (Node) and Step 9" \
-        "perl -ne '\$a=\$. if /Step 8: Node/; \$b=\$. if /Step 8b: Deployed harness\"/; \$c=\$. if /Step 9: Claude/; END { exit((\$a && \$b && \$c && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$ROOT/scripts/$f'"
+    check "static: $f Step 23 between Step 22 (Google Chrome) and Step 24 (Deploy configurations)" \
+        "perl -ne '\$a=\$. if /Step 22: Google Chrome/; \$b=\$. if /Step 23: Deployed harness\"/; \$c=\$. if /Step 24: Deploy configurations/; END { exit((\$a && \$b && \$c && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$ROOT/scripts/$f'"
 done
 # scripts/aitools has one deploy list, the .sh one: on Windows it forwards to
 # aitools.ps1 before its library loads, so its Windows (.ps1) list is gone (A3-F2)
@@ -224,28 +224,28 @@ check "static: loop functions extracted" "grep -q '^deploy_abort() {' '$LOOP_FUN
 setup_case install
 run_install
 check "install: exit 0" "[ \"\$(rc)\" = 0 ]"
-check "install: Step 8b runs once, after Step 8 and before Step 9" \
-    "perl -ne '\$n++ if /\] Step 8b: Deployed harness\$/; \$a=\$. if /Step 8: Node/ && !\$a; \$b=\$. if /Step 8b: Deployed/ && !\$b; \$c=\$. if /Step 9: Claude/ && !\$c; END { exit((\$n == 1 && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$C/out'"
+check "install: Step 23 runs once, after Step 22 and before Step 24" \
+    "perl -ne '\$n++ if /\] Step 23: Deployed harness\$/; \$a=\$. if /Step 22: Google Chrome/ && !\$a; \$b=\$. if /Step 23: Deployed/ && !\$b; \$c=\$. if /Step 24: Deploy configurations/ && !\$c; END { exit((\$n == 1 && \$a < \$b && \$b < \$c) ? 0 : 1) }' '$C/out'"
 check "install: deploy-harness ran once (one summary row)" "[ \"\$(count '|harness files|' '$C/summary')\" = 1 ] && row 'OK|harness files|9 added'"
 check "install: bin deployed by deploy-harness, executable" \
     "[ -x '$H/.aitools/bin/harness-db.py' ] && [ -x '$H/.aitools/bin/read-session.py' ] && [ -x '$H/.aitools/bin/read-session-full.py' ] && [ -x '$H/.aitools/bin/ait-harvest.py' ] && [ -x '$H/.aitools/bin/register-hooks.py' ]"
 check "install: no harness bin row" "! grep -q 'harness bin' '$C/summary'"
-check "install: writer runs once, at Step 5 (flags); not inside Step 8b" \
+check "install: writer runs once, at Step 12 (flags); not inside Step 23" \
     "[ \"\$(count '^called --repos-path' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
-check "install: Step 8b config row n/a (written by installer)" "row 'OK|config.json|n/a (written by installer)'"
+check "install: Step 23 config row n/a (written by installer)" "row 'OK|config.json|n/a (written by installer)'"
 check "install: deploy-harness lines relayed to deploy.jsonl" "grep -q '\"script\":\"deploy-harness\"' '$C/logs/deploy.jsonl'"
 check "install: one run id in deploy.jsonl" \
     "perl -ne '\$r{\$1}=1 if /\"run_id\":\"([^\"]*)\"/; END { exit(keys(%r) == 1 ? 0 : 1) }' '$C/logs/deploy.jsonl'"
-check "install: Step 21 scripts ran" "[ \"\$(calls)\" = '$ALL_STUBS' ]"
+check "install: Step 24 scripts ran" "[ \"\$(calls)\" = '$ALL_STUBS' ]"
 run_install
 check "install rerun: verified" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|9 verified'"
 
-setup_case install-nostep5
+setup_case install-nostep12
 printf 'not a directory\n' > "$C/blocker"
 run_install "" "$C/blocker/repos"
-check "install no Step 5: writer not run at Step 5, run once bare inside Step 8b" \
-    "grep -q 'Step 5: skipped' '$C/out' && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
-check "install no Step 5: no n/a config row, deploy-harness ran" \
+check "install no Step 12: writer not run at Step 12, run once bare inside Step 23" \
+    "grep -q 'Step 12: skipped' '$C/out' && [ \"\$(count '^called \$' '$H/writer-calls')\" = 1 ] && [ \"\$(wc -l < '$H/writer-calls' | tr -d ' ')\" = 1 ]"
+check "install no Step 12: no n/a config row, deploy-harness ran" \
     "! grep -q '^OK|config.json|n/a' '$C/summary' && row 'OK|harness files|9 added'"
 
 # The manifest-is-a-directory error is deploy-harness's own error, recorded at
@@ -256,15 +256,15 @@ setup_case install-err
 add_harness_error
 run_install
 check "install exit 1: one ERROR row (deploy-harness's own), install continued, exit 1" \
-    "[ \"\$(rc)\" = 1 ] && row_re '$ERR_ROW_RE' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && grep -q 'Step 9: Claude' '$C/out' && [ \"\$(calls)\" = '$ALL_STUBS' ]"
+    "[ \"\$(rc)\" = 1 ] && row_re '$ERR_ROW_RE' && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 1 ] && grep -q 'Step 24: Deploy configurations' '$C/out' && [ \"\$(calls)\" = '$ALL_STUBS' ]"
 
 if $HAVE_PTY; then
     setup_case install-abort
     run_install
     printf 'local edit\n' > "$H/.aitools/hooks/h1.sh"
     run_install 'x\n'
-    check "install abort: exit 2, Step 9 and Step 21 not run" \
-        "[ \"\$(rc)\" = 2 ] && ! grep -q 'Step 9: Claude' '$C/out' && [ ! -s '$H/calls' ]"
+    check "install abort: exit 2, Step 24 and Step 25 not run" \
+        "[ \"\$(rc)\" = 2 ] && ! grep -q 'Step 24: Deploy configurations' '$C/out' && [ ! -s '$H/calls' ]"
     # one WARN record, by the relay (--abort-warn); no ERROR record (logging.md 8.3)
     check "install abort: one WARN row, no ERROR row, file unchanged" \
         "row 'WARN|harness files|aborted by user' && [ \"\$(count '^WARN|harness files|' '$C/summary')\" = 1 ] && [ \"\$(count '^ERROR|harness files|' '$C/summary')\" = 0 ] && grep -qx 'local edit' '$H/.aitools/hooks/h1.sh'"

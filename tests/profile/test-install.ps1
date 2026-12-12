@@ -370,8 +370,8 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
     # never the reason)
     fresh; run_h step5 -Vars @{ WRITER_MODE = "crash" }
     want_end "step5-crash ($impl)" "errors=1 warnings=0"
-    want_sum "step5-crash ($impl)" "ERROR|aitools config|Step 5: setup-user-config.ps1 failed (exit 1)|stub writer"
-    want_out "step5-crash ($impl)" "Step 5: setup-user-config"
+    want_sum "step5-crash ($impl)" "ERROR|aitools config|Step 12: setup-user-config.ps1 failed (exit 1)|stub writer"
+    want_out "step5-crash ($impl)" "Step 12: setup-user-config"
 
     # ... and a writer that wrote its own ERROR row gets no second one
     fresh; run_h step5 -Vars @{ WRITER_MODE = "ownrow" }

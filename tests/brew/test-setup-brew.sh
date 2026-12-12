@@ -425,31 +425,31 @@ fi
 
 # --- Wiring checks (both macOS and Linux) ------------------------------------
 C=""
-check "wiring: aitools-install.sh has Step 0b: Homebrew before Step 1: gh CLI" "perl -e '
+check "wiring: aitools-install.sh has Step 1: Homebrew before Step 2: uv" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
     my \$s0 = index(\$t, \"0. System prerequisites\");
-    my \$s0b = index(\$t, \"Step 0b: Homebrew\");
-    my \$s1 = index(\$t, \"Step 1: gh CLI\");
+    my \$s1 = index(\$t, \"Step 1: Homebrew\");
+    my \$s2 = index(\$t, \"Step 2: uv\");
     my \$tool = index(\$t, \"setup-brew)\");
-    exit((\$s0 > 0 && \$s0 < \$s0b && \$s0b < \$s1 && \$tool > 0) ? 0 : 1);
+    exit((\$s0 > 0 && \$s0 < \$s1 && \$s1 < \$s2 && \$tool > 0) ? 0 : 1);
 ' '$ROOT/scripts/aitools-install.sh'"
 
-check "wiring: aitools-install.sh re-evaluates brew shellenv after Step 0b" "perl -e '
+check "wiring: aitools-install.sh re-evaluates brew shellenv after Step 1" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
-    my \$s0b = index(\$t, \"Step 0b: Homebrew\");
-    my \$s1 = index(\$t, \"Step 1: gh CLI\");
-    exit 1 unless (\$s0b > 0 && \$s1 > \$s0b);
-    my \$seg = substr(\$t, \$s0b, \$s1 - \$s0b);
+    my \$s1 = index(\$t, \"Step 1: Homebrew\");
+    my \$s2 = index(\$t, \"Step 2: uv\");
+    exit 1 unless (\$s1 > 0 && \$s2 > \$s1);
+    my \$seg = substr(\$t, \$s1, \$s2 - \$s1);
     exit((\$seg =~ /brew shellenv/) ? 0 : 1);
 ' '$ROOT/scripts/aitools-install.sh'"
 
-check "wiring: aitools-install.ps1 has Step 0b: Homebrew before Step 1: gh CLI" "perl -e '
+check "wiring: aitools-install.ps1 has Step 1: Homebrew before Step 2: uv" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
     my \$s0 = index(\$t, \"0. System prerequisites\");
-    my \$s0b = index(\$t, \"Step 0b: Homebrew\");
-    my \$s1 = index(\$t, \"Step 1: gh CLI\");
+    my \$s1 = index(\$t, \"Step 1: Homebrew\");
+    my \$s2 = index(\$t, \"Step 2: uv\");
     my \$tool = index(\$t, \"\\\"setup-brew\\\"\");
-    exit((\$s0 > 0 && \$s0 < \$s0b && \$s0b < \$s1 && \$tool > 0) ? 0 : 1);
+    exit((\$s0 > 0 && \$s0 < \$s1 && \$s1 < \$s2 && \$tool > 0) ? 0 : 1);
 ' '$ROOT/scripts/aitools-install.ps1'"
 
 check "wiring: build-deploy.sh copies setup-brew.sh and setup-brew.ps1" "perl -e '

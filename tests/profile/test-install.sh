@@ -269,8 +269,8 @@ for impl in $IMPLS; do
     # the reason)
     fresh; WRITER_MODE=crash run_h "$impl" step5
     want_end "step5-crash ($impl)" "errors=1 warnings=0"
-    want_sum "step5-crash ($impl)" "ERROR|aitools config|Step 5: setup-user-config.sh failed (exit 1)|stub writer"
-    want_out "step5-crash ($impl)" "Step 5: setup-user-config"
+    want_sum "step5-crash ($impl)" "ERROR|aitools config|Step 12: setup-user-config.sh failed (exit 1)|stub writer"
+    want_out "step5-crash ($impl)" "Step 12: setup-user-config"
 
     # ... and a writer that wrote its own ERROR row gets no second one
     fresh; WRITER_MODE=ownrow run_h "$impl" step5

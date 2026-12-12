@@ -94,7 +94,7 @@ function LocalEdit([string]$Path) {
     try { WriteLf $Path "local edit`n" } catch { Write-Output "      | local edit not written: $($_.Exception.Message)" }
 }
 
-$deployStubs = @("setup-user-claude", "setup-user-cursor", "setup-user-antigravity", "setup-user-mcp", "setup-user-skills", "setup-cursor-ide-mcp", "setup-user-settings", "setup-user-hooks")
+$deployStubs = @("setup-user-claude", "setup-user-cursor", "setup-user-antigravity", "setup-user-mcp", "setup-cursor-ide-mcp", "setup-user-skills", "setup-user-settings", "setup-user-hooks")
 
 # Setup-Case NAME: fixture repo ($R), HOME ($H), stub bin ($B)
 function Setup-Case([string]$Name) {
@@ -186,7 +186,7 @@ function CountLines([string]$Path) { ([regex]::Matches((ReadText $Path), "`n")).
 function CountMatch([string]$Regex, [string]$Path) { @(Lines $Path | Where-Object { $_ -cmatch $Regex }).Count }
 function IsEmpty([string]$Path) { -not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -eq 0 }
 
-$loopStubs = "setup-user-claude setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-cursor setup-user-antigravity setup-user-settings setup-user-hooks "
+$loopStubs = "setup-user-claude setup-user-cursor setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
 
 try {
     $havePty =[bool](Get-Command python3 -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $PTY -PathType Leaf)
@@ -203,9 +203,9 @@ try {
     $script:C = ""
     $instSh = Join-Path $root "scripts/aitools-install.sh"
     $instPs1 = Join-Path $root "scripts/aitools-install.ps1"
-    Check "static: aitools-install.sh Step 8b passes --skip-config after Step 5 ran the writer" `
+    Check "static: aitools-install.sh Step 23 passes --skip-config after Step 12 ran the writer" `
         ((CountMatch '^ +run_harness_step "\$SCRIPT_DIR/deploy-harness.sh" --skip-config ' $instSh) -ge 1 -and (CountMatch '^ +CONFIG_WRITER_RAN=true$' $instSh) -ge 1)
-    Check "static: aitools-install.ps1 Step 8b passes SkipConfig after Step 5 ran the writer" `
+    Check "static: aitools-install.ps1 Step 23 passes SkipConfig after Step 12 ran the writer" `
         ((ReadText $instPs1).Contains('if ($configWriterRan) { @{ SkipConfig = $true } }') -and (CountMatch '^ +\$configWriterRan = \$true' $instPs1) -ge 1)
     foreach ($f in @("aitools-install.sh", "aitools-install.ps1")) {
         $fp = Join-Path $root "scripts/$f"
@@ -214,11 +214,11 @@ try {
         $a = 0; $b = 0; $c = 0; $n = 0
         foreach ($l in @(Lines $fp)) {
             $n++
-            if ($l -cmatch 'Step 8: Node') { $a = $n }
-            if ($l -cmatch 'Step 8b: Deployed harness"') { $b = $n }
-            if ($l -cmatch 'Step 9: Claude') { $c = $n }
+            if ($l -cmatch 'Step 22: Google Chrome') { $a = $n }
+            if ($l -cmatch 'Step 23: Deployed harness"') { $b = $n }
+            if ($l -cmatch 'Step 24: Deploy configurations') { $c = $n }
         }
-        Check "static: $f Step 8b between Step 8 (Node) and Step 9" ($a -and $b -and $c -and $a -lt $b -and $b -lt $c)
+        Check "static: $f Step 23 between Step 22 (Google Chrome) and Step 24 (Deploy configurations)" ($a -and $b -and $c -and $a -lt $b -and $b -lt $c)
     }
     # scripts/aitools has one deploy list, the .sh one: on Windows it forwards to
     # aitools.ps1 before its library loads, so its Windows (.ps1) list is gone (A3-F2)

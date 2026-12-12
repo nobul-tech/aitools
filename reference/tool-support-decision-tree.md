@@ -381,7 +381,7 @@ generator on every commit, into a temporary directory, and fails when the
 output differs from the committed files; it never writes `generated/`.
 `build-deploy.sh`, the installers and the setup scripts read the committed
 files and never run the generator, so a machine without harness python (a
-fresh machine before installer Step 15) can still run `aitools`. Example:
+fresh machine before installer Step 3) can still run `aitools`. Example:
 
 ```bash
 # intent: Tool spec for go generated from the tool registry -- read by
@@ -496,16 +496,16 @@ next step.
   run in conditional context.
 - **Launch sites and what each does with exit 2 today** (PR #106; the
   commander kept this behaviour 2026-10-26):
-  - Installer Step 8b, `run_harness_step` (`scripts/aitools-install.sh`) /
+  - Installer Step 23, `run_harness_step` (`scripts/aitools-install.sh`) /
     `Invoke-HarnessStep` (`scripts/aitools-install.ps1`), which runs
-    `deploy-harness`: exit 2 = user abort. It logs `Step 8b: aborted by user
+    `deploy-harness`: exit 2 = user abort. It logs `Step 23: aborted by user
     at a review menu -- install stopped (exit 2)` (info), records one
     warning, `write_warn "harness files" "aborted by user"`, renders the
-    summary and exits 2; Steps 9-22 do not run. The bash step runs `bash -n`
+    summary and exits 2; Steps 24-25 do not run. The bash step runs `bash -n`
     first, so a syntax error is an ERROR record, not an abort; in PowerShell
     a parse error throws and is reported as a failure.
   - `validate_and_run` (`scripts/aitools-install.sh`: the tool setup-script
-    steps and the Step 21 managed-file deploy loop) and
+    steps and the Step 24 managed-file deploy loop) and
     `Invoke-ValidatedScript` (`scripts/aitools-install.ps1`), through the
     relay: every non-zero exit, 2 included, is one error of the installer,
     counted, and the install continues. The relay records it as
@@ -532,7 +532,7 @@ next step.
   - The `aitools install` branch of both entry points reads the installer's
     exit code: 2 = log `Installer aborted by user at a review menu -- run
     stopped (exit 2)`, render the summary, exit 2. The installer's only
-    deliberate exit 2 is Step 8b.
+    deliberate exit 2 is Step 23.
   - `aitools user init` in both entry points, which launches
     `setup-user-hooks` directly: exit 2 = log `user init: aborted by user` and
     exit 2; any other non-zero = log_error and exit 1.
@@ -807,8 +807,8 @@ stubs on PATH, both `AITOOLS_ENVIRONMENT` values where relevant.
 | sync path, `deploy-harness` `x` | `aitools` with no arguments (and `aitools gitpull`), pty, a `deploy-harness` review answered `x` | WARN `harness files` `aborted by user`; the remaining deploy scripts and the relay mirror skipped; summary rendered; exit 2 |
 | sync path, managed-file `x` | `aitools` with no arguments (and `aitools gitpull`), pty, a `setup-user-*` review answered `x` | `deploy_configs` / `Deploy-Configs` record one ERROR (`<label> failed (exit 2)`, `aborted by user`) and run the remaining deploy scripts; "Completed with N error(s)", exit 1 |
 | sync path, two failures | two deploy-script stubs exit 1 (`deploy_configs` returns 2) | "Completed with 2 error(s)", exit 1; not reported as an abort |
-| install path, `deploy-harness` `x` | `aitools install`, Step 8b review answered `x` | WARN `harness files` `aborted by user`; Steps 9-22 not run; installer exits 2; the entry point logs "Installer aborted by user", renders the summary, exit 2 |
-| install path, managed-file `x` | `aitools install`, Step 21 review answered `x` | one ERROR record (`<label> failed (exit 2)`, `aborted by user`); the remaining Step 21 scripts and Step 22 run; the installer does not exit 2 |
+| install path, `deploy-harness` `x` | `aitools install`, Step 23 review answered `x` | WARN `harness files` `aborted by user`; Steps 24-25 not run; installer exits 2; the entry point logs "Installer aborted by user", renders the summary, exit 2 |
+| install path, managed-file `x` | `aitools install`, Step 24 review answered `x` | one ERROR record (`<label> failed (exit 2)`, `aborted by user`); the remaining Step 24 scripts and Step 25 run; the installer does not exit 2 |
 | script run by hand, `x` | pty | menu logs the abort, exits 2 |
 | `aitools user init`, hooks review `x` | pty, `setup-user-hooks` review answered `x` | "aborted by user", not "Done"; exit 2 |
 | bootstrap, installer `x` | `bootstrap.sh` / `.ps1`, a review answered `x` during the install | not distinguished today: `bootstrap.sh` prints "Installer reported issues" and continues to `user init`; `bootstrap.ps1` does not check the exit code |

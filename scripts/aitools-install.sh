@@ -2,11 +2,10 @@
 # aitools-install.sh — Install aitools command + configure environment
 # Run once for first-time setup, or re-run via `aitools` to stay current.
 #
-# Installs/updates gh CLI, configures repos directory, auto-detects Google
-# Drive mounts, writes ~/.aitools/config.json, installs the
-# aitools command to ~/.local/bin/, adds shell integration, deploys the
-# harness to ~/.aitools (deploy-harness.sh, Step 8b), and deploys
-# all configuration scripts.
+# Installs/updates managed runtimes (brew, uv, python, perl, bash, node, rust,
+# go), configures gh CLI, repos directory, Google Drive mounts, ~/.aitools/config.json,
+# aitools/hh commands, shell integration, AI apps/CLIs, deploys the harness to
+# ~/.aitools (deploy-harness.sh, Step 23), and deploys all user configurations.
 
 set -euo pipefail
 
@@ -123,18 +122,18 @@ if $DRY_RUN; then export AITOOLS_DRY_RUN=1; fi
 # (jsonl_record, run_child_relayed, run_relay_sync: one copy for the installers,
 # user init and deploy-harness; audit A-1). A record that cannot be written is one
 # warning and the run goes on (A-16). This block keeps only the installer's own
-# Step 3 / Step 5 helpers.
+# Step 11 / Step 12 helpers.
 
-# run_config_writer WRITER ARGS... -- Step 5: run setup-user-config.sh through the
+# run_config_writer WRITER ARGS... -- Step 12: run setup-user-config.sh through the
 # lib relay. The writer logs and records its own warnings and errors; the relay
 # shows and mirrors its lines to deploy.jsonl, counts a failed writer as one error
-# of the installer and records "ERROR|aitools config|Step 5: setup-user-config.sh
+# of the installer and records "ERROR|aitools config|Step 12: setup-user-config.sh
 # failed (exit N)|<reason>" when the writer recorded no error of its own
 # (reference/logging.md 8.3; A-1, A-18). Returns 0 (the relay counted a failure).
 run_config_writer() {
     local writer="$1"; shift
-    if ! run_child_relayed --summary-tool "aitools config" "Step 5: setup-user-config.sh" "${BASH:-bash}" "$writer" "$@"; then
-        log_detail "Step 5: config writer step failed (exit $AITLIB_CHILD_RC; logged and counted by the relay)"
+    if ! run_child_relayed --summary-tool "aitools config" "Step 12: setup-user-config.sh" "${BASH:-bash}" "$writer" "$@"; then
+        log_detail "Step 12: config writer step failed (exit $AITLIB_CHILD_RC; logged and counted by the relay)"
     fi
     return 0
 }
@@ -283,8 +282,8 @@ validate_and_run() {
     return 0
 }
 
-# run_harness_step SCRIPT [ARGS...] -- Step 8b: run deploy-harness.sh (SCRIPT) with
-# ARGS (the caller passes --skip-config when Step 5 ran the config writer) relayed
+# run_harness_step SCRIPT [ARGS...] -- Step 23: run deploy-harness.sh (SCRIPT) with
+# ARGS (the caller passes --skip-config when Step 12 ran the config writer) relayed
 # (aitools-lib run_child_relayed --summary-tool "harness files" --abort-warn: its
 # stdout goes to the console and deploy.jsonl; stdin stays the terminal, the review
 # menu reads /dev/tty). Checked with bash -n first: bash exits 2 on a syntax error,
@@ -306,11 +305,11 @@ run_harness_step() {
         write_error "harness files" "deploy-harness.sh syntax check failed -- skipped" "$(error_reason "$syntax_out" "$syntax_rc")"
         return 0
     fi
-    if run_child_relayed --summary-tool "harness files" --abort-warn "Step 8b: deploy-harness.sh" "${BASH:-bash}" "$harness" "$@"; then
+    if run_child_relayed --summary-tool "harness files" --abort-warn "Step 23: deploy-harness.sh" "${BASH:-bash}" "$harness" "$@"; then
         return 0
     fi
     if [ "$AITLIB_CHILD_RC" -eq 2 ]; then
-        log "Step 8b: aborted by user at a review menu -- install stopped (exit 2)"
+        log "Step 23: aborted by user at a review menu -- install stopped (exit 2)"
         return 2
     fi
     return 0
@@ -416,12 +415,35 @@ mkdir -p "$CONFIG_DIR"
 # SCRIPT_DIR is set at top (lib sourcing)
 AITOOLS_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Ensure live session PATH obeys the harness order (Issue #236 H6):
+#   1. $HOME/.local/bin FIRST (ahead of Homebrew/system so uv Python shims,
+#      aitools, hh, and agy resolve deterministically in the same install run).
+#   2. $HOME/.cargo/bin on PATH (so rustup/cargo installed in Step 7 is visible
+#      to Step 21 setup-datadog.sh in the same install run).
+_ensure_session_path() {
+    case ":$PATH:" in
+        ":$HOME/.local/bin:"*) ;;
+        *) PATH="$HOME/.local/bin:$PATH" ;;
+    esac
+    case ":$PATH:" in
+        *":$HOME/.cargo/bin:"*) ;;
+        *) PATH="$PATH:$HOME/.cargo/bin" ;;
+    esac
+    export PATH
+    hash -r
+}
+
+# ============================================================
+# PHASE A: SYSTEM & PACKAGE MANAGER FOUNDATION
+# ============================================================
+
 # ============================================================
 # 0. System prerequisites
 # ============================================================
 # Windows long path check is in aitools-install.ps1 (Step 0).
-# macOS/Linux: ensure Homebrew is on PATH so brew- and node-dependent steps work
-# even when invoked non-interactively (no profile sourced). Mirrors bootstrap.sh.
+# macOS/Linux: ensure Homebrew is on PATH (macOS) and wire live session PATH
+# ($HOME/.local/bin ahead of Homebrew, plus $HOME/.cargo/bin) so downstream
+# steps resolve newly installed runtimes deterministically (Issue #236 H6).
 if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
     if [ -x /opt/homebrew/bin/brew ]; then
         eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -429,23 +451,25 @@ if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
         eval "$(/usr/local/bin/brew shellenv)"
     fi
 fi
+_ensure_session_path
 
 # ============================================================
-# 0b. Homebrew (macOS only; Linux reports n/a)
+# 1. Homebrew (macOS only; Linux reports n/a)
 # ============================================================
-# Managed as a first-class macOS tool (commander decision 2026-12-12):
-# runs before Step 1 (gh CLI) and all brew-dependent tools. Updates via
-# `brew update` only (never global `brew upgrade`).
-log "Step 0b: Homebrew"
+# Managed as a first-class macOS tool (commander decision 2026-12-12; Issue #236 H1):
+# runs before all brew-dependent runtimes and apps. Updates via `brew update` only
+# (never global `brew upgrade`).
+log "Step 1: Homebrew"
 
 brew_script="$SCRIPT_DIR/setup-brew.sh"
 if [ -f "$brew_script" ]; then
-    validate_and_run "Step 0b" "$brew_script"
+    validate_and_run "Step 1" "$brew_script"
 else
     write_warn "brew" "setup-brew.sh not found -- skipped (MDM deploy)"
 fi
 
-# Refresh brew shellenv in the parent shell if Step 0b just installed Homebrew
+# Refresh brew shellenv in the parent shell if Step 1 just installed Homebrew,
+# then re-assert $HOME/.local/bin ahead of Homebrew on live PATH (H6).
 if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
     if [ -x /opt/homebrew/bin/brew ]; then
         eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -453,23 +477,176 @@ if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
         eval "$(/usr/local/bin/brew shellenv)"
     fi
 fi
+_ensure_session_path
 
 # ============================================================
-# 1. Install/update gh CLI
+# PHASE B: CORE RUNTIMES & LANGUAGE TOOLCHAINS
+# (brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go)
 # ============================================================
-log "Step 1: gh CLI"
+
+# ============================================================
+# 2. uv  (MUST precede Python -- uv is the Python manager)
+# ============================================================
+log "Step 2: uv"
+
+uv_script="$SCRIPT_DIR/setup-uv.sh"
+if [ -f "$uv_script" ]; then
+    validate_and_run "Step 2" "$uv_script"
+else
+    write_warn "uv" "setup-uv.sh not found -- skipped (MDM deploy)"
+fi
+_ensure_session_path
+
+# ============================================================
+# 3. Python  (via uv -- requires Step 2)
+# ============================================================
+log "Step 3: Python"
+
+python_script="$SCRIPT_DIR/setup-python.sh"
+if [ -f "$python_script" ]; then
+    validate_and_run "Step 3" "$python_script"
+else
+    write_warn "python" "setup-python.sh not found -- skipped (MDM deploy)"
+fi
+_ensure_session_path
+
+# ============================================================
+# 3b. pywinpty (Windows test library; macOS/Linux report n/a -- requires Step 3)
+# ============================================================
+# Parity with aitools-install.ps1, which installs it: here the script reports
+# "n/a (<platform>)" and changes nothing.
+log "Step 3b: pywinpty"
+
+pywinpty_script="$SCRIPT_DIR/setup-pywinpty.sh"
+if [ -f "$pywinpty_script" ]; then
+    validate_and_run "Step 3b" "$pywinpty_script"
+else
+    write_warn "pywinpty" "setup-pywinpty.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# 4. Perl  (precedes bash, config, shell, chrome, deploy-harness -- Issue #236 H3)
+# ============================================================
+log "Step 4: Perl"
+
+perl_script="$SCRIPT_DIR/setup-perl.sh"
+if [ -f "$perl_script" ]; then
+    validate_and_run "Step 4" "$perl_script"
+else
+    write_warn "perl" "setup-perl.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# 5. Bash
+# ============================================================
+log "Step 5: Bash"
+
+bash_script="$SCRIPT_DIR/setup-bash.sh"
+if [ -f "$bash_script" ]; then
+    validate_and_run "Step 5" "$bash_script"
+else
+    write_warn "bash" "setup-bash.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# 6. Node.js
+# ============================================================
+log "Step 6: Node.js"
+
+if command -v node &>/dev/null; then
+    log_ok "Node.js already installed ($(node --version))"
+    write_summary OK "node.js" "$(node --version)"
+else
+    case "$AITOOLS_PLATFORM" in
+        macos)
+            if command -v brew &>/dev/null; then
+                log "Installing Node.js via Homebrew..."
+                # Streamed to the console as it arrives and teed to a temp file, so a
+                # failure has its output for the reason (logging.md 8.2: streamed
+                # output that fails is logged twice). No temp file: streamed only,
+                # and a failure's reason is the exit code.
+                node_rc=0
+                if ! node_tmp=$(mktemp 2>&1); then
+                    log_detail "Step 6: no temp file for brew's output ($node_tmp) -- a failure's reason is its exit code"
+                    node_tmp="/dev/null"
+                fi
+                if brew install node@22 2>&1 | tee "$node_tmp" | while IFS= read -r line; do log "$line"; done; then
+                    node_rc=0
+                else
+                    node_rc=${PIPESTATUS[0]}
+                fi
+                node_out=""
+                if [ "$node_tmp" != "/dev/null" ]; then
+                    node_out=$(cat "$node_tmp") || node_out=""
+                    if ! rm -f "$node_tmp"; then log_detail "Step 6: could not remove $node_tmp"; fi
+                fi
+                if [ "$node_rc" -ne 0 ]; then
+                    write_error "node.js" "brew install node@22 failed (exit $node_rc)" "$(error_reason "$node_out" "$node_rc")"
+                fi
+                if command -v node &>/dev/null; then
+                    log_ok "Node.js installed ($(node --version))"
+                    write_summary OK "node.js" "$(node --version)"
+                elif [ "$node_rc" -ne 0 ]; then
+                    # The failed install is the error (one cause, one red line)
+                    log "Step 6: 'node' not found in PATH after the failed brew install"
+                else
+                    write_error "node.js" "installed but not on PATH" "restart the terminal and re-run"
+                fi
+            else
+                write_error "node.js" "Node.js not installed" "Homebrew not found -- install Node.js: https://nodejs.org"
+            fi
+            ;;
+        *)
+            write_action "node.js" "Node.js not installed -- install it: https://nodejs.org" "Install Node.js: https://nodejs.org"
+            ;;
+    esac
+fi
+
+# ============================================================
+# 7. Rust (cargo)
+# ============================================================
+log "Step 7: Rust (cargo)"
+
+rust_script="$SCRIPT_DIR/setup-rust.sh"
+if [ -f "$rust_script" ]; then
+    validate_and_run "Step 7" "$rust_script"
+else
+    write_warn "rust/cargo" "setup-rust.sh not found -- skipped (MDM deploy)"
+fi
+_ensure_session_path
+
+# ============================================================
+# 8. Go
+# ============================================================
+log "Step 8: Go"
+
+go_script="$SCRIPT_DIR/setup-go.sh"
+if [ -f "$go_script" ]; then
+    validate_and_run "Step 8" "$go_script"
+else
+    write_warn "go" "setup-go.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# PHASE C: GITHUB IDENTITY, MACHINE CONFIG & SHELL INTEGRATION
+# ============================================================
+
+# ============================================================
+# 9. Install/update gh CLI
+# ============================================================
+log "Step 9: gh CLI"
 
 gh_script="$SCRIPT_DIR/setup-gh-cli.sh"
 if [ -f "$gh_script" ]; then
-    validate_and_run "Step 1" "$gh_script"
+    validate_and_run "Step 9" "$gh_script"
 else
     write_warn "gh cli" "setup-gh-cli.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 2. Authenticate gh
+# 10. Authenticate gh
 # ============================================================
-log "Step 2: gh authentication"
+log "Step 10: gh authentication"
 
 if $SKIP_GH_AUTH; then
     log "Skipping gh auth (--skip-gh-auth)"
@@ -495,9 +672,9 @@ else
 fi
 
 # ============================================================
-# 3. Configure repos directory
+# 11. Configure repos directory
 # ============================================================
-log "Step 3: repos directory"
+log "Step 11: repos directory"
 
 if [ -n "$REPOS_PATH" ]; then
     # Flag provided — use it
@@ -520,13 +697,13 @@ REPOS_OK=true
 if resolve_repos_dir "$REPOS_PATH"; then
     log_ok "Repos directory: $REPOS_PATH"
 else
-    REPOS_OK=false   # logged with its ERROR row; Step 5 is skipped
+    REPOS_OK=false   # logged with its ERROR row; Step 12 is skipped
 fi
 
 # ============================================================
-# 4. Detect Google Drive mounts
+# 11b. Detect Google Drive mounts
 # ============================================================
-log "Step 4: Google Drive detection"
+log "Step 11b: Google Drive detection"
 
 DRIVES_JSON="[]"
 
@@ -572,9 +749,9 @@ else
 fi
 
 # ============================================================
-# 5. Write config file
+# 12. Write config file
 # ============================================================
-log "Step 5: Writing config"
+log "Step 12: Writing config"
 
 REPOS_PATH_NATIVE="$REPOS_PATH"
 AITOOLS_NATIVE="$AITOOLS_REPO"
@@ -582,9 +759,9 @@ AITOOLS_NATIVE="$AITOOLS_REPO"
 # config.json has one writer: setup-user-config.sh (bootstrap keys from this
 # installer + values derived from profile.json; no node needed, P-Q3).
 CONFIG_WRITER="$SCRIPT_DIR/setup-user-config.sh"
-CONFIG_WRITER_RAN=false   # true: Step 8b passes --skip-config (the writer runs once)
+CONFIG_WRITER_RAN=false   # true: Step 23 passes --skip-config (the writer runs once)
 if ! $REPOS_OK; then
-    log "Step 5: skipped -- the repos path is unusable (see the error above); config.json not written"
+    log "Step 12: skipped -- the repos path is unusable (see the error above); config.json not written"
 elif [ ! -f "$CONFIG_WRITER" ]; then
     write_error "aitools config" "config.json not written" "setup-user-config.sh not found next to the installer"
 else
@@ -594,11 +771,10 @@ else
     CONFIG_WRITER_RAN=true
 fi
 
-
 # ============================================================
-# 6. Install aitools command
+# 13. Install aitools command
 # ============================================================
-log "Step 6: Install aitools command"
+log "Step 13: Install aitools command"
 
 AITOOLS_SRC="$SCRIPT_DIR/aitools"
 AITOOLS_DST="$HOME/.local/bin/aitools"
@@ -622,12 +798,12 @@ else
     write_warn "aitools install" "hh.sh not found -- skipped (MDM deploy)"
 fi
 
-# The harness Python CLIs (~/.aitools/bin) are deployed by deploy-harness (Step 8b).
+# The harness Python CLIs (~/.aitools/bin) are deployed by deploy-harness (Step 23).
 
 # ============================================================
-# 7. Shell integration
+# 14. Shell integration
 # ============================================================
-log "Step 7: Shell integration"
+log "Step 14: Shell integration"
 
 # setup-user-shell.sh is the single owner of the shell files (incident #173 parity):
 # the PATH block in the login profile -- must run so the harness resolves managed
@@ -635,91 +811,20 @@ log "Step 7: Shell integration"
 # source line in ~/.bashrc / ~/.zshrc.
 shell_script="$SCRIPT_DIR/setup-user-shell.sh"
 if [ -f "$shell_script" ]; then
-    validate_and_run "Step 7" "$shell_script"
+    validate_and_run "Step 14" "$shell_script"
 else
     write_warn "shell" "setup-user-shell.sh not found -- the login-profile PATH block and shell integration skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 8. Node.js
+# PHASE D: AI HARNESSES, DEVELOPER CLIS & BROWSER RUNTIME (APPS)
 # ============================================================
-log "Step 8: Node.js"
-
-if command -v node &>/dev/null; then
-    log_ok "Node.js already installed ($(node --version))"
-    write_summary OK "node.js" "$(node --version)"
-else
-    case "$AITOOLS_PLATFORM" in
-        macos)
-            if command -v brew &>/dev/null; then
-                log "Installing Node.js via Homebrew..."
-                # Streamed to the console as it arrives and teed to a temp file, so a
-                # failure has its output for the reason (logging.md 8.2: streamed
-                # output that fails is logged twice). No temp file: streamed only,
-                # and a failure's reason is the exit code.
-                node_rc=0
-                if ! node_tmp=$(mktemp 2>&1); then
-                    log_detail "Step 8: no temp file for brew's output ($node_tmp) -- a failure's reason is its exit code"
-                    node_tmp="/dev/null"
-                fi
-                if brew install node@22 2>&1 | tee "$node_tmp" | while IFS= read -r line; do log "$line"; done; then
-                    node_rc=0
-                else
-                    node_rc=${PIPESTATUS[0]}
-                fi
-                node_out=""
-                if [ "$node_tmp" != "/dev/null" ]; then
-                    node_out=$(cat "$node_tmp") || node_out=""
-                    if ! rm -f "$node_tmp"; then log_detail "Step 8: could not remove $node_tmp"; fi
-                fi
-                if [ "$node_rc" -ne 0 ]; then
-                    write_error "node.js" "brew install node@22 failed (exit $node_rc)" "$(error_reason "$node_out" "$node_rc")"
-                fi
-                if command -v node &>/dev/null; then
-                    log_ok "Node.js installed ($(node --version))"
-                    write_summary OK "node.js" "$(node --version)"
-                elif [ "$node_rc" -ne 0 ]; then
-                    # The failed install is the error (one cause, one red line)
-                    log "Step 8: 'node' not found in PATH after the failed brew install"
-                else
-                    write_error "node.js" "installed but not on PATH" "restart the terminal and re-run"
-                fi
-            else
-                write_error "node.js" "Node.js not installed" "Homebrew not found -- install Node.js: https://nodejs.org"
-            fi
-            ;;
-        *)
-            write_action "node.js" "Node.js not installed -- install it: https://nodejs.org" "Install Node.js: https://nodejs.org"
-            ;;
-    esac
-fi
 
 # ============================================================
-# 8b. Deployed harness (~/.aitools) -- deploy-harness.sh
-# ============================================================
-# After Node (Step 8). deploy-harness fills ~/.aitools/{reference,registries,hooks,
-# rules,skills,bin} (bin was this installer's own step before). When Step 5 ran the
-# config writer, deploy-harness gets --skip-config, so the writer runs once per
-# install (OK "config.json" "n/a (written by installer)"). When Step 5 skipped it
-# (repos path unusable, writer missing), deploy-harness runs the writer itself.
-log "Step 8b: Deployed harness"
-
-harness_rc=0
-if $CONFIG_WRITER_RAN; then
-    run_harness_step "$SCRIPT_DIR/deploy-harness.sh" --skip-config || harness_rc=$?
-else
-    run_harness_step "$SCRIPT_DIR/deploy-harness.sh" || harness_rc=$?
-fi
-if [ "$harness_rc" -eq 2 ]; then
-    summary_end
-    exit 2
-fi
-
-# ============================================================
-# 9. Claude Code CLI
+# 15. Claude Code CLI
 # ============================================================
 # Source: https://code.claude.com/docs/en/setup
-log "Step 9: Claude Code CLI"
+log "Step 15: Claude Code CLI"
 
 if command -v claude &>/dev/null; then
     log_ok "Claude Code already installed ($(claude --version 2>/dev/null | sed -n '1p'))"
@@ -746,10 +851,10 @@ else
     log "Installing Claude Code CLI..."
     # Windows never reaches here: it is forwarded to aitools-install.ps1 at the top.
     # Streamed as it arrives and teed to a temp file for a failure's reason (as
-    # Step 8). The exit code is the first non-zero of curl and the install script.
+    # Step 6). The exit code is the first non-zero of curl and the install script.
     claude_rc=0
     if ! claude_tmp=$(mktemp 2>&1); then
-        log_detail "Step 9: no temp file for the install output ($claude_tmp) -- a failure's reason is its exit code"
+        log_detail "Step 15: no temp file for the install output ($claude_tmp) -- a failure's reason is its exit code"
         claude_tmp="/dev/null"
     fi
     if curl -fsSL https://claude.ai/install.sh | bash 2>&1 | tee "$claude_tmp" | while IFS= read -r line; do log "$line"; done; then
@@ -762,7 +867,7 @@ else
     claude_out=""
     if [ "$claude_tmp" != "/dev/null" ]; then
         claude_out=$(cat "$claude_tmp") || claude_out=""
-        if ! rm -f "$claude_tmp"; then log_detail "Step 9: could not remove $claude_tmp"; fi
+        if ! rm -f "$claude_tmp"; then log_detail "Step 15: could not remove $claude_tmp"; fi
     fi
     if [ "$claude_rc" -ne 0 ]; then
         write_error "claude code" "Claude Code install script failed (exit $claude_rc)" "$(error_reason "$claude_out" "$claude_rc")"
@@ -772,222 +877,162 @@ else
         write_summary OK "claude code" "$(claude --version 2>/dev/null | sed -n '1p')"
     elif [ "$claude_rc" -ne 0 ]; then
         # The failed install is the error (one cause, one red line)
-        log "Step 9: 'claude' not found in PATH after the failed install"
+        log "Step 15: 'claude' not found in PATH after the failed install"
     else
         write_error "claude code" "installed but not on PATH" "restart the terminal and re-run"
     fi
 fi
 
 # ============================================================
-# 9b. Antigravity (CLI, Agents UI, IDE)
+# 16. Antigravity (CLI, Agents UI, IDE)
 # ============================================================
-# Ordered adjacent to Step 9 (Claude Code CLI) per commander directive (2026-12-10).
+# Ordered adjacent to Step 15 (Claude Code CLI) per commander directive (2026-12-10).
 # Unified setup-antigravity.sh manages antigravity-cli (all platforms/envs),
 # antigravity (Agents UI), and antigravity-ide (local desktop; n/a in cloud/headless).
-log "Step 9b: Antigravity"
+log "Step 16: Antigravity"
 
 antigravity_script="$SCRIPT_DIR/setup-antigravity.sh"
 if [ -f "$antigravity_script" ]; then
-    validate_and_run "Step 9b" "$antigravity_script"
+    validate_and_run "Step 16" "$antigravity_script"
 else
     write_warn "antigravity cli" "setup-antigravity.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 10. Vercel CLI
+# 17. Vercel CLI
 # ============================================================
-log "Step 10: Vercel CLI"
+log "Step 17: Vercel CLI"
 
 vercel_script="$SCRIPT_DIR/setup-vercelcli.sh"
 if [ -f "$vercel_script" ]; then
-    validate_and_run "Step 10" "$vercel_script"
+    validate_and_run "Step 17" "$vercel_script"
 else
     write_warn "vercel cli" "setup-vercelcli.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 11. Pandoc
+# 18. Pandoc
 # ============================================================
-log "Step 11: Pandoc"
+log "Step 18: Pandoc"
 
 pandoc_script="$SCRIPT_DIR/setup-pandoc.sh"
 if [ -f "$pandoc_script" ]; then
-    validate_and_run "Step 11" "$pandoc_script"
+    validate_and_run "Step 18" "$pandoc_script"
 else
     write_warn "pandoc" "setup-pandoc.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 12. Rust (cargo)
+# 19. Typst
 # ============================================================
-log "Step 12: Rust (cargo)"
-
-rust_script="$SCRIPT_DIR/setup-rust.sh"
-if [ -f "$rust_script" ]; then
-    validate_and_run "Step 12" "$rust_script"
-else
-    write_warn "rust/cargo" "setup-rust.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 13. Typst
-# ============================================================
-log "Step 13: Typst"
+log "Step 19: Typst"
 
 typst_script="$SCRIPT_DIR/setup-typst.sh"
 if [ -f "$typst_script" ]; then
-    validate_and_run "Step 13" "$typst_script"
+    validate_and_run "Step 19" "$typst_script"
 else
     write_warn "typst" "setup-typst.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 14. uv  (MUST precede Python -- uv is the Python manager)
+# 20. Modal CLI
 # ============================================================
-log "Step 14: uv"
-
-uv_script="$SCRIPT_DIR/setup-uv.sh"
-if [ -f "$uv_script" ]; then
-    validate_and_run "Step 14" "$uv_script"
-else
-    write_warn "uv" "setup-uv.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 15. Python  (via uv -- requires Step 14)
-# ============================================================
-log "Step 15: Python"
-
-python_script="$SCRIPT_DIR/setup-python.sh"
-if [ -f "$python_script" ]; then
-    validate_and_run "Step 15" "$python_script"
-else
-    write_warn "python" "setup-python.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 15b. pywinpty (Windows test library; macOS/Linux report n/a -- requires Step 15)
-# ============================================================
-# Parity with aitools-install.ps1, which installs it: here the script reports
-# "n/a (<platform>)" and changes nothing.
-log "Step 15b: pywinpty"
-
-pywinpty_script="$SCRIPT_DIR/setup-pywinpty.sh"
-if [ -f "$pywinpty_script" ]; then
-    validate_and_run "Step 15b" "$pywinpty_script"
-else
-    write_warn "pywinpty" "setup-pywinpty.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 16. Modal CLI
-# ============================================================
-log "Step 16: Modal CLI"
+log "Step 20: Modal CLI"
 
 modal_script="$SCRIPT_DIR/setup-modal.sh"
 if [ -f "$modal_script" ]; then
-    validate_and_run "Step 16" "$modal_script"
+    validate_and_run "Step 20" "$modal_script"
 else
     write_warn "modal cli" "setup-modal.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 17. Go
+# 21. Datadog CLI
 # ============================================================
-log "Step 17: Go"
-
-go_script="$SCRIPT_DIR/setup-go.sh"
-if [ -f "$go_script" ]; then
-    validate_and_run "Step 17" "$go_script"
-else
-    write_warn "go" "setup-go.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 18. Datadog CLI
-# ============================================================
-log "Step 18: Datadog CLI"
+log "Step 21: Datadog CLI"
 
 datadog_script="$SCRIPT_DIR/setup-datadog.sh"
 if [ -f "$datadog_script" ]; then
-    validate_and_run "Step 18" "$datadog_script"
+    validate_and_run "Step 21" "$datadog_script"
 else
     write_warn "datadog cli" "setup-datadog.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 19. Perl
+# 22. Google Chrome (managed in the Claude Code web environment only, D-CHR1)
 # ============================================================
-log "Step 19: Perl"
-
-perl_script="$SCRIPT_DIR/setup-perl.sh"
-if [ -f "$perl_script" ]; then
-    validate_and_run "Step 19" "$perl_script"
-else
-    write_warn "perl" "setup-perl.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 20. Bash
-# ============================================================
-log "Step 20: Bash"
-
-bash_script="$SCRIPT_DIR/setup-bash.sh"
-if [ -f "$bash_script" ]; then
-    validate_and_run "Step 20" "$bash_script"
-else
-    write_warn "bash" "setup-bash.sh not found -- skipped (MDM deploy)"
-fi
-
-# ============================================================
-# 20b. Google Chrome (managed in the Claude Code web environment only, D-CHR1)
-# ============================================================
-# Before Step 21 so setup-user-mcp writes the chrome-devtools args for a browser that
+# Before Phase E so setup-user-mcp writes the chrome-devtools args for a browser that
 # exists. The script decides by environment and reports "n/a (<environment>)" elsewhere
 # (D-ENV8), so this step has no environment branch.
-log "Step 20b: Google Chrome"
+log "Step 22: Google Chrome"
 
 chrome_script="$SCRIPT_DIR/setup-google-chrome.sh"
 if [ -f "$chrome_script" ]; then
-    validate_and_run "Step 20b" "$chrome_script"
+    validate_and_run "Step 22" "$chrome_script"
 else
     write_warn "google chrome" "setup-google-chrome.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================
-# 21. Deploy configurations
+# PHASE E: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT
+# (Unified identically across aitools-install and aitools daily sync)
 # ============================================================
-log "Step 21: Deploy configurations"
 
-DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-user-skills.sh setup-cursor-ide-mcp.sh setup-user-settings.sh setup-user-hooks.sh"
+# ============================================================
+# 23. Deployed harness (~/.aitools) -- deploy-harness.sh
+# ============================================================
+# Immediately before Step 24 user-config consumers and after AI merge backends
+# (Claude Code Step 15) are installed (Issue #236 H4). deploy-harness fills
+# ~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}. When
+# Step 12 ran the config writer, deploy-harness gets --skip-config, so the writer
+# runs once per install (OK "config.json" "n/a (written by installer)"). When
+# Step 12 skipped it (repos path unusable, writer missing), deploy-harness runs
+# the writer itself. Exit 2 ([x]abort) stops the install before Step 24/25.
+log "Step 23: Deployed harness"
+
+harness_rc=0
+if $CONFIG_WRITER_RAN; then
+    run_harness_step "$SCRIPT_DIR/deploy-harness.sh" --skip-config || harness_rc=$?
+else
+    run_harness_step "$SCRIPT_DIR/deploy-harness.sh" || harness_rc=$?
+fi
+if [ "$harness_rc" -eq 2 ]; then
+    summary_end
+    exit 2
+fi
+
+# ============================================================
+# 24. Deploy configurations
+# ============================================================
+log "Step 24: Deploy configurations"
+
+DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
 
 for script in $DEPLOY_SCRIPTS; do
     script_path="$SCRIPT_DIR/$script"
     if [ -f "$script_path" ]; then
-        validate_and_run "Step 21" "$script_path"
+        validate_and_run "Step 24" "$script_path"
     else
         write_warn "$(install_tool "$script")" "$script not found -- skipped (MDM deploy)"
     fi
 done
 
 # ============================================================
-# 22. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
+# 25. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
 # ============================================================
-log "Step 22: Relay → Cursor AGENTS.md mirror"
+log "Step 25: Relay → Cursor AGENTS.md mirror"
 
 # run_relay_sync (aitools-lib) logs the sync's output as detail lines and records
-# a failure as one warning, "relay sync" (with its reason); nothing more here
+# a failure as one warning, "relay sync" (with its reason); nothing more here.
+# Resolves Python via harness_python (uv shim -> python3 -> python; Issue #236 H7).
 sync_py="$SCRIPT_DIR/sync-relay-to-cursor-agents.py"
 if [ -f "$sync_py" ]; then
     sync_args=()
     if $DRY_RUN; then sync_args+=(--dry-run); fi
     if ! $DRY_RUN; then export AITOOLS_SYNC_DEPLOY_LOG=1; fi
-    if command -v python3 >/dev/null 2>&1; then
-        if run_relay_sync python3 "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
-            if $DRY_RUN; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
-        fi
-    elif command -v py >/dev/null 2>&1; then
-        if run_relay_sync py -3 "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
+    sync_py_exe=""
+    if sync_py_exe=$(harness_python); then
+        if run_relay_sync "$sync_py_exe" "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
             if $DRY_RUN; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
         fi
     else

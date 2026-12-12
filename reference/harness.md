@@ -160,8 +160,8 @@ manifests: a file there that differs from its source is overwritten (backup
 kept) with no review menu and no adopt (`@reference/managed-file-deployment.md`
 "Read-only copies"). `config.json` is generated from `profile.json` by
 calling the only config writer, `scripts/setup-user-config.sh` / `.ps1`,
-unless `--skip-config` / `-SkipConfig` is given (installer Step 8b passes it
-after Step 5 ran the writer, so it runs once per install; row OK
+unless `--skip-config` / `-SkipConfig` is given (installer Step 23 passes it
+after Step 12 ran the writer, so it runs once per install; row OK
 `config.json` `n/a (written by installer)`).
 
 | Deployed to | Sources, in order | Layout | Conflict unit |

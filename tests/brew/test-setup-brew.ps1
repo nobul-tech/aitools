@@ -7,7 +7,7 @@
 #   plain       exits 0, emits OK|brew|n/a (windows), no WARN or ERROR rows
 #   dryrun-flag -DryRun -> exits 0, logs [DRY RUN], emits OK|brew|n/a (windows)
 #   dryrun-env  AITOOLS_DRY_RUN=1 -> exits 0, logs [DRY RUN], emits OK|brew|n/a (windows)
-#   wiring      aitools-install.ps1 has Step 0b: Homebrew before Step 1: gh CLI
+#   wiring      aitools-install.ps1 has Step 1: Homebrew before Step 2: uv
 #               and "setup-brew" in Get-InstallTool
 #   nobom       scripts/setup-brew.ps1 has no leading UTF-8 BOM
 #
@@ -121,10 +121,10 @@ try {
     $script:C = $null
     $instText = [IO.File]::ReadAllText((Join-Path $root "scripts\aitools-install.ps1"))
     $s0 = $instText.IndexOf("0. System prerequisites")
-    $s0b = $instText.IndexOf("Step 0b: Homebrew")
-    $s1 = $instText.IndexOf("Step 1: gh CLI")
+    $s1 = $instText.IndexOf("Step 1: Homebrew")
+    $s2 = $instText.IndexOf("Step 2: uv")
     $hasTool = $instText.Contains('"setup-brew"')
-    Check "wiring: aitools-install.ps1 has Step 0b: Homebrew before Step 1: gh CLI" ($s0 -gt 0 -and $s0 -lt $s0b -and $s0b -lt $s1 -and $hasTool)
+    Check "wiring: aitools-install.ps1 has Step 1: Homebrew before Step 2: uv" ($s0 -gt 0 -and $s0 -lt $s1 -and $s1 -lt $s2 -and $hasTool)
 
     $bytes = [IO.File]::ReadAllBytes($setup)
     $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
