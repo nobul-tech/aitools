@@ -1,0 +1,398 @@
+# Managed Tool Dependencies and Execution Order
+
+**Intent**: **Purpose**: Document the complete per-tool dependency matrix, ASCII dependency and execution-order graphs, and verified ordering hazards for every managed tool, MCP server, and harness deployment step across all supported platforms and environments, establishing the authoritative target order for `aitools-install` and `aitools`. **Scope**: Inter-tool runtime, installer, package-manager, and build dependencies; dependency DAG and current-vs-target execution order ASCII diagrams; verified ordering hazards and cross-platform gaps. NOT per-tool install commands, verified versions, or provenance (use the `/tool-registry` skill). NOT evaluation criteria or onboarding checklists (`shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`). NOT per-harness operational behavior (`reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`). NOT script modifications themselves (tracked by the remediation GitHub issue). **Audience**: Maintainers, agents adopting or reordering tools in `scripts/`, and the commander reviewing installation order decisions.
+
+v1.0 (2026-12-12, mission `689c-1-tool-deps-order`): Initial cross-platform dependency audit of all 23 managed tools (22 existing entries in the `/tool-registry` skill plus newly adopted `brew`), 4 managed MCP servers, and 11 harness/user-configuration scripts across all supported platforms and environments (`reference/cross-platform-detail.md` "Supported platforms and environments"). Incorporates commander decisions of 2026-12-12: adopting `brew` (macOS-only, `brew update` only) near the start of `aitools-install`, and promoting `uv` and `python` ahead of applications (`brew -> uv -> python -> ... -> apps -> deploy configs`).
+
+---
+
+## 1. Platform & Environment Scope
+
+Authoritative platform and environment list: `reference/cross-platform-detail.md` "Supported platforms and environments".
+
+This analysis covers every supported platform and environment with equal visibility:
+
+| Platform / Environment | Native Installer Pair | Primary OS Package Manager | Notes |
+|---|---|---|---|
+| **macOS** (Apple Silicon; Intel best-effort) | `scripts/bootstrap.sh`, `scripts/aitools-install.sh`, `scripts/setup-*.sh` | Homebrew (`brew`) — newly managed (`brew update` only) | System `/bin/bash` is 3.2; Homebrew supplies bash 5.x and most CLIs/casks |
+| **Windows 11** | `scripts/bootstrap.ps1`, `scripts/aitools-install.ps1`, `scripts/setup-*.ps1` | WinGet (`winget`, built into Windows 11 App Installer) | Requires PowerShell 7 (`pwsh`) and Git for Windows (Git Bash); never WSL |
+| **Linux — Ubuntu 24.04 / 22.04 (`local`)** | `scripts/bootstrap.sh`, `scripts/aitools-install.sh`, `scripts/setup-*.sh` | `apt-get` (plus native installers / `npm` / `cargo`) | Several POSIX setup scripts still lack native Linux paths (see Hazard H9) |
+| **Linux — Claude Code web (`claude-code-web`)** | Same POSIX `.sh` scripts (`AITOOLS_ENVIRONMENT=claude-code-web`) | `apt-get` (root container, no display, agent-proxy CA) | Only environment where `setup-google-chrome.sh` installs Chrome + `nss-tools` |
+| **Linux — Cursor cloud (`cursor-cloud`)** | Same POSIX `.sh` scripts (currently detects as `local`, pending P-2) | `apt-get` (headless Ubuntu VM) | Desktop GUI apps (`antigravity`, `antigravity-ide`) report `n/a (headless)` |
+
+---
+
+## 2. Complete Per-Tool Dependency Matrix
+
+Every managed tool in the `/tool-registry` skill (plus newly adopted `brew`), verified against live code in `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, `scripts/aitools-install.sh`, `scripts/aitools-install.ps1`, `scripts/aitools`, `scripts/aitools.ps1`, `scripts/aitools-lib.sh`, `scripts/aitools-lib.ps1`, and every `scripts/setup-*.sh/.ps1` pair.
+
+Legend for dependency types: **Hard** = fails if absent; **Preferred** = used first with fallback; **Optional/Cleanup** = used only if present (e.g., removing non-preferred installs or optional build prereq); **Runtime** = needed when the tool runs, not to install it.
+
+### 2.1 Bootstrap & OS Prerequisites (Non-Registry Foundations)
+
+| Prerequisite | macOS | Windows 11 | Linux (Ubuntu / Cloud) | Depended On By |
+|---|---|---|---|---|
+| **OS Package Manager** | Homebrew (`brew`) — graduating to managed tool | `winget` (Windows App Installer) | `apt-get` (+ `sudo` on local Linux) | Nearly all managed tool setup scripts |
+| **Git (`git`)** | Installed by `scripts/bootstrap.sh` (`brew install git`) | Installed by `scripts/bootstrap.ps1` (`winget install Git.Git`, also supplies Git Bash) | Installed by `scripts/bootstrap.sh` (`apt-get install git curl`) | `bootstrap`, `aitools` CLI (`git pull`), `deploy-harness` (`git ls-files`), `setup-bash.ps1`, `setup-datadog` (`cargo install --git`), `claude-code` |
+| **HTTP Client (`curl` / `Invoke-RestMethod`)** | Built-in `curl` | Built-in PowerShell `Invoke-RestMethod` (`irm`) | Installed by `bootstrap.sh` (`curl`); `setup-gh-cli.sh` auto-installs `wget` | `bootstrap`, `claude-code`, `antigravity-cli`, `rust-cargo`, `grok-build`, `google-chrome` |
+| **C Linker / Toolchain** | Xcode Command Line Tools (installed with Homebrew) | MSVC Build Tools (`Microsoft.VisualStudio.2022.BuildTools`, Desktop C++ workload) + `NASM` + `CMake` | System `gcc`/`cc` (+ `nasm` on `x86_64`, `cmake`) | `rust-cargo`, `datadog-pup` (Windows primary; POSIX `cargo` fallback) |
+
+### 2.2 Managed Tools (23 Tools)
+
+| # | Tool (Registry Slug) | Platform Support (macOS / Win / Linux) | Dependencies — macOS | Dependencies — Windows 11 | Dependencies — Linux (Local / Cloud) | Reverse Dependents (What Needs This Tool) | Current Step (`.sh` / `.ps1`) | Target Phase & Step |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **Homebrew** (`brew`) *(new, 2026-12-12)* | `supported` / `n/a` / `n/a` | **Hard**: `curl`, `bash`, Xcode CLT (handled by official installer); runs `brew update` only | `n/a` | `n/a` | macOS: `uv`, `perl` (fallback), `bash`, `node`, `go`, `gh-cli`, `antigravity`, `antigravity-ide`, `vercel-cli`, `pandoc`, `typst`, `datadog-pup`, `pwsh`, `ripgrep` (`setup-user-cursor`), `setup-rust` (cleanup) | None (Step 0 `brew shellenv` only; `setup-brew.sh/.ps1` in flight) | **Phase A, Step 1** |
+| 2 | **uv** (`uv`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` | **Hard**: `winget` (`astral-sh.uv`) | **Gap**: `setup-uv.sh` is Homebrew-only today (`#14`); keeps existing non-brew `uv` with WARN | **Hard**: `python` (`setup-python`). **Preferred**: `modal-cli` (`uv tool`). **Auto-prereq**: `datadog-pup` on Windows (`uv tool install cmake`). **Transitive**: `pywinpty`, `setup-user-hooks`, `sync-relay-to-cursor-agents.py`, Python hooks | Step 14 (`setup-uv.sh/.ps1`) | **Phase B, Step 2** |
+| 3 | **Python** (`python`) | `supported` / `supported` / `supported` | **Hard**: `uv` (`uv python install 3.14 --default`); `~/.local/bin` before Homebrew/system in `PATH` | **Hard**: `uv`; `%USERPROFILE%\.local\bin` before Store/system Python in `PATH` | **Hard**: `uv`; `~/.local/bin` on `PATH` | **Hard**: `pywinpty` (Win), `setup-user-hooks` / `register-hooks.py` (>= 3.10 non-shim), all Python hooks (`dispatch.py`), `~/.aitools/bin/*.py` CLIs, Step 22 `sync-relay-to-cursor-agents.py`. **Fallback**: `modal-cli` (`pip`), `setup-user-antigravity.sh` JSON check | Step 15 (`setup-python.sh/.ps1`) | **Phase B, Step 3** |
+| 4 | **pywinpty** (`pywinpty`) *(managed library)* | `n/a` / `supported` / `n/a` | `n/a` (stdlib `pty`) | **Hard**: `python` (CPython >= 3.10) + `pip` + `scripts/requirements-pywinpty.txt` pin | `n/a` (stdlib `pty`) | Windows PTY test suites (`tests/menus/`, `tests/managed-files/`) | Step 15b (`setup-pywinpty.sh/.ps1`) | **Phase B, Step 3b** |
+| 5 | **Perl** (`perl`) | `supported` / `supported` / `supported` | **Preferred**: system `/usr/bin/perl` (>= 5.10). **Fallback**: `brew` *(bug: `setup-perl.sh` currently requires `brew` before checking system `perl`)* | **Hard**: `winget` (`StrawberryPerl.StrawberryPerl`) | **Hard**: system `perl` (verify-only; advises `apt-get install perl`) | **Hard (POSIX)**: `aitools-lib.sh` (`error_reason`, `deploy_managed_file`, `backup_file`, `grok_config_merge`, `fanout_harness_skills`), `setup-user-config.sh` (`aitools-json.pl`), `setup-user-shell.sh`, `setup-bash.sh`, `setup-google-chrome.sh`, `deploy-harness.sh`, `build-deploy.sh`. **Hard (All)**: `check-menu-parity.pl`, `check-ci-suites.pl`, `check-lib.ps1` (Strawberry Perl) | Step 19 (`setup-perl.sh/.ps1`) | **Phase B, Step 4** |
+| 6 | **Bash** (`bash`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install bash` >= 5.0), `perl` (version parsing in `setup-bash.sh`) | **Hard**: Git for Windows (`Git.Git` via `winget`; `setup-bash.ps1` verifies known Git Bash paths only, never WSL) | **Hard**: system `bash` >= 5.0 (verify-only), `perl` (version parsing) | All `.sh` scripts (macOS/Linux), `build-deploy.sh` & `build-package.sh` (Git Bash on Windows), `shared/hooks/legacy/workflow-delegation-guard.sh`, Claude Code Windows shell | Step 20 (`setup-bash.sh/.ps1`) | **Phase B, Step 5** |
+| 7 | **Node.js** (`node`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install node@22`) | **Hard**: `winget` (`OpenJS.NodeJS.LTS`) | **Manual**: `aitools-install.sh` emits ACTION (NodeSource/nvm; no automated Linux install) | **Hard**: `vercel-cli` (Win/Linux `npm`), `deploy-harness` (JSON `review_json_fields`), `setup-user-mcp`, `setup-cursor-ide-mcp`, `setup-user-settings`, `setup-user-antigravity.sh` (3-state plugin collision guard), `chrome-devtools-mcp` (`npx`), `build-deploy.sh`, `aitools` (`profile-check.js`, `mcp`, `--addmcp`). **Cleanup**: `typst` (`npm uninstall`) | Step 8 (inline in `aitools-install.sh/.ps1`) | **Phase B, Step 6** |
+| 8 | **Rust / Cargo** (`rust-cargo`) | `supported` / `supported` / `supported` | **Hard**: `curl`, Xcode CLT (C linker). **Cleanup**: `brew` (removes conflicting `brew` `rust`). **Optional prereq**: `cmake` (`brew`) | **Hard**: `winget` (`Rustlang.Rustup`, auto-installs `NASM.NASM`). **Build prereqs**: MSVC Build Tools (checked + ACTION), `CMake` (`uv tool install cmake`) | **Hard**: `curl`, system C linker (`gcc`/`cc`). **Optional prereq**: `nasm` (`x86_64`), `cmake` | **Hard**: `datadog-pup` (Windows primary; POSIX fallback when Homebrew unavailable/fails). **Cleanup**: `typst` (`cargo uninstall typst-cli`) | Step 12 (`setup-rust.sh/.ps1`) | **Phase B, Step 7** |
+| 9 | **Go** (`go`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` (`brew install go`), `pkgutil` (provenance detection) | **Hard**: `winget` (`GoLang.Go`). **Cleanup**: optional `choco uninstall golang` | Keeps existing `/usr/local/go` tarball; **Gap**: fresh Linux install requires `brew` (`#14`) | None currently (`datadog-pup` migrated from Go to Rust) | Step 17 (`setup-go.sh/.ps1`) | **Phase B, Step 8** |
+| 10 | **GitHub CLI** (`gh-cli`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install gh`) | **Hard**: `winget` (`GitHub.cli`) | **Hard**: `apt-get`, `sudo`, `dpkg`, `wget` (auto-installed via `apt-get` if absent) | `aitools-install` `gh auth login`, `aitools user init` (dotprofile clone/create), `setup-user-config.ps1` (optional GitHub user lookup) | Step 1 (`setup-gh-cli.sh/.ps1`) + Step 2 (`gh auth`) | **Phase C, Steps 9–10** |
+| 11 | **PowerShell 7** (`pwsh`) | `supported` / `supported` / `supported` *(unscripted)* | **Hard**: `brew` (`brew install powershell/tap/powershell`) — *not yet automated in `aitools-install.sh`* | **Hard**: `winget` (`Microsoft.PowerShell`) — *bootstrapped in `bootstrap.ps1` & `aitools-install.sh` Windows forwarder* | Not yet scripted (`install[linux]` empty in `/tool-registry`) | **Hard (Windows)**: `aitools-install.ps1`, `aitools.ps1`, `hh.ps1`, every `scripts/*.ps1`, Windows CI suites | Bootstrap only (no `setup-pwsh` step) | **Tier 0 (Win bootstrap)**; follow-up `setup-pwsh` for macOS/Linux |
+| 12 | **Claude Code CLI** (`claude-code`) | `supported` / `supported` / `supported` | **Hard**: `curl`, `bash` (native `claude.ai/install.sh`); `git` (runtime) | **Hard**: PowerShell `irm \| iex` (`claude.ai/install.ps1`); `git` + Git Bash (harness runtime) | **Hard**: `curl`, `bash` (native `claude.ai/install.sh`); `git` (runtime) | `setup-user-mcp` (`claude mcp list`/`add`), `aitools-lib` `invoke_ai` (primary AI merge backend), `aitools` `show_cloud_mcp`, `setup-user-claude`/`settings`/`hooks` | Step 9 (inline in `aitools-install.sh/.ps1`) | **Phase D, Step 15** |
+| 13 | **Antigravity CLI** (`antigravity-cli`) | `supported` / `supported` / `supported` | **Hard**: `curl`, `bash` (native `antigravity.google/cli/install.sh`); `~/.local/bin` on `PATH` | **Hard**: `Invoke-RestMethod` + `pwsh` (native `install.ps1`); `%LOCALAPPDATA%\agy\bin` on `PATH` | **Hard**: `curl`, `bash` (native `install.sh`, all Linux envs including `claude-code-web` & `cursor-cloud`) | `setup-user-mcp` (triggers Antigravity MCP reconcile when `agy` on `PATH` or `~/.gemini/config` exists), `setup-user-hooks` | Step 9b sub-step 1 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
+| 14 | **Antigravity (Agents UI)** (`antigravity`) | `supported` / `supported` / `evaluating` | **Preferred**: `brew` cask `antigravity` (skipped if `/Applications/Antigravity.app` already exists) | **Hard**: `winget` (`Google.Antigravity`, user scope) | Local desktop: manual tarball ACTION (`evaluating`); `claude-code-web` / `cursor-cloud` / headless: `n/a` | Creates `~/.gemini/config` on first launch, enabling `setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks` | Step 9b sub-step 2 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
+| 15 | **Antigravity IDE** (`antigravity-ide`) | `supported` / `supported` / `evaluating` | **Preferred**: `brew` cask `antigravity-ide` (skipped if `/Applications/Antigravity IDE.app` exists); `/usr/libexec/PlistBuddy` for version | **Hard**: `winget` (`Google.AntigravityIDE`, user scope) | Local desktop: manual tarball ACTION (`evaluating`); `claude-code-web` / `cursor-cloud` / headless: `n/a` | Standalone IDE; shares `~/.gemini/config` presence guard | Step 9b sub-step 3 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
+| 16 | **Grok Build / Cursor CLI** (`grok-build`) | `supported` / `supported` / `supported` | **Hard**: `brew` (for `ripgrep`), `curl`, `bash` *(note: `cursor.com/install` is pending GB-20 re-eval)*; `perl` (`grok_config_merge`) | **Hard**: `winget` (`BurntSushi.ripgrep.MSVC`), PowerShell `irm \| iex` *(pending GB-20)* | **Gap**: `ripgrep` step requires `brew` (skips with ACTION on Linux); `curl`, `bash`, `perl` | `setup-cursor-ide-mcp` (`agent mcp disable`), `aitools --addmcp` (`agent mcp enable`), `aitools-lib` `invoke_ai` (fallback AI merge backend) | Embedded inside Step 21 (`setup-user-cursor.sh/.ps1`) | **Phase E, Step 24.2** *(split tool install to Phase D under GB-20)* |
+| 17 | **Vercel CLI** (`vercel-cli`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install vercel-cli`). **Cleanup**: `npm` (`npm uninstall -g vercel` on migration) | **Hard**: `node` / `npm` (`npm install -g vercel`) | **Hard**: `node` / `npm` (`npm install -g vercel`) | None (project CLI; requires manual `vercel login`) | Step 10 (`setup-vercelcli.sh/.ps1`) | **Phase D, Step 17** |
+| 18 | **Pandoc** (`pandoc`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install pandoc`) | **Hard**: `winget` (`JohnMacFarlane.Pandoc`) | **Hard**: `apt-get`, `sudo` (`sudo apt-get install -y pandoc`) | **Runtime companion**: `typst` (used via `pandoc --pdf-engine=typst`) | Step 11 (`setup-pandoc.sh/.ps1`) | **Phase D, Step 18** |
+| 19 | **Typst** (`typst`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` (`brew install typst`). **Cleanup**: `cargo` (`typst-cli`), `npm` (`typst`) | **Hard**: `winget` (`Typst.Typst`). **Cleanup**: `cargo`, `npm` | **Gap**: `setup-typst.sh` is Homebrew-only (`#14`); fails on Linux without `brew` | None (PDF compiler companion to `pandoc`) | Step 13 (`setup-typst.sh/.ps1`) | **Phase D, Step 19** |
+| 20 | **Modal CLI** (`modal-cli`) | `supported` / `supported` / `supported` | **Preferred**: `uv` (`uv tool install modal`). **Fallback**: `python` >= 3.10 + `pip` | **Preferred**: `uv`. **Fallback**: `python` >= 3.10 + `pip` | **Preferred**: `uv`. **Fallback**: `python` >= 3.10 + `pip` | None (cloud compute CLI; requires manual `modal setup`) | Step 16 (`setup-modal.sh/.ps1`) | **Phase D, Step 20** |
+| 21 | **Datadog CLI (Pup)** (`datadog-pup`) | `supported` / `supported (source)` / `supported` | **Preferred**: `brew` (`datadog-labs/pack/pup`). **Fallback**: `rust-cargo` + `git` + Xcode CLT + `cmake` | **Hard**: `rust-cargo` (`cargo install --git`), `git`, MSVC Build Tools, `NASM` (from `setup-rust.ps1`), `CMake` (**auto-installed via `uv tool install cmake`**) | **Preferred**: `brew` if present. **Fallback**: `rust-cargo` + `git` + C compiler + `nasm` (`x86_64`) + `cmake` | None (Datadog CLI; requires manual `pup auth login`) | Step 18 (`setup-datadog.sh/.ps1`) | **Phase D, Step 21** |
+| 22 | **Google Chrome** (`google-chrome`) | `null` (user) / `null` (user) / `approved` (`claude-code-web`) | `n/a (local)` | `n/a (local)` | `local`: `n/a (local)`. **`claude-code-web` only**: **Hard**: `curl`, `apt-get`, `nss-tools`, `perl` (`MIME::Base64`, `Digest::SHA`) | **Runtime**: `chrome-devtools-mcp` (configured by `setup-user-mcp` and `setup-cursor-ide-mcp`) | Step 20b (`setup-google-chrome.sh/.ps1`) | **Phase D, Step 22** |
+| 23 | **NSS tools (`certutil`)** (`nss-tools`) | `n/a` / `n/a` / `approved` (`claude-code-web`) | `n/a` | `n/a` | **`claude-code-web` only**: **Hard**: `apt-get` (`libnss3-tools`, `libnss3`, `libnspr4`) | **Hard (`claude-code-web`)**: `google-chrome` (trusts `/root/.ccr/agent-proxy-ca.crt` in NSS store) | Step 20b (inside `setup-google-chrome.sh`) | **Phase D, Step 22** |
+
+### 2.3 Managed MCP Servers (4 Servers)
+
+| MCP Server | Transport | Dependencies (Runtime & Config) | Configured By | Notes |
+|---|---|---|---|---|
+| **Chrome DevTools MCP** (`chrome-devtools-mcp`) | `stdio` (`npx`) | **Hard**: `node` (`npx`), `google-chrome` (plus `nss-tools` in `claude-code-web`). **Config**: `claude` CLI (for Claude Code) or `~/.gemini/config` / `agy` (Antigravity) or `~/.cursor/` (Cursor) | `setup-user-mcp.sh/.ps1`, `setup-cursor-ide-mcp.sh/.ps1` | Uses `--isolated` everywhere; adds `--headless --chromeArg=--no-sandbox` in `claude-code-web` (D-CHR2) |
+| **Vercel MCP** (`vercel-mcp`) | Remote HTTP | **Config**: `claude` CLI / `node` (JSON merge); **Runtime**: browser OAuth | `setup-user-mcp.sh/.ps1`, `setup-cursor-ide-mcp.sh/.ps1` | Disabled by default in Cursor (`agent mcp disable`) and Antigravity (`disabled: true` on create) |
+| **Webflow MCP** (`webflow-mcp`) | Remote HTTP | **Config**: `claude` CLI / `node` (JSON merge); **Runtime**: browser OAuth | `setup-user-mcp.sh/.ps1`, `setup-cursor-ide-mcp.sh/.ps1` | Disabled by default in Cursor and Antigravity |
+| **Datadog MCP** (`datadog-mcp`) | Remote HTTP / stdio | Active Datadog account (Preview); not yet registered by `setup-user-mcp` | Registry-only (manual) | Tracked in `/tool-registry` |
+
+### 2.4 Harness Staging & User Configuration Scripts (11 Scripts)
+
+| Script Pair | Dependencies (Tools & Prior Steps) | Outputs / Artifacts Produced | Current Step (`install` / `aitools` sync) | Target Step |
+|---|---|---|---|---|
+| `scripts/setup-user-config.sh/.ps1` | **POSIX**: `perl` (`aitools-json.pl`, `aitools-profile.sh`); NO `node` (P-Q3). **Windows**: `pwsh`, optional `gh` | `~/.aitools/config.json` | Step 5 / called by `deploy-harness` | **Phase C, Step 12** |
+| `scripts/setup-user-shell.sh/.ps1` | **POSIX**: `perl`, `bash -n`. **Windows**: `pwsh`. Needs `~/.local/bin` binaries from `aitools` CLI copy | `~/.bash_profile` / `$PROFILE` PATH block + `~/.bashrc`/`~/.zshrc` aliases | Step 7 / not in daily sync | **Phase C, Step 14** |
+| `scripts/deploy-harness.sh/.ps1` | **All**: `git` (`git ls-files`), `node` (JSON `review_json_fields`), `config.json` (Step 5 or self-invoked). **POSIX**: `perl`. **Interactive merge**: `claude` or `agent` | `~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}` + `.aitools-*-manifest` | **Step 8b** / Sync #1 | **Phase E, Step 23** / Sync #1 |
+| `scripts/setup-user-claude.sh/.ps1` | `deploy-harness` (`~/.aitools/{rules,skills}`), `config.json`, `git`, `perl` (POSIX), `claude`/`agent` (AI merge) | `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `~/.claude/skills/*` | Step 21.1 / Sync #2 | **Phase E, Step 24.1** / Sync #2 |
+| `scripts/setup-user-cursor.sh/.ps1` | `deploy-harness` (`~/.aitools/{rules,skills}`), `config.json`, `brew`/`winget` (`ripgrep`), `curl`/`irm` (`agent`), `perl` (POSIX `grok_config_merge`) | `rg`, `agent` symlink, `~/.cursor/rules/*.mdc`, `~/.cursor/skills/*`, `~/.grok/config.toml` | Step 21.2 / **Sync #6** *(after `setup-cursor-ide-mcp`!)* | **Phase E, Step 24.2** / Sync #3 |
+| `scripts/setup-user-antigravity.sh/.ps1` | Presence-guarded on `~/.gemini/config` (from Antigravity app/CLI), `deploy-harness` (`~/.aitools/{antigravity,skills}`), `node` (POSIX 3-state plugin guard), `perl` (POSIX) | `~/.gemini/config/plugins/aitools/{plugin.json,rules/aitools-bootstrap.md,skills/*}` | Step 21.3 / Sync #7 | **Phase E, Step 24.3** / Sync #4 |
+| `scripts/setup-user-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`), `claude` and/or Antigravity (`~/.gemini/config` or `agy`). **`claude-code-web`**: `google-chrome` + `nss-tools` | `~/.claude.json` MCPs, `~/.gemini/config/mcp_config.json` | Step 21.4 / Sync #3 | **Phase E, Step 24.4** / Sync #5 |
+| `scripts/setup-cursor-ide-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`). **Soft**: `agent` (from `setup-user-cursor` to run `agent mcp disable`). **`claude-code-web`**: `google-chrome` | `~/.cursor/mcp.json` | Step 21.6 / **Sync #5** *(before `setup-user-cursor`!)* | **Phase E, Step 24.5** / Sync #6 |
+| `scripts/setup-user-skills.sh/.ps1` | Fallback-only no-op when `~/.aitools/skills` exists from `deploy-harness`; otherwise reads `shared/skills/` + dotprofile | Fallback `~/.claude/skills/` & `~/.cursor/skills/` + reverse discovery | Step 21.5 / Sync #4 | **Phase E, Step 24.6** / Sync #7 |
+| `scripts/setup-user-settings.sh/.ps1` | **Hard**: `node` (`sync_managed_json`), dotprofile `profile.json` | `~/.claude/settings.json` (all keys except `hooks`) | Step 21.7 / Sync #8 | **Phase E, Step 24.7** / Sync #8 |
+| `scripts/setup-user-hooks.sh/.ps1` | **Hard fail-fast (`Q-HAK-4`)**: `deploy-harness` (`~/.aitools/hooks/`, `hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`). **Hard**: non-shim `python` >= 3.10. **Optional**: `setup-user-settings` first | `~/.claude/settings.json` (`hooks`), `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, `.deployed-harnesses.json` | Step 21.8 / Sync #9 | **Phase E, Step 24.8** / Sync #9 |
+| `scripts/sync-relay-to-cursor-agents.py` | **Hard**: `python3` / `python` (see Hazard H7 for Windows `python` probe gap). **Soft**: `~/.cursor/` | `~/.cursor/AGENTS.md` (relay mirror) | Step 22 / Sync tail | **Phase E, Step 25** / Sync tail |
+
+---
+
+## 3. ASCII Graph #1 — Cross-Platform Dependency DAG
+
+Every arrow `A --> B` means **`B` depends on `A`** (`A` must be available before `B` runs). Platform tags: `[mac]` = macOS, `[win]` = Windows 11, `[lin]` = Linux, `[ccw]` = `claude-code-web`, `[all]` = all platforms, `(fb)` = fallback, `(opt)` = optional/cleanup.
+
+```text
+====================================================================================================
+TIER 0: OS & BOOTSTRAP PREREQUISITES (scripts/bootstrap.sh & scripts/bootstrap.ps1 + Step 0)
+====================================================================================================
+  +-----------------+   +-------------------+   +------------------+   +-------------------------+
+  | curl / irm      |   | git [all]         |   | winget [win]     |   | apt-get [lin/ccw]       |
+  | [all]           |   | (+Git Bash [win]) |   | (App Installer)  |   | (+sudo on local Linux)  |
+  +--------+--------+   +----+----+---------+   +---+--------------+   +------------+------------+
+           | [mac]           |    | [win]           | [win]                         | [lin/ccw]
+           v                 |    +--> bash [win]   +--> pwsh [win bootstrap]       |
+====================================================================================|===============
+TIER 1: MANAGED PACKAGE MANAGER (macOS only; n/a on Windows & Linux)                |
+====================================================================================|===============
+  +-------------------------------------------------------------------+             |
+  | brew (Homebrew) [mac]  -- Step 1: check/install + `brew update`   |             |
+  +---------------------------------+---------------------------------+             |
+                                    | [mac] (formulae & casks)                      |
+     +------------+------------+----+------+-----------+-----------+                |
+     |            |            |           |           |           |                |
+=====v============v============v===========v===========v===========v================|===============
+TIER 2: CORE RUNTIMES & LANGUAGE TOOLCHAINS (must precede apps & harness deploy)    |
+====================================================================================|===============
+  +------------+  +---------+  +--------+  +-----------+  +-------+  +-----------+  |
+  | uv         |  | perl    |  | bash   |  | node /    |  | go    |  | rust-cargo|  |
+  | [mac] brew |  | >= 5.10 |->| >= 5.0 |  | npm / npx |  | [mac] |  | [posix]   |  |
+  | [win] wgt  |  | [mac]sys|  | [mac]  |  | [mac]brew |  |  brew |  |  curl     |  |
+  | [lin] #14  |  |  /brew  |  |  brew  |  | [win] wgt |  | [win] |  | [win] wgt |  |
+  +-----+------+  | [win]wgt|  | [win]  |  | [lin] man |  |  wgt  |  |  +MSVC/   |  |
+        |         | [lin]sys|  | Git.Git|  +-----+-----+  +-------+  |   NASM    |  |
+        | (HARD)  +----+----+  +--------+        |                   +-----+-----+  |
+        v              | [posix]                 |                         |        |
+  +------------+       |                         |                         |        |
+  | python     |       |                         |                         |        |
+  | (3.14, uv) |       |                         |                         |        |
+  +-----+------+       |                         |                         |        |
+        | [win] (HARD) |                         |                         |        |
+        v              |                         |                         |        |
+  +------------+       |                         |                         |        |
+  | pywinpty   |       |                         |                         |        |
+  | [win only] |       |                         |                         |        |
+  +------------+       |                         |                         |        |
+                       |                         |                         |        |
+=======================|=========================|=========================|========|===============
+TIER 3: CLI TOOLS, AI APPS & BROWSER RUNTIME     |                         |        |
+=======================|=========================|=========================|========|===============
+  +---------------+    |  +------------------+   |   +-----------------+   |   +----+------------+
+  | gh-cli        |    |  | claude-code      |   |   | vercel-cli      |   |   | pandoc          |
+  | [mac] brew    |    |  | [posix] curl+sh  |   |   | [mac] brew      |   |   | [mac] brew      |
+  | [win] winget  |    |  | [win] irm+GitBash|   |   | [win/lin] npm <-+---+   | [win] winget    |
+  | [lin] apt+wgt |<---+--+------------------+---+---+                 |   |   | [lin] apt-get <-+
+  +-------+-------+    |  +------------------+   |   +-----------------+   |   +--------+--------+
+          |            |  | antigravity      |   |                         |            | (rt)
+          v            |  | - agy: curl/irm  |   |   +-----------------+   |            v
+       gh auth         |  | - UI/IDE:        |   |   | datadog-pup     |   |   +-----------------+
+                       |  |   [mac] brew cask|   |   | [mac] brew (fb: |   |   | typst           |
+  +---------------+    |  |   [win] winget   |   |   |       cargo)    |<--+   | [mac] brew      |
+  | modal-cli     |    |  +--------+---------+   |   | [win] cargo+git |       | [win] winget    |
+  | [all] uv(pref)|    |           |             |   |       +uv(cmake)|       | [lin] #14       |
+  |   py+pip (fb) |    |           |             |   | [lin] cargo     |       +-----------------+
+  +---------------+    |           |             |   +-----------------+
+                       |           |             |
+  +--------------------+---+       |             |   +-------------------------------------------+
+  | google-chrome          |       |             |   | grok-build / Cursor CLI (`agent`)         |
+  | + nss-tools (certutil) |       |             |   | + ripgrep ([mac] brew / [win] winget)     |
+  | [ccw] apt+curl+perl    |       |             |   | (currently embedded in setup-user-cursor) |
+  +------------+-----------+       |             |   +---------------------+---------------------+
+               | [ccw]             |             |                         |
+===============|===================|=============|=========================|========================
+TIER 4: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT                    |
+===============|===================|=============|=========================|========================
+               |                   |             |                         |
+               |    [posix] perl   |    [all] git + node + claude/agent (AI merge)
+               |         |         |             |                         |
+               |         v         |             v                         |
+               |  +--------------------+   +--------------------+          |
+               |  | setup-user-config  |-->| deploy-harness     |          |
+               |  | (config.json)      |   | (~/.aitools/*)     |          |
+               |  +--------------------+   +---------+----------+          |
+               |                                     | (HARD: must precede all fan-outs & hooks)
+               |      +--------------+---------------+-------------+---------------+
+               |      |              |               |             |               |
+               |      v              v               v             v               v
+               |  +--------+   +-----------+   +-----------+   +--------+   +-------------+
+               |  | user-  |   | user-     |   | user-     |   | user-  |   | user-       |
+               |  | claude |   | cursor    |   |antigravity|   | mcp    |   | settings    |
+               |  +--------+   +-----+-----+   | <-- node  |   |<--node,|   | <-- node    |
+               |                     |         +-----------+   | claude,|   +------+------+
+               |                     | (agent mcp disable)     | agy,   |          |
+               |                     v                         | chrome |          v
+               |              +---------------+   +---------+  +--------+   +-------------+
+               +------------->|cursor-ide-mcp |   | user-   |               | user-hooks  |
+                              | <-- node      |   | skills  |               | (Q-HAK-4 +  |
+                              +---------------+   |(fallback|               |  py >= 3.10)|
+                                     |            |  no-op) |               +-------------+
+                                     v (python3/python)
+                              +--------------------------------+
+                              | sync-relay-to-cursor-agents.py |
+                              +--------------------------------+
+```
+
+---
+
+## 4. ASCII Graph #2 — Execution Order Flow (Current vs Proposed Target)
+
+### 4.1 Current Order (`aitools-install.sh` / `aitools-install.ps1` at `origin/main`)
+
+Annotations `[H1]`–`[H9]` cross-reference the verified hazards in Section 5.
+
+```text
+CURRENT EXECUTION ORDER (scripts/aitools-install.sh & scripts/aitools-install.ps1)
+======================================================================================
+
+  [Step 0]  OS prerequisites
+            - macOS: brew shellenv ONLY (no brew install/update [H1]; no ~/.local/bin PATH [H6])
+            - Windows: LongPathsEnabled check + git core.longpaths
+     |
+     v
+  [Step 1]  setup-gh-cli                  <-- runs BEFORE brew is verified/updated [H1]
+  [Step 2]  gh auth login
+  [Step 3]  repos directory
+  [Step 4]  Google Drive detection
+  [Step 5]  setup-user-config             <-- POSIX calls perl BEFORE Step 19 [H3]
+  [Step 6]  Install aitools & hh -> ~/.local/bin
+  [Step 7]  setup-user-shell              <-- POSIX calls perl BEFORE Step 19 [H3]
+  [Step 8]  Node.js (inline brew/winget)  <-- macOS uses brew before brew step [H1]; no setup-node [H9]
+  [Step 8b] deploy-harness                <-- runs BEFORE claude (Step 9) AI merge & 14 steps
+     |                                        before its Step 21 consumers [H4]
+     v
+  [Step 9]  Claude Code CLI (inline)      <-- apps start BEFORE uv & python [H2]
+  [Step 9b] setup-antigravity (CLI, UI, IDE)
+  [Step 10] setup-vercelcli
+  [Step 11] setup-pandoc
+  [Step 12] setup-rust (cargo, MSVC, NASM) <-- POSIX child PATH does not reach Step 18 [H6]
+  [Step 13] setup-typst
+     |
+     v
+  [Step 14] setup-uv                      <-- TOO LATE: buried after apps & deploy-harness [H2]
+  [Step 15] setup-python (via uv)         <-- TOO LATE: ~/.local/bin may not be on session PATH [H6]
+  [Step 15b] setup-pywinpty (Windows only; macOS/Linux n/a)
+  [Step 16] setup-modal (via uv / pip)
+  [Step 17] setup-go
+  [Step 18] setup-datadog (brew / cargo + uv cmake on Windows)
+  [Step 19] setup-perl                    <-- TOO LATE: Steps 5, 7, 8b already invoked perl [H3]
+  [Step 20] setup-bash (brew 5.x / Git Bash verify)
+  [Step 20b] setup-google-chrome (+ nss-tools in claude-code-web)
+     |
+     v
+  [Step 21] Deploy configurations (8 scripts):
+            1. setup-user-claude
+            2. setup-user-cursor          <-- embeds ripgrep + agent install [H8];
+            3. setup-user-antigravity         reversed vs `aitools` daily sync [H5]
+            4. setup-user-mcp
+            5. setup-user-skills
+            6. setup-cursor-ide-mcp
+            7. setup-user-settings
+            8. setup-user-hooks           <-- requires deploy-harness (Q-HAK-4) + python >= 3.10
+     |
+     v
+  [Step 22] sync-relay-to-cursor-agents.py <-- Windows checks python3/py, misses bare python [H7]
+```
+
+### 4.2 Proposed Target Order (Authoritative Topological Sequence)
+
+Honors the commander's target sequence (`brew -> uv -> python -> ... -> apps -> deploy configs`) with zero backward dependency edges and strict `.sh` / `.ps1` parity:
+
+```text
+PROPOSED TARGET EXECUTION ORDER (macOS/Linux .sh  <==>  Windows 11 .ps1 parity)
+==================================================================================================
+
+  PHASE A: SYSTEM & PACKAGE MANAGER FOUNDATION
+  +----------------------------------------------------------------------------------------------+
+  | Step 0  | OS & Session PATH Prerequisites                                                    |
+  |         |  macOS/Linux: brew shellenv (macOS) + prepend ~/.local/bin + append ~/.cargo/bin   |
+  |         |  Windows 11 : LongPathsEnabled check + git core.longpaths + Refresh-Path           |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  +----------------------------------------------------------------------------------------------+
+  | Step 1  | Homebrew (`brew`)  [NEW -- commander decision 2026-12-12]                          |
+  |         |  macOS      : install/verify brew + `brew update` ONLY (refresh formulae/casks)    |
+  |         |  Windows/Lin: OK `n/a (windows)` / `n/a (linux)`                                   |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  PHASE B: CORE RUNTIMES & LANGUAGE TOOLCHAINS  (brew -> uv -> python -> core runtimes)
+  +----------------------------------------------------------------------------------------------+
+  | Step 2  | uv            (`setup-uv`)       | macOS: brew | Win: winget | Lin: native (#14)   |
+  |   |                                                                                          |
+  |   v     | (HARD dep: uv -> python)                                                           |
+  | Step 3  | Python 3.14   (`setup-python`)   | All: `uv python install 3.14 --default`         |
+  |   |                                                                                          |
+  |   v     | (HARD dep: python -> pywinpty on Windows)                                          |
+  | Step 3b | pywinpty      (`setup-pywinpty`) | Win: pinned wheel via pip | macOS/Lin: n/a      |
+  |   |                                                                                          |
+  | Step 4  | Perl (>=5.10) (`setup-perl`)     | macOS: sys/brew | Win: Strawberry | Lin: sys    |
+  |   |     | (HARD dep: perl -> bash version check, config, shell, chrome, deploy-harness)      |
+  | Step 5  | Bash (>=5.0)  (`setup-bash`)     | macOS: brew 5.x | Win: Git Bash | Lin: sys      |
+  | Step 6  | Node.js LTS   (node / npm / npx) | macOS: brew node@22 | Win: winget | Lin: LTS    |
+  | Step 7  | Rust / Cargo  (`setup-rust`)     | POSIX: rustup | Win: winget + MSVC/NASM         |
+  | Step 8  | Go            (`setup-go`)       | macOS: brew | Win: winget | Lin: tarball (#14)  |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  PHASE C: GITHUB IDENTITY, MACHINE CONFIG & SHELL INTEGRATION
+  +----------------------------------------------------------------------------------------------+
+  | Step 9  | GitHub CLI    (`setup-gh-cli`)   | macOS: brew | Win: winget | Lin: cli.github apt |
+  | Step 10 | GitHub Auth   (`gh auth login`)  | Interactive TTY; skipped with --skip-gh-auth    |
+  | Step 11 | Repos Dir & Google Drive Detect  | macOS CloudStorage | Win Get-PSDrive | Lin n/a  |
+  | Step 12 | Machine Config(`setup-user-config`) -> ~/.aitools/config.json (perl POSIX / pwsh)  |
+  | Step 13 | Install CLIs  (`aitools`, `hh`)  -> ~/.local/bin/ (bash + .ps1 on Windows)         |
+  | Step 14 | Shell Setup   (`setup-user-shell`) -> login profile PATH block + shell aliases     |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  PHASE D: AI HARNESSES, DEVELOPER CLIS & BROWSER RUNTIME  (apps)
+  +----------------------------------------------------------------------------------------------+
+  | Step 15 | Claude Code   (`claude`)         | POSIX: install.sh | Win: install.ps1            |
+  | Step 16 | Antigravity   (`setup-antigravity`) | agy native + UI/IDE (brew cask / winget)     |
+  | Step 17 | Vercel CLI    (`setup-vercelcli`)| macOS: brew | Win & Lin: `npm install -g`       |
+  | Step 18 | Pandoc        (`setup-pandoc`)   | macOS: brew | Win: winget | Lin: apt-get        |
+  | Step 19 | Typst         (`setup-typst`)    | macOS: brew | Win: winget | Lin: native (#14)   |
+  | Step 20 | Modal CLI     (`setup-modal`)    | All: `uv tool install modal` (pip fallback)     |
+  | Step 21 | Datadog CLI   (`setup-datadog`)  | macOS: brew | Win: cargo+uv(cmake) | Lin: cargo |
+  | Step 22 | Chrome + NSS  (`setup-google-chrome`) | claude-code-web only (apt); others n/a     |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  PHASE E: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT  (identical in `aitools` daily sync!)
+  +----------------------------------------------------------------------------------------------+
+  | Step 23 | deploy-harness (--skip-config)   | Stages ~/.aitools/{reference,registries,hooks,  |
+  |         |                                  | rules,skills,antigravity,bin}; abort stops run  |
+  +----------------------------------------------------------------------------------------------+
+       | (HARD dep: deploy-harness MUST precede all Step 24 scripts; Q-HAK-4 fail-fast on hooks)
+       v
+  +----------------------------------------------------------------------------------------------+
+  | Step 24 | User Config Fan-Out & Registration (UNIFIED order across install & daily sync):    |
+  |         |   24.1  setup-user-claude        (~/.claude/CLAUDE.md, rules/, skills/)            |
+  |         |   24.2  setup-user-cursor        (rg, agent, ~/.cursor/rules+skills, config.toml)  |
+  |         |   24.3  setup-user-antigravity   (~/.gemini/config/plugins/aitools/*; guarded)     |
+  |         |   24.4  setup-user-mcp           (Claude Code + Antigravity MCPs; node + chrome)   |
+  |         |   24.5  setup-cursor-ide-mcp     (~/.cursor/mcp.json + `agent mcp disable`)        |
+  |         |   24.6  setup-user-skills        (fallback-only no-op when ~/.aitools/skills ok)   |
+  |         |   24.7  setup-user-settings      (~/.claude/settings.json non-hook keys; node)     |
+  |         |   24.8  setup-user-hooks         (register-hooks.py -> CC/AGY/Cursor; py >= 3.10)  |
+  +----------------------------------------------------------------------------------------------+
+       |
+       v
+  +----------------------------------------------------------------------------------------------+
+  | Step 25 | Relay Mirror  (`sync-relay-to-cursor-agents.py`) -> ~/.cursor/AGENTS.md (python)   |
+  +----------------------------------------------------------------------------------------------+
+```
+
+### 4.3 Daily Sync (`aitools` / `aitools.ps1` `deploy_configs`) Alignment
+
+Daily `aitools` sync does not reinstall CLI tools; it runs Phase E only. Unifying `deploy_configs` in `scripts/aitools` and `Deploy-Configs` in `scripts/aitools.ps1` with Step 23–25 eliminates the current order drift where `setup-cursor-ide-mcp` runs before `setup-user-cursor`:
+
+```text
+  deploy-harness
+    --> setup-user-claude
+    --> setup-user-cursor        (moved BEFORE setup-cursor-ide-mcp so `agent` exists)
+    --> setup-user-antigravity
+    --> setup-user-mcp           (+ show_cloud_mcp)
+    --> setup-cursor-ide-mcp
+    --> setup-user-skills
+    --> setup-user-settings
+    --> setup-user-hooks         (Q-HAK-4 fail-fast requires deploy-harness + python >= 3.10)
+    --> sync-relay-to-cursor-agents.py
+```
+
+---
+
+## 5. Verified Findings & Ordering Hazards
+
+Every finding below was verified directly against live source scripts on `origin/main` (2026-12-12):
+
+| ID | Severity | Finding / Hazard | Affected Platforms | Evidence in Code | Recommended Remediation |
+|---|---|---|---|---|---|
+| **H1** | High | **Homebrew is unmanaged and never updated before brew-dependent installs.** Step 0 of `scripts/aitools-install.sh` only runs `brew shellenv`. Twelve downstream steps call `brew install`/`brew upgrade` against potentially stale formulae/cask indices, and fresh macOS runs without `bootstrap.sh` fail at Step 1 (`setup-gh-cli.sh`). | macOS | `scripts/aitools-install.sh` (Step 0, Step 1, Step 8); `scripts/setup-gh-cli.sh`, `setup-vercelcli.sh`, `setup-pandoc.sh`, `setup-typst.sh`, `setup-uv.sh`, `setup-go.sh`, `setup-datadog.sh`, `setup-bash.sh`, `setup-antigravity.sh`, `setup-user-cursor.sh` | Complete `brew` adoption (macOS-only, `brew update` only) and place it as **Step 1** immediately after Step 0. |
+| **H2** | High | **`uv` and `python` run too late (Steps 14–15), after `deploy-harness` and 5+ applications.** Python 3.10+ is core harness infrastructure (hook dispatcher, `register-hooks.py`, `ait-harvest.py`, `harness-db.py`, `sync-relay-to-cursor-agents.py`), and `uv` manages Python, `modal`, and Windows `cmake` for `datadog-pup`. | All | `scripts/aitools-install.sh`, `scripts/aitools-install.ps1` (Steps 14–15 vs Steps 8b–13) | Move `uv` -> `python` (-> `pywinpty`) to **Phase B (Steps 2–3b)** immediately after `brew`. |
+| **H3** | High | **`perl` runs at Step 19, after Steps 5, 7, and 8b already depend on `perl`, and macOS `setup-perl.sh` rejects missing `brew` before checking system `/usr/bin/perl`.** `aitools-lib.sh`, `setup-user-config.sh` (`aitools-json.pl`), `setup-user-shell.sh`, and `deploy-harness.sh` all execute `perl` before Step 19. On macOS, `setup-perl.sh` exits 1 if `brew` is absent even when `/usr/bin/perl` satisfies >= 5.10 (contradicting the `/tool-registry` preferred method `system`). | macOS, Linux, Windows | `scripts/aitools-install.sh` (Steps 5, 7, 8b, 19); `scripts/setup-perl.sh` (`macos` case); `scripts/setup-user-config.sh` | Move `perl` into **Phase B (Step 4)** before `bash`, `setup-user-config`, `setup-user-shell`, and `deploy-harness`. Fix `setup-perl.sh` macOS branch to check `command -v perl` before requiring `brew`. |
+| **H4** | Medium | **`deploy-harness` runs at Step 8b, before AI merge backends (`claude`, `agent`) are installed and 14 steps before its Step 21 consumers.** Zero tool setup scripts (Steps 9–20b) read `~/.aitools/`, whereas `deploy_managed_file` interactive `[m]erge & adopt` calls `invoke_ai` (`claude` -> `agent`). | All | `scripts/aitools-install.sh/.ps1` (Step 8b vs Steps 9, 21); `scripts/aitools-lib.sh` (`invoke_ai`) | Move `deploy-harness` to **Phase E (Step 23)** immediately before user config deployment (Step 24), matching daily `aitools` sync. |
+| **H5** | Medium | **Deploy list order drift between `aitools-install` Step 21 and `aitools` `deploy_configs`.** In `scripts/aitools` and `scripts/aitools.ps1`, `setup-cursor-ide-mcp` runs *before* `setup-user-cursor`, even though `setup-cursor-ide-mcp` invokes `agent mcp disable` and `setup-user-cursor` installs/links `agent`. `aitools-install` already puts `setup-user-cursor` first. | All | `scripts/aitools` (`deploy_configs`), `scripts/aitools.ps1` (`Deploy-Configs`) vs `scripts/aitools-install.sh/.ps1` (Step 21) | Align `deploy_configs` / `Deploy-Configs` to the exact Step 24 order (with `setup-user-cursor` before `setup-cursor-ide-mcp`). |
+| **H6** | High | **In-session `PATH` gaps on fresh POSIX runs (`~/.local/bin` and `~/.cargo/bin`).** `setup-user-shell.sh` updates `~/.bash_profile` for future shells only. `aitools-install.sh` Step 0 runs `brew shellenv` (putting Homebrew on `PATH`), but does NOT prepend `$HOME/.local/bin` (so `setup-python.sh` can falsely report `shadowed` or `python3 not on PATH`, and `setup-user-hooks.sh` can pick up macOS CLT Python 3.9 or Homebrew Python) and does NOT add `$HOME/.cargo/bin` (so `setup-datadog.sh`'s `cargo` fallback cannot see `cargo` installed in `setup-rust.sh`'s child shell). | macOS, Linux | `scripts/aitools-install.sh` (Step 0); `scripts/setup-python.sh`; `scripts/setup-rust.sh`; `scripts/setup-datadog.sh`; `scripts/setup-user-hooks.sh` | In `scripts/aitools-install.sh` Step 0 (and after `brew`/`uv`/`rust`), prepend `$HOME/.local/bin` ahead of Homebrew and ensure `$HOME/.cargo/bin` is on the installer's live `PATH`. |
+| **H7** | Medium | **Step 22 (`sync-relay-to-cursor-agents.py`) Python lookup misses bare `python` on Windows and checks dead `py -3` on POSIX.** `aitools-install.ps1` and `aitools.ps1` check `python3` then `py -3`, omitting bare `python` (which `setup-python.ps1` validates); `aitools-install.sh` checks `python3` then `py -3` instead of `python`. | Windows, macOS, Linux | `scripts/aitools-install.ps1` (Step 22), `scripts/aitools.ps1` (`Sync-RelayToCursorAgents`), `scripts/aitools-install.sh` (Step 22) | Use `harness_python` (`scripts/aitools-lib.sh`) / `Get-HarnessPython` (`scripts/aitools-lib.ps1`), falling back to `py -3` on Windows only. |
+| **H8** | Medium | **`setup-user-cursor` conflates tool installation (`ripgrep` + `agent`) with user config fan-out (`rules`, `skills`, `config.toml`).** `ripgrep` is not registered as a managed tool in `/tool-registry`, skips on Linux without Homebrew, and `setup-user-cursor` still runs the legacy `cursor.com/install` command marked `preferred: false` in `/tool-registry` (undoes Grok Build switch). | All | `scripts/setup-user-cursor.sh`, `scripts/setup-user-cursor.ps1`; `/tool-registry` (`grok-build`) | Track separating Grok Build / Cursor CLI installation into its own Phase D tool setup script (and resolving the `ripgrep` requirement) under GB-20. |
+| **H9** | Medium | **Missing standalone setup scripts (`pwsh`, `node`, `claude-code`) and Linux install gaps (`#14`).** `pwsh` has no `setup-pwsh` step (unautomated on macOS/Linux); `node` and `claude-code` are inline in `aitools-install.sh/.ps1` (absent from standalone MDM `build-deploy.sh` outputs); `setup-uv.sh`, `setup-typst.sh`, `setup-go.sh` (fresh), and `setup-user-cursor.sh` (`ripgrep`) assume Homebrew on Linux, and `node` emits a manual ACTION on Linux. | macOS, Linux, MDM | `scripts/aitools-install.sh/.ps1` (Steps 8–9); `scripts/setup-uv.sh`, `scripts/setup-typst.sh`, `scripts/setup-go.sh`, `scripts/build-deploy.sh` | Track Linux native methods under `nobul-tech/aitools#14`; evaluate extracting `setup-node`, `setup-claude-code`, and `setup-pwsh` as follow-up work. |
+
+---
+
+## 6. Cross-References
+
+- **Managed tool metadata, install commands, versions, and provenance**: `/tool-registry` skill
+- **Tool evaluation criteria and lifecycle gates**: `shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`, `/tool-eval` skill, `/tool-adopt` skill
+- **Authoritative platform and environment list**: `reference/cross-platform-detail.md` ("Supported platforms and environments")
+- **Big-picture architecture and repo map**: `reference/aitools.md`
+- **Deployment paths and MDM run order (`deploy-harness` before `setup-user-*`)**: `.claude/rules/deploy-paths.md`
+- **Multi-harness hook two-stage deployment (`Q-HAK-4`)**: `.claude/rules/hook-lifecycle.md`
+- **Per-harness operational references**: `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`, `reference/tool-ops-google-chrome.md`
+- **Build prerequisites and failure diagnostics**: `.claude/rules/script-standards.md` ("Build prerequisite validation"), `reference/script-standards-detail.md`
