@@ -36,7 +36,7 @@ if command -v uv >/dev/null 2>&1; then
     is_brew_uv=0
     if [ -n "$BREW_PREFIX" ] && [[ "$uv_path" == "$BREW_PREFIX/"* ]]; then
         is_brew_uv=1
-    elif [ -n "$BREW_PREFIX" ] && { [[ "$uv_path" == /opt/homebrew/* ]] || [[ "$uv_path" == /usr/local/* ]]; }; then
+    elif [ -z "$BREW_PREFIX" ] && command -v brew >/dev/null 2>&1 && { [[ "$uv_path" == /opt/homebrew/* ]] || [[ "$uv_path" == /usr/local/* ]]; }; then
         is_brew_uv=1
     fi
 
@@ -85,6 +85,9 @@ if command -v uv >/dev/null 2>&1; then
                 write_warn "uv" "uv self update failed: $(error_reason "$SELF_OUT" "$SELF_RC")"
                 write_summary OK "uv" "$UV_VERSION"
             fi
+        elif [ -z "$BREW_PREFIX" ]; then
+            write_warn "uv" "brew is on PATH but 'brew --prefix' returned empty -- keeping $uv_path ($UV_VERSION)"
+            write_summary OK "uv" "$UV_VERSION"
         else
             write_warn "uv" "installed via a non-preferred method at $uv_path -- migrating to Homebrew"
             BREW_UV="$BREW_PREFIX/bin/uv"

@@ -272,7 +272,8 @@ write_json_315_patch() {
 [
   {"key":"cpython-3.16.0a2-macos-aarch64-none","version":"3.16.0a2","version_parts":{"major":3,"minor":16,"patch":0},"path":null,"symlink":null,"url":"https://example.invalid/3.16.0a2","os":"macos","variant":"default","implementation":"cpython"},
   {"key":"cpython-3.15.3-macos-aarch64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"macos","variant":"default","implementation":"cpython"},
-  {"key":"cpython-3.15.2-macos-aarch64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$bindir/python3","symlink":"$bindir/../share/uv/python/cpython-3.15/bin/python3.15","url":null,"os":"macos","variant":"default","implementation":"cpython"}
+  {"key":"cpython-3.15.2-macos-aarch64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$bindir/python3","symlink":"$bindir/../share/uv/python/cpython-3.15.2-macos-aarch64-none/bin/python3.15","url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.15.2-macos-aarch64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$bindir/../share/uv/python/cpython-3.15.2-macos-aarch64-none/bin/python3","symlink":null,"url":null,"os":"macos","variant":"default","implementation":"cpython"}
 ]
 EOF
 }
@@ -284,8 +285,31 @@ write_json_314_older() {
   {"key":"cpython-3.16.0a2-macos-aarch64-none","version":"3.16.0a2","version_parts":{"major":3,"minor":16,"patch":0},"path":null,"symlink":null,"url":"https://example.invalid/3.16.0a2","os":"macos","variant":"default","implementation":"cpython"},
   {"key":"cpython-3.15.3+freethreaded-macos-aarch64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3ft","os":"macos","variant":"freethreaded","implementation":"cpython"},
   {"key":"cpython-3.15.3-macos-aarch64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"macos","variant":"default","implementation":"cpython"},
-  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/python3","symlink":"$bindir/../share/uv/python/cpython-3.14/bin/python3.14","url":null,"os":"macos","variant":"default","implementation":"cpython"},
-  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/python3.14","symlink":"$bindir/../share/uv/python/cpython-3.14/bin/python3.14","url":null,"os":"macos","variant":"default","implementation":"cpython"}
+  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/python3","symlink":"$bindir/../share/uv/python/cpython-3.14.11-macos-aarch64-none/bin/python3.14","url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/python3.14","symlink":"$bindir/../share/uv/python/cpython-3.14.11-macos-aarch64-none/bin/python3.14","url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/../share/uv/python/cpython-3.14.11-macos-aarch64-none/bin/python3","symlink":null,"url":null,"os":"macos","variant":"default","implementation":"cpython"}
+]
+EOF
+}
+
+write_json_multi_minor_default_313() {
+    local bindir="$2"
+    cat > "$1" <<EOF
+[
+  {"key":"cpython-3.15.3-macos-aarch64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/python3.14","symlink":"$bindir/../share/uv/python/cpython-3.14.11-macos-aarch64-none/bin/python3.14","url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-macos-aarch64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$bindir/../share/uv/python/cpython-3.14.11-macos-aarch64-none/bin/python3","symlink":null,"url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.13.5-macos-aarch64-none","version":"3.13.5","version_parts":{"major":3,"minor":13,"patch":5},"path":"$bindir/python3","symlink":"$bindir/../share/uv/python/cpython-3.13.5-macos-aarch64-none/bin/python3.13","url":null,"os":"macos","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.13.5-macos-aarch64-none","version":"3.13.5","version_parts":{"major":3,"minor":13,"patch":5},"path":"$bindir/../share/uv/python/cpython-3.13.5-macos-aarch64-none/bin/python3","symlink":null,"url":null,"os":"macos","variant":"default","implementation":"cpython"}
+]
+EOF
+}
+
+write_json_315_no_default() {
+    local bindir="$2"
+    cat > "$1" <<EOF
+[
+  {"key":"cpython-3.15.3-macos-aarch64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":"$bindir/../share/uv/python/cpython-3.15.3-macos-aarch64-none/bin/python3","symlink":null,"url":null,"os":"macos","variant":"default","implementation":"cpython"}
 ]
 EOF
 }
@@ -473,6 +497,17 @@ if $HAVE_PTY; then
     check "interactive-eof-def: defaults to n (installs 3.15 without --default)" "has_call 'python install 3.15 --upgrade' && ! has_call 'python install 3.15 --default'"
     check "interactive-eof-def: EOF warning logged" "has_log 'No input at prompt (EOF)'"
 
+    # 11b. Multi-minor: 3.13 default + 3.14 install-dir alongside, 3.15 available -> [u] uninstalls 3.13 (NOT 3.14) and logs only 3.14 untouched
+    init_case "multi-minor-default"
+    write_json_multi_minor_default_313 "$C/list.json" "$C/home/.local/bin"
+    write_py_shim "$C/home/.local/bin/python3" "3.13.5"
+    run_pty 'u\n'
+    check "multi-minor-default: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+    check "multi-minor-default: uninstalls default 3.13" "has_call 'python uninstall 3.13'"
+    check "multi-minor-default: MUST NOT uninstall alongside 3.14" "! has_call 'python uninstall 3.14'"
+    check "multi-minor-default: logs remaining minor 3.14 without uninstalled 3.13" "has_log 'Other installed Python minors (3.14) were left untouched'"
+    check "multi-minor-default: OK|python|Python 3.15.3 (uv)" "has_row 'OK|python|Python 3.15.3 (uv)'"
+
     # 12. AITOOLS_FORCE=1 on PTY -> no prompt, installs 3.15 --default --upgrade, keeps 3.14
     init_case "force-flag"
     write_json_314_older "$C/list.json" "$C/home/.local/bin"
@@ -528,6 +563,14 @@ check "stderr-isolation: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "stderr-isolation: JSON parsed cleanly and installed 3.15" "has_call 'python install 3.15 --default --upgrade --preview-features python-install-default'"
 check "stderr-isolation: OK|python|Python 3.15.3 (uv) clean" "has_row 'OK|python|Python 3.15.3 (uv)'"
 check "stderr-isolation: no Warning leaked to summary" "! grep -F 'Warning:' '$C/summary' >/dev/null 2>&1"
+
+# --- 16b. No-default latest minor (install-dir binary only, no bin shim) -> repairs default
+init_case "no-default-repair"
+write_json_315_no_default "$C/list.json" "$C/home/.local/bin"
+run_nonpty
+check "no-default-repair: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "no-default-repair: runs install 3.15 --default to repair missing shim" "has_call 'python install 3.15 --default --upgrade --preview-features python-install-default'"
+check "no-default-repair: OK|python|Python 3.15.3 (uv)" "has_row 'OK|python|Python 3.15.3 (uv)'"
 
 # --- 16. Old uv lacking --upgrade and --output-format -> graceful fallback ---
 init_case "old-uv-fallback"

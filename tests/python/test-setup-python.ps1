@@ -213,11 +213,13 @@ function Json-Fresh {
 
 function Json-315Patch([string]$BinDir) {
     $p = ($BinDir -replace '\\', '\\') + '\\python.exe'
+    $inst = 'C:\\Users\\test\\AppData\\Roaming\\uv\\python\\cpython-3.15.2-windows-x86_64-none\\python.exe'
     return @"
 [
   {"key":"cpython-3.16.0a2-windows-x86_64-none","version":"3.16.0a2","version_parts":{"major":3,"minor":16,"patch":0},"path":null,"symlink":null,"url":"https://example.invalid/3.16.0a2","os":"windows","variant":"default","implementation":"cpython"},
   {"key":"cpython-3.15.3-windows-x86_64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"windows","variant":"default","implementation":"cpython"},
-  {"key":"cpython-3.15.2-windows-x86_64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$p","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
+  {"key":"cpython-3.15.2-windows-x86_64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$p","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.15.2-windows-x86_64-none","version":"3.15.2","version_parts":{"major":3,"minor":15,"patch":2},"path":"$inst","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
 ]
 "@
 }
@@ -225,13 +227,40 @@ function Json-315Patch([string]$BinDir) {
 function Json-314Older([string]$BinDir) {
     $p = ($BinDir -replace '\\', '\\') + '\\python.exe'
     $p14 = ($BinDir -replace '\\', '\\') + '\\python3.14.exe'
+    $inst = 'C:\\Users\\test\\AppData\\Roaming\\uv\\python\\cpython-3.14.11-windows-x86_64-none\\python.exe'
     return @"
 [
   {"key":"cpython-3.16.0a2-windows-x86_64-none","version":"3.16.0a2","version_parts":{"major":3,"minor":16,"patch":0},"path":null,"symlink":null,"url":"https://example.invalid/3.16.0a2","os":"windows","variant":"default","implementation":"cpython"},
   {"key":"cpython-3.15.3+freethreaded-windows-x86_64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3ft","os":"windows","variant":"freethreaded","implementation":"cpython"},
   {"key":"cpython-3.15.3-windows-x86_64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"windows","variant":"default","implementation":"cpython"},
   {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$p","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
-  {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$p14","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
+  {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$p14","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$inst","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
+]
+"@
+}
+
+function Json-MultiMinorDefault313([string]$BinDir) {
+    $p13 = ($BinDir -replace '\\', '\\') + '\\python.exe'
+    $p14 = ($BinDir -replace '\\', '\\') + '\\python3.14.exe'
+    $inst13 = 'C:\\Users\\test\\AppData\\Roaming\\uv\\python\\cpython-3.13.5-windows-x86_64-none\\python.exe'
+    $inst14 = 'C:\\Users\\test\\AppData\\Roaming\\uv\\python\\cpython-3.14.11-windows-x86_64-none\\python.exe'
+    return @"
+[
+  {"key":"cpython-3.15.3-windows-x86_64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":null,"symlink":null,"url":"https://example.invalid/3.15.3","os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$p14","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.14.11-windows-x86_64-none","version":"3.14.11","version_parts":{"major":3,"minor":14,"patch":11},"path":"$inst14","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.13.5-windows-x86_64-none","version":"3.13.5","version_parts":{"major":3,"minor":13,"patch":5},"path":"$p13","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"},
+  {"key":"cpython-3.13.5-windows-x86_64-none","version":"3.13.5","version_parts":{"major":3,"minor":13,"patch":5},"path":"$inst13","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
+]
+"@
+}
+
+function Json-315NoDefault {
+    $inst15 = 'C:\\Users\\test\\AppData\\Roaming\\uv\\python\\cpython-3.15.3-windows-x86_64-none\\python.exe'
+    return @"
+[
+  {"key":"cpython-3.15.3-windows-x86_64-none","version":"3.15.3","version_parts":{"major":3,"minor":15,"patch":3},"path":"$inst15","symlink":null,"url":null,"os":"windows","variant":"default","implementation":"cpython"}
 ]
 "@
 }
@@ -429,6 +458,15 @@ try {
     Check "interactive-eof-def: defaults to n (no --default)" ((HasCall $c "python install 3.15 --upgrade") -and -not (HasCall $c "python install 3.15 --default"))
     Check "interactive-eof-def: EOF warning logged" ((LogText $c).Contains("No input at prompt (EOF)"))
 
+    # --- 11b. Multi-minor: 3.13 default + 3.14 install-dir alongside -> [u] uninstalls 3.13 (NOT 3.14)
+    $uvBin = Join-Path $tmpRoot "multi-minor-default\home\.local\bin"
+    $c = Run-PyCase -Name "multi-minor-default" -CatalogJson (Json-MultiMinorDefault313 $uvBin) -InitialPyVer "3.13.5" -Interactive -InteractiveInput "u`n"
+    Check "multi-minor-default: exit 0" ((Rc $c) -eq "0")
+    Check "multi-minor-default: uninstalls default 3.13" (HasCall $c "python uninstall 3.13")
+    Check "multi-minor-default: MUST NOT uninstall alongside 3.14" (-not (HasCall $c "python uninstall 3.14"))
+    Check "multi-minor-default: logs remaining minor 3.14 without uninstalled 3.13" ((LogText $c).Contains("Other installed Python minors (3.14) were left untouched"))
+    Check "multi-minor-default: OK|python|Python 3.15.3 (uv)" (HasRow $c "OK|python|Python 3.15.3 (uv)")
+
     # --- 12. AITOOLS_FORCE=1 on interactive console -> no prompt, install + default
     $uvBin = Join-Path $tmpRoot "force-flag\home\.local\bin"
     $c = Run-PyCase -Name "force-flag" -CatalogJson (Json-314Older $uvBin) -InitialPyVer "3.14.11" -Interactive -InteractiveInput "" -ExtraEnv @{ AITOOLS_FORCE = "1" }
@@ -469,6 +507,12 @@ try {
     Check "stderr-isolation: JSON parsed cleanly and installed 3.15" (HasCall $c "python install 3.15 --default --upgrade --preview-features python-install-default")
     Check "stderr-isolation: OK|python|Python 3.15.3 (uv) clean" (HasRow $c "OK|python|Python 3.15.3 (uv)")
     Check "stderr-isolation: no Warning leaked to summary" (-not (FileText (Join-Path $c "summary")).Contains("Warning:"))
+
+    # --- 16b. No-default latest minor (install-dir binary only, no bin shim) -> repairs default
+    $c = Run-PyCase -Name "no-default-repair" -CatalogJson (Json-315NoDefault)
+    Check "no-default-repair: exit 0" ((Rc $c) -eq "0")
+    Check "no-default-repair: runs install 3.15 --default to repair missing shim" (HasCall $c "python install 3.15 --default --upgrade --preview-features python-install-default")
+    Check "no-default-repair: OK|python|Python 3.15.3 (uv)" (HasRow $c "OK|python|Python 3.15.3 (uv)")
 
     # --- 16. Old uv lacking --upgrade and --output-format --------------------
     $c = Run-PyCase -Name "old-uv-fallback" -ExtraEnv @{ STUB_UV_OLD = "1" }

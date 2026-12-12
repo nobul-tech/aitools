@@ -148,6 +148,7 @@ probe_uv_python() {
     fi
 
     local uv_bin_dir="${UV_PYTHON_BIN_DIR:-}"
+    while [[ "$uv_bin_dir" == */ ]]; do uv_bin_dir="${uv_bin_dir%/}"; done
     case "$PY_PATH" in
         *"/uv/"*|"$HOME/.local/bin/"*)
             PY_IS_UV=1 ;;
@@ -231,6 +232,8 @@ inspect_uv_python_catalog() {
 
         my ($latest, $h_inst, $def);
         my %inst_minors;
+        my $uv_bin_dir = $ENV{UV_PYTHON_BIN_DIR} // "";
+        $uv_bin_dir =~ s{[/\\]+\z}{};
 
         for my $item (@$arr) {
             next unless ref($item) eq "HASH";
@@ -247,7 +250,15 @@ inspect_uv_python_catalog() {
                 $inst_minors{"$1.$2"} = 1;
                 if (!$h_inst || cmp_v($t, $h_inst) > 0) { $h_inst = $t; }
                 (my $base = $p) =~ s{.*[/\\]}{};
-                if ($base eq "python3" || $base eq "python") {
+                (my $parent = $p) =~ s{[/\\][^/\\]*\z}{};
+                $parent =~ s{[/\\]+\z}{};
+                my $is_default_shim = 0;
+                if (($base eq "python3" || $base eq "python") && $p !~ m{[/\\]uv[/\\]python[/\\]}i) {
+                    if ($parent =~ m{(?:^|[/\\])\.local[/\\]bin\z}i || (length($uv_bin_dir) > 0 && $parent eq $uv_bin_dir)) {
+                        $is_default_shim = 1;
+                    }
+                }
+                if ($is_default_shim) {
                     if (!$def || cmp_v($t, $def) > 0) { $def = $t; }
                 }
             }
@@ -419,7 +430,16 @@ else
                         else
                             log_ok "Replaced Python $OLD_MINOR with $LATEST_MINOR (uninstalled $OLD_MINOR)"
                             if [ "$INSTALLED_COUNT" -gt 1 ]; then
-                                log "Other installed Python minors ($INSTALLED_MINORS) were left untouched"
+                                other_minors=""
+                                IFS=',' read -r -a _minors_arr <<< "$INSTALLED_MINORS"
+                                for _m in "${_minors_arr[@]}"; do
+                                    if [ -n "$_m" ] && [ "$_m" != "$OLD_MINOR" ]; then
+                                        other_minors="${other_minors:+${other_minors},}$_m"
+                                    fi
+                                done
+                                if [ -n "$other_minors" ]; then
+                                    log "Other installed Python minors ($other_minors) were left untouched"
+                                fi
                             fi
                         fi
                         log_ok "$PY_VERSION (uv-managed at $PY_PATH)"

@@ -219,6 +219,25 @@ check "linux-self-update-err: runs uv self update" "grep -Fx 'self update' '$C/u
 check "linux-self-update-err: emits WARN uv self update failed" "has_row_prefix 'WARN|uv|uv self update failed'"
 check "linux-self-update-err: still emits OK|uv|uv 0.10.8" "has_row 'OK|uv|uv 0.10.8'"
 
+# --- 6. Broken brew --prefix (empty) -> warns and keeps existing uv ----------
+C="$TMP_ROOT/empty-brew-prefix"
+mkdir -p "$C/home/.local/bin" "$C/logs" "$C/brew/bin"
+: > "$C/summary"
+cat > "$C/brew/bin/brew" <<'BEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${STUB_BREW_LOG:-/dev/null}"
+if [ "${1:-}" = "--prefix" ]; then exit 1; fi
+exit 0
+BEOF
+chmod +x "$C/brew/bin/brew"
+make_uv_bin "$C/home/.local/bin/uv" "0.10.8" 0 "0.10.8"
+run_uv_case "empty-brew-prefix" "$C/home/.local/bin:$C/brew/bin:/usr/bin:/bin"
+check "empty-brew-prefix: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "empty-brew-prefix: does NOT run brew install uv" "! grep -Fx 'install uv' '$C/brew.calls' >/dev/null 2>&1"
+check "empty-brew-prefix: keeps ~/.local/bin/uv" "[ -x '$C/home/.local/bin/uv' ]"
+check "empty-brew-prefix: emits WARN about empty brew --prefix" "has_row_prefix 'WARN|uv|brew is on PATH'"
+check "empty-brew-prefix: still emits OK|uv|uv 0.10.8" "has_row 'OK|uv|uv 0.10.8'"
+
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$SKIP" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"
 if [ "$FAIL" -gt 0 ]; then

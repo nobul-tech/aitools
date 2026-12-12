@@ -135,10 +135,10 @@ function Get-UvPythonProbe {
     if (-not $verLine) { $verLine = "version unknown" }
     $res.Version = $verLine
 
-    $uvBinDir = $env:UV_PYTHON_BIN_DIR
+    $uvBinDir = if ($env:UV_PYTHON_BIN_DIR) { $env:UV_PYTHON_BIN_DIR.TrimEnd('\', '/') } else { "" }
     if ($src -match '\\uv\\' -or $src -match '\.local\\bin') {
         $res.IsUv = $true
-    } elseif ($uvBinDir -and $src.StartsWith($uvBinDir, [StringComparison]::OrdinalIgnoreCase)) {
+    } elseif ($uvBinDir -and ($src.StartsWith("$uvBinDir\", [StringComparison]::OrdinalIgnoreCase) -or $src.StartsWith("$uvBinDir/", [StringComparison]::OrdinalIgnoreCase))) {
         $res.IsUv = $true
     }
     return $res
@@ -201,6 +201,7 @@ function Get-UvPythonCatalog {
     $hInst = $null
     $def = $null
     $instSet = @{}
+    $uvBinDirNorm = if ($env:UV_PYTHON_BIN_DIR) { $env:UV_PYTHON_BIN_DIR.TrimEnd('\', '/') } else { "" }
 
     foreach ($item in $items) {
         if (-not $item) { continue }
@@ -221,9 +222,16 @@ function Get-UvPythonCatalog {
             $instSet["$maj.$min"] = $true
             $isNewerInst = ($null -eq $hInst) -or ($maj -gt $hInst.Maj) -or ($maj -eq $hInst.Maj -and $min -gt $hInst.Min) -or ($maj -eq $hInst.Maj -and $min -eq $hInst.Min -and $pat -gt $hInst.Pat)
             if ($isNewerInst) { $hInst = $t }
-            $leaf = Split-Path -Leaf $p
+            $leaf = $p -replace '^.*[/\\]', ''
             $leafBase = ($leaf -replace '\.(exe|cmd|bat)$', '').ToLowerInvariant()
-            if ($leafBase -eq "python" -or $leafBase -eq "python3") {
+            $parentDir = ($p -replace '[/\\][^/\\]*$', '').TrimEnd('\', '/')
+            $isDefaultShim = $false
+            if (($leafBase -eq "python" -or $leafBase -eq "python3") -and $p -notmatch '[/\\]uv[/\\]python[/\\]') {
+                if ($parentDir -match '(^|[/\\])\.local[/\\]bin$' -or ($uvBinDirNorm -and $parentDir.Equals($uvBinDirNorm, [StringComparison]::OrdinalIgnoreCase))) {
+                    $isDefaultShim = $true
+                }
+            }
+            if ($isDefaultShim) {
                 $isNewerDef = ($null -eq $def) -or ($maj -gt $def.Maj) -or ($maj -eq $def.Maj -and $min -gt $def.Min) -or ($maj -eq $def.Maj -and $min -eq $def.Min -and $pat -gt $def.Pat)
                 if ($isNewerDef) { $def = $t }
             }
@@ -394,7 +402,10 @@ if (-not $catalog.Ok) {
                         } else {
                             LogOk "Replaced Python $oldMinor with $latestMinor (uninstalled $oldMinor)"
                             if ($catalog.InstalledCount -gt 1) {
-                                Log "Other installed Python minors ($($catalog.InstalledMinors)) were left untouched"
+                                $otherMinors = @($catalog.InstalledMinors -split ',' | Where-Object { $_ -and $_ -ne $oldMinor })
+                                if ($otherMinors.Count -gt 0) {
+                                    Log "Other installed Python minors ($($otherMinors -join ',')) were left untouched"
+                                }
                             }
                         }
                         LogOk "$($probe.Version) (uv-managed at $($probe.Path))"
