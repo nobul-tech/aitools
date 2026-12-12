@@ -12,6 +12,37 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.101.0 -- Adopt Homebrew (`brew`) as Managed macOS Tool (Step 0b) (2026-12-12)
+
+Not tagged. Adopts Homebrew (`brew`) as a first-class managed CLI tool in `aitools` via `/tool-adopt` (skipping `/tool-eval` per explicit commander decision, 2026-12-12) from branch `feature/689c-3-tool-adopt-brew` (mission `689c-3-tool-adopt-brew`, Antigravity session `85163e9d`). Scoped to macOS only (`supported`, `brew update` only when already installed — never global `brew upgrade`), reporting `n/a (windows)` / `n/a (linux)` on Windows and Linux, and wired into `aitools-install.sh/.ps1` as Step 0b immediately after Step 0 prerequisites and before Step 1 (`gh cli`) and all brew-dependent tools.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | Added `scripts/setup-brew.sh` (POSIX-guarded, bash 3.2 compatible) and `scripts/setup-brew.ps1` (Windows-guarded). On macOS: discovers `brew` on `PATH` or at standard prefixes (`/opt/homebrew/bin/brew`, `/usr/local/bin/brew`) via `brew shellenv`; runs `brew update` only when installed (emits `WARN` + `OK` if `brew update` fails since the existing install still works); installs via the official `https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh` (verified from `https://docs.brew.sh/Installation` on 2026-12-12, passing `NONINTERACTIVE=1` in non-interactive/`--force` runs) when missing; supports `--dry-run` / `AITOOLS_DRY_RUN=1`; verifies `brew --version`. On Linux and Windows: emits `OK brew n/a (linux)` / `OK brew n/a (windows)` and changes nothing. |
+| 2 | Wired `setup-brew.sh/.ps1` as Step 0b (`Step 0b: Homebrew`) in `scripts/aitools-install.sh` and `scripts/aitools-install.ps1` before Step 1 (`gh cli`), registered `setup-brew` -> `brew` in `install_tool` / `Get-InstallTool`, re-evaluated `brew shellenv` in `aitools-install.sh` immediately after Step 0b so newly installed Homebrew is visible to downstream steps, and added copy blocks for `deploy/setup-brew.sh` and `deploy/setup-brew.ps1` in `scripts/build-deploy.sh`. |
+| 3 | Added TDD test suites `tests/brew/test-setup-brew.sh` (49 checks covering existing `brew update`, failed `brew update` WARN+OK, off-PATH `shellenv` discovery, stderr-safe `shellenv` eval + fallback, stderr-safe `brew --version` parsing, fresh install with `NONINTERACTIVE=1`, curl/install/PATH failure paths, `--dry-run` / `AITOOLS_DRY_RUN=1`, Linux `n/a`, and installer/build wiring) and `tests/brew/test-setup-brew.ps1` (Windows `n/a`, `-DryRun` / `AITOOLS_DRY_RUN=1`, wiring, no-BOM check), registered across macOS (bash 5 + `/bin/bash` 3.2), Linux, and Windows in `.github/workflows/check.yml`. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 4 | Registered `tools.brew` in `registries/tool-registry.json` via `/tool-registry` (macOS `supported` v7.0.21 verified 2026-12-12; Windows/Linux `n/a`; commander skip-eval override recorded), added `'brew'` to `TOOL_CMDS` / `$toolCmds` in `scripts/check-post-push.sh` and `scripts/check-post-push.ps1`, added `Homebrew \| brew (macOS only)` to `shared/claude-shared.md` Managed CLI Tools, and added `brew` to the summary tool name table in `reference/script-standards-detail.md`. |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/setup-brew.sh` | macOS Homebrew install / `brew update` setup script (`n/a (linux)` on Linux) |
+| `scripts/setup-brew.ps1` | Windows companion script (`n/a (windows)`) |
+| `tests/brew/test-setup-brew.sh` | Isolated-HOME macOS/Linux unit & wiring test suite (bash 5 & 3.2) |
+| `tests/brew/test-setup-brew.ps1` | Isolated-HOME Windows PowerShell test suite |
+
+**Verified on:** macOS (`Darwin arm64`, `bash` 5.3.20 & `/bin/bash` 3.2.57, `pwsh`, `python3`, `perl`, isolated `HOME`): `tests/brew/test-setup-brew.sh` (49/49 PASS on Bash 5 & `/bin/bash` 3.2), isolated-`HOME` live smoke tests of `scripts/setup-brew.sh` (`--dry-run` & live `brew update` against Homebrew 7.0.21) and `scripts/build-deploy.sh` (generated `deploy/setup-brew.sh` + `deploy/setup-brew.ps1`, `bash -n` & `pwsh` AST `ParseFile` OK), `tests/os-guards/test-os-guards.sh` (86/86 PASS), `scripts/check-ci-suites.pl` (89/89 suites in CI), `scripts/check-script-compliance.sh` (14 PASS, 0 FAIL), `scripts/check-path-refs.py` (0 dead refs), `scripts/check-pre-commit.sh` (0 FAIL), and `scripts/check-pre-push.sh` (0 FAIL). Windows `.ps1` suite and Linux checks verified via GitHub Actions CI.
+
+---
+
 ## v0.100.0 -- JSON `local-only` `[o]verwrite` & Read-Only Internal Manifest Deployment (Resolves Incident `#185`) (2026-12-11)
 
 Not tagged. Implements commander-ratified **Option C** (`RFI 1d6c-26`, `RFI 1d6c-27`, `RFI 1d6c-28`) from branch `fix/1d6c-43-json-merge-local-only` (mission `1d6c-43-fix-json-merge-local-only`, Antigravity session `83f8be3d`). Eliminates the permanent `[a/s/x]` skip-loop trap on `local-only` JSON review keys across Bash and PowerShell and deploys internal repo-owned schema manifests (`hooks/hooks-manifest.json` and `antigravity/plugin.json`) with `MANAGED_NO_REVIEW=true` / `-NoReview` (whole-file overwrite with backup, zero interactive prompts), while preserving safe EOF (`s`), safe non-interactive (`keep`), and SD-2 interactive review/adopt on hook code files and `rules/aitools-bootstrap.md`.

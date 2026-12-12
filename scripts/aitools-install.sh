@@ -230,6 +230,7 @@ summary_begin
 # records under several tools gets the first (A6 Q7).
 install_tool() {
     case "${1%.sh}" in
+        setup-brew)            printf 'brew' ;;
         setup-gh-cli)          printf 'gh cli' ;;
         setup-user-shell)      printf 'shell' ;;
         setup-antigravity)     printf 'antigravity cli' ;;
@@ -421,6 +422,30 @@ AITOOLS_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Windows long path check is in aitools-install.ps1 (Step 0).
 # macOS/Linux: ensure Homebrew is on PATH so brew- and node-dependent steps work
 # even when invoked non-interactively (no profile sourced). Mirrors bootstrap.sh.
+if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
+    if [ -x /opt/homebrew/bin/brew ]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [ -x /usr/local/bin/brew ]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    fi
+fi
+
+# ============================================================
+# 0b. Homebrew (macOS only; Linux reports n/a)
+# ============================================================
+# Managed as a first-class macOS tool (commander decision 2026-12-12):
+# runs before Step 1 (gh CLI) and all brew-dependent tools. Updates via
+# `brew update` only (never global `brew upgrade`).
+log "Step 0b: Homebrew"
+
+brew_script="$SCRIPT_DIR/setup-brew.sh"
+if [ -f "$brew_script" ]; then
+    validate_and_run "Step 0b" "$brew_script"
+else
+    write_warn "brew" "setup-brew.sh not found -- skipped (MDM deploy)"
+fi
+
+# Refresh brew shellenv in the parent shell if Step 0b just installed Homebrew
 if $IS_MACOS && ! command -v brew >/dev/null 2>&1; then
     if [ -x /opt/homebrew/bin/brew ]; then
         eval "$(/opt/homebrew/bin/brew shellenv)"

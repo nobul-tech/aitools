@@ -162,6 +162,7 @@ $installInteractive = ($env:AITOOLS_FORCE -ne "1") -and (Test-InteractiveConsole
 # aitools-install.sh.
 function Get-InstallTool([string]$Script) {
     switch ($Script -replace '\.ps1$', '') {
+        "setup-brew"           { return "brew" }
         "setup-gh-cli"         { return "gh cli" }
         "setup-user-shell"     { return "shell" }
         "setup-antigravity"    { return "antigravity cli" }
@@ -323,6 +324,19 @@ if ($gitLongPaths -ne "true") {
     }
 } else {
     LogOk "git core.longpaths already enabled"
+}
+
+# ============================================================
+# 0b. Homebrew (macOS only; Windows reports n/a)
+# ============================================================
+# Parity with aitools-install.sh: on Windows setup-brew.ps1 reports "n/a (windows)".
+Log "Step 0b: Homebrew"
+
+$brewScript = Join-Path $PSScriptRoot "setup-brew.ps1"
+if (Test-Path $brewScript) {
+    Invoke-ValidatedScript "Step 0b" $brewScript
+} else {
+    Write-AitWarn "brew" "setup-brew.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================

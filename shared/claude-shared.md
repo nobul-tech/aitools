@@ -87,6 +87,7 @@ use `npx`, `bunx`, or other package runners.
 | Perl | `perl` |
 | Bash (Git Bash on Windows) | `bash` |
 | Node.js | `node` |
+| Homebrew | `brew` (macOS only) |
 
 ### Per-Platform Tools
 

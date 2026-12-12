@@ -245,6 +245,7 @@ script whose name equals a tool name is that tool.
 
 | Tool name | Script(s) |
 |-----------|-----------|
+| `brew` | setup-brew (macOS install/`brew update`; Linux/Windows `n/a (<platform>)`) |
 | `vercel cli` | setup-vercelcli |
 | `modal cli` | setup-modal |
 | `gh cli` | setup-gh-cli |
