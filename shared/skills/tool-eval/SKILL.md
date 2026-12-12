@@ -65,6 +65,10 @@ to the aitools clone:
    cross-platform installer? If so, evaluate it before per-platform
    fallbacks. Same upstream distribution across platforms is a
    positive signal
+4b. **Already-installed upgrade & version-transition matrix (REQUIRED)** —
+   verify all six scenarios in the matrix below from official docs (real
+   browser via `chrome-devtools` / `browser`) AND empirically in an isolated
+   temp `HOME` environment before recommending any method
 5. **Check criteria** — `@reference/tool-evaluation-criteria.md`
    for hard blocks, yellow flags, green signals
 6. **Assess health flags** — apply flag criteria below to each
@@ -73,6 +77,33 @@ to the aitools clone:
    ranked against the evaluation principles
 8. **Hand off** — pass recommendation to `/tool-registry` skill
    for registry writes
+
+## Already-installed upgrade & version-transition matrix
+
+Every tool evaluation — both **new tools** and **install-method migrations** —
+MUST verify and record all six scenarios below in
+`reference/evaluations/<tool>-<platform>-<YYYY-MM-DD>.md` before recommending a
+method (`shared/rules/tool-lifecycle.md` "Already-installed upgrade
+requirement"). Verify from official upstream docs (real browser per
+`shared/rules/web-sources.md`) AND empirically in an isolated temp `HOME`
+environment (never against real `HOME`).
+
+| # | Scenario | Required verification | Pass criteria |
+|---|---|---|---|
+| 1 | **Fresh install** | Exact install command, exit code, resulting binary path | Preferred binary installed and resolves first on PATH |
+| 2 | **Already installed (outdated patch)** | Seed an older patch release; run the upgrade command | Installed version advances to latest patch (proves command is not a no-op such as bare `uv python install` or `pip install` without `--upgrade`) |
+| 3 | **Already installed (older minor / major)** | Seed an older minor or major release (required for version managers and side-by-side tools) | Proves minor/major transition behavior: default shim updates, side-by-side vs replace semantics, and safe uninstall ordering (verify new default resolves before removing old) |
+| 4 | **Already installed (already latest)** | Re-run the upgrade command against the latest stable release | Clean idempotency: exit code and output text cleanly distinguished from real errors |
+| 5 | **Already installed (non-preferred channel)** | Seed or simulate an install from a non-preferred source (system binary, standalone installer, other package manager) | Proves provenance detection and install-first migration; never treats `"No installed package"` as `"already up to date"` |
+| 6 | **Minimum dependency / manager version** | Check whether required upgrade flags depend on a minimum package/version manager version (e.g., `uv` version needed for `uv python install --upgrade`) | Record `minManagerVersion` and dependency install ordering in the evaluation and `/tool-registry` entry |
+
+**Approved upgrade exceptions:** Only two `# Upgrade-Policy:` exceptions may
+omit unpinned latest upgrades (`shared/rules/tool-lifecycle.md`):
+`vendor-auto-update` (desktop GUI apps only; CLI companions still upgrade) and
+`supply-chain-hash-pin` (explicitly hash-pinned dependencies that converge to
+the repo pin). If recommending an exception, state which predicate holds,
+record `updatePolicy` via `/tool-registry`, and still complete rows 1, 4, and 5
+(plus pin convergence for `supply-chain-hash-pin`).
 
 ## Health flag criteria
 
@@ -142,8 +173,10 @@ made and is reusable for future evaluations.
 
 1. Write to `reference/evaluations/<tool>-<platform>-<YYYY-MM-DD>.md`
 2. Include: discovery findings, method comparison table, provenance
-   verification, version manager analysis (if applicable), trial
-   results, decision and rationale, sources consulted
+   verification, **already-installed upgrade & version-transition matrix
+   (rows 1–6)**, `minManagerVersion` and `updatePolicy` (if applicable),
+   version manager analysis (if applicable), trial results, decision and
+   rationale, sources consulted
 3. Reference from the registry entry via `/tool-registry` skill
 
 ## When to invoke /tool-eval
@@ -152,6 +185,10 @@ made and is reusable for future evaluations.
   in any repo (for a quick check, read the hard blocks and yellow
   flags in `reference/tool-evaluation-criteria.md` and stop there)
 - Adding a new managed tool (Phase 1-2 of lifecycle)
+- **Migrating an existing tool's install method** (e.g., switching package or
+  version managers — **mandatory, never skip** even when the target manager is
+  already an approved managed tool; see `shared/rules/tool-lifecycle.md`
+  "No-skip gate on install-method migrations")
 - Re-evaluating an existing tool's install method
 - Upstream project changes recommended install method
 - A health flag turns yellow or red
