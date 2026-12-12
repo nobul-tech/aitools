@@ -10,6 +10,12 @@
 #     existing-updfail   brew on PATH, `brew update` fails -> exits 0, WARN + OK|brew|7.0.21
 #     offpath-known      brew absent on PATH, present at AITOOLS_BREW_KNOWN_PATHS ->
 #                        loads `brew shellenv`, runs `brew update`, no curl, OK|brew|7.0.21
+#     shellenv-stderr    `brew shellenv` emits a stderr warning + valid stdout export ->
+#                        exits 0, eval ignores stderr, runs `brew update`, OK|brew|7.0.21
+#     shellenv-badeval   `brew shellenv` prints broken shell syntax on stdout ->
+#                        eval failure caught cleanly, falls back to PATH prepend, OK|brew|7.0.21
+#     version-stderr     `brew --version` prints stderr warning before `Homebrew 7.0.21` ->
+#                        emits OK|brew|7.0.21 (never corrupted by warning line)
 #     fresh-install      brew missing -> downloads official install.sh via curl, runs
 #                        with NONINTERACTIVE=1 (non-interactive stdin), verifies brew -> OK
 #     fresh-curl-fail    curl exits 22 -> exits 1, ERROR includes curl stderr, partial
@@ -50,7 +56,7 @@ case "${BASH_VERSINFO[5]:-}" in
 esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    perl -ne 'print if $. >= 2 && $. <= 31' "$0"
+    perl -ne 'print if $. >= 2 && $. <= 41' "$0"
     exit 0
 fi
 
@@ -194,6 +200,75 @@ if [ "$PLATFORM" = macos ]; then
     check "offpath-known: brew update invoked" "grep -Fx 'update' '$C/brew.calls' >/dev/null 2>&1"
     check "offpath-known: curl NOT invoked" "[ ! -f '$C/curl.calls' ]"
     check "offpath-known: OK|brew|7.0.21 emitted" "has_row 'OK|brew|7.0.21'"
+
+    # --- 3b. brew shellenv emits stderr warning + valid stdout export --------
+    C="$TMP_ROOT/shellenv-stderr"
+    mkdir -p "$C/bin" "$C/opt-homebrew/bin"
+    cat > "$C/opt-homebrew/bin/brew" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\${STUB_BREW_LOG:-/dev/null}"
+case "\${1:-}" in
+    --version) printf 'Homebrew 7.0.21\n'; exit 0 ;;
+    shellenv)
+        printf 'Warning: /opt/homebrew/bin is not in your PATH (non-bash syntax!)\n' >&2
+        printf 'export PATH="%s:\$PATH"\nexport STUB_SHELLENV_OK=yes\n' "$C/opt-homebrew/bin"
+        exit 0 ;;
+    update)
+        printf 'SHELLENV=%s\n' "\${STUB_SHELLENV_OK:-no}" > "\${STUB_INST_LOG:-/dev/null}"
+        printf 'Already up-to-date.\n'
+        exit 0 ;;
+esac
+exit 0
+EOF
+    chmod +x "$C/opt-homebrew/bin/brew"
+    run_case shellenv-stderr "$C/opt-homebrew/bin/brew"
+    check "shellenv-stderr: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+    check "shellenv-stderr: stdout export applied (stderr not eval'd)" "grep -Fx 'SHELLENV=yes' '$C/inst.env' >/dev/null 2>&1"
+    check "shellenv-stderr: no bash syntax error in output" "! grep -E 'syntax error|command not found' '$C/out' >/dev/null 2>&1"
+    check "shellenv-stderr: OK|brew|7.0.21 emitted" "has_row 'OK|brew|7.0.21'"
+
+    # --- 3c. brew shellenv returns failing command -> fallback PATH prepend --
+    C="$TMP_ROOT/shellenv-badeval"
+    mkdir -p "$C/bin" "$C/opt-homebrew/bin"
+    cat > "$C/opt-homebrew/bin/brew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${STUB_BREW_LOG:-/dev/null}"
+case "${1:-}" in
+    --version) printf 'Homebrew 7.0.21\n'; exit 0 ;;
+    shellenv)  printf 'false\n'; exit 0 ;;
+    update)
+        printf 'PATH=%s\n' "$PATH" > "${STUB_INST_LOG:-/dev/null}"
+        printf 'Already up-to-date.\n'
+        exit 0 ;;
+esac
+exit 0
+EOF
+    chmod +x "$C/opt-homebrew/bin/brew"
+    run_case shellenv-badeval "$C/opt-homebrew/bin/brew"
+    check "shellenv-badeval: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+    check "shellenv-badeval: fallback prepended brew dir to PATH" "grep -F '$C/opt-homebrew/bin' '$C/inst.env' >/dev/null 2>&1"
+    check "shellenv-badeval: OK|brew|7.0.21 emitted" "has_row 'OK|brew|7.0.21'"
+
+    # --- 3d. brew --version emits stderr warning before Homebrew 7.0.21 ------
+    C="$TMP_ROOT/version-stderr"
+    mkdir -p "$C/bin"
+    cat > "$C/bin/brew" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${STUB_BREW_LOG:-/dev/null}"
+case "${1:-}" in
+    --version)
+        printf 'Warning: some deprecation notice\n' >&2
+        printf 'Homebrew 7.0.21\n'
+        exit 0 ;;
+    update) printf 'Already up-to-date.\n'; exit 0 ;;
+esac
+exit 0
+EOF
+    chmod +x "$C/bin/brew"
+    run_case version-stderr ""
+    check "version-stderr: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+    check "version-stderr: OK|brew|7.0.21 (stderr warning ignored)" "has_row 'OK|brew|7.0.21'"
+    check "version-stderr: no Warning in summary" "! grep -F 'Warning:' '$C/summary' >/dev/null 2>&1"
 
     # --- 4. Missing brew -> official install.sh with NONINTERACTIVE=1 --------
     C="$TMP_ROOT/fresh-install"

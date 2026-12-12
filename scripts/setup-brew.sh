@@ -48,17 +48,29 @@ short_detail() {
     fi
 }
 
+# Extract bare Homebrew version from captured `brew --version` output:
+# prefer the first `^Homebrew ` line (ignoring any stderr warnings ahead of it),
+# falling back to line 1 only when no `^Homebrew ` line is present.
+parse_brew_version_output() {
+    local out="$1" ver=""
+    ver=$(printf '%s\n' "$out" | sed -n 's/^Homebrew //p' | sed -n '1p')
+    if [ -z "$ver" ]; then
+        ver=$(printf '%s\n' "$out" | sed -n '1p')
+    fi
+    printf '%s' "$ver"
+}
+
 # Read bare Homebrew version from `brew --version` (e.g. "Homebrew 7.0.21" -> "7.0.21").
 read_brew_version() {
-    local bin="$1" line=""
+    local bin="$1" out=""
     # 2>/dev/null: version probe stderr ignored; empty output handled by caller fallback
-    line=$("$bin" --version 2>/dev/null | sed -n '1p') || line=""
-    printf '%s' "${line#Homebrew }"
+    out=$("$bin" --version 2>/dev/null) || out=""
+    parse_brew_version_output "$out"
 }
 
 # Discover brew on PATH or at verified macOS known prefixes (sets BREW_BIN).
 # Verified: 2026-12-12 (v7.0.21) on Apple Silicon (/opt/homebrew/bin/brew);
-# Intel default (/usr/local/bin/brew) per https://docs.brew.sh/Installation.
+# Intel default (/usr/local/bin/brew, # UNVERIFIED on live Intel Mac) per https://docs.brew.sh/Installation.
 discover_brew() {
     BREW_BIN=""
     hash -r
@@ -66,7 +78,7 @@ discover_brew() {
     if BREW_BIN=$(command -v brew 2>/dev/null); then
         return 0
     fi
-    local rest="$BREW_KNOWN_PATHS" cand="" se_out="" se_rc=0
+    local rest="$BREW_KNOWN_PATHS" cand="" se_out="" se_rc=0 se_err_file="" se_err_mk_rc=0 se_err_line=""
     while [ -n "$rest" ]; do
         case "$rest" in
             *:*) cand="${rest%%:*}"; rest="${rest#*:}" ;;
@@ -76,12 +88,36 @@ discover_brew() {
         if [ -x "$cand" ]; then
             log "Found Homebrew off-PATH at $cand -- loading brew shellenv"
             se_rc=0
-            se_out=$("$cand" shellenv 2>&1) || se_rc=$?
-            if [ "$se_rc" -eq 0 ] && [ -n "$se_out" ]; then
-                eval "$se_out"
-                hash -r
+            se_out=""
+            se_err_file=""
+            se_err_mk_rc=0
+            se_err_file=$(mktemp "${TMPDIR:-/tmp}/setup-brew-se.XXXXXX" 2>&1) || se_err_mk_rc=$?
+            if [ "$se_err_mk_rc" -ne 0 ] || [ -z "$se_err_file" ]; then
+                log_detail "setup-brew: mktemp failed for shellenv stderr ($se_err_file)"
+                se_err_file=""
+            fi
+            if [ -n "$se_err_file" ]; then
+                se_out=$("$cand" shellenv 2>"$se_err_file") || se_rc=$?
+                if [ -s "$se_err_file" ]; then
+                    while IFS= read -r se_err_line; do
+                        if [ -n "$se_err_line" ]; then log_detail "setup-brew: $cand shellenv stderr: $se_err_line"; fi
+                    done < "$se_err_file"
+                fi
+                if ! rm -f "$se_err_file"; then log_detail "setup-brew: could not remove $se_err_file"; fi
             else
-                log_detail "setup-brew: $cand shellenv failed (exit $se_rc): $se_out"
+                # 2>/dev/null: mktemp unavailable; stderr discarded so it is never eval'd, checked via se_rc
+                se_out=$("$cand" shellenv 2>/dev/null) || se_rc=$?
+            fi
+            if [ "$se_rc" -eq 0 ] && [ -n "$se_out" ]; then
+                if eval "$se_out"; then
+                    hash -r
+                else
+                    log_detail "setup-brew: eval of $cand shellenv failed -- falling back to PATH prepend"
+                    export PATH="$(dirname "$cand"):$PATH"
+                    hash -r
+                fi
+            else
+                log_detail "setup-brew: $cand shellenv failed (exit $se_rc)"
                 export PATH="$(dirname "$cand"):$PATH"
                 hash -r
             fi
@@ -145,8 +181,7 @@ else
             ver_rc=0
             ver_out=$("$BREW_BIN" --version 2>&1) || ver_rc=$?
             if [ "$ver_rc" -eq 0 ]; then
-                ver_line=$(printf '%s\n' "$ver_out" | sed -n '1p')
-                brew_ver="${ver_line#Homebrew }"
+                brew_ver=$(parse_brew_version_output "$ver_out")
                 log_ok "Homebrew ${brew_ver:-unknown}"
                 write_summary OK "brew" "$(short_detail "${brew_ver:-installed}")"
             else
@@ -204,8 +239,7 @@ else
                             ver_rc=0
                             ver_out=$("$BREW_BIN" --version 2>&1) || ver_rc=$?
                             if [ "$ver_rc" -eq 0 ]; then
-                                ver_line=$(printf '%s\n' "$ver_out" | sed -n '1p')
-                                brew_ver="${ver_line#Homebrew }"
+                                brew_ver=$(parse_brew_version_output "$ver_out")
                                 log_ok "Homebrew installed (${brew_ver:-unknown})"
                                 log "Install path: $BREW_BIN"
                                 write_summary OK "brew" "$(short_detail "${brew_ver:-installed}")"
