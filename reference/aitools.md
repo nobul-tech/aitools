@@ -13,6 +13,7 @@ the map before the detail, and the commander when explaining aitools.
 
 v1.0 (2026-11-04)
 v1.1 (2026-12-11, mission 1d6c-32-w4-1-antigravity-plugin-refs): adds Antigravity (`shared/antigravity/`, `~/.aitools/antigravity/`, `~/.gemini/config/plugins/aitools/`, `~/.gemini/config/mcp_config.json`, `scripts/setup-antigravity.*`, `scripts/setup-user-antigravity.*`), updates the deployed harness and scope tables for `shared/`-only rules and skills (R-8, S-7) plus vendored skill sync, and cross-references `reference/tool-ops-antigravity.md` and `reference/tool-ops-grok-build.md`.
+v1.2 (2026-12-12, mission 689c-1-tool-deps-order): adds `reference/tool-dependencies-and-order.md` to section 7 ("Where to go next").
 
 ## In one sentence
 
@@ -228,6 +229,7 @@ Both platforms, every flag: `README.md` "Quick start".
 | The three delivery paths | `.claude/rules/deploy-paths.md` |
 | Dotprofile, profile.json, machine profiles | `reference/user-repo.md` |
 | Platforms and environments supported | `reference/cross-platform-detail.md` |
+| Managed tool dependencies and install/maintenance order | `reference/tool-dependencies-and-order.md` |
 | Harness operational behavior (per tool) | `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md` |
 | How the harness grows (frameworks) | `reference/framework-adoption.md` |
 | Script conventions | `.claude/rules/script-standards.md` |
