@@ -368,6 +368,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/brew/test-setup-brew.sh
 
+      - name: Installer Phases A-E order & H3/H5/H6/H7 tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/install-order/test-install-order.sh
+
+      - name: Installer Phases A-E order & H3/H5/H6/H7 tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/install-order/test-install-order.sh
+
       - name: setup-python tests (bash 5, pty menus)
         if: ${{ !cancelled() }}
         run: bash tests/python/test-setup-python.sh
@@ -847,6 +855,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/brew/test-setup-brew.sh
 
+      - name: Installer Phases A-E order & H3/H5/H6/H7 tests
+        if: ${{ !cancelled() }}
+        run: bash tests/install-order/test-install-order.sh
+
       - name: setup-python tests (pty menus)
         if: ${{ !cancelled() }}
         run: bash tests/python/test-setup-python.sh
@@ -984,7 +996,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Dogfooding: the same script and pin as aitools install Step 15b (--user,
+      # Dogfooding: the same script and pin as aitools install Step 3b (--user,
       # wheel only, --require-hashes). python3 here is setup-python's
       # (C:\hostedtoolcache\windows\Python\3.12.x\x64\python3.exe). A WARN outcome
       # (python3 externally managed, a venv, a tag the pin does not cover) exits 0
@@ -1262,6 +1274,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/brew/test-setup-brew.ps1
+
+      - name: Installer Phases A-E order & H5/H7 tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/install-order/test-install-order.ps1
 
       - name: setup-python tests (PowerShell, native)
         if: ${{ !cancelled() }}

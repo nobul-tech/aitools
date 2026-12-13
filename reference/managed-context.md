@@ -121,8 +121,8 @@ Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
         |
         |  scripts/sync-relay-to-cursor-agents.py
         |    run by: `aitools` (end of deploy_configs, after the setup scripts)
-        |            `aitools install` Step 22
-        |    needs python3 (or `py -3` on Windows); missing -> WARN, skipped
+        |            `aitools install` Step 25
+        |    uses harness_python / Get-HarnessPython (uv shim, python3, python, or `py -3` on Windows); missing -> WARN, skipped
         |    failure -> WARN "(non-fatal)"
         v
   ~/.cursor/AGENTS.md

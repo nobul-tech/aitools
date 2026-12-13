@@ -809,7 +809,7 @@ _aitlib_relay_exec() {
 # run_child_relayed [--summary-tool TOOL] [--abort-warn] [--no-mirror] [--quiet]
 #                   LABEL CMD [ARGS...]
 # Run a child script (e.g. run_child_relayed --summary-tool "aitools config"
-# "Step 5: setup-user-config.sh" "${BASH:-bash}" "$writer" ...) and relay its
+# "Step 12: setup-user-config.sh" "${BASH:-bash}" "$writer" ...) and relay its
 # stdout line by line as it arrives (not captured until the end). The rules are
 # the section comment's (reference/logging.md 8.3). Options, in any order before
 # LABEL:

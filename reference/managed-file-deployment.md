@@ -263,7 +263,7 @@ which runner launched it (kept by the commander 2026-10-26):
 
 | Script that exits 2 | Installer (`aitools install`, or run directly) | `aitools` sync (no arguments, `gitpull`) |
 |---|---|---|
-| `deploy-harness` | Step 8b (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Steps 9-22 do not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no relay mirror to `~/.cursor/AGENTS.md`, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
+| `deploy-harness` | Step 23 (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Steps 24-25 do not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no relay mirror to `~/.cursor/AGENTS.md`, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
 | Any other setup script (`setup-user-*`, `setup-cursor-ide-mcp`, tool setup scripts) | `validate_and_run` / `Invoke-ValidatedScript` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted in the installer's error count; the install continues | `deploy_configs` / `Deploy-Configs` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted as an error; the remaining deploy scripts run |
 
 `aitools user init` launches `setup-user-hooks` directly: exit 2 there logs
@@ -713,8 +713,8 @@ more, or whose source is a withdrawn one (`aitools`, `dotprofile`, or legacy
 hook `shared`), is backed up and removed from `~/.aitools/rules`,
 `~/.aitools/skills`, or `~/.aitools/hooks` (retired). Section 6's
 preserved-file scan ignores `*.bak.*`, all three `.aitools-*-manifest` files,
-and `.deployed-harnesses.json`. `--skip-config` (installer Step 8b, after
-Step 5 ran the writer) skips `setup-user-config` and writes OK `config.json`
+and `.deployed-harnesses.json`. `--skip-config` (installer Step 23, after
+Step 12 ran the writer) skips `setup-user-config` and writes OK `config.json`
 `n/a (written by installer)`. The MDM variant passes no adopt target.
 
 **Dotprofile resolution**: the setup scripts ask the one resolver

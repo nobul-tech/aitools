@@ -2,7 +2,7 @@
 # setup-perl.sh — Installs/updates Perl
 # Safe to re-run — detects existing install and skips if present.
 #
-# macOS: Uses Homebrew (brew install perl).
+# macOS: Verifies system perl (>= 5.010); falls back to Homebrew (brew install perl) if absent.
 # Linux: Logs error and directs user to install via package manager.
 #
 # See the /tool-registry skill (registries/tool-registry.json) for install source details.
@@ -39,15 +39,7 @@ check_perl_version() {
 # --- Install/update ---
 case "$AITOOLS_PLATFORM" in
     macos)
-        # macOS: Homebrew is the preferred method
-        if ! command -v brew &>/dev/null; then
-            write_error "perl" "Homebrew not found" "brew is not on PATH"
-            log "Install perl manually:"
-            log "  1. Install Homebrew: https://brew.sh"
-            log "  2. brew install perl"
-            exit 1
-        fi
-
+        # macOS: system perl (/usr/bin/perl) is preferred; Homebrew is fallback if perl is absent (Issue #236 H3)
         if command -v perl &>/dev/null; then
             perl_path="$(command -v perl)"
             perl_version="$(perl -e 'print $];')"
@@ -56,6 +48,12 @@ case "$AITOOLS_PLATFORM" in
             # Version minimum check (a warning when below; the OK status either way)
             check_perl_version
             write_summary OK "perl" "$perl_version"
+        elif ! command -v brew &>/dev/null; then
+            write_error "perl" "Homebrew not found" "brew is not on PATH"
+            log "Install perl manually:"
+            log "  1. Install Homebrew: https://brew.sh"
+            log "  2. brew install perl"
+            exit 1
         else
             # Fresh install
             log "Installing Perl via Homebrew..."

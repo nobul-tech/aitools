@@ -106,7 +106,7 @@ merge prompts only after `[m]` was chosen at an interactive review menu.
 (D-TS13). Abort ends this setup script. What the runner does next depends
 on the script (commander, 2026-10-26: keep this behaviour):
 
-- **`deploy-harness`** (installer Step 8b; the first script of the `aitools`
+- **`deploy-harness`** (installer Step 23; the first script of the `aitools`
   sync, `deploy_configs` / `Deploy-Configs`): the run stops. The runner
   records one warning, `write_warn "harness files" "aborted by user"`, runs
   no further step, renders the summary and exits 2.

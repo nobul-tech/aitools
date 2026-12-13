@@ -1,0 +1,495 @@
+#!/usr/bin/env bash
+# test-install-order.sh -- TDD tests for Issue #236:
+#   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
+#   - H5 unified deploy_configs / Deploy-Configs order in scripts/aitools and scripts/aitools.ps1
+#   - H6 POSIX in-session PATH hygiene ($HOME/.local/bin ahead of brew; $HOME/.cargo/bin on PATH)
+#   - H7 Step 25 & deploy_configs Python lookup via harness_python / Get-HarnessPython
+#   - H3 macOS setup-perl.sh checks system perl (>= 5.10) before requiring brew
+#   - Preservation of extraction markers and deploy-harness Step 23 exit-2 abort semantics
+#
+# Platform: macOS/Linux only (Windows twin: tests/install-order/test-install-order.ps1).
+# bash 3.2 compatible. Safe to re-run under isolated temp HOME. Exit 1 on failure.
+#
+# Usage: bash tests/install-order/test-install-order.sh [--help]
+
+set -uo pipefail
+
+# OS guard: macOS/Linux only. BASH_VERSINFO[5] is bash's compiled-in machine
+# type (read-only, never taken from the environment).
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        printf 'This script is for macOS/Linux. On Windows, run tests/install-order/test-install-order.ps1 with pwsh.\n' >&2
+        exit 1 ;;
+esac
+case "${BASH_VERSINFO[5]:-}" in
+    *-msys*|*-cygwin*|*-mingw*)
+        printf 'This script is for macOS/Linux. On Windows, run tests/install-order/test-install-order.ps1 with pwsh.\n' >&2
+        exit 1 ;;
+esac
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+    perl -ne 'next if $. == 1; last unless /^#/; s/^# ?//; print' "$0"
+    exit 0
+fi
+
+SUITE_START=$(date +%s)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TB="${AITOOLS_TEST_BASH:-bash}"
+case "$TB" in
+    /*) ;;
+    *) TB="$(command -v "$TB")" ;;
+esac
+
+PLATFORM="linux"
+if [ "$(uname -s)" = "Darwin" ]; then PLATFORM="macos"; fi
+
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+PASS=0
+FAIL=0
+SKIP=0
+C=""
+
+check() {
+    if eval "$2"; then
+        printf 'PASS %s\n' "$1"
+        PASS=$((PASS + 1))
+    else
+        printf 'FAIL %s\n' "$1"
+        FAIL=$((FAIL + 1))
+        if [ -n "${C:-}" ] && [ -f "$C/out" ]; then
+            perl -pe 's/\e\[[0-9;]*m//g; s/^/      | /' "$C/out" | tail -n 25
+        fi
+    fi
+}
+
+skip() {
+    printf 'SKIP %s\n' "$1"
+    SKIP=$((SKIP + 1))
+}
+
+# ---------------------------------------------------------------------------
+# 1. Static topological order & .sh/.ps1 parity (Phases A-E)
+# ---------------------------------------------------------------------------
+C=""
+
+ORDER_CHECK_PL="$TMP_ROOT/check-order.pl"
+cat > "$ORDER_CHECK_PL" <<'PERL'
+use strict;
+use warnings;
+my ($path, $kind) = @ARGV;
+open my $fh, '<', $path or die "cannot open $path: $!\n";
+local $/;
+my $t = <$fh>;
+close $fh;
+$t =~ s/\r//g;
+
+my @expected_steps = (
+    'Step 1: Homebrew',
+    'Step 2: uv',
+    'Step 3: Python',
+    'Step 3b: pywinpty',
+    'Step 4: Perl',
+    'Step 5: Bash',
+    'Step 6: Node.js',
+    'Step 7: Rust (cargo)',
+    'Step 8: Go',
+    'Step 9: gh CLI',
+    'Step 10: gh authentication',
+    'Step 11: repos directory',
+    'Step 11b: Google Drive detection',
+    'Step 12: Writing config',
+    'Step 13: Install aitools command',
+    'Step 14: Shell integration',
+    'Step 15: Claude Code CLI',
+    'Step 16: Antigravity',
+    'Step 17: Vercel CLI',
+    'Step 18: Pandoc',
+    'Step 19: Typst',
+    'Step 20: Modal CLI',
+    'Step 21: Datadog CLI',
+    'Step 22: Google Chrome',
+    'Step 23: Deployed harness',
+    'Step 24: Deploy configurations',
+    'Step 25: Relay',
+);
+
+my @found;
+my $pat = $kind eq 'sh' ? qr/^log "(Step [^"]+)"/m : qr/^Log "(Step [^"]+)"/m;
+while ($t =~ /$pat/g) {
+    push @found, $1;
+}
+
+if (@found != @expected_steps) {
+    print STDERR "step count mismatch in $path: got " . scalar(@found) . ", expected " . scalar(@expected_steps) . "\n";
+    print STDERR "  got: " . join(', ', @found) . "\n";
+    exit 1;
+}
+
+for my $i (0 .. $#expected_steps) {
+    my $want = $expected_steps[$i];
+    my $got  = $found[$i];
+    if (index($got, $want) != 0) {
+        print STDERR "step[$i] mismatch in $path: got '$got', expected prefix '$want'\n";
+        exit 1;
+    }
+}
+exit 0;
+PERL
+
+check "order: scripts/aitools-install.sh matches exact Phases A-E step sequence" \
+    "perl '$ORDER_CHECK_PL' '$ROOT/scripts/aitools-install.sh' sh"
+
+check "order: scripts/aitools-install.ps1 matches exact Phases A-E step sequence" \
+    "perl '$ORDER_CHECK_PL' '$ROOT/scripts/aitools-install.ps1' ps1"
+
+check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script order" "perl -e '
+    sub readf { local \$/; open my \$f, \"<\", \$_[0] or die \$!; my \$s = <\$f>; \$s =~ s/\\r//g; return \$s; }
+    my \$sh = readf(\$ARGV[0]);
+    my \$ps = readf(\$ARGV[1]);
+    my @want = qw(
+        setup-user-claude
+        setup-user-cursor
+        setup-user-antigravity
+        setup-user-mcp
+        setup-cursor-ide-mcp
+        setup-user-skills
+        setup-user-settings
+        setup-user-hooks
+    );
+    \$sh =~ /^DEPLOY_SCRIPTS=\"([^\"]+)\"/m or die \"no DEPLOY_SCRIPTS in sh\\n\";
+    my @sh_list = map { s/\\.sh\$//r } split /\\s+/, \$1;
+    \$ps =~ /\\\$deployScripts = \@\\((.*?)\\)/s or die \"no deployScripts in ps1\\n\";
+    my @ps_list = map { s/\\.ps1\$//r } (\$1 =~ /\"([^\"]+)\"/g);
+    my \$w = join(\",\", @want);
+    exit((join(\",\", @sh_list) eq \$w && join(\",\", @ps_list) eq \$w) ? 0 : 1);
+' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
+
+check "markers: install log helpers & options extraction markers preserved in .sh and .ps1" "perl -e '
+    for my \$p (@ARGV) {
+        local \$/; open my \$f, \"<\", \$p or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+        for my \$m (
+            \"# --- BEGIN install log helpers\",
+            \"# --- END install log helpers ---\",
+            \"# --- BEGIN install log options\",
+            \"# --- END install log options ---\",
+        ) {
+            exit 1 if index(\$t, \$m) < 0;
+        }
+    }
+    exit 0;
+' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
+
+# ---------------------------------------------------------------------------
+# 2. H5: Unified deploy_configs / Deploy-Configs order
+# ---------------------------------------------------------------------------
+check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+    \$t =~ /^ +local deploy_scripts=\"([^\"]+)\"/m or exit 1;
+    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
+    exit((\$1 eq \$want) ? 0 : 1);
+' '$ROOT/scripts/aitools'"
+
+check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+    \$t =~ /^ +\\\$deployScripts = \@\\(([^\\n]+)\\)/m or exit 1;
+    my @got = (\$1 =~ /\"([^\"]+)\"/g);
+    my @want = qw(
+        deploy-harness.ps1
+        setup-user-claude.ps1
+        setup-user-cursor.ps1
+        setup-user-antigravity.ps1
+        setup-user-mcp.ps1
+        setup-cursor-ide-mcp.ps1
+        setup-user-skills.ps1
+        setup-user-settings.ps1
+        setup-user-hooks.ps1
+    );
+    exit((join(\",\", @got) eq join(\",\", @want)) ? 0 : 1);
+' '$ROOT/scripts/aitools.ps1'"
+
+# ---------------------------------------------------------------------------
+# 3. H7: Static Python lookup checks (harness_python / Get-HarnessPython)
+# ---------------------------------------------------------------------------
+check "H7 static: aitools-install.sh Step 25 uses harness_python (no dead py -3 on POSIX)" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
+    my \$s25 = index(\$t, \"Step 25:\");
+    exit 1 if \$s25 < 0;
+    my \$tail = substr(\$t, \$s25);
+    exit((\$tail =~ /harness_python/ && \$tail !~ /command -v py\\b/) ? 0 : 1);
+' '$ROOT/scripts/aitools-install.sh'"
+
+check "H7 static: scripts/aitools deploy_configs uses harness_python (no dead py -3 on POSIX)" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
+    my \$p = index(\$t, \"sync-relay-to-cursor-agents.py\");
+    exit 1 if \$p < 0;
+    my \$seg = substr(\$t, \$p, 1200);
+    exit((\$seg =~ /harness_python/ && \$seg !~ /command -v py\\b/) ? 0 : 1);
+' '$ROOT/scripts/aitools'"
+
+check "H7 static: aitools-install.ps1 Step 25 uses Get-HarnessPython" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+    my \$s25 = index(\$t, \"Step 25:\");
+    exit 1 if \$s25 < 0;
+    my \$tail = substr(\$t, \$s25);
+    exit((\$tail =~ /Get-HarnessPython/) ? 0 : 1);
+' '$ROOT/scripts/aitools-install.ps1'"
+
+check "H7 static: scripts/aitools.ps1 Sync-RelayToCursorAgents uses Get-HarnessPython" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+    my \$p = index(\$t, \"function Sync-RelayToCursorAgents\");
+    exit 1 if \$p < 0;
+    my \$seg = substr(\$t, \$p, 1400);
+    exit((\$seg =~ /Get-HarnessPython/) ? 0 : 1);
+' '$ROOT/scripts/aitools.ps1'"
+
+# ---------------------------------------------------------------------------
+# 4. H6 & live runtime order + Step 23 abort + Step 25 harness_python
+# ---------------------------------------------------------------------------
+check "H6 static: aitools-install.sh wires \$HOME/.local/bin and \$HOME/.cargo/bin on PATH" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
+    exit((\$t =~ /\\\$HOME\\/\\.local\\/bin/ && \$t =~ /\\\$HOME\\/\\.cargo\\/bin/) ? 0 : 1);
+' '$ROOT/scripts/aitools-install.sh'"
+
+PERL_H6_CHECK="$TMP_ROOT/check-h6.pl"
+cat > "$PERL_H6_CHECK" <<'PERL'
+use strict;
+use warnings;
+my ($trace, $step, $mode, $dir) = @ARGV;
+open my $fh, '<', $trace or exit 1;
+while (my $l = <$fh>) {
+    chomp $l;
+    next unless $l =~ /^\Q$step\E\|(.*)$/;
+    my $p = $1;
+    if ($mode eq 'first') {
+        exit(($p =~ /^\Q$dir\E(?::|$)/) ? 0 : 1);
+    } elsif ($mode eq 'has') {
+        exit((":$p:" =~ /:\Q$dir\E:/) ? 0 : 1);
+    }
+}
+exit 1;
+PERL
+
+build_install_fixture() {
+    local name="$1"
+    C="$TMP_ROOT/$name"
+    local r="$C/repo" h="$C/home" b="$C/bin"
+    mkdir -p "$r/scripts" "$h/.aitools" "$b" "$C/repos" "$C/logs"
+    cp "$ROOT/scripts/aitools-install.sh" "$ROOT/scripts/aitools-lib.sh" "$r/scripts/"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/aitools"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/hh.sh"
+    chmod +x "$r/scripts/aitools" "$r/scripts/hh.sh"
+
+    local s
+    for s in \
+        setup-brew setup-uv setup-python setup-pywinpty setup-perl setup-bash \
+        setup-rust setup-go setup-gh-cli setup-user-config setup-user-shell \
+        setup-antigravity setup-vercelcli setup-pandoc setup-typst setup-modal \
+        setup-datadog setup-google-chrome deploy-harness \
+        setup-user-claude setup-user-cursor setup-user-antigravity \
+        setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
+        setup-user-settings setup-user-hooks; do
+        cat > "$r/scripts/$s.sh" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "$s" >> "\$HOME/trace-order"
+printf '%s|%s\n' "$s" "\$PATH" >> "\$HOME/trace-path"
+exit 0
+STUB
+        chmod +x "$r/scripts/$s.sh"
+    done
+
+    cat > "$r/scripts/sync-relay-to-cursor-agents.py" <<'PYSTUB'
+#!/usr/bin/env python3
+import os, sys
+with open(os.path.join(os.environ["HOME"], "trace-order"), "a") as f:
+    f.write("sync-relay-to-cursor-agents.py\n")
+with open(os.path.join(os.environ["HOME"], "trace-relay-py"), "w") as f:
+    f.write(sys.executable + "\n")
+PYSTUB
+    chmod +x "$r/scripts/sync-relay-to-cursor-agents.py"
+
+    cat > "$b/node" <<'NODE'
+#!/usr/bin/env bash
+printf 'v22.0.0\n'
+NODE
+    cat > "$b/claude" <<'CLAUDE'
+#!/usr/bin/env bash
+case "${1:-}" in
+    --version) printf '2.1.0 (stub)\n' ;;
+    update) printf 'already up to date\n' ;;
+esac
+exit 0
+CLAUDE
+    chmod +x "$b/node" "$b/claude"
+}
+
+build_install_fixture "live-order"
+env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_SUPPRESS_SUMMARY_DISPLAY \
+    HOME="$C/home" \
+    PATH="$C/bin:/usr/bin:/bin" \
+    AITOOLS_LOG_DIR="$C/logs" \
+    AITOOLS_SUMMARY_FILE="$C/summary" \
+    AITOOLS_SUPPRESS_SUMMARY_DISPLAY=1 \
+    "$TB" "$C/repo/scripts/aitools-install.sh" \
+    --skip-gh-auth --skip-drive-detection --repos-path "$C/repos" \
+    < /dev/null > "$C/out" 2>&1
+printf '%s\n' "$?" > "$C/rc"
+
+EXPECTED_LIVE_ORDER="setup-brew
+setup-uv
+setup-python
+setup-pywinpty
+setup-perl
+setup-bash
+setup-rust
+setup-go
+setup-gh-cli
+setup-user-config
+setup-user-shell
+setup-antigravity
+setup-vercelcli
+setup-pandoc
+setup-typst
+setup-modal
+setup-datadog
+setup-google-chrome
+deploy-harness
+setup-user-claude
+setup-user-cursor
+setup-user-antigravity
+setup-user-mcp
+setup-cursor-ide-mcp
+setup-user-skills
+setup-user-settings
+setup-user-hooks
+sync-relay-to-cursor-agents.py"
+
+check "live install: exits 0 under isolated HOME" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "live install: runtime execution order matches exact Phases A-E sequence" \
+    "[ \"\$(cat '$C/home/trace-order')\" = \"\$EXPECTED_LIVE_ORDER\" ]"
+check "H6 live: setup-python sees \$HOME/.local/bin FIRST on PATH (ahead of brew/system)" \
+    "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-python first '$C/home/.local/bin'"
+check "H6 live: setup-datadog sees \$HOME/.cargo/bin on PATH" \
+    "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-datadog has '$C/home/.cargo/bin'"
+
+# H7 behavioral: uv shim at $HOME/.local/bin/python3 wins in Step 25
+build_install_fixture "live-h7-shim"
+mkdir -p "$C/home/.local/bin"
+cat > "$C/home/.local/bin/python3" <<'PYSHIM'
+#!/usr/bin/env bash
+printf 'UV_SHIM_CALLED|%s\n' "$*" > "$HOME/shim-called"
+exit 0
+PYSHIM
+chmod +x "$C/home/.local/bin/python3"
+env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_SUPPRESS_SUMMARY_DISPLAY \
+    HOME="$C/home" \
+    PATH="$C/bin:/usr/bin:/bin" \
+    AITOOLS_LOG_DIR="$C/logs" \
+    AITOOLS_SUMMARY_FILE="$C/summary" \
+    AITOOLS_SUPPRESS_SUMMARY_DISPLAY=1 \
+    "$TB" "$C/repo/scripts/aitools-install.sh" \
+    --skip-gh-auth --skip-drive-detection --repos-path "$C/repos" \
+    < /dev/null > "$C/out" 2>&1
+printf '%s\n' "$?" > "$C/rc"
+
+check "H7 live: Step 25 resolves \$HOME/.local/bin/python3 uv shim via harness_python" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ -f '$C/home/shim-called' ] && grep 'sync-relay-to-cursor-agents.py' '$C/home/shim-called' >/dev/null"
+
+# Step 23 deploy-harness abort (exit 2) stops BEFORE Step 24 and Step 25
+build_install_fixture "live-abort"
+cat > "$C/repo/scripts/deploy-harness.sh" <<'ABORT'
+#!/usr/bin/env bash
+printf 'deploy-harness\n' >> "$HOME/trace-order"
+exit 2
+ABORT
+chmod +x "$C/repo/scripts/deploy-harness.sh"
+env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_SUPPRESS_SUMMARY_DISPLAY \
+    HOME="$C/home" \
+    PATH="$C/bin:/usr/bin:/bin" \
+    AITOOLS_LOG_DIR="$C/logs" \
+    AITOOLS_SUMMARY_FILE="$C/summary" \
+    AITOOLS_SUPPRESS_SUMMARY_DISPLAY=1 \
+    "$TB" "$C/repo/scripts/aitools-install.sh" \
+    --skip-gh-auth --skip-drive-detection --repos-path "$C/repos" \
+    < /dev/null > "$C/out" 2>&1
+printf '%s\n' "$?" > "$C/rc"
+
+check "Step 23 abort: deploy-harness exit 2 stops installer with exit 2" "[ \"\$(cat '$C/rc')\" = 2 ]"
+check "Step 23 abort: Phase D (setup-google-chrome) ran before Step 23 abort, and Step 24/25 did NOT run" \
+    "grep -qx 'setup-google-chrome' '$C/home/trace-order' && ! grep -E '^(setup-user-claude|setup-user-cursor|setup-user-hooks|sync-relay-to-cursor-agents\.py)$' '$C/home/trace-order' >/dev/null"
+
+# ---------------------------------------------------------------------------
+# 5. H3: macOS setup-perl.sh checks system perl before failing on missing brew
+# ---------------------------------------------------------------------------
+C=""
+check "H3 static: scripts/setup-perl.sh checks command -v perl before requiring brew on macOS" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
+    \$t =~ /macos\)(.*?)\\*\\)/s or exit 1;
+    my \$mac = \$1;
+    my \$p_perl = index(\$mac, \"command -v perl\");
+    my \$p_brew = index(\$mac, \"command -v brew\");
+    exit((\$p_perl >= 0 && \$p_brew > \$p_perl) ? 0 : 1);
+' '$ROOT/scripts/setup-perl.sh'"
+
+if [ "$PLATFORM" = "macos" ]; then
+    # macOS: system /usr/bin/perl present, NO brew on PATH -> exit 0, OK|perl|...
+    C="$TMP_ROOT/h3-macos-nobrew"
+    mkdir -p "$C/home" "$C/logs"
+    : > "$C/summary"
+    env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID \
+        HOME="$C/home" \
+        PATH="/usr/bin:/bin" \
+        AITOOLS_LOG_DIR="$C/logs" \
+        AITOOLS_SUMMARY_FILE="$C/summary" \
+        "$TB" "$ROOT/scripts/setup-perl.sh" < /dev/null > "$C/out" 2>&1
+    printf '%s\n' "$?" > "$C/rc"
+    check "H3 macOS: setup-perl.sh succeeds with system perl when brew is absent" \
+        "[ \"\$(cat '$C/rc')\" = 0 ] && grep '^OK|perl|' '$C/summary' >/dev/null && ! grep 'Homebrew not found' '$C/summary' >/dev/null"
+
+    # macOS: NEITHER perl nor brew on PATH -> exit 1, ERROR|perl|Homebrew not found
+    C="$TMP_ROOT/h3-macos-noperl-nobrew"
+    mkdir -p "$C/home" "$C/logs" "$C/minbin"
+    : > "$C/summary"
+    # Populate a minimal POSIX bin without perl or brew
+    for cmd in uname dirname basename mkdir rm tr cat date sed grep printf env mktemp wc head tail cut; do
+        cmd_path="$(command -v "$cmd" 2>/dev/null || true)"
+        if [ -n "$cmd_path" ]; then ln -sf "$cmd_path" "$C/minbin/$cmd"; fi
+    done
+    env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID \
+        HOME="$C/home" \
+        PATH="$C/minbin" \
+        AITOOLS_LOG_DIR="$C/logs" \
+        AITOOLS_SUMMARY_FILE="$C/summary" \
+        "$TB" "$ROOT/scripts/setup-perl.sh" < /dev/null > "$C/out" 2>&1
+    printf '%s\n' "$?" > "$C/rc"
+    check "H3 macOS: setup-perl.sh fails cleanly with Homebrew not found when BOTH perl and brew absent" \
+        "[ \"\$(cat '$C/rc')\" = 1 ] && grep '^ERROR|perl|Homebrew not found|' '$C/summary' >/dev/null"
+else
+    # Linux: setup-perl.sh verifies system perl cleanly
+    C="$TMP_ROOT/h3-linux"
+    mkdir -p "$C/home" "$C/logs"
+    : > "$C/summary"
+    env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID \
+        HOME="$C/home" \
+        AITOOLS_LOG_DIR="$C/logs" \
+        AITOOLS_SUMMARY_FILE="$C/summary" \
+        "$TB" "$ROOT/scripts/setup-perl.sh" < /dev/null > "$C/out" 2>&1
+    printf '%s\n' "$?" > "$C/rc"
+    check "H3 Linux: setup-perl.sh verifies system perl (exit 0, OK|perl|...)" \
+        "[ \"\$(cat '$C/rc')\" = 0 ] && grep '^OK|perl|' '$C/summary' >/dev/null"
+fi
+
+# --- 6. CLI usage text reflects Step 25 (no stale Step 22 relay reference) ---
+check "usage: scripts/aitools --help cites Step 25 (not Step 22) for relay sync" \
+    "'$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 25' >/dev/null && ! '$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 22' >/dev/null"
+
+check "usage: scripts/aitools.ps1 Show-Usage cites Step 25 (not Step 22) for relay sync" \
+    "grep -F 'install Step 25' '$ROOT/scripts/aitools.ps1' >/dev/null && ! grep -F 'install Step 22' '$ROOT/scripts/aitools.ps1' >/dev/null"
+
+printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
+    "$PASS" "$FAIL" "$SKIP" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"
+if [ "$FAIL" -gt 0 ]; then
+    exit 1
+fi
+exit 0

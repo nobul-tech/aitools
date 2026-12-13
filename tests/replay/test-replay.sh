@@ -134,8 +134,8 @@ mkdir -p "$WORK/bin" || fixture_fail "mkdir bin"
 cp "$FIX/gh-stub.sh" "$WORK/bin/gh" || fixture_fail "cp gh stub"
 chmod +x "$WORK/bin/gh" || fixture_fail "chmod gh stub"
 
-# --- The gh-auth child: Step 2 of the installer, verbatim, in the template ---
-# The block is the installer's lines from `log "Step 2: gh authentication"` to
+# --- The gh-auth child: Step 10 of the installer, verbatim, in the template ---
+# The block is the installer's lines from `log "Step 10: gh authentication"` to
 # the first `fi` at the start of a line after it. A missing block (the
 # installer changed) fails the fixture, not silently a weaker case.
 GH_CHILD="$WORK/gh-auth-child.sh"
@@ -145,14 +145,14 @@ perl -e '
     my ($in, $done, $block) = (0, 0, "");
     while (my $l = <$i>) {
         next if $done;
-        $in = 1 if !$in && $l =~ /^log "Step 2: gh authentication"$/;
+        $in = 1 if !$in && $l =~ /^log "Step 10: gh authentication"$/;
         next unless $in;
         $block .= $l;
         if ($l =~ /^fi$/) { $done = 1 }
     }
     close $i;
-    die "Step 2 block not found in $inst\n" unless $done;
-    die "Step 2 block has no gh auth login </dev/tty\n" unless $block =~ m{gh auth login </dev/tty >/dev/tty};
+    die "Step 10 block not found in $inst\n" unless $done;
+    die "Step 10 block has no gh auth login </dev/tty\n" unless $block =~ m{gh auth login </dev/tty >/dev/tty};
     open(my $t, "<", $tmpl) or die "cannot read $tmpl: $!\n";
     my $out = "";
     my $n = 0;
@@ -162,7 +162,7 @@ perl -e '
     close $t;
     die "template has no \@INSTALLER_STEP2\@ line\n" unless $n == 1;
     print $out;
-' "$FIX/gh-auth-child.tmpl" "$A/scripts/aitools-install.sh" > "$GH_CHILD" || fixture_fail "gh-auth child from the installer's Step 2"
+' "$FIX/gh-auth-child.tmpl" "$A/scripts/aitools-install.sh" > "$GH_CHILD" || fixture_fail "gh-auth child from the installer's Step 10"
 "$TB" -n "$GH_CHILD" || fixture_fail "gh-auth child: bash -n"
 
 # The panel's rule (reference/logging.md 8.5: bash, U+2500 x 56)

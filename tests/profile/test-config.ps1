@@ -1,5 +1,5 @@
 # test-config.ps1 -- tests for scripts/setup-user-config.ps1 (the config.json
-# writer) and the installer Step 3/5 helpers (the "install log helpers" block of
+# writer) and the installer Step 11/12 helpers (the "install log helpers" block of
 # scripts/aitools-install.ps1). The Windows harness of this suite;
 # tests/profile/test-config.sh is the macOS/Linux harness of the same cases for
 # setup-user-config.sh and the aitools-install.sh block.
@@ -645,7 +645,7 @@ try {
     case_run c12-bad-arg 1 fix_nodp @("--bogus")
     has_row "ERROR|aitools config|bad arguments|Unknown option: --bogus (see -Help)"
 
-    # --- Installer Step 3/5 helpers (aitools-install.ps1 "install log helpers" block) ---
+    # --- Installer Step 11/12 helpers (aitools-install.ps1 "install log helpers" block) ---
     # The full installer cannot run here (incident #89); its helper block is extracted
     # and run against the real writer (setup-user-config.ps1) under the isolated HOME.
     # The same harness text as the earlier Git Bash harness wrote.
@@ -738,7 +738,7 @@ Write-Output "COUNTS errors=$($script:errors) warnings=$($script:warnings)"
         else { bad "$L step5: deploy.jsonl has an invalid line"; Show-Indented $r.Error }
     }
 
-    # Step 3: a relative answer becomes absolute (relative to the current directory)
+    # Step 11: a relative answer becomes absolute (relative to the current directory)
     $want = "$H/repos"; $want_l = $want
     $abs_in = "C:/abs/repos"   # a Windows user answers with a drive path
     # "/" for a native Windows program is the root of the current drive (pwsh
@@ -775,14 +775,14 @@ Write-Output "COUNTS errors=$($script:errors) warnings=$($script:warnings)"
     if ($jr.Ok -and $jr.Records.Count -eq 1) { ok "$L jsonl: control characters give one valid JSON record" }
     else { bad "$L jsonl: no record, or an invalid one ($($jr.Records.Count) record(s))"; Show-Indented ((ReadText "$WORK/inst.out") + "`n" + (ReadText "$H/.aitools/logs/deploy.jsonl") + "`n" + $jr.Error) }
 
-    # Step 5 relays the writer: its lines reach deploy.jsonl, its warnings are counted
+    # Step 12 relays the writer: its lines reach deploy.jsonl, its warnings are counted
     # by the writer only (C13 fixture: an unregistered profile warns; reference/logging.md
     # 8.3: a relayed child's warnings are not added to the parent's count), and the
-    # relative-path regression is gone (Step 3's absolute path is accepted and
+    # relative-path regression is gone (Step 11's absolute path is accepted and
     # config.json is written)
     fix_unreg
     Remove-Item -LiteralPath $CFG -Force
-    inst_run run $REL_GOT "$H/repos/aitools"   # REL_GOT: Step 3's answer for the relative 'repos'
+    inst_run run $REL_GOT "$H/repos/aitools"   # REL_GOT: Step 11's answer for the relative 'repos'
     $counts = inst_counts
     if ($script:RC -eq 0 -and (Test-Path -LiteralPath $CFG -PathType Leaf) -and (Get-Item -LiteralPath $CFG).Length -gt 0) { ok "$L step5: config.json written" }
     else { bad "$L step5: rc=$($script:RC), config missing"; Show-Indented (ReadText "$WORK/inst.out") }

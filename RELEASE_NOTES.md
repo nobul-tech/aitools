@@ -12,6 +12,48 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.103.0 -- Re-order `aitools-install` (Phases A–E), Unify `deploy_configs` & Remediate Ordering Hazards H1–H7 (Closes `#236`) (2026-12-12)
+
+Not tagged. Remediates GitHub Issue `#236` (`nobul-tech/aitools#236`) from branch `feat/689c-4-reorder-install-tools` (mission `689c-4-reorder-install-tools`, Antigravity session `85163e9d`). Re-orders `scripts/aitools-install.sh` and `scripts/aitools-install.ps1` into the authoritative Phases A–E dependency sequence (`brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go -> gh/config/shell -> apps -> deploy-harness -> unified setup-user-* -> sync-relay`), unifies `scripts/aitools` and `scripts/aitools.ps1` `deploy_configs` / `Deploy-Configs` with Step 24, and fixes ordering hazards H1–H7.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | Re-ordered `scripts/aitools-install.sh` and `scripts/aitools-install.ps1` with strict `.sh`/`.ps1` parity into **Phases A–E** (Steps 0–25): **Phase A** (Step 0 prerequisites + Step 1 `setup-brew`), **Phase B** (Step 2 `setup-uv` -> Step 3 `setup-python` -> Step 3b `setup-pywinpty` -> Step 4 `setup-perl` -> Step 5 `setup-bash` -> Step 6 Node.js -> Step 7 `setup-rust` -> Step 8 `setup-go`), **Phase C** (Step 9 `setup-gh-cli` -> Step 10 `gh auth` -> Step 11/11b repos/drives -> Step 12 `setup-user-config` -> Step 13 `aitools`/`hh` -> Step 14 `setup-user-shell`), **Phase D** (Step 15 Claude Code -> Step 16 `setup-antigravity` -> Step 17 `setup-vercelcli` -> Step 18 `setup-pandoc` -> Step 19 `setup-typst` -> Step 20 `setup-modal` -> Step 21 `setup-datadog` -> Step 22 `setup-google-chrome`), and **Phase E** (Step 23 `deploy-harness` preserving `--skip-config` and `exit 2` abort -> Step 24 unified user-config fan-out -> Step 25 `sync-relay-to-cursor-agents.py`), preserving all `# --- BEGIN/END install log ... ---` extraction markers (remediates **H1, H2, H3, H4**). |
+| 2 | Unified `deploy_configs` (`scripts/aitools`) and `Deploy-Configs` (`scripts/aitools.ps1`) with installer Step 24 so `setup-user-cursor` runs before `setup-cursor-ide-mcp` (remediates **H5**). |
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 3 | High | **H6 (POSIX in-session `PATH`)**: Added `_ensure_session_path` in `scripts/aitools-install.sh` (called in Step 0 and after Steps 1, 2, 3, and 7) to prepend `$HOME/.local/bin` ahead of Homebrew and ensure `$HOME/.cargo/bin` is on the installer's live `PATH` (with `Refresh-Path` after Steps 0, 2, 3, and 7 in `scripts/aitools-install.ps1`). |
+| 4 | High | **H3 (macOS `setup-perl.sh` check order)**: Fixed `scripts/setup-perl.sh` macOS branch to check `command -v perl` (system `/usr/bin/perl` >= 5.010) before failing on missing `brew`, matching the `/tool-registry` preferred method `system`. |
+| 5 | Medium | **H7 (Step 25 & daily sync Python lookup)**: Switched `sync-relay-to-cursor-agents.py` invocation in `scripts/aitools-install.{sh,ps1}`, `scripts/aitools`, and `scripts/aitools.ps1` to `harness_python` / `Get-HarnessPython` (discovering uv shims, `python3`, and bare `python` on Windows, removing dead `py -3` on POSIX while keeping `py -3` fallback on Windows). |
+
+### New features
+
+| # | Change |
+|---|--------|
+| 6 | Added TDD ordering & hazard regression suites `tests/install-order/test-install-order.sh` (21 checks on bash 5 & `/bin/bash` 3.2) and `tests/install-order/test-install-order.ps1` (native Windows PowerShell twin), registered across macOS, Linux, and Windows in `.github/workflows/check.yml`. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 7 | Updated `reference/tool-dependencies-and-order.md` (`v1.0` -> `v1.1`, marking H1–H7 remediated and updating Step 3 Python for unpinned `setup-python` from PR `#240`) and updated step-number references across affected tests (`tests/brew/`, `tests/antigravity/`, `tests/hookin/`, `tests/profile/`, `tests/replay/`, `tests/pywinpty/`), `scripts/setup-pywinpty.ps1`, rules (`.claude/rules/interactive-menus.md`, `.cursor/rules/interactive-menus.mdc`, `.claude/rules/aitools-workspace.md`), and reference docs (`reference/managed-file-deployment.md`, `reference/managed-configuration.md`, `reference/managed-context.md`, `reference/harness.md`, `reference/rules.md`, `reference/skills.md`, `reference/tool-support-decision-tree.md`). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `tests/install-order/test-install-order.sh` | Isolated-HOME macOS/Linux TDD ordering & H3/H5/H6/H7 regression suite (bash 5 & 3.2) |
+| `tests/install-order/test-install-order.ps1` | Isolated-HOME Windows PowerShell TDD ordering & H5/H7 regression suite |
+
+**Verified on:** macOS (`Darwin arm64`, `bash` 5.3.20 & `/bin/bash` 3.2.57, `pwsh`, `python3`, `perl`, isolated `HOME`): `tests/install-order/test-install-order.sh` (21/21 PASS on Bash 5 & `/bin/bash` 3.2), `tests/brew/test-setup-brew.sh` (49/49 PASS), `tests/antigravity/test-setup-antigravity.sh` (37/37 PASS), `tests/hookin/test-hookin.sh` (31/31 PASS), `tests/profile/test-install.sh` (68/68 PASS), `tests/profile/test-config.sh`, `tests/replay/test-replay.sh` (34/34 PASS), `tests/os-guards/test-os-guards.sh`, `scripts/check-ci-suites.pl`, `scripts/check-script-compliance.sh`, `scripts/check-path-refs.py`, `pwsh` AST `ParseFile` (0 errors, 0 BOMs), `scripts/check-pre-commit.sh --fix`, and `scripts/check-pre-push.sh`. Windows `.ps1` suites and Linux checks verified via GitHub Actions CI.
+
+---
+
 ## v0.102.0 -- Fix uv-Managed Python Upgrades, Runtime Minor/Major Detection Menu & P0 setup-uv Bugs (Resolves Incident `#186`) (2026-12-12)
 
 Not tagged. Resolves Incident `#186` from branch `fix/689c-5-uv-python-upgrade` (mission `689c-5-fix-uv-python-upgrade`, incorporating empirical `uv 0.13.15` findings and RCA from `689c-2-investigate-uv-python-rca`, Antigravity session `85163e9d`). Removes the hardcoded `3.14` minor pin in `scripts/setup-python.{sh,ps1}`, adds runtime detection of newer stable CPython minor/major releases with `read_menu_choice`/`Read-MenuChoice` interactive prompting, fixes cascading P0 `scripts/setup-uv.{sh,ps1}` upgrade bugs, adds TDD test suites across all 3 CI OSes, and writes the retrospective `/tool-eval` provenance record.

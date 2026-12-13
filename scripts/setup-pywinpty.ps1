@@ -274,8 +274,8 @@ function Invoke-PywinptySetup {
         $tried = ($candidates | ForEach-Object { "$($_.Name)=$($_.Path)" }) -join ', '
         if (-not $tried) { $tried = "neither python3 nor python on PATH" }
         Log "No working Python interpreter (tried: $tried) -- pywinpty needs one"
-        $action = "Run aitools install (Step 15 Python), then re-run $PSCommandPath"
-        Write-AitAction "pywinpty" "python not found -- run aitools install (Step 15 Python)" $action
+        $action = "Run aitools install (Step 3 Python), then re-run $PSCommandPath"
+        Write-AitAction "pywinpty" "python not found -- run aitools install (Step 3 Python)" $action
         return
     }
 

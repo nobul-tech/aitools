@@ -1,7 +1,7 @@
 # setup-brew.ps1 -- Homebrew on Windows: not applicable.
 # Homebrew is macOS-only in aitools (commander decision 2026-12-12). This script
 # reports one OK row "n/a (windows)" and exits; it exists so the .sh/.ps1 pair is
-# complete and both installers run Step 0b in lockstep. The macOS install/update
+# complete and both installers run Step 1 in lockstep. The macOS install/update
 # lives in setup-brew.sh.
 # Safe to re-run -- changes nothing.
 # Platform: Windows 11 (environment always local).

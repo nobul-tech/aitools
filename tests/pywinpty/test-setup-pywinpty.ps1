@@ -212,7 +212,7 @@ try {
     # --- e: no python --------------------------------------------------------------
     $c = Run-Setup -Name "e-no-python" -ScriptPath $setup -Env @{ AITOOLS_PYWINPTY_PYTHON = (Join-Path $tmpRoot "no-such\python.exe") }
     Check "e no python: exit 0" ((Rc $c) -eq "0")
-    Check "e no python: rows WARN 'python not found -- run aitools install (Step 15 Python)' + ACTION 'Run aitools install (Step 15 Python) ...'" ((HasRow $c "WARN|pywinpty|python not found -- run aitools install (Step 15 Python)") -and (RowLike $c '^ACTION\|\|Run aitools install \(Step 15 Python\), then re-run ') -and (Rows $c).Count -eq 2)
+    Check "e no python: rows WARN 'python not found -- run aitools install (Step 3 Python)' + ACTION 'Run aitools install (Step 3 Python) ...'" ((HasRow $c "WARN|pywinpty|python not found -- run aitools install (Step 3 Python)") -and (RowLike $c '^ACTION\|\|Run aitools install \(Step 3 Python\), then re-run ') -and (Rows $c).Count -eq 2)
 
     # --- f: fake interpreter -------------------------------------------------------
     # Answers the script's three -c calls (run check, probe, import check) from

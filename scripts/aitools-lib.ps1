@@ -444,7 +444,7 @@ function Set-ToolException([string]$Slug, [string]$Method, [string]$Path, [strin
 #                                            its stdout line by line as it comes;
 #                                            tee its stderr (kept, and still
 #                                            written to this console's stderr)
-#   Invoke-RelaySync EXE ARGS                installer Step 22 (relay -> AGENTS.md)
+#   Invoke-RelaySync EXE ARGS                installer Step 25 (relay -> AGENTS.md)
 # Results (read after the call):
 #   $script:AitLibChildWarnings / $script:AitLibChildErrors: the child's own
 #     warn / error lines (the exit footer "COMPLETED with ..." / "FAILED with ..."
@@ -924,7 +924,7 @@ function Invoke-NativeRelayed {
         -Threw $false -Exception "" -ReasonLines $tail -AbortAsWarning ([bool]$AbortAsWarning))
 }
 
-# Invoke-RelaySync EXE ARGS -- installer Step 22: run the relay -> Cursor
+# Invoke-RelaySync EXE ARGS -- installer Step 25: run the relay -> Cursor
 # AGENTS.md sync (EXE ARGS = the python command, the sync script and its
 # options). Its output (stdout and stderr) is logged as detail lines
 # (fail-safe: an unwritable deploy.log ends nothing, logging.md section 5). A

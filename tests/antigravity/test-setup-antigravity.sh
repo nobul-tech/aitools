@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-setup-antigravity.sh -- isolated-HOME tests for scripts/setup-antigravity.sh
-# and Step 9b ordering in scripts/aitools-install.sh/.ps1.
+# and Step 16 ordering in scripts/aitools-install.sh/.ps1.
 #
 # Cases (each runs under its own temp HOME, log dir, summary file, stubbed PATH,
 # and AITOOLS_AGY_APP_DIR -- never touches real HOME or /Applications):
@@ -19,7 +19,7 @@
 #   nobrew     (macOS only) missing brew + missing .app bundles -> exit 0, WARN + ACTION
 #   linux-*    (Linux only) claude-code-web -> n/a (claude-code-web), headless local ->
 #              n/a (headless), desktop local (DISPLAY=:0) -> WARN + ACTION (evaluating)
-#   wiring     Step 9b: Antigravity sits between Step 9 (Claude Code) and Step 10
+#   wiring     Step 16: Antigravity sits between Step 15 (Claude Code) and Step 17
 #              (Vercel CLI) in both aitools-install.sh and aitools-install.ps1
 #
 # Platform: macOS and Linux (POSIX-guarded; Windows twin is
@@ -374,22 +374,22 @@ if [ "$PLATFORM" = linux ]; then
     check "linux local desktop: ACTION points to antigravity.google/download/?os=linux" "has_row_prefix 'https://antigravity.google/download/?os=linux'"
 fi
 
-# --- 8. Installer Step 9b ordering adjacent to Step 9 (Claude Code) ----------
+# --- 8. Installer Step 16 ordering adjacent to Step 15 (Claude Code) ---------
 C=""
-check "wiring: aitools-install.sh has Step 9b between Step 9 and Step 10" "perl -e '
+check "wiring: aitools-install.sh has Step 16 between Step 15 and Step 17" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
-    my \$s9 = index(\$t, \"Step 9: Claude Code CLI\");
-    my \$s9b = index(\$t, \"Step 9b: Antigravity\");
-    my \$s10 = index(\$t, \"Step 10: Vercel CLI\");
-    exit((\$s9 > 0 && \$s9 < \$s9b && \$s9b < \$s10) ? 0 : 1);
+    my \$s15 = index(\$t, \"Step 15: Claude Code CLI\");
+    my \$s16 = index(\$t, \"Step 16: Antigravity\");
+    my \$s17 = index(\$t, \"Step 17: Vercel CLI\");
+    exit((\$s15 > 0 && \$s15 < \$s16 && \$s16 < \$s17) ? 0 : 1);
 ' '$ROOT/scripts/aitools-install.sh'"
 
-check "wiring: aitools-install.ps1 has Step 9b between Step 9 and Step 10" "perl -e '
+check "wiring: aitools-install.ps1 has Step 16 between Step 15 and Step 17" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
-    my \$s9 = index(\$t, \"Step 9: Claude Code CLI\");
-    my \$s9b = index(\$t, \"Step 9b: Antigravity\");
-    my \$s10 = index(\$t, \"Step 10: Vercel CLI\");
-    exit((\$s9 > 0 && \$s9 < \$s9b && \$s9b < \$s10) ? 0 : 1);
+    my \$s15 = index(\$t, \"Step 15: Claude Code CLI\");
+    my \$s16 = index(\$t, \"Step 16: Antigravity\");
+    my \$s17 = index(\$t, \"Step 17: Vercel CLI\");
+    exit((\$s15 > 0 && \$s15 < \$s16 && \$s16 < \$s17) ? 0 : 1);
 ' '$ROOT/scripts/aitools-install.ps1'"
 
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \

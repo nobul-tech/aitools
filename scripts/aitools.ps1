@@ -205,8 +205,10 @@ function Invoke-DeployAbort([string]$AbortedScript) {
 function Deploy-Configs {
     param([string]$ScriptDir)
     # deploy-harness first: it fills .aitools and runs the config writer
-    # (setup-user-config) itself, so the writer is not in this list (once per run)
-    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-mcp.ps1", "setup-user-skills.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
+    # (setup-user-config) itself, so the writer is not in this list (once per run).
+    # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
+    # (setup-user-cursor runs before setup-cursor-ide-mcp so `agent` exists).
+    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
     $errors = 0
     $script:deployAborted = $false   # the caller reads it (Invoke-DeployAbort sets it)
     $env:AITOOLS_DEPLOY = "1"
@@ -285,7 +287,7 @@ function Deploy-Configs {
 # Mirror .aitools/channel/relay.md into user Cursor AGENTS.md (non-fatal) through
 # the library's Invoke-RelaySync, which logs the sync's output as detail lines and
 # records a failure as one "relay sync" warning, with its reason. Parity with
-# scripts/aitools deploy_configs tail + aitools-install.ps1 Step 22.
+# scripts/aitools deploy_configs tail + aitools-install.ps1 Step 25.
 function Sync-RelayToCursorAgents {
     param([string]$ScriptDir)
     $syncPy = Join-Path $ScriptDir "sync-relay-to-cursor-agents.py"
@@ -299,8 +301,9 @@ function Sync-RelayToCursorAgents {
     if ($DryRun) { $syncArgs += "--dry-run" }
     $exitCode = -1
     try {
-        if (Get-Command python3 -ErrorAction SilentlyContinue) {
-            $exitCode = Invoke-RelaySync "python3" $syncArgs
+        $syncPyExe = Get-HarnessPython
+        if ($syncPyExe) {
+            $exitCode = Invoke-RelaySync $syncPyExe $syncArgs
         } elseif (Get-Command py -ErrorAction SilentlyContinue) {
             $pyArgs = @("-3") + $syncArgs
             $exitCode = Invoke-RelaySync "py" $pyArgs
@@ -404,9 +407,11 @@ Usage: aitools [COMMAND] [OPTIONS]
 
 Commands:
   (none)               Sync configs: pull + rebuild + deploy all configurations
+                       (deploy includes relay -> ~/.cursor/AGENTS.md when Python is available)
   gitpull [--patch]    Update source: pull + rebuild + deploy + changelog + version tag
                        --patch: bump patch (v0.14.0 -> v0.14.1) instead of minor
   install              Full setup: pull + rebuild + install tools + deploy configs
+                       (install Step 25 / deploy: relay -> Cursor AGENTS.md mirror)
   mcp                  Show MCP server status for current project
   user init            Set up user repo, register this machine's profile, configure session archiving hook
   user init --alias A  Same, registering this machine as profile A without a prompt

@@ -107,34 +107,34 @@ Three kinds of source of truth:
 
 ```
   aitools install  (scripts/aitools-install.sh | .ps1)
-     Step 5   setup-user-config ............ config.json (bootstrap: reposPath, repoPath,
+     Step 12  setup-user-config ............ config.json (bootstrap: reposPath, repoPath,
                                              googleDrives; plus the derived keys)
-     Step 7   setup-user-shell ............. PATH block in the login profile
+     Step 14  setup-user-shell ............. PATH block in the login profile
      ...      aliases source line .......... ~/.bashrc, ~/.zshrc  |  $PROFILE
-     Step 8b  deploy-harness --skip-config . populates ~/.aitools/{reference,registries,
+     Step 16  setup-antigravity ............ Antigravity install/status (beside Step 15)
+     Step 23  deploy-harness --skip-config . populates ~/.aitools/{reference,registries,
                                              hooks,rules,skills,antigravity,bin}
-     Step 9b  setup-antigravity ............ Antigravity install/status (beside Step 9)
-     Step 21  DEPLOY_SCRIPTS (in this order):
+     Step 24  DEPLOY_SCRIPTS (in this order):
               1  setup-user-claude ......... CLAUDE.md + claude rules/skills fan-out
               2  setup-user-cursor ......... ~/.grok/config.toml + cursor rules/skills
               3  setup-user-antigravity .... ~/.gemini/config/plugins/aitools/
               4  setup-user-mcp ............ ~/.claude.json + ~/.gemini/config/mcp_config.json
-              5  setup-user-skills ......... fallback / reverse discovery
-              6  setup-cursor-ide-mcp ...... ~/.cursor/mcp.json
+              5  setup-cursor-ide-mcp ...... ~/.cursor/mcp.json
+              6  setup-user-skills ......... fallback / reverse discovery
               7  setup-user-settings ....... ~/.claude/settings.json (all but "hooks")
               8  setup-user-hooks .......... settings.json, ~/.gemini/config/hooks.json,
                                              ~/.cursor/hooks.json (via register-hooks.py)
-     Step 22  sync-relay-to-cursor-agents.py
+     Step 25  sync-relay-to-cursor-agents.py
 
   aitools  (daily sync: deploy_configs in scripts/aitools | Deploy-Configs in aitools.ps1)
      1  deploy-harness ..................... calls setup-user-config (config.json) +
                                              stages ~/.aitools/** (MUST run first)
      2  setup-user-claude
-     3  setup-user-mcp ..................... ~/.claude.json + ~/.gemini/config/mcp_config.json
-     4  setup-user-skills .................. fallback / reverse discovery
-     5  setup-cursor-ide-mcp ............... ~/.cursor/mcp.json
-     6  setup-user-cursor .................. ~/.grok/config.toml (step 6; cli-config.json unchanged)
-     7  setup-user-antigravity ............. ~/.gemini/config/plugins/aitools/
+     3  setup-user-cursor .................. ~/.grok/config.toml + cursor rules/skills
+     4  setup-user-antigravity ............. ~/.gemini/config/plugins/aitools/
+     5  setup-user-mcp ..................... ~/.claude.json + ~/.gemini/config/mcp_config.json
+     6  setup-cursor-ide-mcp ............... ~/.cursor/mcp.json
+     7  setup-user-skills .................. fallback / reverse discovery
      8  setup-user-settings ................ ~/.claude/settings.json, all but "hooks"
      9  setup-user-hooks ................... ~/.claude/settings.json "hooks",
                                              ~/.gemini/config/hooks.json, ~/.cursor/hooks.json
