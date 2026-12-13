@@ -14,6 +14,7 @@ internals (`plans/harness-agnostic-hooks/design.md`). **Audience**: Every agent 
 Antigravity across any repo, delegating agents writing Antigravity prompts and
 briefs, and maintainers updating harness docs or adapters.
 
+v1.3 (2026-12-13, session `f026`, probes `f026-1-depth-probe` and `f026-2-workflow-probe`): verifies `invoke_subagent` (`TypeName: "self"`) recursion through depth 10 on macOS (safety cap; >10 untested), verifies `run_workflow` from a level-1 `self` subagent, documents `agent(type_name="self")` 22-tool main-agent set (`+ finish`, can call `invoke_subagent` and `run_workflow`), records `call_tool` `NameError` when undeclared, and verifies `research` subagent `<user_rules>` inheritance and 9-tool set (`search_web` + `run_command` present).
 v1.2 (2026-12-11, mission `9e9b-3-toolops-agy`): promotes Bootstrap Plugin
 Deployment (`shared/antigravity/`, `scripts/setup-user-antigravity.sh/.ps1`)
 and the Python 3.10+ stdlib hook engine (`shared/hooks/dispatch.py`,
@@ -59,7 +60,7 @@ tools are in "Tool Equivalents" below):
 | Track checklist / live status | `update_steps` / `update_focus` | Todo / status UI | T |
 | Ask user multiple-choice question | `ask_question` | `AskUserQuestion` | D |
 | Launch subagent | `invoke_subagent` | `Agent` | T |
-| Run Python multi-agent workflow | `run_workflow` | `Workflow` | D |
+| Run Python multi-agent workflow | `run_workflow` | `Workflow` | T (`f026-2`) |
 | Message / hand back to agent | `send_message` | `SendMessage` | T |
 | List or kill subagents / tasks | `manage_subagents` / `manage_task` | `ListAgents` / `TaskStop` | D |
 | Call MCP tool (e.g. `chrome-devtools-mcp`) | `call_mcp_tool` | MCP tool call | T |
@@ -116,9 +117,10 @@ Observed mechanics (T, probe `1d6c-11`):
   `rules/` (sorted by plugin dir then filename) -> `~/.gemini/config/rules/`.
 - **Zero `<skills>` pollution**: none of the 9 rule canaries appeared in
   `<skills>` (the 58 skills in the session remained unchanged).
-- **Untested (`U`)**: `<user_rules>` inheritance in `research` and `browser`
-  subagents; Windows `%USERPROFILE%\.gemini\config` paths (`# UNVERIFIED`);
-  global `hooks.json` and `skills/` auto-load under `~/.gemini/config/`.
+- **Untested (`U`)**: `<user_rules>` inheritance in `browser` subagents
+  (`research` `<user_rules>` inheritance verified `T` by probe `f026-2`);
+  Windows `%USERPROFILE%\.gemini\config` paths (`# UNVERIFIED`); global
+  `hooks.json` and `skills/` auto-load under `~/.gemini/config/`.
 
 ### Bootstrap Plugin Deployment
 
@@ -191,7 +193,7 @@ Superpowers and aitools rules, skills, or `CLAUDE.md` files, **aitools wins**
 | `AskUserQuestion` | `ask_question` | D | Multiple-choice questions to the user. |
 | `Monitor` / wait | Background command notifications (`NotificationTimeoutSeconds`) or `schedule` | D | Never use shell `sleep` as a timer. |
 | `Agent` | `invoke_subagent` (`self`, `research`, `browser`, `image-generator`, `firestore-rules-author`; `define_subagent` for custom types) | T | Set `Role` to carry the mission name; record returned `conversationId` and `logAbsoluteUri`. |
-| `Workflow` | `run_workflow` | D | Python workflow script orchestrating agents/tool calls. |
+| `Workflow` | `run_workflow` | T (`f026-2`) | Python workflow script orchestrating `agent()` / `parallel()` / `pipeline()`. `agent(type_name="self")` receives the 22-tool main-agent set (`+ finish`) and can call `invoke_subagent` / `run_workflow`; `call_tool` raises `NameError` unless `call_tool` tools are declared in `run_workflow`. |
 | `SendMessage` | `send_message` | T | `Recipient` is the target agent's `conversationId`. |
 | `TaskStop` | `manage_subagents` (`kill` / `kill_all`) and `manage_task` (`kill`) | D | Killing a subagent deletes its `share`/`branch` workspace; land edits first. |
 | Plan mode | `/plan` | D | User-only slash command. |
@@ -207,8 +209,10 @@ Verified by probe `1d6c-1-probe-subagent` (`6f989f96-6a9f-45dd-b9df-f15dbf6ab69c
 | Delegate transcript | `~/.gemini/antigravity/brain/<delegateId>/.system_generated/logs/transcript.jsonl` (+ `transcript_full.jsonl`). Each subagent has its own `brain/<id>/` directory rather than nesting under the parent. Step 0 is `SYSTEM_MESSAGE` containing the delegation prompt; the system prompt is not written to the transcript. | T (probe `1d6c-1` item b) |
 | Parent transcript | Readable from disk by absolute path (`brain/<parentId>/.system_generated/logs/transcript.jsonl`). Subagent receives none of the parent's conversation history in context. | T (probe `1d6c-1` item h) |
 | **Hand-back channel (CRITICAL)** | Final plain-text output is **NOT relayed** to the caller. Every delegate MUST call `send_message` with `Recipient` set to the parent's `Conversation ID` for its AAR and for immediate blocker reports (D-DEL9). Every Antigravity prompt and mission brief `return` node must state this explicitly. | T (probe `1d6c-1` ambiguity 1) |
-| What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (all auto-loaded global and plugin rules — verified for `self` subagents by probe `1d6c-11`; `research` and `browser` inheritance untested), and Antigravity's built-in/plugin skills list. Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (explicit read list) and Option (b) read depth are mandatory at every level. | T (probes `1d6c-1` items c-e, `1d6c-11`), U (`research`/`browser`) |
-| Subagent tools and nesting | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, and MCP tools. Maximum nesting depth limit is untested. | T (tools), U (depth limit) |
+| What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (all auto-loaded global and plugin rules — verified for `self` subagents by probe `1d6c-11` and `f026-1`, for `research` subagents and `run_workflow` `agent(type_name="self")` by probe `f026-2`; `browser` inheritance untested), and Antigravity's built-in/plugin skills list (`74` on `self`, `61` on `research`). Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (explicit read list) and Option (b) read depth are mandatory at every level. | T (probes `1d6c-1`, `1d6c-11`, `f026-1`, `f026-2`), U (`browser`) |
+| Subagent tools and nesting (`self`) | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, and MCP tools. Recursive `invoke_subagent` (`TypeName: "self"`) chains verified through **depth 10** on macOS (safety cap; `>10` untested) with all 10 probed tools and `<user_rules>` intact at every level (`0abef0ac` -> `c1470f04`). | T (probes `1d6c-1`, `f026-1`) |
+| `research` subagent tools | `research` subagents inherit `<user_rules>` (`aitools-bootstrap.md`, `remote-env-auth.md`) and receive 9 declared tools (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`); no `write_file`, `edit_file`, or delegation tools (`invoke_subagent`, `run_workflow`, `swarm`, `define_subagent`). | T (probe `f026-2`) |
+| Workflow-spawned agents (`run_workflow`) | Callable from main session and level-1 `self` subagents (`task-36`). `agent(type_name="self")` runs as a full main agent with **22 declared tools** (the 21-tool main-agent set **plus `finish`**), inherits `<user_rules>` (`74` `<skills>`), and **can** call both `invoke_subagent` and nested `run_workflow` (unlike Claude Code `Workflow` `agent()`). `run_workflow` `agent()` returns via `finish` (matching `schema`), whereas `invoke_subagent` children return via `send_message`. `call_tool` inside the workflow script raises `NameError: name 'call_tool' is not defined` when the `run_workflow` tool declaration lists no `call_tool` tools. | T (probe `f026-2`) |
 | Workspace isolation | `invoke_subagent` `Workspace` defaults to `inherit` (parent's workspace; CWD observed as `~/repos/aitools`). For aitools code or doc PRs (D-DEL4), create a git worktree off `origin/main` under `<repo>/.scratch/worktrees/<short-name>` rather than editing the main checkout. | T (probe `1d6c-1` item g) |
 | UI "Queue" vs "Send now" while subagents run | While direct subagents are running after a parent ends its turn, the parent remains in `waiting_for_dependents` state, so the Antigravity Agents UI treats the conversation as active and offers "Queue" on new user input. Selecting **"Send now"** safely wakes the parent turn **without** killing or interrupting running subagents or their level-2 dependents (verified: `1d6c-9` received a level-2 reply 12 seconds after "Send now"). | T (session `1d6c`, 2026-12-10T19:51Z) |
 
@@ -401,13 +405,15 @@ format.
 
 ## Known Gaps and Untested Areas
 
-- **Subagent nesting depth**: maximum nesting depth for `invoke_subagent`
-  chains is untested (U).
-- **Global `~/.gemini/config/` skills, `hooks.json`, and non-`self` subagent
+- **Subagent nesting depth (`>10`)**: `invoke_subagent` (`TypeName: "self"`)
+  nesting is verified through **depth 10** on macOS (safety cap in probe
+  `f026-1`; depths `>10` remain untested (`U`)).
+- **Global `~/.gemini/config/` skills, `hooks.json`, and `browser` subagent
   inheritance**: global rule auto-load (7 of 9 candidate paths, live reload
-  with zero restart, `self` subagent inheritance, local plugin auto-enable) is
-  verified on macOS (T, probe `1d6c-11`), while global `hooks.json` and
-  `skills/` auto-load, `research` and `browser` subagent `<user_rules>`
+  with zero restart, `self` and `research` subagent plus `run_workflow`
+  `agent(type_name="self")` inheritance, local plugin auto-enable) is
+  verified on macOS (T, probes `1d6c-11`, `f026-1`, `f026-2`), while global
+  `hooks.json` and `skills/` auto-load, `browser` subagent `<user_rules>`
   inheritance, and Windows `%USERPROFILE%\.gemini\config` paths remain untested
   (U). Individual aitools rule files fit under the 24,000-byte per-file cap
   (largest is `script-standards.md` at 19,009 bytes), while the combined user

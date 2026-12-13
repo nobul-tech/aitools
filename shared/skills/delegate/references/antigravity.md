@@ -54,14 +54,26 @@ directly to the delegate's `transcript.jsonl`): record it alongside
 
 Source of record: aitools `reference/tool-ops-antigravity.md` and `/tool-ops`.
 
-- **Tool-restricted subagent types.** `self` subagents receive `invoke_subagent`,
-  `run_workflow`, `swarm`, `send_message`, file tools, `run_command`, and MCP
-  tools. `research` subagents are read-only with no network access; `browser`
-  subagents operate the built-in webview browser with no shell and sandboxed
-  file access only (`browser_sandbox/uploads` and `browser_sandbox/references`).
-  Fall back to small verified batches inline when working inside a
-  tool-restricted type (`shared/rules/subagent-first.md`). Maximum nesting
-  depth for `self` chains is currently untested.
+- **Subagent types, tool limits, and nesting depth.** `self` subagents receive
+  `invoke_subagent`, `run_workflow`, `swarm`, `send_message`, file tools,
+  `run_command`, and MCP tools; recursive `invoke_subagent` (`TypeName: "self"`)
+  chains are verified through **depth 10** on macOS (safety cap; `>10`
+  untested). `research` subagents inherit `<user_rules>` and receive 9 tools
+  (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`,
+  `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task` — no
+  file-write or delegation tools). `browser` subagents operate the built-in
+  webview browser with no shell and sandboxed file access only
+  (`browser_sandbox/uploads` and `browser_sandbox/references`). Fall back to
+  small verified batches inline when working inside a tool-restricted type
+  (`shared/rules/subagent-first.md`).
+- **Workflow-spawned agents (`run_workflow`).** Callable from main and
+  level-1 `self` subagents. `agent(type_name="self")` runs as a full main
+  agent with **22 declared tools** (21 main-agent tools **plus `finish`**),
+  inherits `<user_rules>`, and **can** call both `invoke_subagent` and nested
+  `run_workflow` (unlike Claude Code `Workflow` `agent()`). Workflow `agent()`
+  returns via `finish` (matching `schema`), whereas `invoke_subagent` children
+  return via `send_message`. `call_tool` in the workflow script raises
+  `NameError` unless `call_tool` tools are declared in `run_workflow`.
 - **`read_file` 800-line / 46,080-byte cap.** Any file exceeding 800 lines or
   46,080 bytes returns `Partial read`. Continue with `ByteOffset` (within the
   same `StartLine`/`EndLine` range) and `StartLine`/`EndLine` (past line 800)

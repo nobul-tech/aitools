@@ -12,6 +12,23 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.104.0 -- Antigravity Subagent Nesting Depth & `run_workflow` Tooling Verification (2026-12-13)
+
+Not tagged. Empirical probe findings from Antigravity 2.0 on macOS (`Darwin arm64`, session `f965c607`, probes `f026-1-depth-probe` and `f026-2-workflow-probe`) recorded across `reference/tool-ops-antigravity.md`, `registries/tool-ops.json`, `shared/skills/tool-ops/SKILL.md`, and `shared/skills/delegate/references/antigravity.md`.
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 1 | Recorded verified `invoke_subagent` (`TypeName: "self"`) recursive nesting through **depth 10** on macOS (safety cap; `>10` untested) with all 10 probed tools and `<user_rules>` intact at every level (`reference/tool-ops-antigravity.md`, `registries/tool-ops.json`, `shared/skills/delegate/references/antigravity.md`). |
+| 2 | Documented `run_workflow` empirical behavior (`task-36`): callable from main and level-1 `self` subagents; `agent(type_name="self")` receives all 22 tools (21 main-agent tools + `finish`), inherits `<user_rules>`, and can call both `invoke_subagent` and nested `run_workflow` (returning via `finish`); `call_tool` raises `NameError` unless `call_tool` tools are declared in `run_workflow`. |
+| 3 | Documented `research` subagent `<user_rules>` inheritance (`T`) and 9-tool set (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`; no file-write or delegation tools). |
+| 4 | Updated `/tool-ops` (`shared/skills/tool-ops/SKILL.md`) Antigravity operational knowledge lookup table to index subagent nesting depth, `research` tool limits, and `run_workflow` / workflow-agent capabilities. |
+
+**Verified on:** macOS (`Darwin arm64`, Antigravity 2.0, session `f965c607`): JSON validation on `registries/tool-ops.json`, `tests/skills/test-skill-size.sh`, `scripts/check-pre-commit.sh`, `scripts/check-pre-push.sh`, and `scripts/check-path-refs.py`.
+
+---
+
 ## v0.103.0 -- Re-order `aitools-install` (Phases A–E), Unify `deploy_configs` & Remediate Ordering Hazards H1–H7 (Closes `#236`) (2026-12-12)
 
 Not tagged. Remediates GitHub Issue `#236` (`nobul-tech/aitools#236`) from branch `feat/689c-4-reorder-install-tools` (mission `689c-4-reorder-install-tools`, Antigravity session `85163e9d`). Re-orders `scripts/aitools-install.sh` and `scripts/aitools-install.ps1` into the authoritative Phases A–E dependency sequence (`brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go -> gh/config/shell -> apps -> deploy-harness -> unified setup-user-* -> sync-relay`), unifies `scripts/aitools` and `scripts/aitools.ps1` `deploy_configs` / `Deploy-Configs` with Step 24, and fixes ordering hazards H1–H7.
