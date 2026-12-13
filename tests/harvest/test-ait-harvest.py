@@ -64,7 +64,10 @@ for _k, _v in (("GIT_AUTHOR_NAME", "test"), ("GIT_AUTHOR_EMAIL", "test@example.i
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 SID = "e99e5ef9-938e-4b85-a190-7f315ec84648"
-OLD = time.time() - 2 * 3600  # older than the 30-minute liveness window
+# Older than the 30-minute liveness window AND always on a prior UTC date
+# (not today), so any fixture mutation that forgets to restore mtime fails
+# deterministically at every hour of the day instead of only 00:00Z-02:00Z.
+OLD = time.time() - 26 * 3600
 
 
 def load_ait_harvest() -> ModuleType:
@@ -543,6 +546,7 @@ class CursorArchive(unittest.TestCase):
         # Re-archives when grown
         with open(self.tx, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"role": "assistant", "text": "done"}) + "\n")
+        os.utime(self.tx, (OLD, OLD))
         self.assertTrue(
             ah.archive_cursor_session(
                 self.tx,
@@ -553,6 +557,7 @@ class CursorArchive(unittest.TestCase):
             )
         )
         self.assertIn('"done"', (self.dot / rel).read_text(encoding="utf-8"))
+        self.assertEqual(self.committed(), [rel])
 
         # Rejects symlinked transcript path
         ext = write(TMP / "outside-cursor.jsonl", '{"ext":1}\n', mtime=OLD)
