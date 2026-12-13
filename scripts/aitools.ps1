@@ -407,9 +407,11 @@ Usage: aitools [COMMAND] [OPTIONS]
 
 Commands:
   (none)               Sync configs: pull + rebuild + deploy all configurations
+                       (deploy includes relay -> ~/.cursor/AGENTS.md when Python is available)
   gitpull [--patch]    Update source: pull + rebuild + deploy + changelog + version tag
                        --patch: bump patch (v0.14.0 -> v0.14.1) instead of minor
   install              Full setup: pull + rebuild + install tools + deploy configs
+                       (install Step 25 / deploy: relay -> Cursor AGENTS.md mirror)
   mcp                  Show MCP server status for current project
   user init            Set up user repo, register this machine's profile, configure session archiving hook
   user init --alias A  Same, registering this machine as profile A without a prompt

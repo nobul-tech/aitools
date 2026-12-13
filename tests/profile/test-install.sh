@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-install.sh -- the installers' Step 3 and Step 5 helpers and log options on
+# test-install.sh -- the installers' Step 11 and Step 12 helpers and log options on
 # the lib relay (M3-FINISH item 7, FIX-2; audit A-1, A-16, A-17, A-18), bash half
 # (scripts/aitools-install.sh); the PowerShell half (scripts/aitools-install.ps1):
 # tests/profile/test-install.ps1.
@@ -19,10 +19,10 @@
 #   jsonl-blocked  deploy.jsonl cannot be written: one warning of the installer
 #                  (the writer's warning stays the writer's), the installer goes
 #                  on to the end (set -euo pipefail in bash)
-#   step3-*        Step 3 (resolve_repos_dir / Resolve-ReposDir): a relative path
+#   step3-*        Step 11 (resolve_repos_dir / Resolve-ReposDir): a relative path
 #                  made absolute; a path that cannot be created, or (bash) not
 #                  resolved, is one error and one ERROR row "aitools config"
-#   step3-prompt-* (bash, on a pseudo-terminal) the Step 3 prompt
+#   step3-prompt-* (bash, on a pseudo-terminal) the Step 11 prompt
 #                  (prompt_repos_path) is on the terminal and not on stdout
 #   log-*          the library's deploy.log write is fail-safe
 #                  (reference/logging.md section 5; incident #174): with deploy.log
@@ -30,7 +30,7 @@
 #                  console lines print and the counters count; a writable
 #                  deploy.log still gets the lines (the PowerShell lock case,
 #                  log-locked: tests/profile/test-install.ps1)
-#   relaysync-*    Step 22's run_relay_sync (aitools-lib): the sync runs and its
+#   relaysync-*    Step 25's run_relay_sync (aitools-lib): the sync runs and its
 #                  exit code is returned whether or not deploy.log can be written;
 #                  its output (stdout and stderr) reaches a writable one; a failed
 #                  sync is one "relay sync" warning with its reason
@@ -116,7 +116,7 @@ esac
 exit 0
 WRITER
 
-# Stub relay sync (Step 22): one stdout and one stderr line, a marker file (it
+# Stub relay sync (Step 25): one stdout and one stderr line, a marker file (it
 # ran), exit SYNC_RC (default 0)
 cat > "$WORK/sync.sh" <<'SYNC'
 printf 'sync-out-line\n'
@@ -289,7 +289,7 @@ for impl in $IMPLS; do
     want_out "jsonl-blocked ($impl)" "[aitools-install] [info] harness end"
     want_sum_match "jsonl-blocked ($impl)" '\AWARN\|aitools-install\|deploy\.jsonl: cannot write \S.* -- structured log records are skipped for the rest of this run\nOK\|aitools config\|stub\z'
 
-    # A-17: Step 3. A relative path is made absolute (and created)
+    # A-17: Step 11. A relative path is made absolute (and created)
     fresh; run_h "$impl" step3 repos
     got=$(perl -ne 'print "$1\n" if /^REPOS=(.*)$/' "$OUT")
     if [ "$got" = "$H/repos" ] || [ "$got" = "$(cd "$H" && pwd -P)/repos" ]; then ok "step3-relative ($impl): $got"
@@ -314,7 +314,7 @@ for impl in $IMPLS; do
     run_h "$impl" logprobe
     want_probe "log-blocked ($impl)"
 
-    # Step 22 relay sync (the library's run_relay_sync): its output (stdout and
+    # Step 25 relay sync (the library's run_relay_sync): its output (stdout and
     # stderr) reaches deploy.log ...
     fresh; run_h "$impl" relaysync
     want_sync "relaysync-ok ($impl)" 0
@@ -362,7 +362,7 @@ else
     want_sum_prefix "step3-unresolvable (bash)" "ERROR|aitools config|repos path 'locked' not resolved -- config.json will not be written|"
 fi
 
-# M5-Fixes item 10: the Step 3 prompt (prompt_repos_path) goes to the terminal
+# M5-Fixes item 10: the Step 11 prompt (prompt_repos_path) goes to the terminal
 # (/dev/tty), never stdout, and the answer is read from the terminal. The harness
 # runs on a pseudo-terminal (tests/managed-files/pty-run.py) with its stdout and
 # stderr sent to a file: the prompt must be on the terminal and not in the file.

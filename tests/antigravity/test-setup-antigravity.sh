@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-setup-antigravity.sh -- isolated-HOME tests for scripts/setup-antigravity.sh
-# and Step 9b ordering in scripts/aitools-install.sh/.ps1.
+# and Step 16 ordering in scripts/aitools-install.sh/.ps1.
 #
 # Cases (each runs under its own temp HOME, log dir, summary file, stubbed PATH,
 # and AITOOLS_AGY_APP_DIR -- never touches real HOME or /Applications):
@@ -19,7 +19,7 @@
 #   nobrew     (macOS only) missing brew + missing .app bundles -> exit 0, WARN + ACTION
 #   linux-*    (Linux only) claude-code-web -> n/a (claude-code-web), headless local ->
 #              n/a (headless), desktop local (DISPLAY=:0) -> WARN + ACTION (evaluating)
-#   wiring     Step 9b: Antigravity sits between Step 9 (Claude Code) and Step 10
+#   wiring     Step 16: Antigravity sits between Step 15 (Claude Code) and Step 17
 #              (Vercel CLI) in both aitools-install.sh and aitools-install.ps1
 #
 # Platform: macOS and Linux (POSIX-guarded; Windows twin is

@@ -139,7 +139,7 @@ run_config_writer() {
 }
 
 # absolute_repos_path PATH -- print PATH as an absolute path. A relative PATH must
-# already exist (Step 3 creates it first, relative to the current directory, as the
+# already exist (Step 11 creates it first, relative to the current directory, as the
 # pre-#79 installer did); it is resolved with cd + pwd, which normalises ./, ../ and
 # a run from / (like GetFullPath in the .ps1). Returns 1 when it cannot be entered
 # (cd's message on stderr). The config writer accepts absolute paths only.
@@ -150,10 +150,10 @@ absolute_repos_path() {
     esac
 }
 
-# resolve_repos_dir PATH -- Step 3: create PATH and make it absolute (relative to
+# resolve_repos_dir PATH -- Step 11: create PATH and make it absolute (relative to
 # the current directory). Sets REPOS_PATH. Returns 1 after one error (write_error
 # "aitools config", the reason mkdir's or cd's message) when PATH cannot be created
-# or resolved; the caller then skips Step 5, whose writer accepts absolute paths
+# or resolved; the caller then skips Step 12, whose writer accepts absolute paths
 # only (audit A-17).
 resolve_repos_dir() {
     local p="$1" abs="" mkerr="" mkrc=0
@@ -178,12 +178,12 @@ resolve_repos_dir() {
     return 0
 }
 
-# prompt_repos_path -- Step 3, interactive run: ask where new repos live. The
+# prompt_repos_path -- Step 11, interactive run: ask where new repos live. The
 # prompt goes to the terminal (/dev/tty), never stdout, like every other prompt
 # (interactive-menus.md "Console I/O"); the answer is read with read_tty_choice
 # (EOF-safe: it logs a warning and returns empty). Sets REPOS_PATH to the answer
 # with a leading ~ expanded, or to $HOME/repos for an empty answer or EOF.
-# Parity: the Step 3 prompt in aitools-install.ps1 ([Console]::Write +
+# Parity: the Step 11 prompt in aitools-install.ps1 ([Console]::Write +
 # Read-ConsoleChoice).
 prompt_repos_path() {
     local user_path=""

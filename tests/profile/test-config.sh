@@ -18,7 +18,7 @@
 # macOS/Linux rewrites them from the .sh run. In the golden rows a JSON parser's
 # message is <PARSE-ERROR> and the .ps1 writer's option names take the .sh
 # spelling (norm_rows in both harnesses); each harness asserts its writer's exact
-# text with has_row / has_row_like. The installer Step 3/5 helpers (the
+# text with has_row / has_row_like. The installer Step 11/12 helpers (the
 # "install log helpers" block of aitools-install.sh/.ps1) run the same way: the .sh
 # block here, the .ps1 block in tests/profile/test-config.ps1.
 #
@@ -620,7 +620,7 @@ reset_home
 case_run c12-bad-arg 1 fix_nodp --bogus
 has_row "ERROR|aitools config|bad arguments|Unknown option: --bogus (see --help)"
 
-# --- Installer Step 3/5 helpers (aitools-install.sh/.ps1 "install log helpers" block) ---
+# --- Installer Step 11/12 helpers (aitools-install.sh/.ps1 "install log helpers" block) ---
 # The full installer cannot run here (incident #89); its helper block is extracted
 # and run against the real writer (setup-user-config.sh) under the isolated HOME. The
 # .ps1 block and setup-user-config.ps1: tests/profile/test-config.ps1 (Windows).
@@ -671,7 +671,7 @@ jsonl_check() {  # jsonl_check -- every deploy.jsonl line is valid JSON; writes 
 
 L="$LANG_RUN"
 CASE="$L step3"
-# Step 3: a relative answer becomes absolute (relative to the current directory)
+# Step 11: a relative answer becomes absolute (relative to the current directory)
 want="$(cd "$H" && pwd -P)/repos"; want_l="$H/repos"
 abs_in="/abs/repos"
 root_tmp="/tmp"
@@ -703,14 +703,14 @@ JL="$H/.aitools/logs/deploy.jsonl"
 if [ -s "$JL" ] && perl -MJSON::PP -ne 'BEGIN { $n = 0 } decode_json($_); $n++; END { exit($n == 1 ? 0 : 3) }' "$JL" 2> "$WORK/jsonl.err"; then ok "$L jsonl: control characters give one valid JSON record"
 else bad "$L jsonl: no record, or an invalid one (exit $RC)"; perl -pe 's/^/       /' "$WORK/inst.out" "$WORK/jsonl.err"; if [ -f "$JL" ]; then perl -pe 's/^/       /' "$JL"; fi; fi
 
-# Step 5 relays the writer: its lines reach deploy.jsonl, its warnings are counted
+# Step 12 relays the writer: its lines reach deploy.jsonl, its warnings are counted
 # by the writer only (C13 fixture: an unregistered profile warns; reference/logging.md
 # 8.3: a relayed child's warnings are not added to the parent's count), and the
-# relative-path regression is gone (Step 3's absolute path is accepted and
+# relative-path regression is gone (Step 11's absolute path is accepted and
 # config.json is written)
 fix_unreg
 rm -f "$CFG"
-inst_run run "$REL_GOT" "$H/repos/aitools"   # REL_GOT: Step 3's answer for the relative 'repos'
+inst_run run "$REL_GOT" "$H/repos/aitools"   # REL_GOT: Step 11's answer for the relative 'repos'
 counts=$(inst_counts)
 if [ "$RC" -eq 0 ] && [ -s "$CFG" ]; then ok "$L step5: config.json written"; else bad "$L step5: rc=$RC, config missing"; perl -pe 's/^/       /' "$WORK/inst.out"; fi
 jsonl_check

@@ -480,6 +480,13 @@ else
         "[ \"\$(cat '$C/rc')\" = 0 ] && grep '^OK|perl|' '$C/summary' >/dev/null"
 fi
 
+# --- 6. CLI usage text reflects Step 25 (no stale Step 22 relay reference) ---
+check "usage: scripts/aitools --help cites Step 25 (not Step 22) for relay sync" \
+    "'$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 25' >/dev/null && ! '$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 22' >/dev/null"
+
+check "usage: scripts/aitools.ps1 Show-Usage cites Step 25 (not Step 22) for relay sync" \
+    "grep -F 'install Step 25' '$ROOT/scripts/aitools.ps1' >/dev/null && ! grep -F 'install Step 22' '$ROOT/scripts/aitools.ps1' >/dev/null"
+
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$SKIP" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"
 if [ "$FAIL" -gt 0 ]; then

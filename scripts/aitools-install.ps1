@@ -78,7 +78,7 @@ function Invoke-ConfigWriter([string]$Writer, [hashtable]$WriterArgs) {
 }
 
 # Get-AbsoluteReposPath PATH -- PATH as an absolute path. A relative answer is taken
-# relative to the current location, where Step 3 creates it (the pre-#79 installer
+# relative to the current location, where Step 11 creates it (the pre-#79 installer
 # kept it relative; the config writer accepts absolute paths only). "" when it
 # cannot be resolved; the exception message is then in $script:ReposPathError.
 function Get-AbsoluteReposPath([string]$Path) {
@@ -92,10 +92,10 @@ function Get-AbsoluteReposPath([string]$Path) {
     }
 }
 
-# Resolve-ReposDir PATH -- Step 3: make PATH absolute (relative to the current
+# Resolve-ReposDir PATH -- Step 11: make PATH absolute (relative to the current
 # location) and create it. Returns the absolute path, or "" after one error
 # (Write-AitError "aitools config", the reason the exception message) when it
-# cannot be resolved or created; the caller then skips Step 5, whose writer accepts
+# cannot be resolved or created; the caller then skips Step 12, whose writer accepts
 # absolute paths only (audit A-17).
 function Resolve-ReposDir([string]$Path) {
     $abs = $Path

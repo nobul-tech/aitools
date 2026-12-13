@@ -211,8 +211,12 @@ try {
     $h7Ran = (Test-Path -LiteralPath $markFile -PathType Leaf) -and ([IO.File]::ReadAllText($markFile).Contains("sync-relay-to-cursor-agents.py"))
     Check "H7 live: Sync-RelayToCursorAgents finds bare python on Windows (no python3/py on PATH)" ($h7Rc -eq 0 -and $h7Ran -and (-not $h7SumText.Contains("Python not found"))) "rc=$h7Rc ran=$h7Ran sum=$h7SumText"
 
-    # --- 4. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "tests\install-order\test-install-order.ps1")) {
+    # --- 4. CLI usage text reflects Step 25 (no stale Step 22 relay reference) ---
+    $usageOut = (& $pwshExe -NoProfile -NonInteractive -File (Join-Path $root "scripts\aitools.ps1") -Help 2>&1 | Out-String)
+    Check "usage: scripts/aitools.ps1 -Help cites Step 25 (not Step 22) for relay sync" ($usageOut.Contains("install Step 25") -and (-not $usageOut.Contains("install Step 22"))) "out=$usageOut"
+
+    # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\aitools-lib.ps1", "tests\install-order\test-install-order.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

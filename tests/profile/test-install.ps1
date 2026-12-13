@@ -1,4 +1,4 @@
-# test-install.ps1 -- the installer's Step 3 and Step 5 helpers and log options on
+# test-install.ps1 -- the installer's Step 11 and Step 12 helpers and log options on
 # the lib relay (M3-FINISH item 7, FIX-2; audit A-1, A-16, A-17, A-18), PowerShell
 # half: scripts/aitools-install.ps1 with scripts/aitools-lib.ps1. The Windows
 # harness of this suite; tests/profile/test-install.sh is the macOS/Linux harness
@@ -20,7 +20,7 @@
 #                  no second row
 #   jsonl-blocked  deploy.jsonl cannot be written: one warning of the installer
 #                  (the writer's warning stays the writer's), the run goes on
-#   step3-*        Step 3 (Resolve-ReposDir): a relative path made absolute and
+#   step3-*        Step 11 (Resolve-ReposDir): a relative path made absolute and
 #                  created; a path that cannot be created is one error and one
 #                  ERROR row "aitools config"
 #   log-*          the library's deploy.log write is fail-safe
@@ -29,7 +29,7 @@
 #                  $ErrorActionPreference = "Stop" and inside a try, the run goes
 #                  on, the console lines print and the counters count; a writable
 #                  deploy.log still gets the lines
-#   relaysync-*    Step 22's Invoke-RelaySync (aitools-lib): the sync runs and its
+#   relaysync-*    Step 25's Invoke-RelaySync (aitools-lib): the sync runs and its
 #                  exit code is returned whether or not deploy.log can be written;
 #                  its output (stdout and stderr) reaches a writable one; a failed
 #                  sync is one "relay sync" warning with its reason
@@ -81,7 +81,7 @@ function WriteLf([string]$Path, [string]$Text) { WriteText $Path ((($Text -repla
 function Strip([string]$Text) { ($Text -replace "`e\[[0-9;]*m", "") -replace "`r", "" }
 
 # The relay-sync cases run their stub with "pwsh" from PATH, as the installer's
-# Step 22 runs python from PATH (the .sh harness had the same check)
+# Step 25 runs python from PATH (the .sh harness had the same check)
 if (-not (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue)) {
     Write-Output "  FAIL pwsh is not on PATH: the .ps1 installer blocks cannot be tested on Windows"
     exit 1
@@ -126,7 +126,7 @@ switch ($env:WRITER_MODE) {
 exit 0
 '@
 
-    # Stub relay sync (Step 22): one stdout and one stderr line, a marker file (it
+    # Stub relay sync (Step 25): one stdout and one stderr line, a marker file (it
     # ran), exit SYNC_RC (default 0). The .sh harness's sync.ps1, unchanged.
     WriteLf "$WORK/sync.ps1" @'
 Write-Output "sync-out-line"
@@ -390,7 +390,7 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
     want_out "jsonl-blocked ($impl)" "[aitools-install] [info] harness end"
     want_sum_match "jsonl-blocked ($impl)" '\AWARN\|aitools-install\|deploy\.jsonl: cannot write \S.* -- structured log records are skipped for the rest of this run\nOK\|aitools config\|stub\z'
 
-    # A-17: Step 3. A relative path is made absolute (relative to the current
+    # A-17: Step 11. A relative path is made absolute (relative to the current
     # directory, $H) and created. pwsh prints a Windows path (C:\...\home\repos);
     # separators and letter case are not significant on Windows. The Git Bash
     # harness mapped it back to its own spelling of the temp root (/tmp/...) first,
@@ -424,7 +424,7 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
     run_h logprobe
     want_probe "log-blocked ($impl)"
 
-    # Step 22 relay sync (the library's Invoke-RelaySync): its output (stdout and
+    # Step 25 relay sync (the library's Invoke-RelaySync): its output (stdout and
     # stderr) reaches deploy.log ...
     fresh; run_h relaysync
     want_sync "relaysync-ok ($impl)" 0
@@ -456,7 +456,7 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
     # PowerShell resolves it with GetFullPath, which does not enter the directory.
     skip "step3-unresolvable (bash installer only: macOS/Linux)"
 
-    # M5-Fixes item 10: the bash Step 3 prompt (prompt_repos_path) on a
+    # M5-Fixes item 10: the bash Step 11 prompt (prompt_repos_path) on a
     # pseudo-terminal is a case of the bash installer (macOS/Linux)
     skip "step3-prompt (bash installer only: macOS/Linux)"
 } finally {
