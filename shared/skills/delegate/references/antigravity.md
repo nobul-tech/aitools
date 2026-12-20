@@ -6,9 +6,7 @@ mandatory `send_message` hand-back, Option (b) / D-DEL15 reconciliation, and
 verified environment limits moved out of `shared/skills/delegate/SKILL.md` for
 progressive disclosure. **Scope**: Antigravity 2.0 delegation mechanics,
 transcripts, messaging, read-depth, hooks self-enforcement, scratch, and commit
-attribution rules. NOT core harness-neutral delegation doctrine (`../SKILL.md`).
-NOT Claude Code (`claude-code.md`), Grok Build (`grok-build.md`), aitools repo
-rules (`aitools-repo.md`), or the prompt skeleton (`prompt-skeleton.md`).
+attribution rules.
 **Audience**: Agents delegating or running as delegates in Antigravity.
 
 Load this file alongside `SKILL.md` whenever your active harness is

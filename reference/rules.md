@@ -96,7 +96,7 @@ A rule **governs how something is done**. It is a short set of directives
 that is in the agent's context whenever it applies, and it **points**:
 
 - to the **skill** that holds the process (loaded on demand), through a
-  trigger directive ("When to invoke /<skill>");
+  trigger directive ("When to invoke `/<skill>`");
 - to the **reference** that holds the detail (unlimited length);
 - to the **registry** only through its skill, never by JSON path.
 
@@ -305,7 +305,7 @@ local plugin `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
 
   **`<2 KB` bootstrap contract (`shared/antigravity/rules/aitools-bootstrap.md`)**:
   To stay well under Antigravity's 24 KB / 20k-token caps without duplicating
-  rules, `aitools` deploys a single `<2 KB` always-on pointer rule (1,957 B on
+  rules, `aitools` deploys a single `<2 KB` always-on pointer rule (1,740 B on
   `main`, YAML frontmatter `trigger: always_on`; post-write validated `< 2,048` B
   by `scripts/setup-user-antigravity.sh/.ps1` and
   `tests/antigravity/test-antigravity-plugin.sh/.ps1`). It directs agents to
@@ -342,7 +342,7 @@ Where a skill goes, how skills are deployed and what they cost:
 
 ### 6.1 The pipeline
 
-```
+```text
 aitools shared/rules/ ─────── deploy-harness ─▶ ~/.aitools/rules/ (flat, *.md) ─┬─ setup-user-claude ─▶ ~/.claude/rules/*.md
                               (R-8: only source)  + rules manifest              └─ setup-user-cursor ─▶ ~/.cursor/rules/*.mdc
 

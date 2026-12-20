@@ -12,6 +12,30 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.106.0 -- Antigravity duplicate file-load cleanup (2026-12-20)
+
+Not tagged. Removes duplicate Antigravity file-loading instructions so the bootstrap rule, `/delegate` Antigravity reference, and `tool-ops-antigravity.md` each keep one job: the bootstrap lists the Option (b) reads, the skill holds delegation mechanics, and the ops reference records verified facts. Also records the 2026-12-20 subagent-first PR-shipping decision and tightens prompt-turn reporting.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | `shared/antigravity/rules/aitools-bootstrap.md` (1,740 B): drops the duplicate skills/hooks frontmatter list and the standing-order-guard recap already held in loaded rules; keeps the Option (b) full-read list, binding follow rules, and recursive pass-down. Adds `subagent-driven-development` and `test-driven-development` to the Superpowers trigger list. |
+| 2 | `shared/rules/subagent-first.md` v1.3: when the commander asks for the broad complete PR objective, the session agent prompts a subagent to handle that whole objective, including nested TDD, verifier, and GitHub Actions watcher subagents. |
+| 3 | `shared/rules/prompt-turn.md`: empty REPORT items stay silent; the TURN END report line is removed. |
+| 4 | `shared/rules/tool-ops.md` and `shared/skills/delegate/references/antigravity.md`: drop Scope exclusion lists that duplicated pointers already in the remaining text. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 5 | `reference/tool-ops-antigravity.md` v1.4: rewrites instruction-voice load directives as operational facts, points session-start file lists at the bootstrap rule and `shared/rules/delegation.md`, and keeps verification probes, scratch facts, and known gaps. |
+| 6 | `reference/rules.md`, `reference/managed-context.md`, and `reference/harness.md`: record the bootstrap rule at 1,740 B. |
+
+**Verified on:** macOS (`Darwin arm64`): `tests/antigravity/test-antigravity-plugin.sh`, `tests/skills/test-skill-size.sh`, `scripts/check-path-refs.py`. Pre-commit and pre-push checks run before the PR; GitHub Actions CI is the remaining gate.
+
+---
+
 ## v0.105.0 -- Skill and rule compression, investigate rule, RFC 0011 rewrite (2026-12-19)
 
 Not tagged. Compresses harness skills and rules for token budget, retires `shared/rules/delegation-read-list.md` in favour of `/delegate` required-context, adds the `/investigate` trigger rule, and rewrites RFC 0011. Detail that left `SKILL.md` files now lives in `reference/*-reference.md`.
