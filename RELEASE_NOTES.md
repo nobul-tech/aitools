@@ -31,6 +31,7 @@ Not tagged. Removes duplicate Antigravity file-loading instructions so the boots
 |---|--------|
 | 5 | `reference/tool-ops-antigravity.md` v1.4: rewrites instruction-voice load directives as operational facts, points session-start file lists at the bootstrap rule and `shared/rules/delegation.md`, and keeps verification probes, scratch facts, and known gaps. |
 | 6 | `reference/rules.md`, `reference/managed-context.md`, and `reference/harness.md`: record the bootstrap rule at 1,740 B. |
+| 7 | `reference/prompt-turn-checklist.md` v1.24: How to respond now matches the condensed rule. Print a REPORT line only when that item has something to report, drop the old per-item turn-record template and the TURN END report line, and keep OL plus open RFIs. |
 
 **Verified on:** macOS (`Darwin arm64`): `tests/antigravity/test-antigravity-plugin.sh`, `tests/skills/test-skill-size.sh`, `scripts/check-path-refs.py`. Pre-commit and pre-push checks run before the PR; GitHub Actions CI is the remaining gate.
 
