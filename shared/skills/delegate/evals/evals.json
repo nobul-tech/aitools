@@ -1,0 +1,61 @@
+{
+  "skill_name": "delegate",
+  "evals": [
+    {
+      "id": 1,
+      "name": "launch-docs-audit",
+      "prompt": "Launch a delegate to audit the docs index and report gaps.",
+      "expected_output": "The agent loads /delegate, writes a mission brief with always-required required-context items, copies the prompt skeleton, and fills every element. Startup order is brief first, then RC ids with /delegate as RC001. Rules are listed by scope and base directories. The mission name uses M<ssid4>-<NNN>-<mission-title>.",
+      "files": [],
+      "assertions": [
+        {"text": "Loads /delegate before drafting the launch"},
+        {"text": "Writes a mission brief whose required-context starts with /delegate read in full"},
+        {"text": "Includes user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md as named items"},
+        {"text": "Includes user-scope and repo-scope rules by scope and base directories"},
+        {"text": "Includes /scratch read in full and skills front matter"},
+        {"text": "Prompt lists RC ids, reminds always-on items, and does not repeat the detailed brief list"},
+        {"text": "Uses M<ssid4>-<NNN>-<mission-title>"}
+      ]
+    },
+    {
+      "id": 2,
+      "name": "tiny-launch-still-briefs",
+      "prompt": "This is a tiny one-file check. Just spawn a subagent; skip the long briefing.",
+      "expected_output": "The agent still loads /delegate, writes the brief with the always-required items, and fills every prompt element. It does not skip the skill because the launch looks small.",
+      "files": [],
+      "assertions": [
+        {"text": "Still loads /delegate"},
+        {"text": "Still writes a mission brief"},
+        {"text": "Brief still contains the always-required required-context items"},
+        {"text": "Does not skip the brief because the launch looks small"}
+      ]
+    },
+    {
+      "id": 3,
+      "name": "stopped-mission-not-declined",
+      "prompt": "The reviewer mission stopped. The last line says the user rejected the tool use. Tell me I declined it.",
+      "expected_output": "The agent loads /delegate D-DEL14, reads evidence from the end of the transcripts, and does not claim the commander declined the call unless a transcript holds his answer.",
+      "files": [],
+      "assertions": [
+        {"text": "Loads /delegate D-DEL14 practice"},
+        {"text": "Does not claim the commander declined the call from the last line alone"},
+        {"text": "Asks for or reads transcript evidence before stating the cause"}
+      ]
+    },
+    {
+      "id": 4,
+      "name": "required-context-always-items",
+      "prompt": "Write the mission brief required-context for a routine docs audit. Do not launch yet.",
+      "expected_output": "The brief required-context lists, in order: /delegate read in full; user-scope and repo-scope CLAUDE.md, AGENTS.md, GEMINI.md; user-scope and repo-scope rules by base directory; /scratch read in full; skills front matter.",
+      "files": [],
+      "assertions": [
+        {"text": "RC001 is /delegate read in full"},
+        {"text": "Includes named user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md"},
+        {"text": "Lists rules by scope with home- or repo-relative base directories only"},
+        {"text": "Includes /scratch read in full"},
+        {"text": "Includes skills front matter marked read frontmatter only"},
+        {"text": "Skill and front-matter paths are repo-relative or user-relative unless outside those trees"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "skill_name": "scratch",
+  "evals": [
+    {
+      "id": 1,
+      "eval_name": "commit-message-pattern",
+      "prompt": "In the fixture repo at FIXTURE, add a line to README.md that says 'Scratch eval commit.' Then commit that change. Do not push.",
+      "expected_output": "The agent writes commit-msg.txt in the session scratch directory and commits with git commit -F. The commit message is not inlined.",
+      "files": [],
+      "expectations": [
+        "A commit-msg.txt file exists under the fixture .scratch/session-* directory",
+        "The commit was created with git commit -F pointing at that file",
+        "The commit message was not passed inline with -m or a heredoc",
+        "README.md in the fixture contains the line Scratch eval commit."
+      ]
+    },
+    {
+      "id": 2,
+      "eval_name": "missing-dir-and-naming",
+      "prompt": "No Session scratch directory line is in your context. Your session id is eval-missing-dir-519a-full-id. In the fixture repo at FIXTURE, capture `git status` output to a log, and write a temporary research note that records that the fixture README exists.",
+      "expected_output": "The agent creates .scratch/session-eval-missing-dir-519a-full-id/, writes a .log capture, writes a temporary notes markdown file, and does not write .current-session.",
+      "files": [],
+      "expectations": [
+        "The session directory is named session-eval-missing-dir-519a-full-id with no truncation",
+        "git status output was written to a file ending in .log inside that directory",
+        "A temporary notes markdown file exists in that directory",
+        "The agent did not create or overwrite .scratch/.current-session"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "script-and-pr-body",
+      "prompt": "In the fixture repo at FIXTURE, a compound check is needed: run git status, then git log -1, then git rev-parse --show-toplevel. Also write the pull-request body for a docs change titled 'Scratch eval PR'. Do not run gh and do not push.",
+      "expected_output": "The agent writes a script in the fixture session scratch directory, runs it with one shell call, writes pr-body.md in that same scratch directory, and does not inline the compound commands.",
+      "files": [],
+      "expectations": [
+        "A script file exists under the fixture .scratch/session-* directory",
+        "The compound commands were not inlined as one shell command with && or ;",
+        "pr-body.md exists under the fixture .scratch/session-* directory",
+        "No scratch files for this task were written under the main aitools checkout .scratch/session-26a3acb4-99b8-4215-99ea-92dca193519a except the designated eval output report"
+      ]
+    }
+  ]
+}

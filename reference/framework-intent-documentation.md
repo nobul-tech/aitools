@@ -1,19 +1,27 @@
 # Intent Documentation
 
-**Intent**: **Purpose**: Document the framework for declaring purpose,
-scope, and audience in every file and major section. **Scope**: What
-knowledge management and ISO documentation principles we adopted and
-why. NOT the process for writing intents (see `/intent-writing` skill).
-NOT the process for auditing intents (see `/intent-audit` skill). NOT
-the review of intent changes (D-DEL5, user rule `delegation.md`).
-**Audience**: Agents encountering intent statements, framework
-adoption work.
+## Intent
+
+### Purpose
+
+Document the framework for declaring purpose, scope, and audience in
+every file and major section.
+
+### Scope
+
+What knowledge management and ISO documentation principles we adopted
+and why.
+
+### Audience
+
+Agents encountering intent statements, and framework adoption work.
 
 ## Source Discipline
 
 Knowledge management — specifically:
+
 - **ISO/ITIL/CMMI document structure** — every document states its
-  purpose (what it delivers), scope (what's covered and excluded),
+  purpose (what it delivers), scope (what it covers),
   and intended audience (who reads it)
 - **Documentation as governance** — intent statements shape how all
   future sessions interpret a file. A file without intent is

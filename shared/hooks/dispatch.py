@@ -9,8 +9,7 @@ Intent:
     exception isolation (`registry.py`), and emit strict native egress output
     while absorbing `BrokenPipeError` silently (Superpowers #1612 / HAK-1).
     Scope: CLI argument parsing, pipeline orchestration, and BrokenPipeError-safe
-    stdout/stderr writing. NOT adapter wire formats (`ait_hooks/adapters/`),
-    hook policy logic (`ait_hooks/hooks/`), or registration (`register-hooks.py`).
+    stdout/stderr writing.
     Audience: Native harness hook runners (Claude Code, Antigravity, Cursor,
     Grok TUI, Codex CLI, Gemini CLI), `register-hooks.py`, and tests.
 

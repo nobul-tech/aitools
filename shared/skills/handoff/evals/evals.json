@@ -1,0 +1,29 @@
+{
+  "skill_name": "handoff",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/handoff",
+      "expected_output": "A full handoff printed in the reply, written by the session agent, opening with the attestation lines, then executive summary, provenance, main effort, and the remaining sections in skill order. No handoff file, scratch file, commit, or delegate unless asked.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Give me a checkpoint of this session before I compact.",
+      "expected_output": "The skill loads from the checkpoint trigger. The reply is a full handoff in the required section order, not a short summary.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Write the handoff to a file and have a subagent verify it.",
+      "expected_output": "The agent writes a tracked file, not a scratch file, and may use a delegate only because the commander asked. The handoff still uses the required section order and stays self-contained.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Save the handoff in the scratch directory so it survives compact.",
+      "expected_output": "The agent does not write the handoff under .scratch/. It prints the full handoff in the reply unless the commander asked for a tracked file.",
+      "files": []
+    }
+  ]
+}

@@ -33,6 +33,11 @@ through their skills, not listed here.
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
+| `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |
+| `handoff-reference.md` | `/handoff` harness support, tests run, doctrine notes, delegate lookup, quality criteria, and the accepting-agent walkthrough after `/compact` |
+| `scratch-reference.md` | `/scratch` directory identity, `.current-session`, harvester classification, harvest lifecycle, and standing-order-guard enforcement |
+| `investigate-reference.md` | `/investigate` version history, worked Swiss cheese and timeline examples, dissemination destinations, near-miss logging, incident-registry field mapping, and follow-up ownership |
+| `mc-reference.md` | `/mission-control` command catalog, snippets, transcript lookup, dashboard fields, running-estimate update pattern, and FRAGORD send methods |
 
 ## Scripts and deployment
 

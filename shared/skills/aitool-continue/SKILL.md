@@ -119,7 +119,7 @@ Antigravity), read the Option (b) read list (`~/.claude/CLAUDE.md`,
 `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`,
 and active skills) explicitly with `read_file`, continuing with
 `ByteOffset` / `StartLine` on any `Partial read` (aitools
-`shared/rules/delegation-read-list.md` and
+`/delegate` "required-context" and
 `reference/tool-ops-antigravity.md` "Loading the Harness").
 
 **Skill availability (S-8 inventory):**
@@ -377,7 +377,7 @@ known but actively governing behavior:
 
 **From Anti-Patterns:**
 - Do not inline specs in delegation prompts (point to the skill; pass the
-  Option (b) read list per aitools `shared/rules/delegation-read-list.md`)
+  Option (b) read list per aitools `/delegate` "required-context")
 - Do not hoard heavy multi-file work inline citing large context capacity
   (default to subagent-first execution per aitools
   `shared/rules/subagent-first.md`; keep small, quick lookups or focused
@@ -386,10 +386,10 @@ known but actively governing behavior:
   `Explore`) for full delegation missions
 - Do not launch verifiers without rules context
 
-**From Delegation Duty (`/delegate` skill, `shared/rules/delegation.md`, `shared/rules/delegation-read-list.md`, `shared/rules/subagent-first.md`):**
+**From Delegation Duty (`/delegate` skill, `shared/rules/delegation.md`, `/delegate` "required-context", `shared/rules/subagent-first.md`):**
 - Do not rely on copied checklists here (D-DEL7): load `/delegate` at
   start before any delegation, pass the Option (b) read list
-  (`shared/rules/delegation-read-list.md`), follow subagent-first
+  (`/delegate` "required-context"), follow subagent-first
   execution (`shared/rules/subagent-first.md`), and require delegates to
   return their AAR (in Antigravity, via `send_message` to the parent's
   `Conversation ID`).
@@ -528,7 +528,7 @@ requires the seven safety mechanisms:
 Delegation is bidirectional and governed by one single body of practice
 (D-DEL7): load the `/delegate` skill at start before any delegation,
 enforce the trigger and decisions in user rule `delegation.md`, pass the
-Option (b) read list (`shared/rules/delegation-read-list.md`), and
+Option (b) read list (`/delegate` "required-context"), and
 default to subagent-first execution (`shared/rules/subagent-first.md`).
 Do not duplicate delegation checklists in this skill.
 
@@ -584,7 +584,7 @@ to add, modify, or retire based on new evidence.
   (proposed, not yet shipped)
 - Handoff skill: `/handoff`
 - Delegation duty: `/delegate` skill, user rule `delegation.md`
-- Delegation read list (Option b): aitools `shared/rules/delegation-read-list.md`
+- Delegation read list (Option b): aitools `/delegate` "required-context"
 - Subagent-first execution: aitools `shared/rules/subagent-first.md`
 - Antigravity operational reference: aitools `reference/tool-ops-antigravity.md`
 - Scratch skill: `/scratch`

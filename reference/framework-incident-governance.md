@@ -31,9 +31,11 @@ staleness rules mirror defect tracking practices.
 
 ## How It's Maintained
 
-- `/incident` skill files new entries (model-invocable)
-- `/audit` skill checks health: sequential IDs, required fields,
-  staleness, duplicate detection
+- `/incident` skill files new entries (model-invocable) and, when it
+  reads the registry, flags duplicate ids
+- `/audit` is removed. Stale incidents are surfaced by an aitools
+  session and planned or closed via `/incident`
+- Unfiled `TODO(incident):` markers stay until filed via `/incident`
 - Incident schema defined in `@.claude/rules/incident-governance.md` —
   schema changes are protected file amendments
 - Framework-level incidents get per-entry reference files

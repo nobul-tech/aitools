@@ -12,6 +12,30 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.105.0 -- Skill and rule compression, investigate rule, RFC 0011 rewrite (2026-12-19)
+
+Not tagged. Compresses harness skills and rules for token budget, retires `shared/rules/delegation-read-list.md` in favour of `/delegate` required-context, adds the `/investigate` trigger rule, and rewrites RFC 0011. Detail that left `SKILL.md` files now lives in `reference/*-reference.md`.
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 1 | Compressed `/delegate` (v3.7), `/handoff`, `/scratch`, `/investigate`, `/mission-control`, `/intent-writing`, `/intent-audit`, `/planning`, and `/aitool-continue`; moved harness and process detail into `reference/delegation-reference.md`, `reference/handoff-reference.md`, `reference/scratch-reference.md`, `reference/investigate-reference.md`, and `reference/mc-reference.md`. `/delegate` shipping recipe is `shared/skills/delegate/references/shipping.md`. |
+| 2 | Retired `shared/rules/delegation-read-list.md`. Delegation prompts now carry brief `required-context` (`shared/rules/delegation.md`, `shared/claude-shared.md`, `/delegate`). |
+| 3 | Added `shared/rules/investigate.md` and the Cursor project twin `.cursor/rules/investigate.mdc`. |
+| 4 | Added skill eval fixtures under `shared/skills/{delegate,handoff,investigate,mission-control,scratch}/evals/` and `shared/skills/intent-writing/references/shape.md`. |
+| 5 | Rewrote `rfcs/RFC-0011-structured-reports.md`; removed the superseded `briefs/874d-2-structured-reports-brief.json` and `plans/structured-reports/implementation-plan.md`, and dropped the deleted plan from the Mission command framework artifacts. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 6 | Updated incident filing (`/incident`, `.claude/rules/incident-governance.md`) so investigation stays with `/investigate`, while keeping origin/main Step 1b recurrence escalation. Intent shape now uses Purpose / Scope / Audience subheadings (`reference/skills.md`, `reference/rules.md`). Glossary `intent scope` no longer requires an explicit exclusion list. |
+
+**Verified on:** macOS (`Darwin arm64`): `tests/skills/test-skill-size.sh` (23/23 PASS), `scripts/check-path-refs.py` (0 dead refs), `python3 -m py_compile shared/hooks/dispatch.py`. Pre-commit and pre-push checks run before the PR; GitHub Actions CI is the remaining gate.
+
+---
+
 ## v0.104.0 -- Antigravity Subagent Nesting Depth & `run_workflow` Tooling Verification (2026-12-13)
 
 Not tagged. Empirical probe findings from Antigravity 2.0 on macOS (`Darwin arm64`, session `f965c607`, probes `f026-1-depth-probe` and `f026-2-workflow-probe`) recorded across `reference/tool-ops-antigravity.md`, `registries/tool-ops.json`, `shared/skills/tool-ops/SKILL.md`, and `shared/skills/delegate/references/antigravity.md`.

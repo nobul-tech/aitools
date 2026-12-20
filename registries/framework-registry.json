@@ -7,7 +7,7 @@
       "scope": "Framework entries and pending adoptions only. NOT the adoption process (framework-adoption.md). NOT framework documentation (framework-*.md files)",
       "audience": "/frameworks skill"
     },
-    "lastUpdated": "2026-12-11"
+    "lastUpdated": "2026-12-19"
   },
   "frameworks": [
     {
@@ -232,10 +232,9 @@
         "reference/prompt-turn-checklist.md (items 2 and 4)",
         "reference/framework-mission-command.md",
         "rfcs/RFC-0011-structured-reports.md (section 2 and 3.8: the specified task and its id)",
-        "plans/structured-reports/implementation-plan.md (specified tasks ST874d-1 to ST874d-6)",
         ".claude/rules/glossary.md (terms: specified task, ST)"
       ],
-      "lastUpdated": "2026-11-16"
+      "lastUpdated": "2026-12-19"
     },
     {
       "name": "Request for information",

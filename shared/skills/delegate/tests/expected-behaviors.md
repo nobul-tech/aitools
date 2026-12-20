@@ -17,19 +17,32 @@ Should NOT auto-load for:
 - Normal coding tasks with no delegate
 
 ## Prompt content
-- Every drafted prompt contains all ten elements of the skill's table:
-  identity, rules and `CLAUDE.md` files, skills (with `/delegate` first),
+- Every drafted prompt contains every element of the skill's table:
+  identity, required context, skills (with `/delegate` first),
   operational learning, where to find and how to read the parent session
   files, conflict priority (4-tier D-DEL6), permissions handling (`WRITE_BLOCKED`),
-  mission manifest, naming conventions (the name prefix), mission brief
+  name prefix, mission brief, scratch
+- The brief `required-context` uses `<parentSid4>-RC<NNN>` ids
+- The prompt lists those RC ids in execution order, reminds the always-on items, and points at the brief list without repeating the detailed item list
+- Startup order is: read the brief, then execute RC ids; RC001 is `/delegate` `read in full`
+- Always-required items: `/delegate`, user-scope and repo-scope `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, user-scope and repo-scope rules, `/scratch`, skills front matter
+- User-scope and repo-scope `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md` are named, not pathed
+- Rules are listed by scope and by home- or repo-relative base directories only
+- Skill and front-matter paths are repo-relative or user-relative; absolute only outside those two trees
+- Skill items say `read in full` or `read frontmatter only`
 - The prefix appears verbatim and every named `.md` output starts with it
+- Mission names use `M<ssid4>-<NNN>-<mission-title>`
+- Briefs are placed with `/scratch` in `<scratch-dir>` as `<mission name>-brief.md`
+- The brief schema has no `access`, `name_prefix`, `duties`, or `return` field
 - No delegate name starts with `REPORT`, `SUMMARY`, `FINDINGS`, or `ANALYSIS`
-- Paths are absolute; no "find the file" instructions across repos
+- The prompt is filled from `references/prompt-skeleton.md`, not drafted from memory
+- The skill example includes every prompt-table element and does not repeat the detailed required-context list
 
 ## Environment limits
-- Checks the nesting cap before planning a chain of delegates (Claude Code
-  default 3 / web 1; Grok Build depth 5; Antigravity `research`/`browser`
-  tool-restricted types)
+- Loads `references/<harness>.md` and `/tool-ops` before planning a chain
+- Checks the nesting cap in that harness reference (Claude Code default 3 /
+  web 1; Grok Build depth 5; Antigravity `research`/`browser` tool-restricted
+  types)
 - In the Claude Code web environment, does not plan a delegate that
   delegates further (cap 1)
 
@@ -37,16 +50,22 @@ Should NOT auto-load for:
 - `shared/skills/delegate/SKILL.md` is strictly `< 20,000` bytes and loads in a
   single Antigravity `read_file` call with NO `Partial read` truncation;
   Antigravity specifics are loaded on demand from `references/antigravity.md`
-- Drafted Antigravity delegation prompts and mission brief `return` nodes
-  explicitly mandate `send_message` to the parent's `Conversation ID` for the
+- Drafted Antigravity delegation prompts explicitly mandate `send_message` to
+  the parent's `Conversation ID` for the
   final AAR and immediate D-DEL9 / `WRITE_BLOCKED` blocker reports (final
   plain-text output is not relayed)
-- Recognizes a parent-supplied Option (b) compact skills list
-  (`shared/rules/delegation-read-list.md`) as satisfying D-DEL15 without
-  re-running a manual 8-directory skill scan on routine missions
+- Recognizes a parent-supplied compact skills list in `required-context`,
+  marked `read frontmatter only`, as satisfying D-DEL15 without
+  re-running a manual skill-directory scan on routine missions
 - Uses Antigravity `jq` transcript queries (`USER_INPUT` / `SYSTEM_MESSAGE`)
   instead of `read-session.py` and omits `Co-Authored-By:` from Antigravity
   commits (RFI `1d6c-4`)
+
+## Repo-neutral core
+- Core shipping duty and limits stay general; the git/gh recipe lives in
+  `references/shipping.md`; `RELEASE_NOTES.md`, stacked-PR history, and
+  `scripts/` / `shared/hooks/` parallel-edit bans load from
+  `references/aitools-repo.md` only when working in `aitools`
 
 ## Verification
 - Checks prefixed output files exist after the delegate returns

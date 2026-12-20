@@ -26,7 +26,7 @@ Should NOT auto-load for:
 - Should recommend verification between batches
 
 ## Subagent guidance
-- Should recommend subagents for research and parallel work, and for code with cross-cutting rules only when the delegation prompt carries the required rules and read list (`/delegate`, `delegation-read-list.md`)
+- Should recommend subagents for research and parallel work, and for code with cross-cutting rules only when the delegation prompt carries the required rules and read list (`/delegate` "required-context")
 - Should recommend parallelization when queries or disjoint batches are independent (including always-async `invoke_subagent`/`run_workflow` in Antigravity)
 - Should warn about the subagent context gap across harnesses (Claude Code `paths:`/worktree behavior, Grok Build missing skills list, Antigravity no `~/.claude/*` auto-load) and harness-specific constraints (`read_file` 800-line / 46,080-byte cap, `research`/`browser` sandboxes, mandatory `send_message` hand-back, nesting caps)
 
