@@ -1,287 +1,220 @@
 ---
 name: scratch
-description: "Ephemeral session scratch files — the session directory,
-  how to find it (main agent, delegate, git worktree), naming conventions
-  and how the harvester classifies them, the commit-message and PR-body
-  patterns. Use when writing temp scripts, captured logs, commit messages
-  or PR bodies, or running complex commands that should not be inlined."
+description: "Use when writing a temp script, captured command output,
+  commit message, PR body, issue body, or comment body; when a shell
+  command is too long or compound to inline; when the session scratch
+  directory is needed and no Session scratch directory line is in
+  context; when a subagent or git worktree needs a scratch directory;
+  or when naming a file under .scratch. Finds or creates the session
+  scratch directory and puts those temporary files there. Use this
+  skill whenever an agent writes temp files, even if the user did not
+  say /scratch."
 ---
+
+# Scratch
 
 ## Intent
 
 **Purpose**: Equip every agent to find or create its session scratch
-directory and use it for temp scripts, captured logs, commit messages
-and PR bodies — directory location for the main agent, a delegate and
-a git worktree, naming conventions and their harvest outcome, the
-commit-message and PR-body patterns, and the scratch lifecycle.
-**Scope**: Ephemeral file lifecycle only. NOT artifact harvesting (see
-`/harvest` skill in projects that have `harvesting/`). NOT
-standing-order enforcement (that's the standing-order-guard hook). NOT
-the governing principle and delegation duty (user rule `scratch.md`).
-**Audience**: Every agent in every project.
+directory and put temporary session files there. **Scope**: Managing
+temporary files in a `.scratch` directory: SessionStart creation,
+directory name, finding the directory, subagent and worktree placement,
+file names, and writing temp scripts, captured output, commit messages,
+and PR, issue, or comment bodies into that directory. **Audience**:
+Every agent in every project.
 
-## Session scratch directory
+## Overview
 
-Every temp script, captured log, commit message and PR body goes in
-your session scratch directory. Never write to the `.scratch/` root
-(file names collide across sessions), and never inline what belongs
-in a file.
+A session's temporary repo files live in
+`<root>/.scratch/session-<id>/`. Write those files there with the
+file-write tool; do not inline them, and do not write them in the
+`.scratch/` root, where names collide across sessions. Other tools
+that write files should also use that directory.
 
-The directory is `<root>/.scratch/session-<id>/`, where `<root>` is
-the git toplevel of the session's working directory (`git rev-parse
---show-toplevel`; the working directory itself outside a repo) and
-`<id>` is the **full** session id verbatim (Claude Code session id,
-Antigravity `Conversation ID`, Cursor `conversation_id`, etc. — safe
-`[A-Za-z0-9._-]+` characters, never truncated to 10 characters). The
-`SessionStart` hook `shared/hooks/ait_hooks/hooks/session_start_init.py`
-(invoked via `shared/hooks/dispatch.py`) creates it (reusing a
-pre-2026-10-31 legacy 10-character `session-<id[:10]>/` dir only if one
-already exists and the full-id dir does not) and prints it into your
-context:
+## When to use
 
+Use this skill when any of these arise:
+
+- Writing a temp script, captured output, commit message, or PR,
+  issue, or comment body
+- The session scratch directory is needed and no
+  `Session scratch directory:` line is in context
+- A subagent or git worktree needs a scratch directory
+- Naming a file under `.scratch`
+- The user says `/scratch`
+
+## SessionStart hook
+
+On session start, the SessionStart hook
+`aitools shared/hooks/ait_hooks/hooks/session_start_init.py` creates
+the session scratch directory. When the harness delivers that hook
+output, context contains:
+
+```text
+Session scratch directory: /abs/path/.scratch/session-<id>
 ```
-Session scratch directory: /Users/me/repos/proj/.scratch/session-10cf255a-c412-4e89-9b21-7f3a1d2e3f4a
-```
 
-`.scratch/` is gitignored. The workspace rule mentions
-`.aitools/scratch/`; no hook or harvester uses that path today.
+The directory name is `session-<id>`:
 
-### Finding your directory
+- `<root>` is the git toplevel of the session working directory
+  (`git rev-parse --show-toplevel`), or the working directory itself
+  outside a repo.
+- `<id>` is the full session id, used verbatim: Claude Code session
+  id, Antigravity `Conversation ID`, or Cursor / Grok Build session
+  id. Safe characters are `[A-Za-z0-9._-]+`. Never truncate the name
+  to 10 characters.
 
-1. **Main agent**: use the path from the `Session scratch directory:`
-   line in your context. Write it into later commands literally.
-2. **No such line** (hooks not deployed, not yet active on your harness,
-   or context compacted in Claude Code): when your session id is known,
-   hooks and `scripts/ait-harvest.py` resolve
-   `<root>/.scratch/session-<full id>/` directly and **never** consult
-   `<root>/.scratch/.current-session` (gap G1 fixed). In Claude Code,
-   `session_start_init.py` still writes `.current-session` as a
-   fallback pointer for Claude Code only — treat it as a read-only hint,
-   not a fact (it is one file per checkout, overwritten by any Claude
-   Code session start and cleared when that session harvests). Use it
-   only if it names `session-<your id>`; otherwise create
-   `<root>/.scratch/session-<your id>/` yourself (step 3 or 4).
-3. **Antigravity** (main session or subagent):
-   `shared/hooks/ait_hooks/hooks/session_start_init.py` (registered in
-   `~/.gemini/config/hooks.json` via `shared/hooks/dispatch.py`) creates
-   `<root>/.scratch/session-<Conversation ID>/` when hooks are deployed
-   and active, and never writes `.current-session`. If no `Session
-   scratch directory:` line is in your context (hooks not deployed,
-   live canary not yet enabled, or you are a subagent), create
-   `<root>/.scratch/session-<Conversation ID>/` (or
-   `<root>/.scratch/session-<mission name>/`) manually — verbatim, with
-   no 10-character cap. **NEVER create or overwrite
-   `<root>/.scratch/.current-session`** — it is written only for live
-   Claude Code sessions in the same checkout. Keep Antigravity's
-   built-in `~/.gemini/antigravity/brain/<id>/scratch/` for **non-repo**
-   work only; all repo temp scripts, captured logs, commit messages, and
-   PR bodies go in `<root>/.scratch/session-<id>/`.
-4. **Delegate** (sub-agent, background session, cloud agent): no
-   SessionStart hook runs for you, so you have no directory until you
-   make one. Use the path the delegation prompt gives you; if it gives
-   none, create one named after yourself in the repo or worktree you
-   work in:
+The hook reuses the directory when it already exists. If a legacy
+10-character directory already exists and the full-id directory does
+not, the hook reuses that legacy directory. If the id is empty or
+unsafe, the hook creates a directory named `session-` plus a random
+suffix.
+
+Subagents do not get this hook. On some harnesses the SessionStart
+output never reaches the model; if the printed line is missing, use
+Finding your directory.
+
+`.scratch/` is gitignored.
+
+## Finding your directory
+
+1. If context contains a `Session scratch directory:` line, use that
+   path literally in later commands.
+2. If that line is missing and you are the main agent, create
+   `<root>/.scratch/session-<id>/` yourself. Use the full session id.
+   Names are used verbatim.
+3. If you are a subagent, follow Subagents.
+4. Do not treat `.scratch/.current-session` as the source of truth.
+   The SessionStart hook writes that pointer only for Claude Code.
+   Other harnesses and every subagent leave it alone.
+
+## Subagents
+
+A subagent gets no SessionStart hook, so it has no scratch directory
+until one is named or created.
+
+The default process below applies unless the current repo or the user
+gives its own directions for how subagents work with scratch. When
+those directions exist, follow them.
+
+Default process:
+
+1. Use the scratch directory path the delegation prompt names.
+2. If the prompt names none, create
+   `<root>/.scratch/session-<mission name>/` in the repo or worktree
+   you work in:
 
    ```bash
-   mkdir -p /abs/path/to/worktree/.scratch/session-03af-1-build
+   mkdir -p /abs/path/.scratch/session-<mission-name>
    ```
 
-   Scratch directory names are used **verbatim** — there is **no
-   10-character cap** after `session-` (for example,
-   `session-03af-1-scratch-rule` is valid and harvested verbatim). The
-   10-character prefix (`LEGACY_SCRATCH_PREFIX_LEN = 10` in
-   `scripts/ait-harvest.py`) is **only** a read-only fallback to
-   recognize pre-2026-10-31 legacy directories, and `.current-session` is
-   never consulted when a session id is known.
+3. Put your temporary files only in that directory.
+4. A git worktree is its own git toplevel, so it has its own
+   `.scratch/`. Use the worktree directory, not the main checkout's.
+5. Anything you must hand back goes to a tracked path. Scratch never
+   leaves the machine, and `git worktree remove` deletes the worktree
+   `.scratch/`.
 
-   A delegating agent states this path in every delegation prompt.
+The launching agent may name the subagent's scratch directory by
+absolute path in the delegation prompt, unless the repo or the user
+has given other directions.
 
-### Git worktrees
+## What belongs in scratch
 
-Each worktree is its own git toplevel, so each has its own
-`.scratch/`. A delegate working in a worktree uses that worktree's
-`.scratch/session-<NAME>/`, not the main checkout's (a worktree-isolated
-delegate cannot write there at all).
+Put these in the session scratch directory:
 
-The harvester only sweeps the `.scratch/` of the root a session started
-in. A worktree's `.scratch/` is never harvested unless a session starts
-in that worktree, and `git worktree remove` deletes it without warning.
-Anything a delegate must hand back goes to a tracked path committed on
-its branch (for example its mission folder), never to scratch.
+- every temp script
+- every captured command or check output
+- every commit message
+- every PR, issue, or comment body
 
-## Naming conventions
+Write each file with the file-write tool (`Write` in Claude Code,
+Cursor, and Grok Build; `write_file` in Antigravity). A file-write
+keeps the body out of the shell tool.
 
-The directory gives uniqueness; the file name gives readability and
-decides what the harvester does with the file.
+Keep carry-forward artifacts out of scratch: plans, mission reports,
+decisions, and anything another session or machine needs. Those go to
+a tracked path.
 
-| File | Name | At session end |
-|------|------|----------------|
-| Commit message | `commit-msg.txt` (or `commit-msg-<topic>.txt`) | left in place, not harvested |
-| PR or issue body | `pr-body.md` | harvested (no ephemeral pattern yet) |
-| Captured output | `build.log`, `check.log`, `smoke-test.log` | left in place, not harvested |
-| Throwaway data | `<name>.tmp` | left in place, not harvested |
-| Temp script | `task.sh`, `task.ps1`, `probe-<topic>.py` | harvested |
-| Notes, research | `<NAME>-<topic>.md` | harvested |
+## Naming
 
-Only names that start with `commit-msg`, end in `.log` or `.tmp`, or are
-`.md` files whose name contains `log`, `output` or `dump` count as
-ephemeral. A commit message named `msg-fix.txt` is harvested as an
-artifact. Avoid `log`, `output` and `dump` in the name of a `.md` you
-want kept (`S2-Catalog.md` is treated as ephemeral). `.json` files named
-`package-lock*`, `node_modules*`, `tsconfig*` or `*.config.json` are also
-ephemeral. Files in subdirectories of the session dir are never harvested.
+The directory gives uniqueness. The file name gives readability.
 
-## Commit message pattern
+| File | Name |
+| --- | --- |
+| Commit message | `commit-msg.txt` or `commit-msg-<topic>.txt` |
+| PR, issue, or comment body | `pr-body.md` |
+| Captured output | `build.log`, `check.log`, `smoke-test.log` |
+| Throwaway data | `<name>.tmp` |
+| Temp script | `task.sh`, `task.ps1`, `probe-<topic>.py` |
+| Temporary notes | `<name>-<topic>.md` |
 
-Never inline a commit message, and never build one with `$(...)` or a
-heredoc in the shell tool (`standing-order-guard` —
-`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via
-`shared/hooks/dispatch.py` — enforces both in Claude Code, and runs in
-`observe` mode on Antigravity/Cursor/Tier-2 harnesses, so self-enforce
-until promoted to `enforce`). Write the file with your file-write tool
-(`Write` in Claude Code, `write_file` in Antigravity), then commit with
-it:
+Start a commit-message file with `commit-msg`. End captured output
+with `.log`. End throwaway data with `.tmp`. Keep the files you care
+about at the top level of the session directory.
 
-1. Write `<session dir>/commit-msg.txt`:
+## Commit message
 
-   ```
-   Imperative subject line
-
-   Body: what changed, why, how it was verified.
-   ```
-
-   Include an attribution line (`Co-Authored-By: ...`) **only** when
-   your active harness's instructions define one; copy it verbatim from
-   the instructions in your context at the time rather than reusing an
-   old example (model names change). **In Antigravity, omit
-   `Co-Authored-By:` entirely** (commander, 2026-12-10, RFI `1d6c-4`;
-   aitools `reference/tool-ops-antigravity.md`).
-
-2. Commit:
-
-   ```bash
-   git commit -F /abs/path/.scratch/session-<id>/commit-msg.txt
-   ```
-
-## PR body pattern
-
-Write `<session dir>/pr-body.md` with your file-write tool, then:
+Write the commit message to `<session dir>/commit-msg.txt` with the
+file-write tool, then commit with that file:
 
 ```bash
-gh pr create --base main --head feature/x --title "Title" --body-file /abs/path/.scratch/session-<id>/pr-body.md
+git commit -F /abs/path/.scratch/session-<id>/commit-msg.txt
 ```
 
-The same works for `gh issue create --body-file` and
-`gh pr comment --body-file`.
+## PR, issue, or comment body
 
-## Complex script pattern
-
-Any command longer than about three lines, or one that needs `&&`,
-`||`, `;`, `$(...)` or backticks, goes in a script file
-(`standing-order-guard` enforces those inline in Claude Code and runs in
-`observe` mode on Antigravity/Cursor/Tier-2 harnesses, so self-enforce
-until promoted to `enforce`). Write the script with your file-write tool
-(`Write` in Claude Code, `write_file` in Antigravity), then run it with
-one shell tool call (`Bash` in Claude Code, `run_command` in
-Antigravity).
-
-macOS / Linux / Git Bash:
+Write the body to `<session dir>/pr-body.md` with the file-write
+tool, then pass that file:
 
 ```bash
-bash /abs/path/.scratch/session-<id>/task.sh
+gh pr create --body-file /abs/path/.scratch/session-<id>/pr-body.md
 ```
 
-Windows / PowerShell (from Git Bash or PowerShell):
+The same `--body-file` pattern works for `gh issue create` and
+`gh pr comment`.
 
-```bash
-pwsh -NoProfile -File /abs/path/.scratch/session-<id>/task.ps1
-```
+## Temp script
 
-Do not delete scratch files when you are done. The harvester decides
-what to keep, and `rm` with globs is blocked.
+Put every temp script in the session scratch directory. Write it with
+the file-write tool.
 
-## Lifecycle
+## Leave the files
 
-Nothing in `.scratch/` is deleted by the harness.
+Do not delete scratch files when you are done. Leave the directory in
+place so the session's temporary files stay together.
 
-- **SessionEnd** (harnesses with `SessionEnd`: Claude Code, Cursor, Grok
-  Build, Codex, Gemini CLI —
-  `shared/hooks/ait_hooks/hooks/harvest_session.py` via
-  `shared/hooks/dispatch.py`, invoking installed
-  `~/.aitools/bin/ait-harvest.py harvest` only, `#196`): copies every
-  non-ephemeral top-level file of your session dir to
-  `harvesting/<UTC date>_session-<id>_<name>` (files starting with
-  `handoff` go to `.aitools/channel/handoffs/`), records it in the
-  harvest manifest, writes a JSON `.harvested` record in the session
-  dir, and clears `.scratch/.current-session` only if it still names
-  that session's dir (gap G6). The session dir and every file in it stay
-  on disk.
-- **SessionStart** (`shared/hooks/ait_hooks/hooks/session_catchup.py`
-  via `shared/hooks/dispatch.py`, invoking installed
-  `~/.aitools/bin/ait-harvest.py catchup --deadline 10` only, `#196`):
-  harvests verbatim any other `session-*` dir in this root that has new
-  or unharvested files (for example a delegate's dir, an Antigravity
-  session dir, or a session whose `SessionEnd` never ran), skipping live
-  dirs and the current session's own dir (full id or legacy 10-char).
-  `shared/hooks/ait_hooks/hooks/session_start_init.py` prints a count of
-  dirs older than 24 hours and leaves them.
-- **Antigravity (no `SessionEnd` event)**: Antigravity has no
-  `SessionEnd` lifecycle hook (`supportsSessionEnd: false`), so scratch
-  directories are not harvested automatically on exit
-  (`shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` runs only a
-  lightweight `Stop` `process-events` checkpoint when idle). Rely on
-  `shared/hooks/ait_hooks/hooks/session_catchup.py` at the next
-  `SessionStart` (in Antigravity, Claude Code, Cursor, or Grok Build),
-  or run `/harvest` manually via the installed helper (`python3` on
-  macOS/Linux, `python` on Windows:
-  `python3 ~/.aitools/bin/ait-harvest.py catchup --cwd <repo>` or
-  `python3 ~/.aitools/bin/ait-harvest.py harvest --session <id> --cwd <repo>`;
-  source: aitools `scripts/ait-harvest.py`) when you want non-ephemeral
-  scratch files harvested immediately.
-- Old session dirs accumulate until someone removes them by hand (with
-  a cleanup script, not an inline `rm` glob).
+## Common mistakes
 
-**Never put carry-forward artifacts in scratch.** Handoff files (by
-default `/handoff` prints the handoff in the terminal and writes no file;
-tested on Claude Code, other harnesses not yet tested), plans, running
-estimates, mission reports and anything another session or
-machine needs go to a tracked location (`plans/`, `reference/`,
-`.aitools/channel/`) and are committed. A harvested copy is renamed
-and only reaches other machines once someone commits `harvesting/`;
-scratch itself never leaves the machine.
+| Excuse or miss | What to do instead |
+| --- | --- |
+| Inline a commit message. | Write `commit-msg.txt`; `git commit -F`. |
+| Put it in `.scratch/` root. | Use `session-<id>/`. Names collide. |
+| Truncate the id to 10 characters. | Use the full id or mission name. |
+| Reuse `.current-session`. | Use your own session directory. |
+| Write subagent files in main scratch. | Use the worktree `.scratch/`. |
+| Save a plan or report in scratch. | Use a tracked path. |
+| Delete the scratch dir when done. | Leave it. |
 
-## .gitignore
+## Red flags
 
-`.scratch/` MUST be in `.gitignore` for every project. The aitools
-repo has it. For other projects, add:
+Stop and fix the path or name if you are about to:
 
-```
-.scratch/
-```
+- write a temp script, log, commit message, or PR body outside your
+  session scratch directory
+- inline a commit message or PR body instead of writing it in the
+  session scratch directory
+- truncate a session directory name to 10 characters
+- create or overwrite `.scratch/.current-session` from a harness
+  other than Claude Code, or from a subagent
+- put a carry-forward artifact in scratch
+- follow this skill's subagent defaults after the repo or the user
+  has given other scratch directions
 
-## Cross-References
+## Cross-references
 
-- Governing rule: user rule `scratch.md` (source `shared/rules/scratch.md`
-  in the aitools repo; copied to `~/.aitools/rules/` by deploy-harness and
-  fanned out to `~/.claude/rules/` by setup-user-claude and to
-  `~/.cursor/rules/scratch.mdc` by setup-user-cursor; read explicitly in
-  Antigravity)
-- Antigravity scratch, `.current-session`, and commit attribution
-  specifics: aitools `reference/tool-ops-antigravity.md`
-- Standing orders: USO "Scratch files for complex scripting" and USO
-  "Simple Bash commands only" (user CLAUDE.md / `shared/claude-shared.md`);
-  enforcement in `standing-order-guard`
-  (`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via
-  `shared/hooks/dispatch.py` — enforce in Claude Code, observe in
-  Antigravity/Cursor/Tier-2 harnesses; self-enforce until promoted)
-- Delegation prompts (where to tell a delegate its dir): `/delegate`
-  skill
-- Artifact harvesting: `/harvest` skill
-- Hook dispatcher & manifest: `shared/hooks/dispatch.py`,
-  `shared/hooks/hooks-manifest.json`
-- SessionStart hooks: `shared/hooks/ait_hooks/hooks/session_start_init.py`,
-  `shared/hooks/ait_hooks/hooks/session_catchup.py`
-- SessionEnd / Antigravity Stop checkpoint hooks:
-  `shared/hooks/ait_hooks/hooks/harvest_session.py`,
-  `shared/hooks/ait_hooks/hooks/harness_db_sessionend.py` (harvest logic
-  in `scripts/ait-harvest.py`, deployed to `~/.aitools/bin/ait-harvest.py`)
+- Governing rule: user rule `scratch.md`
+- Harvest policy: `/harvest`
+- Delegation prompts: `/delegate`
+- SessionStart hook:
+  `aitools shared/hooks/ait_hooks/hooks/session_start_init.py`

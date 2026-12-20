@@ -19,7 +19,7 @@ Fast lookup for Claude Code tools (Windows PowerShell tool verified 2.1.325,
 item #1):
 
 | Action | Claude Code tool | Notes |
-|---|---|---|
+| --- | --- | --- |
 | Read / write / edit file | `Read` / `Write` / `Edit` | Dedicated file tools (USO) |
 | Search contents / find files | `Grep` / `Glob` | Subagent cross-repo restriction: item #24 |
 | Run shell command | `Bash` (`PowerShell` primary on Windows 2.1.325+) | `Bash` runs Git Bash on Windows (item #1) |
@@ -71,20 +71,20 @@ moved them to #29 and #30 the same day).
 ### CRITICAL -- Would break core scripts if behavior changes
 
 | # | Item | Baseline | Last verified | Files | Upstream |
-|---|------|----------|---------------|-------|----------|
+| --- | --- | --- | --- | --- | --- |
 | 1 | Windows shell hardcoded to Git Bash (CLAUDE_CODE_SHELL broken) | 2.1.51 | 2.1.325 (2026-11-14, Windows 11): **partly obsolete**. The Bash tool still runs Git Bash (its tool description: "This tool runs Git Bash (POSIX sh), not cmd.exe or PowerShell"), but every session (main and delegates) also has a PowerShell tool ("PowerShell edition: PowerShell 7+ (pwsh)"), with no shell key in `~/.claude/settings.json`, and the session environment reads "Shell: PowerShell (primary); Bash tool also available for POSIX scripts". `CLAUDE_CODE_SHELL`: not tested. Docs (tools-reference, read 2026-11-14 by af14-08): "**Windows with Git Bash installed**: the tool is on by default for claude.ai and Console accounts; set `CLAUDE_CODE_USE_POWERSHELL_TOOL=1` to enable it in Amazon Bedrock, Google Cloud's Agent Platform, and Microsoft Foundry sessions, or `0` to turn it off." and "When the tool is enabled, Claude treats PowerShell as the primary shell. The Bash tool remains available for POSIX scripts when Git Bash is installed." `CLAUDE_CODE_SHELL` (env-vars): "Set the shell Claude Code uses to run Bash tool commands. Accepts a path to a `bash` or `zsh` binary"; whether it works on Windows: not stated. Upstream history: PowerShell tool preview (2.1.84), "Git for Windows no longer required" (2.1.120), per `reference/evaluations/claude-code-macos-2026-10-21.md` | "Windows Shell Limitations" section below, `.claude/rules/cross-platform.md`, `CLAUDE.md` (Windows dispatch) | [#7490](https://github.com/anthropics/claude-code/issues/7490), [#25558](https://github.com/anthropics/claude-code/issues/25558), [#5049](https://github.com/anthropics/claude-code/issues/5049), [#16225](https://github.com/anthropics/claude-code/issues/16225), [#20453](https://github.com/anthropics/claude-code/issues/20453) |
 | 2 | SessionEnd hook API contract (session_id, cwd, transcript_path on stdin) | 2.1.51 | 2.1.74 (2026-03-13) | `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/claude_code.py`, `shared/hooks/ait_hooks/hooks/session_archive.py`, `reference/user-repo.md` | -- |
 
 ### NOTE -- Not a CC dependency
 
 | # | Item | Note | Files |
-|---|------|------|-------|
+| --- | --- | --- | --- |
 | 3 | Chrome DevTools MCP `--isolated` flag | Personal preference for concurrent sessions, not tied to CC versions | `scripts/setup-user-mcp.sh/.ps1`, `reference/post-push-checklist.md` (steps 3 and 15) |
 
 ### HIGH -- Would break workflows or produce wrong results
 
 | # | Item | Baseline | Last verified | Files | Upstream |
-|---|------|----------|---------------|-------|----------|
+| --- | --- | --- | --- | --- | --- |
 | 4 | Session path sanitization (CWD -> JSONL directory name uses `-` replacement) | 2.1.51 | 2.1.51 | "Session Storage Internals" section below, `shared/hooks/ait_hooks/hooks/session_archive.py`, `scripts/ait-harvest.py` | -- |
 | 5 | Subagent context gap (rules/CLAUDE.md not inherited by Task subagents) | 2.1.51 | 2.1.325 (2026-11-14, Windows): **partly superseded** for general-purpose delegates launched with the Agent tool (observed at levels 2 and 3 by 38dc-25, af14-04, af14-05): at launch they receive the user and project CLAUDE.md and every user and project rule without `paths:` frontmatter; a `paths:` rule arrives later, after the delegate reads files (38dc-25 got them on reading files in its worktree, whose paths relative to the session's directory start `.claude/worktrees/38dc-25/`; how such paths are matched: not checked); a nested CLAUDE.md (`.aitools/channel/CLAUDE.md`) arrives when it reads a file under it. Project files come from the session's working directory, not the delegate's worktree (observed for a session started in the main checkout): rules and CLAUDE.md from the main checkout `C:\Users\jdpal\repos\aitools`, and the project skill `frameworks` loaded with "Base directory for this skill: C:\Users\jdpal\repos\aitools\.claude\skills\frameworks" for a delegate working in `.claude/worktrees/38dc-25`. So a delegate's rules can differ from its branch's; the delegation duty (element 2: read the worktree's files) still applies. Explore, Plan and workflow agents not re-checked. Docs (sub-agents.md "What loads at startup", read 2026-11-14 by af14-08): a subagent gets "every level of the CLAUDE.md hierarchy the main conversation loads, including `~/.claude/CLAUDE.md`, project rules, `CLAUDE.local.md`, managed policy files" (Explore and Plan skip this), and "doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read" | `shared/claude-shared.md` (coaching items) | [#29423](https://github.com/anthropics/claude-code/issues/29423) |
 | 6 | CLAUDE.md hierarchy & merge behavior (5 levels; all loaded and concatenated, none overrides another) | 2.1.51 | 2.1.51; docs re-read 2026-11-14 (memory.md, af14-08): "All discovered files are concatenated into context rather than overriding each other"; "if two instructions contradict each other, Claude may pick one arbitrarily". The earlier "more-specific wins" was wrong | "CLAUDE.md Hierarchy" section below, `scripts/setup-user-claude.sh/.ps1` | -- |
@@ -98,7 +98,7 @@ moved them to #29 and #30 the same day).
 | 26 | Sub-agent Markdown file-name block: Write refuses a sub-agent write whose basename matches `^(REPORT\|SUMMARY\|FINDINGS\|ANALYSIS).*\.md$` (case-insensitive) | 2.1.289 | 2.1.289 (2026-10-05) | "Sub-agent Markdown File-Name Block" section below, `shared/rules/delegation.md` (D-DEL1; the dotprofile `claude/rules/delegation.md` is legacy, commander 2026-11-15), `shared/skills/delegate/SKILL.md`, `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `shared/hooks/legacy/workflow-delegation-guard.sh`, `shared/claude-shared.md` + dotprofile `claude/CLAUDE.md` (Delegation Duty) | -- (not in the official docs) |
 | 27 | `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` caps sub-agent nesting (documented default 3; the Claude Code web environment sets 1); the launch path decides whether a delegate gets the Agent tool (Workflow agents never do) | 2.1.219 | 2.1.307 (2026-10-21); level-3 tool set re-verified 2.1.325 (Windows, 2026-11-14): no Agent, no Workflow | "Sub-agent Nesting Depth" section below, `shared/skills/delegate/SKILL.md`, `shared/skills/aitool-continue/SKILL.md` | -- |
 | 33 | Auto mode (numbered #28 until 2026-11-14): an explicit user-scope allow rule (`Bash(gh pr merge:*)`) resolves a matching command before the classifier, so `gh pr merge` no longer gets the "[Merge Without Review]" denial; applies to sub-agents; picked up mid-session | 2.1.309 | 2.1.309 (2026-10-28) | "Auto Mode and Allow Rules for PR Merges" section below, dotprofile `profile.json` `claude.settings.permissions.allow`, merge-mission prompts | -- (documented: permission-modes, permissions, settings) |
-| 34 | Hook output channel (numbered #29 until 2026-11-14): stderr of a hook that exits 0 never reaches Claude; observe-mode hooks reach Claude through stdout JSON `hookSpecificOutput.additionalContext`. Hooks docs (https://code.claude.com/docs/en/hooks, read 2026-10-28): "Claude never sees stderr from a hook that exits 0."; PreToolUse decision control, `additionalContext`: "String added to Claude’s context alongside the tool result."; "A hook’s additionalContext, systemMessage, and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters" | 2.1.309 | 2.1.309 (2026-10-28) | `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/claude_code.py`, `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `shared/hooks/legacy/workflow-delegation-guard.sh` (`finish()`: 4,000-character cap), `.claude/rules/hook-rollout.md` | -- |
+| 34 | Hook output channel (numbered #29 until 2026-11-14): stderr of a hook that exits 0 never reaches Claude; observe-mode hooks reach Claude through stdout JSON `hookSpecificOutput.additionalContext`. Hooks docs (<https://code.claude.com/docs/en/hooks>, read 2026-10-28): "Claude never sees stderr from a hook that exits 0."; PreToolUse decision control, `additionalContext`: "String added to Claude’s context alongside the tool result."; "A hook’s additionalContext, systemMessage, and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters" | 2.1.309 | 2.1.309 (2026-10-28) | `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/claude_code.py`, `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`, `shared/hooks/legacy/workflow-delegation-guard.sh` (`finish()`: 4,000-character cap), `.claude/rules/hook-rollout.md` | -- |
 | 30 | Workflow event shape: Claude Code fires ONE PreToolUse(Workflow) per Workflow tool call, whose `tool_input` carries the whole `script` (the 5 real payloads of session 10cf255a-c carry only `script`); no hook event fires per `agent()` call (a workflow-runtime function, not a tool call); tool calls made inside workflow agents fire the configured hooks with `agent_id`. Hooks docs (read 2026-10-28): PreToolUse "Matches on any tool name except EndConversation: built-in tools such as Bash, PowerShell, Edit, Write, Read, Glob, Grep, Agent, Workflow, WebFetch, WebSearch, AskUserQuestion, and ExitPlanMode, and any MCP tool names."; "When a subagent calls a tool, tool events such as PreToolUse and PostToolUse fire the same configured hooks as in the main conversation, and the input carries the agent_id and agent_type common input fields that identify the subagent." Live record: workflow wf_11a87d20-2c7's agent transcripts hold 34 `PreToolUse:Bash`, 1 `PreToolUse:Read` and 68 `PostToolUse:Write` hook records. Not seen by the workflow guard: a saved workflow launched by `tool_input.name` (no `script` / `scriptPath`: reported "not checked"), and child workflows a script starts with `workflow(...)` (their `agent()` prompts reach no hook). Parser limits (hook header LIMITS): a `/` after `)` is read as division; in `const A = '...', B = '...'` only `A` is captured; a method named `agent(p) { }` counts as an unresolved call site | 2.1.309 | 2.1.309 (2026-10-28) | `shared/hooks/dispatch.py` (invokes `shared/hooks/legacy/workflow-delegation-guard.sh` as a subprocess runner per `shared/hooks/hooks-manifest.json` v2.0 to parse the script at that one event), `.aitools/channel/handoffs/2026-10-21_10cf255a-c-missions/S3-Hook2/S3-Hook2-spec.md` section 1 | -- |
 | 31 | Delegate identity and files: every delegate's transcript is `~/.claude/projects/<project-dir>/<main-session-id>/subagents/agent-<agentId>.jsonl` (flat for all depths) with `agent-<agentId>.meta.json`, whose `description` (the Agent call's `description`) is the only link from a mission name to an agentId; the Agent tool returns the agentId and an `output_file` but no session id; the `output_file` is created empty and was observed to become a hard link to the transcript when the delegate was woken again after it stopped (by a SendMessage or by its own background task), and not otherwise (v1.1 probes); no environment variable holds a delegate's own id (`CLAUDE_CODE_SESSION_ID` is the main session's) | 2.1.325 | 2.1.325 (2026-11-14, Windows) | "Delegate Identity, Transcripts and Control" section below, `shared/skills/delegate/SKILL.md` ("Environment limits"), delegation prompts | -- (not in the official docs as observed) |
 | 32 | Delegate control: an orchestrator cannot TaskStop its own delegate (the error names the caller's id), but the main session stopped a level-1 delegate it launched (v1.1); TaskStop with an unknown id lists the session's running background agents; SendMessage queues to a running delegate and resumes a finished one; a second SubagentHandback is delivered in a run woken by a Monitor event or started by a SendMessage to a finished delegate, and refused ("one report per result") in a run woken while a background shell from before the first report still runs, or by that shell's completion (v1.1 probes); a delegate's background tasks outlive its hand-back and their completion can bring it back | 2.1.325 | 2.1.325 (2026-11-14, Windows; v1.1 probes af14-01 to af14-07 the same day) | "Delegate Identity, Transcripts and Control" section below, `shared/skills/delegate/SKILL.md`, delegation prompts | -- |
@@ -110,7 +110,7 @@ moved them to #29 and #30 the same day).
 ### MEDIUM -- Affects developer experience or specific features
 
 | # | Item | Baseline | Last verified | Files | Upstream |
-|---|------|----------|---------------|-------|----------|
+| --- | --- | --- | --- | --- | --- |
 | 10 | Write tool produces CRLF on macOS | 2.1.51 | 2.1.51 | `reference/pre-commit-checklist.md` (step 4), `scripts/check-pre-commit.sh` step 4 (CRLF check) | -- |
 | 11 | PATH limitations (npm global bin not always visible to CC) | 2.1.51 | 2.1.51 | `scripts/setup-user-mcp.sh` (node fallback for `claude mcp add`) | [#5202](https://github.com/anthropics/claude-code/issues/5202), [#3838](https://github.com/anthropics/claude-code/issues/3838) |
 | 12 | PowerShell-from-Bash quoting patterns (single-quote outer, double-quote inner) | 2.1.51 | 2.1.51 | "Windows Shell Limitations" section below | -- |
@@ -124,7 +124,7 @@ moved them to #29 and #30 the same day).
 ### LOW -- Architectural constraints unlikely to change soon
 
 | # | Item | Baseline | Last verified | Files | Upstream |
-|---|------|----------|---------------|-------|----------|
+| --- | --- | --- | --- | --- | --- |
 | 14 | Auto-memory locality (machine-specific, does not sync) | 2.1.51 | 2.1.51 | `shared/claude-shared.md` | -- |
 | 15 | Session sync not possible (CLI sessions are local per machine + directory) | 2.1.51 | 2.1.51 | "Session Sync" section below | -- |
 | 16 | Session storage internals (JSONL under ~/.claude/projects/) | 2.1.51 | 2.1.51 | "Session Storage Internals" section below, `shared/hooks/ait_hooks/hooks/session_archive.py`, `scripts/ait-harvest.py` | -- |
@@ -134,7 +134,7 @@ moved them to #29 and #30 the same day).
 ### Filed issues -- Tracking our upstream reports
 
 | # | Issue | Title | Filed | Status | Related items |
-|---|-------|-------|-------|--------|---------------|
+| --- | --- | --- | --- | --- | --- |
 | F1 | [#29423](https://github.com/anthropics/claude-code/issues/29423) | Task subagents do not load project CLAUDE.md or .claude/rules/ | 2026-02-27 | Open (duplicate bot challenged, differentiation posted 2026-02-28) | Item #5 |
 
 ### Release notes watch
@@ -259,7 +259,7 @@ missed. The helper logs to `~/.aitools/logs/ait-harvest.log`. Full spec:
 ### CLAUDE.md Hierarchy (5 levels)
 
 | Level | Path | Scope |
-|-------|------|-------|
+| --- | --- | --- |
 | Managed (org/IT) | `C:\Program Files\ClaudeCode\CLAUDE.md` | All users on machine |
 | **User (personal global)** | `~/.claude/CLAUDE.md` | You, all projects, this machine |
 | **Project (team)** | `./CLAUDE.md` in repo root | All team members via git |
@@ -293,7 +293,7 @@ the levels consistent (item #6; the earlier "more specific wins" was wrong).
 ### Session Management Commands
 
 | Command | What it does |
-|---------|--------------|
+| --- | --- |
 | `claude -c` | Resume most recent session in current directory |
 | `claude --resume` | Interactive session picker (current directory only) |
 | `claude --resume "name"` | Resume a named session |
@@ -324,7 +324,7 @@ a9074793-c):
    tool output condensed), with the transcript path ("If you need specific
    details from before compaction (like exact code snippets, error
    messages, or content you generated), read the full transcript at:
-   <path>"); the note "The messages after this summary are the most recent
+   `<path>`"); the note "The messages after this summary are the most recent
    messages from before compaction, kept verbatim. The summary was written
    without seeing them, so something it says has not happened yet may
    already have happened in them."; then the handoff reply, unchanged. The
@@ -346,9 +346,10 @@ a9074793-c):
 on their size; whether auto-compaction keeps the same; Claude Code on
 Windows and Claude Code web (the same harness, not part of this test).
 
-Process: `/handoff` skill (v2.1: written by the session agent itself and
+Process: `/handoff` skill (written by the session agent itself and
 printed in the terminal, with no delegates and no artifacts unless the
-commander asks).
+commander asks). Harness support, tests, and the accepting-agent
+walkthrough: `reference/handoff-reference.md`.
 
 ### claude update Hook Cancellation
 
@@ -358,7 +359,8 @@ fire — but CC immediately cancels them with `Hook cancelled`. This is CC
 behavior, not a hook bug.
 
 Observed output (2.1.81, prior to the `shared/hooks/dispatch.py` migration):
-```
+
+```text
 SessionEnd hook [bash ".../harvest-session.sh"] failed: Hook cancelled
 ```
 
@@ -450,7 +452,7 @@ is a sub-agent, the Write tool's input validation refuses any file whose
 basename matches `^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$`
 (case-insensitive) and returns:
 
-```
+```text
 Subagents should return findings as text, not write report files. Include this content in your final response instead.
 ```
 
@@ -485,7 +487,7 @@ re-read for this entry). The Claude Code web environment runner sets it to 1
 so a sub-agent there has no Agent tool and cannot delegate further. A launch
 past the cap fails with:
 
-```
+```text
 Subagent nesting limit reached (depth N of M). Complete this task directly using your tools instead of spawning another agent. If the user explicitly requested deeper nesting, ask them to raise CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH.
 ```
 
@@ -498,7 +500,7 @@ macOS, local environment, 2026-10-21; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
 unset at every level):
 
 | Launched via | Has Agent | Has Workflow | Deepest level that ran |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Agent tool from the main session | yes at levels 1-2, no at level 3 | no | 3 |
 | A Workflow `agent()` call | no (not even deferred via ToolSearch) | no | 1 |
 | A Workflow `agent()` call with `agentType: 'general-purpose'` | no (not even deferred via ToolSearch) | no | 1 |
@@ -581,7 +583,7 @@ count every 2 s (23:20:37Z onwards), and the main session transcript.
 #### Where a delegate's files live
 
 | What | Path (observed on Windows) | Notes |
-|------|------|-------|
+| --- | --- | --- |
 | Main session transcript | `~/.claude/projects/<project-dir>/<session-id>.jsonl` | `<project-dir>` is the session's cwd with `:` and `\` replaced by `-`: `C:\Users\jdpal\repos\aitools` -> `C--Users-jdpal-repos-aitools` (see #4 for `/` on macOS) |
 | Every delegate's transcript, at any depth | `~/.claude/projects/<project-dir>/<session-id>/subagents/agent-<agentId>.jsonl` | `<session-id>` is the MAIN session's id. Levels 1, 2 and 3 sit flat in one directory; no per-level or per-parent folders |
 | Delegate metadata | `.../subagents/agent-<agentId>.meta.json` | Written at launch, before the transcript (probe 2b10-01: meta 18:39:51.79Z, transcript 18:39:52.01Z) |
@@ -596,12 +598,12 @@ The `tasks\` path on macOS and Linux: unknown.
 
 Example (probe 2b10-01, verbatim, as written at launch):
 
-```
+```json
 {"agentType":"general-purpose","isBuiltIn":true,"launchedWithDefaults":true,"description":"2b10-01-idprobe throwaway test","toolUseId":"toolu_016xS2ZaJDcPz1JxqYEzeUKf","parentAgentId":"ab61a67f59bce2b10","spawnDepth":3,"requestShape":"background","requestNonInteractive":true,"pickedEffortModel":"claude-opus-5-5"}
 ```
 
 | Field | Meaning (observed) |
-|-------|--------------------|
+| --- | --- |
 | `description` | The Agent call's `description` argument, verbatim. The only field that carries the mission name |
 | `toolUseId` | The id of the Agent `tool_use` in the launching agent's transcript |
 | `parentAgentId` | The launching delegate's agentId. Absent when the main session launched it (7 of 42 files, all `spawnDepth` 1) |
@@ -654,6 +656,7 @@ Agent schema was not checked. So:
    ```powershell
    Select-String -Path "$env:USERPROFILE\.claude\projects\<project-dir>\<session-id>\subagents\*.meta.json" -Pattern '"description":"[^"]*"' | ForEach-Object { "$($_.Filename): $($_.Matches[0].Value)" }
    ```
+
 4. The main session is not in `subagents/`: its transcript is
    `<project-dir>/<session-id>.jsonl`.
 
@@ -664,7 +667,7 @@ at once, in this shape (verbatim, probe 2b10-01). At 2.1.335 on macOS, Claude
 Desktop, a level-1 delegate's launches did not: they ran in the foreground
 and returned the child's report (item #38, "Stops and interrupted calls").
 
-```
+```text
 Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)
 agentId: ad2eb0549286e5589 (internal ID - do not mention to user. Use SendMessage with to: 'ad2eb0549286e5589', summary: '<5-10 word recap>' to continue this agent.)
 The agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.
@@ -719,7 +722,7 @@ a probe's is about 0.5 MB before its first turn.
 No environment variable holds it. A delegate's environment (verbatim, probe
 2b10-01 and 38dc-08):
 
-```
+```text
 CLAUDE_CODE_CHILD_SESSION=1
 AI_AGENT=claude-code_2-1-325_agent
 CLAUDE_CODE_SESSION_ID=87795dc3-e9b0-4f82-937b-139b3f13fa81
@@ -773,7 +776,7 @@ directory above) and `CLAUDE_PID` the main process, matching
   "`meta.json` fields").
 - Not tested: the main session stopping a delegate that another delegate
   launched (level 2 or 3), or one that is in the middle of a turn. The
-  refusal text "Task <id> is owned by <id>" names the target itself as the
+  refusal text "Task `<id>` is owned by `<id>`" names the target itself as the
   owner, so ownership is not "the launching agent" in the usual sense; what
   the main session may stop beyond its own level-1 delegates: unknown.
 - **An unknown id lists the session's running background agents**, with
@@ -883,7 +886,7 @@ af14-09).
   first report (R1) was delivered.
 
   | Probe | Live at R1 | What woke it for the next report | That call | Result |
-  |-------|------------|----------------------------------|-----------|--------|
+  | --- | --- | --- | --- | --- |
   | af14-02 | nothing | SendMessage, after it had finished | direct | delivered |
   | af14-03 (R3) | nothing left (shell done, finished) | SendMessage | direct | delivered |
   | af14-01 (R2) | Bash shell, 150 s | SendMessage while the shell ran | direct | **refused** |
@@ -968,7 +971,7 @@ test it. Not observed on Windows, Linux, the CLI, Claude Code web or Cursor.
 **Timeline** (UTC, 2026-12-08; `subagents/` paths under the session folder):
 
 | Time | Where | Record |
-|------|-------|--------|
+| --- | --- | --- |
 | 21:02:07 | main session (line 8804) | AskUserQuestion call: a form for the commander |
 | 21:05:00.313 | mission 7141-21 (`agent-a4aeefd066c4da2cc.jsonl` line 605), level 1, background | Agent call `a2cc-1-review192: independent review of aitools PR 192`, input `"run_in_background": "true"` |
 | 21:05:00.557 | reviewer (`agent-a4032f51fe7c1913b.jsonl` line 1), level 2 | its prompt arrives; `meta.json`: `"spawnDepth":2,"requestShape":"foreground"`, `"parentAgentId":"a4aeefd066c4da2cc"` |
@@ -1057,7 +1060,7 @@ dialog is accepted (docs below).
 **Before** (MERGE-2, 2026-10-28, no allow rule): `gh pr merge 122 --merge
 --match-head-commit 8f644ff…` was denied with:
 
-```
+```text
 Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Merge Without Review].
 ```
 
@@ -1069,7 +1072,7 @@ work and report and prepends a warning; it does not undo actions.
 **After** (this test, rule in place, delegate session):
 
 | PR | Command | Result | Merge commit |
-|----|---------|--------|--------------|
+| --- | --- | --- | --- |
 | #122 | `gh pr merge 122 -R nobul-tech/aitools --merge --match-head-commit 8f644fffcf6e6c634ee09c4959887022d19ba2d2` | ran with no prompt or denial, empty output; `gh pr view` then showed `MERGED` at 2026-10-28T17:34:47Z; main CI run 40737064303 success | d8f0aedda0271fcf450c7595f5fa2b16eee39119 |
 | #120 | `gh pr merge 120 -R nobul-tech/aitools --merge --match-head-commit 1a30fe7f139fb9d313ec332f489e7b19572cc1f5` | same: no prompt or denial, empty output; `MERGED` at 2026-10-28T18:05:35Z; main CI run 40741876684 success | 1b4e9d7cae8b752a6a3d5355920c8eb791a9435a |
 
@@ -1085,7 +1088,7 @@ consulted and agreed; the docs say it is skipped.
 
 **What the docs say** (read 2026-10-28 with chrome-devtools, `.md` pages):
 
-- https://code.claude.com/docs/en/permission-modes.md "How the classifier
+- <https://code.claude.com/docs/en/permission-modes.md> "How the classifier
   evaluates actions": "Each action goes through a fixed decision order. The
   first matching step wins: 1. Actions matching your allow, ask, or deny rules
   resolve immediately, with these exceptions: …" (exceptions: protected-path
@@ -1104,14 +1107,14 @@ consulted and agreed; the docs say it is skipped.
   subagent's frontmatter is ignored." and "1. Before a subagent starts, the
   delegated task description is evaluated, so a dangerous-looking task is
   blocked at spawn time."
-- https://code.claude.com/docs/en/permissions.md: "The `:*` suffix is an
+- <https://code.claude.com/docs/en/permissions.md>: "The `:*` suffix is an
   equivalent way to write a trailing wildcard, so `Bash(ls:*)` matches the
   same commands as `Bash(ls *)`." and "if user settings allow a permission
   and project settings deny it, the deny rule blocks it." and
   "`permissions.allow` rules … in a project's `.claude/settings.json` grant
   capability, so Claude Code applies them only after you accept the
   workspace trust dialog for that folder."
-- https://code.claude.com/docs/en/settings.md "When edits take effect":
+- <https://code.claude.com/docs/en/settings.md> "When edits take effect":
   "Claude Code watches your settings files and reloads them when they
   change, so it applies most edits to the running session without a
   restart, including edits to `permissions`, `hooks`, and credential
@@ -1136,7 +1139,7 @@ consulted and agreed; the docs say it is skipped.
 
 Claude Code stores session transcripts as JSONL files under `~/.claude/projects/`:
 
-```
+```text
 ~/.claude/projects/
 ├── -Users-pepe-repos-ai-tooling/     # sanitized CWD path
 │   ├── <session-uuid>.jsonl
@@ -1181,7 +1184,7 @@ Each line is a JSON object. Fields available in most entries:
 ### Machines
 
 | Machine | OS | IDE | Claude Code |
-|---------|-----|-----|-------------|
+| --- | --- | --- | --- |
 | Workstation | Windows 11 Pro for Workstations | Cursor / terminal | CLI (terminal / Cursor) |
 | Laptop | macOS | Cursor / terminal | CLI / Claude Desktop |
 | Web | Any browser | — | claude.ai (separate sessions) |
@@ -1221,7 +1224,7 @@ Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11; `
 ### Upstream Issues
 
 | Issue | Title | Status |
-|-------|-------|--------|
+| --- | --- | --- |
 | [#7490](https://github.com/anthropics/claude-code/issues/7490) | Allow users to configure which shell the Bash tool uses | Open |
 | [#25558](https://github.com/anthropics/claude-code/issues/25558) | CLAUDE_CODE_SHELL environment variable ignored on Windows | Open |
 | [#5049](https://github.com/anthropics/claude-code/issues/5049) | CC native on Windows: not really shell aware | Open |
@@ -1266,7 +1269,7 @@ pwsh -NoProfile -Command '
 ### Quoting Gotchas
 
 | Pattern | Works? | Why |
-|---------|--------|-----|
+| --- | --- | --- |
 | `pwsh -Command 'Write-Host $env:PATH'` | Yes | Single quotes prevent bash expansion |
 | `pwsh -Command "Write-Host $env:PATH"` | No | Bash expands `$env` (empty), PowerShell gets broken command |
 | `pwsh -Command 'Write-Host "hello world"'` | Yes | Inner double quotes are fine inside outer single quotes |
@@ -1288,6 +1291,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "path/to/temp.ps1"
 ```
 
 Benefits:
+
 - No escaping between bash and PowerShell
 - Full PowerShell syntax — readable, editable with the Edit tool
 - Same pattern works for validation scripts
@@ -1309,7 +1313,7 @@ Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bas
 - Antigravity operational reference: `reference/tool-ops-antigravity.md`
 - Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
-- Handoff process (item #36): `/handoff` skill
+- Handoff process (item #36): `/handoff` skill; harness and accepting-agent detail: `reference/handoff-reference.md`
 - Tool registry: `/tool-registry` skill
 - Incident registry: `/incident` skill
 - User repo spec: `reference/user-repo.md`

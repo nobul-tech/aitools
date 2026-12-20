@@ -162,7 +162,7 @@ upstream `chrome-devtools-mcp` `v1.16.0` skills) and **4** in `.claude/skills/`
 ```
 ---
 name: <name>
-description: <what it does and when to use it, key use case first>
+description: <when to use it, starting with "Use when"; triggers only>
 ---
 ```
 
@@ -185,11 +185,10 @@ chrome-devtools, 2026-10-27).
 In the order the approved skills use (exemplars: `/glossary`,
 `/intent-writing`, `/delegate`, `/scratch`):
 
-1. `## Intent` (Purpose, Scope with NOT lines naming the neighbouring
-   skills, Audience). Changed as a version and reviewed after, like every
-   intent statement (D-DEL5, user rule `delegation.md`). Style:
-   `/intent-writing` "Style calibration" (skills are "more conversational
-   than rules/JSON" and "must name what the skill does NOT do").
+1. `## Intent` with `### Purpose`, `### Scope`, and `### Audience`
+   subheadings. Changed as a version and reviewed after, like every
+   intent statement (D-DEL5, user rule `delegation.md`). Shape:
+   `/intent-writing` and `shared/skills/intent-writing/references/shape.md`.
 2. When to use it (mirrors the rule's trigger directive; the rule is the
    authority).
 3. The process: numbered steps, menus, checklists, required fields.
@@ -209,9 +208,11 @@ cap. Heavy or harness-specific material splits into `references/*.md` beside
 `SKILL.md`: `shared/skills/delegate/SKILL.md` (`v3.0`, PR #216) dropped from
 51.6 KB to **19,460 bytes** with 5 progressive-disclosure references
 (`shared/skills/delegate/references/{aitools-repo,antigravity,claude-code,grok-build,prompt-skeleton}.md`).
-Two pre-split skills (`aitool-continue`, `handoff`) carry tight temporary
-grandfathered ceilings (27,500 B) in `tests/skills/test-skill-size.sh` until
-their splits land.
+`aitool-continue` still carries a tight temporary grandfathered ceiling
+(27,500 B) in `tests/skills/test-skill-size.sh` until its split lands.
+`handoff` is under the 20,000-byte budget; harness support, tests, quality
+criteria, and the accepting-agent walkthrough live in
+`reference/handoff-reference.md`.
 
 **Interpreter-prefixed skill scripts.** Whenever a skill instructs an agent to
 run a bundled or repo script, invoke it through its explicit interpreter
@@ -572,10 +573,11 @@ in 3cebd24, and the Source column is today's):
 | harvest | shared (PR 128) | 6 | harvesting governance (`reference/artifact-harvesting.md`), `scripts/check-*.sh` | partly (the harvesting folder is per repo; "Where the files live") |
 | tool-adopt | shared | 19 | `shared/rules/tool-lifecycle.md`, `reference/evaluations/` | says "In the aitools repo: run every step": partly |
 | aitool-continue | shared | 6 | `.aitools/channel/handoffs/`, `reference/harness.md` | branches on the repo (by design) |
-| handoff | shared | 6 | `plans/*/handoff-prompt.md`, `.aitools/channel/handoffs/` | relative to the current repo (by design) |
+| handoff | shared | 6 | `plans/*/handoff-prompt.md`, `.aitools/channel/handoffs/`, `reference/handoff-reference.md` | relative to the current repo (by design) |
 | intent-audit | shared | 9 | glossary and incidents registries | partly |
 | delegate | shared | 8 | `.claude/rules/*.md`, `scripts/check-pre-commit.sh` | mostly prose pointers |
-| intent-writing, investigate, mission-control, optimize-plan, planning, scratch | shared | 1-4 | `reference/framework-adoption.md`, `scripts/ait-harvest.py`, `plans/*.md` | mostly prose pointers |
+| investigate | shared | 4 | `reference/investigate-reference.md`, `reference/framework-incident-investigation.md`, `reference/framework-three-layer-governance.md`, `.claude/rules/incident-governance.md` | works: "Where the files live" resolves `repoPath`, else `~/.aitools/reference/investigate-reference.md` |
+| intent-writing, mission-control, optimize-plan, planning, scratch | shared | 1-4 | `reference/framework-adoption.md`, `scripts/ait-harvest.py`, `plans/*.md` | mostly prose pointers |
 | a11y-debugging, chrome-devtools | shared | 0 | -- | works |
 
 `~/.aitools/reference/` and `~/.aitools/registries/` hold copies of these
@@ -598,8 +600,9 @@ so they run only inside aitools and read the checkout.
    `synced`, not `anthropic-skills*`, no leading dot, no `.bak.`; not
    starting with `REPORT`, `SUMMARY`, `FINDINGS` or `ANALYSIS` if a delegate
    writes it (D-DEL1, applies to `*.md`).
-4. Write `name` and `description` (key use case first; it is the part that
-   is always in context, section 7.2). Use `disable-model-invocation: true`
+4. Write `name` and `description` (when to use it, starting with
+   "Use when"; triggers only; it is the part that is always in context,
+   section 7.2). Use `disable-model-invocation: true`
    for a skill only the user should start (no harness skill does today).
 5. Write the `## Intent` (`/intent-writing`), then the process. Put
    rationale in `reference/` and keep `SKILL.md` under **20,000 bytes**

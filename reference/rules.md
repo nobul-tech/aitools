@@ -169,9 +169,10 @@ as the model of a user rule.
    (every `.claude/rules/*.md`); shared and user rules do not
    (`shared/rules/*.md`, `delegation.md`). The suffix is a convention seen
    in the files; no rule mandates it.
-3. **Intent block** `**Intent**: **Purpose**: ... **Scope**: ... NOT ...
-   **Audience**: ...` right after the title (`/intent-writing` skill, "Style
-   calibration"). An intent change is written as a version, committed, and
+3. **Intent block** a heading with Purpose, Scope, and Audience
+   subheadings, right after the title (`/intent-writing` skill and
+   `shared/skills/intent-writing/references/shape.md`). An intent change
+   is written as a version, committed, and
    listed old -> new under "Review after" for the commander (D-DEL5, user
    rule `delegation.md`). Not every rule has
    one yet (e.g. `@.claude/rules/deploy-paths.md`, `@.claude/rules/git-safety.md`).

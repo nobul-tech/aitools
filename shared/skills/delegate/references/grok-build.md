@@ -12,7 +12,9 @@ skeleton (`prompt-skeleton.md`). **Audience**: Agents delegating or running as
 delegates in Grok Build.
 
 Load this file alongside `SKILL.md` whenever your active harness is **Grok Build**
-(the agent CLI; also called the Cursor CLI). Verified agent-host 2.0.15,
+(the agent CLI; also called the Cursor CLI). Also read user-scope rules in
+`~/.cursor/rules/` and repo-scope rules in `.cursor/rules/` when those
+directories exist. Verified agent-host 2.0.15,
 2026-12-10, macOS. Not verified on Windows or Linux. The facts are in aitools
 `reference/tool-ops-grok-build.md`. This reference states what the launch and
 the prompt contain, and names the heading; it does not restate the reference.
@@ -20,16 +22,14 @@ the prompt contain, and names the heading; it does not restate the reference.
 ## Grok Build specifics
 
 - **Your id.** `$GROK_SESSION_ID`. Read it with `printenv GROK_SESSION_ID`.
-  `<commanderid>` is the last 4 hex digits of that value. The top-level session
+  `<ssid4>` is the last 4 hex digits of that value. The top-level session
   id is your id only when you are the session agent.
-- **Name and level.** The name is `<commanderid>-<n>-<slug>` from `SKILL.md`
-  "Naming conventions". `<n>` is your own mission counter. The delegate's level
+- **Name and level.** The name is `M<ssid4>-<NNN>-<mission-title>` from `SKILL.md`
+  "Naming conventions". `<NNN>` is your own mission counter. The delegate's level
   is your level plus one. Do not insert your own mission number as an extra
-  segment (`<commanderid>-<your n>-<child n>-<slug>` is not the name). The
-  `S4-A` chain form in `SKILL.md` "Recursion" is not a Grok Build name — keep
-  `<last 4 hex of your own $GROK_SESSION_ID>-<n>-<slug>`. Depth is 5 below the
-  session: a level-5 agent has no `Task` tool and does not launch. Heading
-  "Subagents".
+  segment. Keep `M<last 4 hex of your own $GROK_SESSION_ID>-<NNN>-<mission-title>`.
+  Depth is 5 below the session: a level-5 agent has no `Task` tool and does not
+  launch. Heading "Subagents".
 - **Launch call.** A new delegate is this call:
 
 ```text
@@ -37,7 +37,7 @@ CallDynamicTool
   namespace: cursor
   toolName: Task
   arguments:
-    description: <commanderid>-<n>-<slug>: <short title>
+    description: M<ssid4>-<NNN>-<mission-title>: <short title>
     prompt: <the delegation prompt>
     subagent_type: <the type the task needs>
     model: <the model the commander ordered for this launch>
@@ -64,8 +64,9 @@ CallDynamicTool
   via `shared/hooks/dispatch.py`) injects `[skills-list]` on the subagent's
   first `PostToolUse` (a subagent that makes no tool call gets no block; user
   rule `delegation.md` D-DEL15). The prompt still lists every skill the delegate
-  loads, `/delegate` first, each as its name and the absolute path of its
-  `SKILL.md`. The delegate `Read`s that file. There is no loader, so "if it
+  loads, `/delegate` first, each as its name and a repo- or user-relative
+  `SKILL.md` path, or an absolute path if the file is outside those trees.
+  The delegate `Read`s that file. There is no loader, so "if it
   will not load" is not a Grok Build line. Pass the same list, with paths, to
   every delegate it launches.
 - **Parent transcript.** Write the parent's file path in full in both element 5

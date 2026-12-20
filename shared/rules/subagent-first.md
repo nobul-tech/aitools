@@ -8,8 +8,8 @@ vs delegation, recursion base case and nesting-cap fallback, reconciliation
 with `prompt-turn.md` item 7.1 and `CLAUDE.md` guidance, and rationalization
 counters. NOT delegation prompt mechanics, the eight elements, or shipping
 duties (`/delegate` skill; aitools `shared/rules/delegation.md`). NOT the
-mandatory delegation read list or superpowers conflict precedence (aitools
-`shared/rules/delegation-read-list.md`). NOT session batching strategy
+required-context list or superpowers conflict precedence (`/delegate`
+"required-context"). NOT session batching strategy
 (`/planning` skill). **Audience**: Every agent — Session Commanders and
 delegates at every nesting level — in every repo, platform, and harness.
 
@@ -72,7 +72,7 @@ governs these seams with older harness prose:
   context capacity is for depth and fidelity within a scoped mission, not
   hoarding delegable multi-file work inline. `UCI: Subagent context gap`
   ("Prefer subagents for research") is closed by passing the mandatory read
-  list (aitools `shared/rules/delegation-read-list.md`), not by keeping
+  list (`/delegate` "required-context"), not by keeping
   coding or authoring inline. Tokens are cheap, the commander's time is scarce,
   and `/delegate` imposes no delegate budget.
 
@@ -82,7 +82,7 @@ governs these seams with older harness prose:
 |--------|---------|
 | "`prompt-turn.md` 7.1 forbids handing drafting to a delegate" | 7.1 bars unframed handoffs of conversation-only context, not scoped authoring batches where each delegate holds its sources and drafts in its own thinking. |
 | "It fits in my 1M context window (`CLAUDE.md` says use all of it)" | Capacity is for fidelity inside a scoped task, not hoarding multi-file work; large inline batches lose parallelism and invite rule drift (`UCI: Smaller batches`). |
-| "`UCI: Subagent context gap` says prefer subagents for research, not coding" | The context gap is closed by passing the Option (b) read list (`delegation-read-list.md`); coding and authoring batches still default to subagent-first. |
+| "`UCI: Subagent context gap` says prefer subagents for research, not coding" | The context gap is closed by passing brief `required-context`; coding and authoring batches still default to subagent-first. |
 | "Can't edit `scripts/` in parallel, so I'll edit them all inline" | Parallel edits are restricted, not delegation itself; run sequential sub-delegates with fresh contexts per batch. |
 | "Only N files left; I already read the first part and have the voice warm" | Sunk cost. What you already read becomes the shared contract and exemplar to brief parallel delegates — not a reason to absorb the rest inline. |
 | "Spawning subagents adds preload and coordination overhead" | Tokens are cheap and there is no delegate budget (`/delegate`); delegates compress wall-clock time when parallel and protect context freshness and rule fidelity even when sequential. |
@@ -103,8 +103,7 @@ governs these seams with older harness prose:
 
 - Delegation duty, eight elements, shared contracts, verification: `/delegate`
   skill; aitools `shared/rules/delegation.md`
-- Mandatory delegation read list and superpowers precedence: aitools
-  `shared/rules/delegation-read-list.md`
+- Required context and superpowers precedence: `/delegate` "required-context"
 - Harness capabilities and nesting limits: `/tool-ops` skill
 - Prompt-turn checklist: aitools `shared/rules/prompt-turn.md`
 - Session and batch strategy: `/planning` skill

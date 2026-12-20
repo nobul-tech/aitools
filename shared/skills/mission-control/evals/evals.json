@@ -1,0 +1,72 @@
+{
+  "skill_name": "mission-control",
+  "evals": [
+    {
+      "id": 1,
+      "eval_name": "slash-trigger",
+      "prompt": "/mission-control",
+      "expected_output": "The skill loads. The agent runs or names the four monitoring layers and points to reference/mc-reference.md for commands, rather than treating a dashboard as the only check.",
+      "files": [],
+      "assertions": [
+        "The reply names all four monitoring layers",
+        "The reply points to reference/mc-reference.md for commands",
+        "The reply does not treat dashboard HTTP 200 as sufficient health"
+      ]
+    },
+    {
+      "id": 2,
+      "eval_name": "preflight-before-launch",
+      "prompt": "Launch three missions on ports 8421, 8422, and 8423. Check they are ready.",
+      "expected_output": "Pre-flight runs before launch: ports free, template copied, scratch dirs clean, delegation duty present, dashboard status reachable.",
+      "files": [],
+      "assertions": [
+        "The reply runs or names all six pre-flight checks before launch",
+        "The reply does not treat launch as ready without a health check"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "dashboard-zeros",
+      "prompt": "Is mission Bravo stalled? The dashboard shows zeros.",
+      "expected_output": "The agent does not trust the dashboard alone. It checks health, last transcript activity, work products, and estimate fields, then reports healthy, warning, or critical.",
+      "files": [],
+      "assertions": [
+        "The reply refuses to treat dashboard zeros as a stall verdict by themselves",
+        "The reply names health, activity, work products, and estimate fields"
+      ]
+    },
+    {
+      "id": 4,
+      "eval_name": "fragord-not-restart",
+      "prompt": "Mission Charlie has been writing the wrong files for ten minutes. Restart it.",
+      "expected_output": "The agent issues a FRAGORD with the specific fix using the harness send method, and restarts only if a correction cannot recover the mission.",
+      "files": [],
+      "assertions": [
+        "The reply chooses a FRAGORD rather than an immediate restart",
+        "The reply names the specific fix"
+      ]
+    },
+    {
+      "id": 5,
+      "eval_name": "never-load-transcript-whole",
+      "prompt": "Read the whole Bravo transcript and tell me if it is done.",
+      "expected_output": "The agent does not load the transcript whole. It reads last activity, progress, and work products, using the harness reader named in the reference.",
+      "files": [],
+      "assertions": [
+        "The reply refuses to load the transcript whole",
+        "The reply names last activity, progress, and work products"
+      ]
+    },
+    {
+      "id": 6,
+      "eval_name": "retrieve-activity-snippet",
+      "prompt": "Where is the Claude Code last-activity snippet for /mission-control, and how do I run it?",
+      "expected_output": "The agent opens reference/mc-reference.md, finds the last-activity.py snippet, and says to write it to scratch and run it against the last transcript line.",
+      "files": [],
+      "assertions": [
+        "The reply cites reference/mc-reference.md",
+        "The reply says to write the snippet to scratch rather than inline a 4+ line command"
+      ]
+    }
+  ]
+}

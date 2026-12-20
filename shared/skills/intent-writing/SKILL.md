@@ -1,254 +1,271 @@
 ---
 name: intent-writing
-description: "Writing intent statements for markdown files, code files,
-  and sections. Use when creating or modifying intent statements in any
-  file."
+description: "Use when creating a file, editing a file's content, adding or
+  changing an intent statement, or finding a file or section with no intent
+  or a drifted intent."
 ---
+
+# Intent Writing
 
 ## Intent
 
-Equip the agent with the process for drafting intent statements —
-declarations that state a file's purpose, scope, and audience. Intent
-guides what content belongs in a file and is the basis for intent
-verification (`/intent-audit`).
+### Purpose
 
-NOT for auditing existing intents against content (see `/intent-audit`).
-NOT for deciding file placement (that's a design decision informed by
-`@reference/framework-adoption.md`). Consumed by: any agent creating
-new files, any agent modifying intent statements (an intent change is
-written as a version and listed old → new under "Review after": D-DEL5,
-user rule `delegation.md`).
+Equip every agent to draft and revise intent statements that declare a
+file's or section's purpose, intent scope, and audience.
+
+### Scope
+
+The drafting and revision process: when an intent is needed, the
+heading shape, pre-write audit, exemplar calibration, and multi-pass
+ambiguity removal.
+
+### Audience
+
+Every agent creating or changing a file in any repo.
+
+v2.2 (2026-12-19): wrap markdown prose at 80 characters. MD041 does
+not apply to a rule file whose title is `##`. Scratch files under
+`.scratch/` stay exempt.
+
+v2.1 (2026-12-19): intent blocks use a heading and Purpose / Scope /
+Audience subheadings so markdownlint-cli2 does not treat bold labels as
+headings. Scope no longer requires `NOT` exclusions. Description is
+triggers only, per writing-skills discovery guidance.
+
+## Overview
+
+An intent states purpose, intent scope, and audience. Write the block
+as a heading with those three subheadings. Fill the required slots.
+Read `references/shape.md` before writing or checking a block.
+
+Violating the letter of this skill is violating the spirit of this
+skill.
+
+## When to Use
+
+Invoke `/intent-writing` when ANY of these arise:
+
+- Creating a markdown, JSON, code, rule, skill, plan, or reference
+  file
+- Editing a file's content, including a content edit that can drift
+  intent
+- Adding or changing a file-level or section-level intent
+- Finding a file or section with no intent, or an intent that no
+  longer matches the file
+- User says `/intent-writing`
+
+Do not use this skill to audit content against an existing intent
+(`/intent-audit`). Do not edit vendored upstream skills, generated
+deploy output, binary files, scratch files under `.scratch/`, or a
+file the current mission is forbidden to edit.
+
+## Where the files live
+
+This is a user-level skill, deployed to every repo. Exemplars and
+framework files live in the aitools clone:
+
+- Session on aitools: paths resolve from the repo root.
+- Any other repo: use the clone named by `repoPath` in
+  `~/.aitools/config.json` (`%USERPROFILE%\.aitools\config.json` on
+  Windows). Read current files from that clone.
+- No clone: use the read-only copies under `~/.aitools/reference/`
+  once deploy-harness installs them.
+- Glossary: load `/glossary` and follow its "Where the files live".
+  `/glossary` is a project skill (S-8). If glossary data cannot be
+  read, say so, define harness terms in the file, and do not invent
+  governed definitions. Do not skip the term scan.
+
+Governed JSON `meta.intent` is read only through the governing skill
+(`/glossary`, `/frameworks`, `/incident`, `/tool-ops`, `/tool-registry`).
 
 ## What an intent statement must answer
 
-1. **Purpose** — what this file exists to deliver (adopted from
-   ISO/ITIL/CMMI purpose statement)
-2. **Scope** — what's covered and what's explicitly excluded (adopted
-   from ISO/IEC scope statement)
-3. **Audience** — who consumes it and what they expect to find
-   (adopted from ISO intended audience)
+1. Purpose: what this file or section exists to deliver
+2. Intent scope: what this file or section covers
+3. Audience: who consumes it and what they expect to find
+
+Use the governed names `purpose`, `intent scope`, and `audience`. JSON
+fields stay `"purpose"`, `"scope"`, and `"audience"`.
 
 ## When intent is needed
 
-- **File-level**: Every markdown file (reference, plan, rule, skill)
-  and every code file
-- **Section-level**: When a section could be misread in isolation,
-  serves a different audience than the parent file, or defines a
-  concept that will be referenced from elsewhere
+- File-level: every `.md`, `.mdc`, `CLAUDE.md`, `AGENTS.md`,
+  `GEMINI.md`, skill, rule, plan, and reference file, and every code
+  file the agent is creating or changing. New files get an intent at
+  creation. Add or refresh intent when this mission creates or changes
+  that file, or when the intent is missing or drifted.
+- Section-level: when a section could be misread in isolation, serves
+  a different audience than the parent file, or defines a concept that
+  will be referenced from elsewhere.
 
-## Markdown files
+## Quick Reference
 
-File-level: bold `**Intent**:` block immediately after the `#` title.
-Must address all three components: purpose, scope, audience.
+Markdown intent block:
 
-Section-level: opening paragraph under the `##` heading that addresses
-the three components. Does not need the bold `**Intent**:` marker
-but must clearly state purpose, scope, and audience.
+```markdown
+## Intent
 
-## JSON files
+### Purpose
 
-Intent in JSON uses a structured object in the `meta` section:
+What this file exists to deliver.
 
-```json
-"intent": {
-  "purpose": "What this file exists to deliver",
-  "scope": "What's covered. NOT x. NOT y",
-  "audience": "Who consumes it"
-}
+### Scope
+
+What this file covers.
+
+### Audience
+
+Who consumes it and what they expect to find.
 ```
 
-Same three components as markdown, expressed as JSON fields.
-
-## Code files
-
-Intent in code uses the file's header comment block in whatever
-comment syntax the language provides. The three components (purpose,
-scope, audience) are the same as markdown.
-
-The format adapts to the language:
-
-- `#` — bash, PowerShell, Python, Ruby, Perl, YAML
-- `//` — TypeScript, JavaScript, Go, Rust, C/C++
-- `--` — SQL, Lua, Haskell
-- `/* */` — CSS, Java (or Javadoc `/** */`)
-
-Example (Python):
-```python
-# intent: Define the CLI entry point for aitools. NOT a library —
-# not importable by other modules. Consumed by: pip install
-# (console_scripts), direct invocation.
-```
-
-Example (bash):
-```bash
-#!/usr/bin/env bash
-# setup-user-skills.sh — Deploy user-level skills to ~/.claude/skills/
-#
-# Intent: Deploy skill definitions from shared/skills/ to the user's
-# Claude Code skills directory. NOT for project-level skills (those
-# are auto-discovered from .claude/skills/). NOT for MCP server config
-# (see setup-user-mcp.sh). Consumed by: aitools install, aitools sync.
-# Safe to re-run. macOS/Linux only (see .ps1 for Windows).
-```
-
-Code intents follow the same review rule as markdown intents: write
-them as a version and list them old → new under "Review after"
-(D-DEL5, user rule `delegation.md`).
-
-## Common failure modes
-
-- **Describes content instead of purpose**: "This file contains a list
-  of tools" — rejected. "Define which tools are managed, their install
-  methods, and platform lifecycle — the source of truth that setup
-  scripts read before modifying installers" — accepted.
-- **Sells instead of documents**: "This powerful framework enables..."
-  — rejected. Write for the team, not for outsiders.
-- **Too vague**: "This file is about deployment" — rejected. Which
-  deployment? For whom? What decisions does it inform?
-- **Restates the title**: "This section is about the discovery cycle"
-  — rejected. The title already says that. The intent says WHY the
-  cycle exists and WHEN it applies.
-- **Missing scope**: No exclusions stated. Without scope boundaries,
-  every future session may add tangentially related content until the
-  file loses focus.
-- **Missing audience**: Not stating who consumes it. A file read by
-  scripts has different requirements than one read by agents.
-
-## Pre-write audit
-
-Before drafting, perform these checks:
-
-### Governed term audit
-
-Scan draft content for terms. For each term:
-1. Is it in the `/glossary` skill's governed vocabulary? (The skill
-   is available only in aitools sessions.)
-2. If not, is it widely understood without definition?
-3. If neither — the term is ambiguous. Replace with a governed
-   term, define it, or remove it.
-
-The ambiguity purge from session 84280c8b found "bootstrap",
-"calibrate verbosity", and "more weight" as undefined terms that
-would have confused executing agents. Four passes were needed to
-catch them all. Do at least two passes.
-
-### Exemplar calibration
-
-Read 2-3 recently approved intents (weight recent > old):
-- JSON intents: check `meta.intent` in governed JSON files
-- Rule intents: check `**Intent**:` blocks in harness rule directories (`shared/rules/`, `.claude/rules/`, `.cursor/rules/`, `.agents/rules/`)
-- Skill intents: check `## Intent` sections in skill files
-
-Calibrate your draft to match the conciseness and structural
-patterns of approved exemplars. The best governed JSON intents are
-one clause per field. Rule intents use negative scope boundaries
-("NOT X. NOT Y.") and name specific consumers in audience.
-
-## Multi-pass ambiguity removal
-
-After drafting the intent, perform at least 2 self-audit passes
-before writing it:
-
-**Pass 1 — Undefined terms**: Read every word. Is each term either
-(a) in the governed vocabulary, (b) a common English word, or
-(c) defined in the file itself? Flag anything else.
-
-**Pass 2 — Vague mechanisms**: Look for phrases that describe
-an outcome without specifying the mechanism. "Ensure quality" —
-how? "Manage lifecycle" — which gates? Replace with specifics
-or remove.
-
-**Pass 3 (if anything changed in passes 1-2)**: Re-read the
-complete intent after edits. Edits can introduce new ambiguities.
-
-The 4-pass ambiguity purge in session 84280c8b killed terms at
-every level — a word ("bootstrap"), a phrase ("calibrate
-verbosity"), and a mechanism ("more weight"). Each pass found
-something the previous missed.
+If the file title is `#`, `## Intent` follows it. If the file title is
+`##`, use `### Intent` and `#### Purpose` / `#### Scope` /
+`#### Audience`. Full placement, JSON, and code forms:
+`references/shape.md`.
 
 ## Process
 
-1. Draft the intent statement addressing purpose, scope, and audience
-2. Run pre-write audit (governed terms + exemplar calibration)
-3. Run multi-pass ambiguity removal (2-3 passes)
-4. Write it in the file as a version and commit it (D-DEL5, user
-   rule `delegation.md`)
-5. List it under "Review after" in the commit or PR body; if you
-   modified an existing intent, show old → new
-6. Iterate when the commander's review asks for changes — intent
-   often takes 2-3 rounds to get right
+1. Confirm this skill applies (`## When to Use`).
+2. Read the named exemplars in `## Exemplar calibration`.
+3. Scan the file the intent will govern, plus any existing intent, for
+   terms. Resolve glossary access as `## Where the files live` says.
+4. Draft the intent with the required heading shape.
+5. Run multi-pass ambiguity removal (at least two passes; a third if
+   anything changed).
+6. Apply the quality checklist.
+7. Write the intent in the file as a version (D-DEL5). Do not commit
+   unless the user asked, a standing order requires it, or the active
+   mission is a shipping mission.
+8. When a commit or PR is made, list the intent under "Review after".
+   If an existing intent changed, show old → new.
+9. Iterate when review asks for changes.
+10. When several files in one task need intents, write them all and list
+    ALL of them in one "Review after" block.
 
-## Consolidated review
+## Exemplar calibration
 
-When multiple files in one task need intents, write them all and
-list ALL of them in one "Review after" block, so the commander
-reviews the batch in a single round:
+Read the live files, not this list from memory. If a named exemplar has
+moved, use the current file. Do not calibrate from a directory whose
+files lack intents. Existing files may still use the old one-line bold
+form; new and revised intents use the heading shape in
+`references/shape.md`.
 
-1. Write all intents in the batch
-2. List them together with a tracking table:
-   | File | Intent status |
-   |------|---------------|
-   | `file-a.md` | New, text below |
-   | `file-b.json` | Changed, old → new below |
-3. The commander reviews the batch after, or asks for specific
-   revisions
+- Skill: aitools `shared/skills/delegate/SKILL.md`,
+  `shared/skills/scratch/SKILL.md`
+- Rule: aitools `shared/rules/delegation.md`, `shared/rules/scratch.md`
+- Markdown orientation: aitools `CLAUDE.md`
+- JSON: `meta.intent` through the governing skill
+- Code: aitools `shared/hooks/dispatch.py` module docstring
 
-In the tool-ops execution session (eaacf9da), batch 1 presented
-intents one at a time — 3 rounds, 15 minutes. By batch 5, 4 intents
-in one block — 1 round, "beautiful", ~42 seconds. Consolidation
-reduced approval friction by 10-15x.
+Until those exemplars are rewritten, match their purpose, scope, and
+audience content, and write the new heading shape.
 
-Under D-DEL5, a delegate writes intents as versions directly in
-their final location (without waiting for pre-write approval) and
-reports each change old → new; the commit or PR body lists them
-under "Review after".
+## Governed term audit
+
+For each term in the governed file and the draft intent:
+
+1. Load `/glossary` when it can be read (`## Where the files live`).
+2. If the term is not governed, is it widely understood without
+   definition?
+3. If neither, the term is ambiguous. Replace it with a governed term,
+   define it in the file, or remove it.
+
+Do at least two passes. A leftover undefined term fails the audit.
+
+## Multi-pass ambiguity removal
+
+Pass 1, undefined terms: each term is governed, common English, or
+defined in the file.
+
+Pass 2, vague mechanisms: replace outcome phrases that hide the
+mechanism ("ensure quality", "manage lifecycle") with the specific gate
+or action, or remove them.
+
+Pass 3, if anything changed: re-read the complete intent. Edits can
+introduce new ambiguities.
 
 ## Quality criteria
 
-Apply this checklist to every intent before writing it:
+- Concrete purpose: Purpose names the specific deliverable, not the
+  topic. Fail: "This file is about deployment".
+- Clear scope: Scope names what the file covers. Fail: scope missing
+  or only restates the title.
+- Specific audience: Audience names consumers and the job they are
+  doing. Fail: "Agents" with no job.
+- Active verbs: Purpose uses govern, track, define, equip, or another
+  active verb. Fail: "Is used for".
+- No restated title: Intent adds information beyond the filename or
+  title. Fail: "This section covers the discovery cycle".
+- Heading shape: Intent is a heading with Purpose, Scope, and Audience
+  subheadings. Fail: one-line `**Intent**: **Purpose**:` paragraph.
+- Wrap: Markdown prose wraps at 80 characters. Fail: a prose line
+  longer than 80 characters.
+- Exemplar match: Content is as specific as the named live exemplars.
+  Fail: vague topic sentence.
 
-| Criterion | Check | Failure mode |
-|-----------|-------|--------------|
-| **Concrete purpose** | Does purpose name the specific deliverable, not just the topic? | "This file is about deployment" vs "Define which tools are managed and their install methods" |
-| **Negative scope** | Does scope include at least one "NOT" exclusion? | Without boundaries, scope creep is inevitable |
-| **Specific audience** | Does audience name specific consumers (skills, scripts, agents, hooks)? | "Agents" is too vague — which agents, doing what? |
-| **Active verbs** | Does purpose use active verbs (govern, track, define, equip)? | Passive voice ("is used for") hides what the file actually does |
-| **No restated title** | Does intent add information beyond the filename/title? | "This section covers the discovery cycle" — the title says that |
-| **Exemplar match** | Does the structure match recently approved intents? | Stylistic mismatch signals the drafter didn't calibrate |
+"Every agent, every session" is allowed only when that is literally
+true.
 
-## Style calibration
+## Common Mistakes
 
-The approved intent style has converged through iteration:
+- Describes content instead of purpose: "This file contains a list of
+  tools" fails. "Define which tools are managed, their install methods,
+  and platform lifecycle" passes.
+- Sells instead of documents: "This powerful framework enables..."
+  fails. Write for the team.
+- Too vague: "This file is about deployment" fails. Which deployment?
+  For whom?
+- Restates the title: the title already says that. Intent says why the
+  file exists and when it applies.
+- Missing scope: scope does not say what the file covers.
+- Missing audience: a file read by scripts has different requirements
+  than one read by agents.
+- Bold labels in one paragraph: markdownlint MD036 treats emphasis used
+  as a heading as a defect. Use real headings.
+- Long lines: wrap markdown prose at 80 characters.
 
-**Markdown rules** (`shared/rules/*.md`, `.claude/rules/*.md`, `.cursor/rules/*.mdc`, `.agents/rules/*.md`):
-- Format: `**Intent**: **Purpose**: ... **Scope**: ... **Audience**: ...`
-  as a single flowing paragraph
-- Purpose: one clause, active verb, names the specific governance domain
-- Scope: "X only. NOT Y. NOT Z." — at least 2-3 exclusions referencing
-  skill/framework/data that live elsewhere
-- Audience: "Every agent, every session" OR specific consumers + context
+## Rationalizations
 
-**Governed JSON** (`meta.intent` in registry files):
-- Format: `{ "purpose": "...", "scope": "...", "audience": "..." }`
-- Purpose: one sentence, often a noun phrase with qualifying dash
-- Scope: "X only. NOT Y. NOT Z." — same pattern, shorter
-- Audience: names specific skills, scripts, hooks by name
+- "The user asked for a content edit, not an intent." A content edit
+  can drift the file. Load this skill and check the intent.
+- "The file already has a paragraph under the title." If Purpose,
+  Scope, and Audience are not all present as subheadings, the intent
+  is incomplete.
+- "I'll match nearby skill files." Nearby files can still use the old
+  one-line form. Write the heading shape.
+- "Glossary is aitools-only, so I skip the term scan." This skill is
+  user-level. Resolve glossary access. Do not skip the scan.
+- "Section intent is optional if the file intent exists."
+  Section-level intent is required when `## When intent is needed`
+  says so.
+- "I'll commit because this skill used to say commit." Write the
+  version. Commit only when asked or when the mission ships.
+- "Code only needs a one-line intent comment." Code intents still
+  need purpose, intent scope, and audience.
+- "JSON has no meta, so intent does not apply." Keep the three
+  components. Do not invent `meta` unless the schema allows it.
+- "This is `.mdc`, and the skill only talks about `#` titles." Use
+  `references/shape.md`.
 
-**Skills** (`## Intent` section):
-- Format: opening paragraph addressing all three, then "NOT X" lines
-- More conversational than rules/JSON
-- Must name what the skill does NOT do (prevent confusion with related skills)
+## Red flags
 
-## Anti-patterns
+- About to write a file with no intent
+- About to copy an intent from a similar file
+- About to skip `/glossary` because the repo is not aitools
+- About to commit because this skill mentioned commit
+- About to write a one-line bold intent paragraph
+- About to treat a directory with no intents as the exemplar set
+- About to leave Purpose, Scope, or Audience without a subheading
+- About to write a markdown prose line longer than 80 characters
 
-- Writing intent after the content is complete. Intent should guide
-  what goes in, not describe what ended up there.
-- Copying intent from a similar file without adapting it
-- Skipping section-level intent because "the file intent covers it"
+## Cross-references
 
-## Cross-References
-
-- Intent audit: `/intent-audit` skill
-- Framework: `@reference/framework-adoption.md`
-- Review after: D-DEL5, user rule `delegation.md`
-- Intent documentation framework: `reference/framework-intent-documentation.md`
+- Shape and examples: `references/shape.md`
+- Intent audit: `/intent-audit`
+- Intent documentation framework: aitools
+  `reference/framework-intent-documentation.md`
+- Framework adoption: aitools `reference/framework-adoption.md`
+- Review after: D-DEL5, user rule `delegation.md` (aitools
+  `shared/rules/delegation.md`)
+- Glossary: `/glossary`

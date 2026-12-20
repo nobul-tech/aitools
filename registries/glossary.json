@@ -4,10 +4,10 @@
     "framework": "reference/framework-governed-vocabulary.md",
     "intent": {
       "purpose": "Provide the authoritative definition for every governed term in the harness",
-      "scope": "Definitions, facets, and abbreviation mappings only. NOT the word list (glossary rule). NOT the composition convention (framework-governed-vocabulary.md). NOT usage guidance (/glossary skill)",
+      "scope": "Definitions, facets, and abbreviation mappings only.",
       "audience": "/glossary skill, agents resolving terminology questions"
     },
-    "lastUpdated": "2026-12-11"
+    "lastUpdated": "2026-12-19"
   },
   "facets": {
     "scopeModifiers": {
@@ -277,7 +277,7 @@
       "source": "shared/skills/intent-writing/SKILL.md"
     },
     "intent scope": {
-      "definition": "The second component of an intent statement (after purpose, before audience). What the file covers and what it explicitly excludes. Adopted from ISO/IEC scope statement. Distinct from deployment scope.",
+      "definition": "The second component of an intent statement (after purpose, before audience). What the file covers. Adopted from ISO/IEC scope statement. Distinct from deployment scope.",
       "source": "shared/skills/intent-writing/SKILL.md"
     },
     "intent verification": {

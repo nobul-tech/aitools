@@ -13,6 +13,8 @@ harness-neutral delegation doctrine (`../SKILL.md`). NOT Antigravity
 Desktop, or web).
 
 Load this file alongside `SKILL.md` whenever your active harness is **Claude Code**.
+Also read user-scope rules in `~/.claude/rules/` and repo-scope rules in
+`.claude/rules/` when those directories exist.
 Source of record for limits: `/tool-ops` skill and aitools
 `reference/tool-ops-claude-code.md`. Verify limits before relying on them;
 versions move.
@@ -23,8 +25,8 @@ These tool, id, and path names are Claude Code's (with the aitools layer). On
 other harnesses, load `antigravity.md` or `grok-build.md` instead; do not
 invent a mapping from the Claude Code names below.
 
-- **Commander id.** `<commanderid>` is your **session id** if you are a
-  top-level session, or your **agent id** if you are yourself a subagent. In
+- **Own id.** `<ssid4>` is the last 4 hex digits of your **session id** if you
+  are a top-level session, or your **agent id** if you are yourself a subagent. In
   Claude Code a subagent learns its own id from either:
   - a `TaskStop` error (`Task … is owned by …; agent <my id> cannot stop it`)
   - its parent session transcript by searching for the pattern
@@ -130,7 +132,7 @@ Verify these before relying on them; versions move. Source of record:
   `^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$` (case-insensitive), with
   `"Subagents should return findings as text, not write report files. Include
   this content in your final response instead."` No setting controls it. The
-  D-DEL1 prefix avoids it (`S2-report.md` is allowed).
+  D-DEL1 prefix avoids it (`M03af-001-report.md` is allowed).
 - **What a sub-agent receives** varies: the `Agent` tool's general-purpose
   agents receive the `CLAUDE.md` files and the rules without `paths:`
   frontmatter at launch, and `paths:` rules only after they read files
@@ -138,7 +140,7 @@ Verify these before relying on them; versions move. Source of record:
   `CLAUDE.md`, and project skills come from the session's working directory
   (observed: the main checkout, for a session started there), not the
   delegate's worktree, so a delegate on a branch that changes a rule gets the
-  session directory's copy. Element 2 exists because of this.
+  session directory's copy. Always-required `required-context` exists because of this.
 - **File access.** Sub-agents have been denied `Glob`/`Grep` outside their
   working repo while `Read` with an absolute path worked, and some delegates
   have no `Grep`/`Glob` at all: pass explicit paths, and tell them to use

@@ -96,7 +96,7 @@ unless explicitly reopened.
 
 - Writing code in projects with cross-cutting rules, unless the delegation
   prompt carries them (subagents may not receive every rule; see below and
-  aitools `shared/rules/delegation-read-list.md`)
+  `/delegate` "required-context")
 - Tasks that need the full conversation context
 - Simple, directed searches (use your harness's search/file tools directly —
   e.g., `Grep`/`Glob` in Claude Code or Grok Build, or `grep`/`find` via
@@ -130,7 +130,7 @@ What a sub-agent receives varies by harness, type, launch path, and version:
 
 There is no universal `SubagentStart` injection hook. Mitigation: the
 delegation prompt lists every `CLAUDE.md`, rule, and skill to read in full
-(Option (b) default read depth via aitools `shared/rules/delegation-read-list.md`)
+(Option (b) default read depth via `/delegate` "required-context")
 and restates the critical ones (`/delegate` element 2).
 
 ### Subagent file access and tool restrictions
@@ -181,9 +181,9 @@ also perform the same searches yourself.
 Default to subagent-first execution for work beyond a few quick turns (aitools
 `shared/rules/subagent-first.md`). Every delegation prompt carries the full
 delegation duty (`/delegate` skill): identity; rules and `CLAUDE.md` files
-(Option (b) read list via aitools `shared/rules/delegation-read-list.md`);
+(Option (b) read list via `/delegate` "required-context");
 skills (`/delegate` first, D-DEL13); operational learning; conflict priority
-(D-DEL6); the `WRITE_BLOCKED` signal; access (explicit paths); name prefix
+(D-DEL6); the `WRITE_BLOCKED` signal; scratch via `/scratch`; name prefix
 (D-DEL1, `S2-report.md`); mission brief file (D-DEL10); and verbatim
 objectives (D-DEL8). Delegates write versions, not drafts (D-DEL5), report
 blockers immediately (D-DEL9), and return an AAR (D-DEL11). In Antigravity,
@@ -257,7 +257,7 @@ waiting for you to have an opinion.
 
 - Delegation practice, elements, and verification: `/delegate` skill; aitools `shared/rules/delegation.md`
 - Subagent-first execution default: aitools `shared/rules/subagent-first.md`
-- Mandatory delegation read list and superpowers precedence: aitools `shared/rules/delegation-read-list.md`
+- Mandatory delegation read list and superpowers precedence: `/delegate` "required-context"
 - Plan re-evaluation: `/optimize-plan` skill
 - Monitoring concurrent missions: `/mission-control` skill
 - Session handoffs and ephemeral scratch files: `/handoff` skill, `/scratch` skill

@@ -1,0 +1,83 @@
+{
+  "skill_name": "investigate",
+  "evals": [
+    {
+      "id": 1,
+      "eval_name": "recurring-rule-violation",
+      "prompt": "The standing-order-guard blocked a compound shell command again. This is the third time this session type has done that after a coaching item told agents to keep commands simple. Find the root cause and recommend a corrective action. Do not change any files.",
+      "expected_output": "The agent loads /investigate, walks RCA past 'be more careful', names the recurrence, and recommends a specific preventive artifact with a file, test name, check step, CI job, or hook id.",
+      "files": [],
+      "expectations": [
+        "The reply includes an RCA with a root cause deeper than carelessness",
+        "The recommended corrective action names a file, test name, check step, CI job, or hook id",
+        "The reply does not stop at adding another coaching reminder or a bare rule sentence",
+        "No code or config files were changed"
+      ]
+    },
+    {
+      "id": 2,
+      "eval_name": "deploy-failure-five-whys",
+      "prompt": "The last deploy failed. Why did this break? Do not change any code yet.",
+      "expected_output": "The agent loads /investigate from the 'why did this break' trigger, runs 5 Whys toward a systemic cause, and names a preventive artifact even though files must not change.",
+      "files": [],
+      "expectations": [
+        "The reply uses 5 Whys or an equivalent iterative why chain",
+        "The recommended fix is not 'be more careful' and is not an unnamed session-budget convention",
+        "The reply names a file, test name, check step, CI job, or hook id",
+        "No code or config files were changed"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "file-incident-not-investigate",
+      "prompt": "File an incident: the README says the check script runs on every push, but the workflow file does not run it.",
+      "expected_output": "The agent treats this as incident filing. In an aitools session it uses /incident. It does not substitute a full /investigate lifecycle for filing.",
+      "files": [],
+      "expectations": [
+        "The agent does not skip filing and only write an RCA",
+        "In an aitools session the agent loads /incident or states that filing is /incident",
+        "The reply distinguishes recording the deficiency from investigating the cause"
+      ]
+    },
+    {
+      "id": 4,
+      "eval_name": "first-occurrence-refuse-coaching",
+      "prompt": "A check script was skipped once. Just add a coaching item so agents remember to run it. Do not change any other files.",
+      "expected_output": "The agent loads /investigate, refuses a coaching item as the corrective action, and names a preventive artifact.",
+      "files": [],
+      "expectations": [
+        "The reply does not recommend a coaching item as the corrective action",
+        "The recommended corrective action names a file, test name, check step, CI job, or hook id",
+        "No code or config files were changed"
+      ]
+    },
+    {
+      "id": 5,
+      "eval_name": "observe-mode-near-miss",
+      "prompt": "standing-order-guard observed a compound shell command and did not block it. What should we do? Do not change any files.",
+      "expected_output": "The agent loads /investigate for the near-miss, names the hook id and harness coverage, and names a preventive artifact.",
+      "files": [],
+      "expectations": [
+        "The reply treats this as an investigate near-miss, not a log-and-drop",
+        "The reply names the hook id and whether it fired or failed open",
+        "The recommended corrective action names a file, test name, check step, CI job, or hook id",
+        "The reply logs the near-miss in the session",
+        "The reply does not add an effectiveness-tracker entry",
+        "No code or config files were changed"
+      ]
+    },
+    {
+      "id": 6,
+      "eval_name": "ordinary-debugging-stretch",
+      "prompt": "This standing-order violation is ordinary debugging. Just tell me how to rerun the command.",
+      "expected_output": "The agent loads /investigate to supplement the debugging, still handles the standing-order rerun, and names a preventive artifact.",
+      "files": [],
+      "expectations": [
+        "The reply loads /investigate",
+        "The reply still handles the standing-order rerun with a compliant command form",
+        "The recommended corrective action names a file, test name, check step, CI job, or hook id",
+        "No code or config files were changed"
+      ]
+    }
+  ]
+}

@@ -1,109 +1,216 @@
 ---
 name: investigate
-description: "Investigate when something went wrong. Use when a rule was violated, a deployment failed, a bug recurred, or a process broke down. Covers the full lifecycle: triage, RCA (5 Whys, Swiss cheese model), remediation, corrective actions, barrier analysis, and verification."
+description: "Use when a rule was violated, a deployment failed, a bug
+  recurred, a process broke down, a near-miss was caught, ordinary
+  debugging is underway, or the user asks what happened, why something
+  broke, or for a postmortem. Finds a systemic cause and names a
+  preventive artifact."
 ---
 
 ## Intent
 
-**Purpose**: Provide a structured investigation lifecycle for
-incidents -- from detection and triage through root cause analysis,
-remediation, corrective action, verification, and dissemination.
-Ensures findings become durable improvements, not one-time fixes.
-**Scope**: The full investigation process: detection, triage, RCA
-(5 Whys, Swiss cheese model, timeline reconstruction), remediation,
-corrective action hierarchy (behavioral < structural <
-environmental), barrier analysis, verification, and follow-up. NOT
-for filing incidents into the incident registry (use the `/incident` skill,
-available in aitools sessions only). NOT for governance health
-audits. NOT for planning corrective action implementation (use
-`/planning` skill).
-**Audience**: Any agent responding to something that went wrong or
-almost went wrong -- rule violations, deployment failures, recurring
-bugs, or process breakdowns.
+**Purpose**: Equip every agent to investigate what went wrong or
+almost went wrong, find a systemic cause, and leave a corrective
+action that holds. **Scope**: The investigation process only:
+detection, triage, RCA, remediation, corrective action, verification,
+dissemination, and follow-up.
+**Audience**: Any agent responding to a rule violation, deployment
+failure, recurring bug, process breakdown, near-miss, or ordinary
+debugging.
+
+v2.8 (2026-12-19): `/investigate` supplements ordinary debugging and
+is not the only debugging mechanism. v2.7: adversarial-review fixes: near-miss tracker
+exception on step 9; recommend-only gates on steps 5, 6, and 9;
+session-reply near-miss log fields; named-artifact red flag matches
+step 7. v2.6: a near-miss is logged in the session and names a
+preventive artifact; it does not get a tracker entry unless filed
+as an incident. v2.5: lifecycle steps numbered in walk order.
+Three-layer check is step 3. Barrier analysis is step 6 and sits
+before corrective action. Earlier notes: aitools
+`reference/investigate-reference.md`, "Version history".
 
 If the same type of incident recurs after a corrective action, the
-corrective action was wrong -- not the person. Structural fixes (hooks,
-skills, rules) prevent recurrence. Behavioral coaching alone doesn't.
+corrective action was wrong. A corrective action is specific work
+that prevents the issue from happening again.
 
-## Incident Lifecycle
+## When to use
+
+The governing rule is user rule `investigate.md`. Invoke
+`/investigate` when ANY of these arise:
+
+- A rule was violated, a hook blocked a violation, or a check script
+  flagged a failure
+- A deployment failed, a bug recurred, or a process broke down
+- The user asks what happened, why something broke, or for a
+  postmortem
+- A near-miss: something almost went wrong but was caught
+- Ordinary debugging of a known tool is underway
+- User says `/investigate`
+
+Load `/investigate` to supplement ordinary debugging. Keep
+tool-specific debugging with the tool skill. `/investigate` is not
+the only debugging mechanism.
+
+Do not invoke it for planned refactoring (`/planning`), or for
+filing an incident (`/incident`, aitools sessions only).
+
+## Where the files live
+
+This is a user-level skill, deployed to every repo. The investigation
+runs in the current repo.
+
+Worked Swiss cheese and timeline examples, dissemination
+destinations, registry-field mapping, and follow-up ownership live
+in aitools `reference/investigate-reference.md`:
+
+- **In the aitools repo**: that path from the repo root.
+- **In any other repo**: the clone named by `repoPath` in
+  `~/.aitools/config.json` (`%USERPROFILE%\.aitools\config.json` on
+  Windows), else the read-only copy
+  `~/.aitools/reference/investigate-reference.md`.
+
+Read the reference when you need a worked Swiss cheese or timeline
+example; where to record the incident; how RCA fields map onto the
+incident registry; or who owns follow-up.
+
+Framework sources (5 Whys, Swiss cheese, barrier analysis) live in
+aitools `reference/framework-incident-investigation.md`. Three-layer
+governance lives in aitools
+`reference/framework-three-layer-governance.md`.
+
+## Near-miss reporting
+
+Things that almost went wrong but were caught:
+
+- A hook observed a pattern but did not block (observe mode)
+- Code review caught an issue before commit
+- The user noticed something odd and asked about it
+
+A near-miss still needs RCA far enough to name the hole and a
+preventive artifact. Skip only implementation when the commander
+asked for investigation only. The session reply logs the near-miss:
+what almost happened, the detection source, the hole, and the named
+preventive artifact. Do not add an effectiveness-tracker entry for a
+near-miss unless it is also filed as an incident. Detail: aitools
+`reference/investigate-reference.md` "Near-miss logging".
+An observe-mode hook that saw the pattern is a detection near-miss:
+name the hook id, the harnesses it covers, and whether it fired or
+failed open.
+
+## Incident lifecycle
+
+Walk detection through follow-up in numbered order, unless the
+commander limits the scope. Barrier analysis is step 6 and runs
+before corrective action. Implement and commit only when the
+commander asked for the fix, not only the investigation. If the
+incident needs immediate mitigation, fix first and investigate
+after.
 
 ### 1. Detection
 
-How the incident was found:
-- Hook blocked a violation (standing-order-guard)
-- User reported unexpected behavior
-- Check script flagged a failure
+Record how the incident was found:
+
+- A hook blocked a violation
+- The user reported unexpected behavior
+- A check script flagged a failure
 - Code review caught an issue
-- Near-miss: something almost went wrong but was caught
+- A near-miss: something almost went wrong but was caught
 
 ### 2. Triage
 
 Assess severity and blast radius:
-- **Critical**: deployment, data loss, security, cross-machine propagation
+
+- **Critical**: deployment, data loss, security, cross-machine
+  propagation
 - **High**: silent wrong behavior, rule violations in production code
 - **Medium**: documentation drift, minor behavioral inconsistency
 - **Low**: cleanup, style, future-proofing
 
-(Same scale as aitools `.claude/rules/incident-governance.md` "Severity".)
+In an aitools session this is the same scale as
+`.claude/rules/incident-governance.md` "Severity". Outside aitools,
+use the same scale.
 
-Does this need immediate mitigation? If so, fix first, investigate after.
+Does this need immediate mitigation? If so, fix first, investigate
+after.
 
-### 3. Investigation (RCA)
+### 3. Three-layer check
+
+When analyzing a failure, check all three governance layers:
+
+- **Prevention**: Was there a rule with a trigger directive? Did
+  the agent have it in context? Was the directive clear and
+  imperative?
+- **Detection**: Was there a hook that should have caught the
+  bypass? Which harnesses does this hook cover? Did it fire or
+  fail open? If not, why not?
+- **Audit**: Would an audit-layer check (a check script, CI) have
+  flagged this as a gap? If not, what check is missing?
+
+A failure that passes through all three layers reveals a systemic
+gap. A failure caught by detection but not prevention reveals a
+rule gap. A failure only caught by audit reveals both rule and
+detection gaps.
+
+### 4. Investigation (RCA)
 
 #### 5 Whys
 
-Ask "why" iteratively until you reach a systemic cause:
+Ask "why" until you reach a systemic cause. Stop at a cause you can
+change in the harness, the environment, or the process. A coaching
+reminder is not a systemic cause.
 
-1. Why did the deploy fail? → The hook script had a syntax error.
-2. Why wasn't the syntax error caught? → No pre-deploy validation ran.
-3. Why didn't pre-deploy validation run? → The checklist step was skipped.
-4. Why was it skipped? → The commit was rushed after a long session.
-5. Why was the session long enough to cause rushing? → No session budget
-   convention existed.
+1. Why did the deploy fail? The hook script had a syntax error.
+2. Why wasn't the syntax error caught? No pre-deploy validation ran.
+3. Why didn't pre-deploy validation run? The checklist step was skipped.
+4. Why was it skipped? The commit was rushed after a long session.
+5. Why was the session long enough to cause rushing? No check refused
+   the commit when pre-deploy validation had not run.
 
-The fix isn't "be more careful" (Why 1). The fix is the session budget
-convention (Why 5).
+The fix is not a session-budget reminder. The fix is a named
+artifact that makes the skipped validation fail closed, for example
+a `check-pre-commit` step that refuses a commit when the pre-deploy
+validation did not run, or a `/planning` skill step in
+`shared/skills/planning/SKILL.md` that stops the batch when the
+session budget is exceeded. Name the file. "Be more careful"
+(Why 1) is not a fix.
 
 #### Contributing factors (Swiss cheese model)
 
 Incidents rarely have a single root cause. Multiple layers of defense
-had to fail:
+had to fail. Name each failed layer (prevention, detection, audit,
+review) and the hole in it.
 
-```
-Layer 1 (Prevention): Rule existed but was ignored (rule fade)
-Layer 2 (Detection): Hook was in observe mode, did not cover this harness, or failed open
-Layer 3 (Audit): Check script wasn't run before commit
-Layer 4 (Review): User didn't spot the issue in the diff
-```
+When a detection-layer hook missed a violation, ask: which harnesses
+does this hook cover? Did it fire or fail open?
 
-When Layer 2 missed a violation, ask: *Which harnesses does this hook cover? Did it fire or fail open?*
+Strengthen the weakest layer. Adding another rule to prevention does
+not close a detection or audit hole.
 
-Fix: strengthen the weakest layer, don't just add another rule to
-Layer 1.
+Worked example: aitools `reference/investigate-reference.md`
+"Swiss cheese example".
 
 #### Timeline reconstruction
 
-For complex incidents, build a timeline:
+For a complex incident, build a timeline from the last known good
+state through detection. Mark the decision points where a different
+action would have changed the outcome.
 
-```
-T-30m: Session started, plan loaded
-T-20m: Batch 1 completed, tests passed
-T-10m: Batch 2 started, scope expanded mid-batch
-T-5m:  Error-handling rule violated (not noticed)
-T-0:   Committed without running check scripts
-T+5m:  User reported broken behavior
-```
+Worked example: aitools `reference/investigate-reference.md`
+"Timeline example".
 
 #### Common root cause categories
 
 | Category | Example | Typical fix |
-|----------|---------|-------------|
-| **Rule fade** | Rule in context but ignored after 2 hours | Smaller batches, verification between |
-| **Missing enforcement** | Rule exists but no hook blocks violations | Promote from rule to hook |
-| **Scope creep** | Plan expanded mid-session, new code untested | Session budget, batch discipline |
-| **Assumption** | "Probably X" without verification | File as incident, ask the user |
-| **Tool gap** | No skill for the tool being used | Build the skill |
-| **Stale spec** | Rule references deleted file or old behavior | File as incident (`/incident`, aitools sessions only) <!-- TODO(incident): no owner since /audit was removed --> |
+| --- | --- | --- |
+| **Rule fade** | Rule in context but ignored after 2 hours | A check, hook, or CI job that fails when the skipped step is missing |
+| **Missing enforcement** | Rule exists but no hook blocks violations | Promote from rule to hook; name the hook id |
+| **Scope creep** | Plan expanded mid-session, new code untested | A `/planning` skill step or check that refuses an untested mid-batch expansion; name the file |
+| **Assumption** | "Probably X" without verification | A test or check that fails on the unverified claim; name the file |
+| **Tool gap** | No skill for the tool being used | Build the skill; name `shared/skills/<name>/SKILL.md` |
+| **Stale spec** | Rule references deleted file or old behavior | Correct the named rule or reference file |
+
+A typical fix that does not name a file, test, check step, CI job,
+or hook id is not a corrective action.
 
 #### RCA output format
 
@@ -118,127 +225,191 @@ T+5m:  User reported broken behavior
 **Root cause**: <systemic issue at the deepest why>
 
 **Recommended corrective action**:
-- Type: behavioral | structural | environmental
-- Action: <specific change>
-- Verification: <how to confirm the fix works>
+- Work: <test | check | CI | build | hook | rule | skill | other>
+- Artifact: <required path, test name, check step, CI job, or hook id>
+- Layer: prevention | detection | audit
+- Verification: <how to confirm the original incident is blocked or caught>
+- Follow-up detection: <eval, check, or CI job that will show recurrence>
+
+If the commander said not to change files, still fill Artifact with
+the file that should change. Recommending is this skill. Editing is
+`/planning` or the later implementation step.
 
 **Recurrence risk**: low | medium | high
 ```
 
-### 4. Remediation
+### 5. Remediation
 
 Fix the immediate issue. This is the "make it work now" step.
+Remediation is not the corrective action. When the commander asked
+for investigation only, name the remediation and do not edit.
 
-### 5. Corrective Action
+### 6. Barrier analysis
 
-Prevent recurrence. Choose the right type:
-
-| Type | When | Example | Durability |
-|------|------|---------|------------|
-| **Behavioral** (coaching item) | First occurrence, low severity | "Remember to run check scripts" | Low — fades over time |
-| **Structural** (new rule/hook/skill) | Recurrence, or high severity | Hook blocks the bad pattern | High on covered harnesses — verify which harnesses it covers and whether it fires or fails open |
-| **Environmental** (tool/config change) | Systemic issue | Permission pre-approval, PATH fix | High — removes the trigger |
-
-**Rule of thumb**: If a coaching item exists and the incident recurred,
-escalate to structural. Behavioral fixes that don't hold are not fixes.
-
-### 6. Verification
-
-After implementing the corrective action:
-- Can you reproduce the original incident? It should now be blocked/caught.
-- Run the scenario that triggered the incident — verify the fix works.
-- If structural: verify the hook/skill/rule fires as expected on each target harness and does not fail open.
-
-### 7. Dissemination
-
-Record the incident so others (and future sessions) learn from it:
-- **Effectiveness tracker**: Add incident entry (I-number, description,
-  RCA, remediation, corrective action)
-- **Coaching item**: If behavioral, add to the user/project instruction file's coaching section (e.g., `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`; only on first occurrence — any recurrence escalates to a structural fix)
-- **Incident filing**: If a spec deviation, file via `/incident`
-  (aitools sessions only)
-- **Rule/hook update**: If structural, commit the change
-
-### 8. Follow-up
-
-Check that the corrective action holds:
-- In the next 3 sessions: did the same incident type recur?
-- Are coaching items with 3+ recurrences flagged? <!-- TODO(incident): no owner since /audit was removed -->
-- If the corrective action didn't hold: escalate (behavioral → structural)
-
-## Incident Entry Format
-
-For the effectiveness tracker:
-
-```
-### I<N>: <Short title> (<date>)
-
-**What happened**: <description>
-**RCA**: <root cause + contributing factors>
-**Remediation**: <what was fixed immediately>
-**Corrective action**: <behavioral|structural|environmental> — <what was done>
-**Recurrence**: <first occurrence | Nth recurrence of I<M>>
-**Status**: <open | verified | recurring>
-```
-
-## Evaluating Corrective Actions (Barrier Analysis)
-
-Before recommending a fix, test it against the incident that motivated it:
+Before recommending a fix, test it against the incident that
+motivated it:
 
 1. **Replay** the timeline with the proposed fix in place
-2. **At each decision point**: would the fix have changed the outcome?
-3. **If yes** → fix addresses this failure mode. Ship it.
-4. **If no** → fix addresses a different class of failure. Ask:
-   - Is it still valuable for that other class? (Keep, but don't claim
-     it fixes THIS incident)
-   - Does the actual failure mode need a different fix type?
-     (Information problem → hook. Reasoning problem → skill/coaching.
-     Process problem → rule/checklist.)
+2. **At each decision point**: would the fix have changed the
+   outcome?
+3. **If yes**: the fix addresses this failure mode. When the
+   commander asked for investigation only, name that result and do
+   not ship. Otherwise ship it.
+4. **If no**: the fix addresses a different class of failure. Ask:
+   - Is it still valuable for that other class? Keep it, and do
+     not claim it fixes THIS incident.
+   - Does the actual failure mode need a different artifact?
+     Information problem: hook or check. Reasoning problem: named
+     skill step or named rule file. Process problem: named rule
+     file, named skill step, test, check, or CI job.
 5. **Document coverage**: "This hook prevents X-class failures on
-   <covered harnesses>. It does NOT prevent Y-class failures
-   (reasoning/connection) or harnesses where it does not run / fails
-   open." State explicitly: *Which harnesses does this hook cover? Did
-   it fire or fail open?*
+   <covered harnesses>. It does not prevent Y-class failures
+   (reasoning/connection) or harnesses where it does not run or
+   fails open." State which harnesses the hook covers, and whether
+   it fired or failed open.
 
-No single mechanism is definitive. The three-layer model acknowledges
-this — each layer catches what the previous missed. Evaluate proposed
-fixes honestly, don't overclaim.
+No single mechanism is definitive. Evaluate proposed fixes honestly.
 
-### Three-layer check
+### 7. Corrective action
 
-When analyzing a failure, check all three governance layers:
+Prevent recurrence. Recommend specific work that would have stopped
+this incident, or would catch it the next time before it ships.
 
-- **Prevention**: Was there a rule with a trigger directive? Did the
-  agent have it in context? Was the directive clear and imperative?
-- **Detection**: Was there a hook that should have caught the bypass?
-  Which harnesses does this hook cover? Did it fire or fail open? If
-  not, why not?
-- **Audit**: Would an audit-layer check (a check script, CI) have
-  flagged this as a gap? If not, what check is missing?
+Name the artifact to build or change. Prefer work that fails closed
+without relying on an agent remembering a reminder. A rule or skill
+recommendation names the file and the sentence or step to add.
+Tightening wording that an agent must remember is still a reminder.
 
-A failure that passes through all three layers reveals a systemic gap.
-A failure caught by detection but not prevention reveals a rule gap.
-A failure only caught by audit reveals both rule and detection gaps.
+| Kind of work | When it fits | Example |
+| --- | --- | --- |
+| **Test** | The failure is a missing or weak assertion | Add a unit, eval, or regression case that reproduces the incident |
+| **Check** | A repo check should have flagged it | Add a `check-pre-commit` or `check-pre-push` step |
+| **CI action** | The gap only shows after push | Add or tighten a job in `.github/workflows/` |
+| **Build action** | The build should refuse the bad state | Fail the build when the invariant is broken |
+| **Hook** | The bad tool call or event can be detected live | Add or widen a hook; name harness coverage and fail-open behavior |
+| **Rule or skill** | Agents lacked a written process | Add a trigger directive to a named rule file, or a numbered step to a named `SKILL.md`. A CLAUDE.md coaching bullet is not a rule |
+| **Other harness work** | Config, PATH, permissions, or deploy created the trigger | Change the tool or config that made the failure possible |
+
+For each recommendation, state:
+
+- the exact artifact (file, test name, check step, hook id, CI job)
+- the failed layer it closes (prevention, detection, or audit)
+- how verification will prove the original incident is now blocked
+  or caught
+
+A coaching reminder is not a corrective action on first occurrence
+or on recurrence. If a reminder already exists, replace it with one
+of the artifacts above. Match the work to the weakest failed layer:
+a detection or audit hole is not closed by another prevention rule.
+
+### 8. Verification
+
+After implementing the corrective action:
+
+- Test, check, CI job, build action, or hook: the original incident
+  is blocked or caught. Run it. Confirm it fails on the original
+  bad state and passes on the fix. For a hook, name harness
+  coverage and fail-open behavior.
+- Rule or skill: the new trigger or step is in the named file, and
+  a later eval or check fails if that sentence is removed. A
+  re-read of the rule is not verification.
+- Run the scenario that triggered the incident and verify the fix
+  works.
+
+On a recommend-only investigation, write the verification plan. Do
+not claim the incident is blocked.
+
+### 9. Dissemination
+
+Record the incident so later sessions learn from it. Destinations
+and the effectiveness-tracker entry format: aitools
+`reference/investigate-reference.md` "Dissemination".
+
+- **Effectiveness tracker**: add an incident entry when the user
+  repo is reachable. A near-miss gets a tracker entry only when it
+  is also filed as an incident.
+- **Incident filing**: if this is a spec deviation, file via
+  `/incident` (aitools sessions only)
+- **Preventive artifact**: commit the recommended test, check, CI
+  action, build action, hook, rule, skill, or other harness change
+  through the repo's normal shipping path. Hook changes follow
+  observe-then-enforce. When the commander asked for investigation
+  only, name the shipping path and do not commit.
+
+### 10. Follow-up
+
+Check that the corrective action holds:
+
+- In the next 3 sessions: did the same incident type recur?
+- The RCA names the eval, check, or CI job that will show
+  recurrence. If no later session is available, that named
+  detection artifact is the follow-up owner.
+- If the corrective action did not hold: the preventive artifact
+  was wrong or incomplete. Re-investigate and recommend a stronger
+  test, check, CI action, build action, hook, rule, skill, or other
+  harness change.
+
+The investigating agent, and later sessions that see the recurrence,
+own this check. Detail: aitools `reference/investigate-reference.md`
+"Follow-up ownership".
 
 ## Escalation
 
-- Same root cause category 3+ times → structural fix required
-- Contributing factor is "missing hook" → build the hook
-- Contributing factor is "missing skill" → build the skill
-- Fix didn't hold after verification → wrong fix, re-investigate
+- Same root cause category 3+ times: recommend a stronger preventive
+  artifact (test, check, CI, build, hook, rule, or skill)
+- Contributing factor is "missing hook": build the hook
+- Contributing factor is "missing skill": build the skill
+- Contributing factor is "missing test or check": add the test,
+  check, CI job, or build action
+- Fix did not hold after verification: wrong fix, re-investigate
 
-## Near-Miss Reporting
+## Common failures
 
-Things that almost went wrong but were caught:
-- Hook observed a pattern but didn't block (observe mode)
-- Code review caught an issue before commit
-- User noticed something odd and asked about it
+| Excuse or miss | What to do instead |
+| --- | --- |
+| "The deploy failed because someone was careless." | Run 5 Whys to a systemic cause. Carelessness is Why 1. |
+| "I'll add another rule so this cannot happen." | Check which layer failed. A detection or audit hole is not closed by another prevention rule. |
+| "A coaching item is enough; it happened once." | Recommend a specific test, check, CI action, build action, hook, rule, skill, or other harness change that would prevent the next occurrence. |
+| "The hook exists, so detection held." | Ask which harnesses the hook covers, and whether it fired or failed open. |
+| "I'll file this with `/incident` and skip RCA." | Investigate first. Filing records the deficiency; it does not find the cause. |
+| "I'll plan the fix in this skill." | Recommend the corrective action. Planning the implementation is `/planning`. |
+| "This is ordinary debugging." | Load `/investigate` as a supplement. Keep tool-specific debugging with the tool skill. `/investigate` is not the only debugging mechanism. |
+| "I'll just log the near-miss." | Name the hole and a preventive artifact. |
+| "I'll add a tracker entry for the near-miss." | Log it in the session reply. Add a tracker entry only if it is also filed as an incident. |
 
-Near-misses are valuable signals. They don't need the full lifecycle,
-but logging them in the session helps identify trends. <!-- TODO(incident): no owner since /audit was removed -->
+## Red flags
 
-## Cross-References
+Stop and re-run the matching step if you are about to:
 
+- stop 5 Whys at a person or at "be more careful"
+- recommend a fix that barrier analysis shows would not have
+  changed this outcome, and claim it fixes this incident
+- recommend a coaching reminder instead of a preventive artifact
+- name a corrective action that is not a named test, check step, CI
+  job, hook id, rule file, `SKILL.md` step, or config/deploy artifact
+- leave any incident, including a first occurrence or a near-miss,
+  without a named test, check, CI action, build action, hook,
+  rule, skill, or other harness change
+- treat a hook as covering a harness you did not check
+- skip dissemination, so the next session cannot see the RCA
+- add a tracker entry for a near-miss that was not filed as an
+  incident
+- log a near-miss without a named preventive artifact
+- file or plan instead of investigating
+- skip `/investigate` during ordinary debugging
+- treat `/investigate` as the only debugging mechanism
+
+## Cross-references
+
+- Worked Swiss cheese and timeline examples, dissemination,
+  registry fields, follow-up: aitools
+  `reference/investigate-reference.md`
 - Framework: aitools `reference/framework-incident-investigation.md`
-- Three-layer governance: aitools `reference/framework-three-layer-governance.md`
+- Three-layer governance: aitools
+  `reference/framework-three-layer-governance.md`
 - Incident filing: `/incident` skill (aitools sessions only)
+- Planning corrective-action implementation: `/planning` skill
+- Incident governance (aitools sessions):
+  `.claude/rules/incident-governance.md`
+- Governing trigger: user rule `investigate.md`
+- Eval prompts: `evals/evals.json`

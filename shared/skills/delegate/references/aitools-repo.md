@@ -1,15 +1,15 @@
 # `/delegate` Reference: Working in the `aitools` Repo
 
 **Intent**: **Purpose**: Hold the `aitools`-repo-specific delegation facts,
-Element 2 file lists, direct-to-main temporary-index recipe, isolated-`HOME`
-prohibition, check commands, pitfalls, and `/delegate` v2.0–v2.9 changelog
-history moved out of `shared/skills/delegate/SKILL.md` for progressive
-disclosure. **Scope**: Rules, paths, checks, registries, scratch limits, and
-pitfalls specific to `~/repos/aitools` (`%USERPROFILE%\repos\aitools`), plus
-historical changelog entries. NOT core harness-neutral delegation doctrine
-(`../SKILL.md`) or per-harness specifics (`claude-code.md`, `grok-build.md`,
-`antigravity.md`). **Audience**: Any agent delegating or executing work inside
-the `aitools` repository.
+required-context file lists, direct-to-main temporary-index recipe, isolated-`HOME`
+prohibition, check commands, pitfalls, repo-only duties, and `/delegate`
+changelog history moved out of `shared/skills/delegate/SKILL.md` for
+progressive disclosure. **Scope**: Rules, paths, checks, registries, scratch
+limits, and pitfalls specific to `~/repos/aitools`
+(`%USERPROFILE%\repos\aitools`), plus historical changelog entries. NOT core
+harness-neutral delegation doctrine (`../SKILL.md`) or per-harness specifics
+(`claude-code.md`, `grok-build.md`, `antigravity.md`). **Audience**: Any
+agent delegating or executing work inside the `aitools` repository.
 
 Load this file alongside `SKILL.md` whenever the delegate works in
 `~/repos/aitools` (`%USERPROFILE%\repos\aitools`).
@@ -21,11 +21,12 @@ it; the `aitools` project rules (`.claude/rules/`) and project skills
 (`.claude/skills/`) are not (since 2026-11-06 only `shared/rules/` and
 `shared/skills/` reach user scope), so list them by absolute path.
 
-- **Files to list for element 2**: `<aitools>/CLAUDE.md`, every
-  `<aitools>/.claude/rules/*.md` (excluding `*.bak.*`),
-  `<aitools>/.aitools/channel/CLAUDE.md` (when present); for commanders also
-  every `<aitools>/reference/*.md`; for delegates the subset the task needs,
-  always including `reference/script-standards-detail.md`,
+- **Always-required plus aitools extras**: the core always-required items,
+  plus repo-scope rules at `.claude/rules/` and `.cursor/rules/`,
+  `<aitools>/CLAUDE.md`, and `<aitools>/.aitools/channel/CLAUDE.md` (when
+  present); for commanders also every `<aitools>/reference/*.md`; for
+  delegates the subset the task needs, always including
+  `reference/script-standards-detail.md`,
   `reference/cross-platform-detail.md`, `reference/logging.md`,
   `reference/managed-file-deployment.md`, `reference/plan-execution-detail.md`,
   `reference/rules.md`, and `reference/skills.md` (when it exists).
@@ -73,6 +74,12 @@ it; the `aitools` project rules (`.claude/rules/`) and project skills
   the `[switch]$SkipConfig`); relative paths escape isolation (use absolute
   paths, including in `config.json` fixtures); a bare exit 2 is a user abort
   (D-TS13), so check a script with `bash -n` before treating its exit 2 as one.
+- **Release note:** add a version entry to `RELEASE_NOTES.md` unless deferred.
+- **PR bases:** never stack; PRs `#74` and `#75` landed stacked bases that
+  had to be retargeted to `main`.
+- **Parallel edits:** never edit `scripts/` or `shared/hooks/` in parallel.
+- **Script standards:** `.sh`/`.ps1` parity; `bash -n` and the pwsh parser;
+  bash 3.2; Perl for non-trivial string edits.
 
 ## Direct-to-main documents from a shared checkout
 
@@ -98,10 +105,10 @@ script):
    `git pull --ff-only`.
 5. Stage only your own paths; never `git add -A`.
 
-## `/delegate` Changelog History (v2.0–v2.9)
+## `/delegate` Changelog History
 
-Preserved verbatim from `shared/skills/delegate/SKILL.md` before the v3.0
-`<20 KB` progressive-disclosure split:
+Preserved from `shared/skills/delegate/SKILL.md`. v2.0–v2.9 are the pre-split
+text. Later versions record the split and later rewrites.
 
 - **Version 2.0**, 2026-10-26 (commander: "the mission packet content should be
   the body of the /delegate skill").
@@ -161,3 +168,21 @@ Preserved verbatim from `shared/skills/delegate/SKILL.md` before the v3.0
   documents" hashes outside-checkout files with `git hash-object -w` before
   `--cacheinfo`; "Cross-references" updates Cursor to Grok Build and adds
   `reference/tool-ops-grok-build.md`.
+- **v3.0** (2026-12-11): `<20 KB` harness-neutral core plus 5 references
+  (`references/{claude-code,grok-build,antigravity,aitools-repo,prompt-skeleton}.md`);
+  inline `send_message` hand-back triggers; Option (b) satisfies D-DEL15;
+  `PERMISSION_DENIED` -> `WRITE_BLOCKED`.
+- **v3.1** (2026-12-19): condensed core; doctrine unchanged from v3.0.
+- **v3.2** (2026-12-19): description states what the skill does and when to
+  use it; reader order rewritten; harness limits, tool names, and aitools-only
+  duties moved to the matching references; core wording made repo-neutral;
+  common-failures table, short example, and `evals/evals.json` added;
+  nested-mission names use `<commanderid>-<n>-<slug>`.
+- **v3.6** (2026-12-19): one startup order (brief, then RC ids with
+  `/delegate` as RC001); always-required `/delegate`, named `.md` files,
+  scoped rule base directories, `/scratch`, and skills front matter;
+  `delegation-read-list.md` retired.
+- **v3.7** (2026-12-19): prompt reminds always-on items and points at the
+  brief list; paths are repo- or user-relative unless outside those trees;
+  shipping recipe moved to `references/shipping.md`; standing orders reduced
+  to a restatement line. Example prompt includes every table element.

@@ -156,20 +156,24 @@ Found something? Route it by type:
   occurred): file via the `/incident` skill.
 
 If mid-task and cannot file immediately, leave a `TODO(incident):`
-or `TODO(glossary):` comment in the current file. The `/audit` skill
-scans for unfiled markers.
+or `TODO(glossary):` comment in the current file. Unfiled
+`TODO(incident):` markers stay until an aitools session files them
+via the `/incident` skill. Unfiled `TODO(glossary):` markers stay
+until an aitools session files them via the `/glossary` skill.
 
 ### Staleness
 
-Incidents open more than 90 days without a linked plan are stale. The
-`/audit` skill flags these. Stale incidents must be either planned or
-closed with rationale.
+Incidents open more than 90 days without a linked plan are stale. An
+aitools session that sees a stale incident surfaces it. Stale
+incidents must be either planned or closed with rationale via the
+`/incident` skill.
 
 ### Concurrency
 
 Incident IDs use sequential integers. If two sessions race and create
-duplicate IDs, the `/audit` skill detects and flags for renumbering.
-Accept the rare race rather than over-engineering file locking.
+duplicate IDs, the `/incident` skill detects the duplicate when it
+reads the registry and flags it for renumbering. Accept the rare race
+rather than over-engineering file locking.
 
 ### Skill interfaces
 
@@ -177,17 +181,16 @@ Accept the rare race rather than over-engineering file locking.
 - Reads `incidents.json`, determines next ID
 - Walks through classification (decision tree above)
 - Formats entry with all required fields
-- Presents for review (protected file gate applies)
-- Writes if approved
+- Writes the entry as a version and commits it; the commander
+  reviews after (D-DEL5)
 - Model-invocable: yes (auto-triggers when spec deviation found)
 - User-invocable: yes
 
-**`/audit`** — deep governance review:
-- Reads all rules, references, CLAUDE.md
-- Reports: incidents, inconsistencies, broken cross-references, stale entries,
-  duplicate IDs, unfiled `TODO(incident):` and `TODO(glossary):` markers
-- User-invocable: yes
-- Model-invocable: no (`disable-model-invocation: true`)
+**`/audit`** — removed. There is no `audit/SKILL.md` in this repo.
+Health checks that `/audit` used to own now sit with:
+- `/incident` for filing, stale incidents, and duplicate ids
+- `/glossary` for unfiled `TODO(glossary):` markers
+- `/investigate` follow-up for recurrence of an investigated incident
 
 ### Decisions tracking
 

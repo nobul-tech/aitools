@@ -4,7 +4,7 @@
 # Antigravity context budget).
 #
 # Grandfathered pre-split skills on current main are allowlisted with tight byte
-# ceilings so they cannot silently grow; remove each exemption as its split PR
+# ceilings so they cannot silently grow; remove each exemption as its split
 # lands.
 #
 # Platform: macOS and Linux (POSIX-guarded). Bash 3.2 compatible.
@@ -35,14 +35,13 @@ SKILLS_DIR="$ROOT/shared/skills"
 MAX_BYTES=20000
 
 # Grandfathered skills exceeding MAX_BYTES on current main (name -> ceiling).
-# Remove each entry once its progressive-disclosure split merges:
+# Remove each entry once its progressive-disclosure split lands:
 #   - aitool-continue: 26,815 B on main (pending split)
-#   - handoff: 26,769 B on main (pending split)
-# (delegate was split to 19,460 B in PR #216 and is strictly enforced < MAX_BYTES.)
+# (delegate was split to 19,460 B in PR #216; handoff now lives under
+# MAX_BYTES with detail in reference/handoff-reference.md.)
 skill_ceiling() {
     case "$1" in
         aitool-continue) printf '27500' ;;
-        handoff)         printf '27500' ;;
         *)               printf '%s' "$MAX_BYTES" ;;
     esac
 }

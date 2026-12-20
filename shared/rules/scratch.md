@@ -76,14 +76,13 @@ delegate creates and uses: `<the delegate's repo or worktree
 root>/.scratch/session-<name>/` (used verbatim — no 10-character cap;
 the 10-character prefix is only a read-only fallback for pre-2026-10-31
 legacy directories). The prompt tells the delegate to invoke `/scratch`,
-and names the tracked path for anything it hands back. This is part of
-the Access / Mission manifest delegation element (user rule
-`delegation.md` and `/delegate` skill).
+and names the tracked path for anything it hands back. This is the
+scratch element of the `/delegate` prompt.
 
 ### Enforcement
 
 | Layer | Mechanism | State |
-|-------|-----------|-------|
+| --- | --- | --- |
 | Prevention | This rule; the `/scratch` skill; USO "Scratch files for complex scripting" | Auto-loaded in Claude Code / Cursor / Grok Build once deployed; read explicitly via Option (b) read list in Antigravity |
 | Detection | `standing-order-guard` (`shared/hooks/ait_hooks/hooks/standing_order_guard.py` via `shared/hooks/dispatch.py`): checks shell commands of 4+ lines and `&&`, `\|\|`, `;`, `$(...)`, backticks | Enforce in Claude Code; observe in Antigravity / Cursor / Tier-2 harnesses (self-enforce while in observe or when hooks are not deployed) |
 | Detection | `delegation-duty-guard` (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` via `shared/hooks/dispatch.py`): checks the delegation elements | Observe across supported harnesses (does not yet check for a scratch path); self-enforce when hooks are not deployed |

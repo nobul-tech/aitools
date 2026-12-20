@@ -167,8 +167,6 @@ it names background-task management (`manage_task`, `TaskId`).
   from" lines)
 - `@rfcs/RFC-0011-structured-reports.md` section 2 and 3.8 (the specified
   task and its id)
-- `@plans/structured-reports/implementation-plan.md` (specified tasks
-  ST874d-1 to ST874d-6)
 - Glossary terms `specified task` and `ST` (`/glossary` skill)
 - This file
 - Registry entry "Mission command" (`/frameworks` skill)

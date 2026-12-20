@@ -1,6 +1,6 @@
 ---
 name: incident
-description: "File an incident in incidents.json. Use when a spec deviation, broken cross-reference, ambiguity, or operational failure is found that should be tracked. Also use when the user says /incident or asks to file an incident."
+description: "Use when a spec deviation, broken cross-reference, ambiguity, or operational failure is found that should be tracked, or when the user says /incident or asks to file an incident."
 ---
 
 ## Intent
@@ -44,9 +44,13 @@ clone apply only if the skill is deployed to user scope again:
 
 ## Known Limitations
 
-Recurrence pattern checking and 3+ structural-fix escalation are now enforced
-by Step 1b below (closing the escalation gap from planning brief decision #35
-and incident #48). Two gaps remain open:
+This skill files and closes incidents. It does not run the
+investigation. Root-cause analysis is `/investigate`. If
+`/investigate` named a preventive artifact, copy that artifact into
+`suggestedResolution` and `correctiveAction`. A coaching reminder
+(UCI) is not a resolution. Recurrence pattern checking and 3+
+structural-fix escalation are enforced by Step 1b below (planning
+brief decision #35 and incident #48). Two gaps remain open:
 - No automated `PreToolUse` validator hook guards `registries/incidents.json`
   writes yet (`.claude/rules/incident-governance.md` "Hook specifications").
 - There is no dedicated read/query skill for browsing incidents (incident #22).
@@ -75,7 +79,8 @@ Read `registries/incidents.json` in full. It is longer than the Read tool's
 2,000-line default: read it in parts with `offset`/`limit` until the end of the
 file, and never choose an id from a partial read (#122). Note the highest ID
 across both the `incidents` and the `closed` arrays. The new entry gets
-`highest + 1`. Cross-check with a one-line count when a shell is available:
+`highest + 1`. If two entries share an id, flag the duplicate for
+renumbering before filing. Cross-check with a one-line count when a shell is available:
 
 ```bash
 python3 -c 'import json; d=json.load(open("registries/incidents.json")); print(max(i["id"] for i in d["incidents"] + d["closed"]))'
