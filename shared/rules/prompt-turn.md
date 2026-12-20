@@ -6,11 +6,7 @@ condensed pre-flight form: what each
 item requires, the reason where it matters, what the output shows when an
 item was not run (NO-GO), and the line each item reports in the turn record.
 **Scope**: The checklist's instructions, condensed without dropping any
-instruction, reason or failure sign. NOT each item's full prose, provenance
-and sources (aitools `reference/prompt-turn-checklist.md`, the specification
-this rule condenses; a change to one goes to both). NOT the hook that will
-inject the block below (not built yet). NOT delegation prompts (`/delegate`
-skill). **Audience**: Every agent in every repo at every turn, whatever
+instruction, reason or failure sign. **Audience**: Every agent in every repo at every turn, whatever
 started it (Claude Code and Cursor load this as a user rule; Antigravity and
 Grok Build load it in every session); the agent that builds the
 prompt-turn hook, which injects the fenced block verbatim; the commander,
@@ -27,7 +23,7 @@ turn (items 12.8 and 12.9; commander, 2026-12-08). v1.0 (2026-11-14). The fenced
 so a hook can inject it as JSON unchanged.
 
 ```text
-PROMPT-TURN CHECKLIST: run all 12 items at every turn, and again as your last step before you end it (12.8). Turn = everything you do from the event that starts it (a prompt from the commander, a notification from a background task, a message from a delegate or another agent, a scheduled wakeup, your delegation prompt) until you end it; a prompt turn is a turn the commander or harness started. NO-GO = what the output shows when the item was not run. REPORT = the item's turn-record line (item 12).
+PROMPT-TURN CHECKLIST: run all 12 items at every turn, and again as your last step before you end it (12.8). Turn = everything you do from the event that starts it (a prompt from the commander, a notification from a background task, a message from a delegate or another agent, a scheduled wakeup, your delegation prompt) until you end it; a prompt turn is a turn the commander or harness started. NO-GO = what the output shows when the item was not run. REPORT = the item's turn-record line.  If there is nothing to report, do not print anything for that item.
 
 1 RE-READ before acting: whole conversation that's in context, every file in context, from start of context window to end, full fidelity.
 1.1 SCAN: every turn, both sides, in order, word for word. Not just recent turns; not a search for relevant-looking parts.
@@ -142,7 +138,6 @@ REPORT: 11 Verify: <orders, vocabulary, lossless: result>
 12.8 END GATE: your last step before ending any turn, whatever started it: run items 1 to 12 again against everything you did this turn, and fix what fails before you end.
 12.9 CONTINUE: end the turn only when the order is done and no unblocked step remains, when you are blocked and have surfaced it (item 5), when running work will report back to you, or when told to stop. Otherwise take the next unblocked step of the commander's standing plan now; never announce it as next instead.
 NO-GO: an unblocked next step announced but not started; a turn started by a notification or a delegate's message ended without the checklist pass.
-REPORT: TURN END: <outcomes; next steps; why the turn ends here>
 ```
 
 ### Cross-references

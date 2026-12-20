@@ -84,7 +84,7 @@ not auto-load `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, or
 `<repo>/.claude/rules/*.md`. Instead, `scripts/setup-user-antigravity.sh` /
 `.ps1` deploys a dedicated local plugin at `~/.gemini/config/plugins/aitools/`
 containing `plugin.json` and the `<2 KB` always-on bootstrap pointer rule
-`rules/aitools-bootstrap.md` (1,957 B on `main`, YAML frontmatter
+`rules/aitools-bootstrap.md` (1,740 B on `main`, YAML frontmatter
 `trigger: always_on`, post-write validated `< 2,048` B). Antigravity enforces
 a 24,000-byte per-file rule cap and a 20,000-token aggregate
 `defaultRulesBudget` (over-budget rules demote to path pointers), so fanning

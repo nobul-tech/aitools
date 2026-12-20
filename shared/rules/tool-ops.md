@@ -4,11 +4,7 @@
 managed tools with deep harness integration — governance modes,
 deny rules, hooks, context injection, and verification specs.
 **Scope**: The operational governance principle and trigger directive
-only. NOT the ops data itself (`/tool-ops` skill). NOT the framework
-documentation (aitools `reference/framework-tool-ops.md`,
-`~/.aitools/reference/framework-tool-ops.md`). NOT per-tool ops
-references (aitools `reference/tool-ops-*.md`,
-`~/.aitools/reference/tool-ops-*.md`). **Audience**: Every agent,
+only. **Audience**: Every agent,
 every session — tool behavior assumptions are the failure mode.
 
 ### Governing principle

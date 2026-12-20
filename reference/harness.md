@@ -179,7 +179,7 @@ after Step 12 ran the writer, so it runs once per install; row OK
 
 **Antigravity bootstrap plugin (`~/.aitools/antigravity/`)**: PR #222
 (`v0.92.0`) shipped the `<2 KB` local Antigravity plugin payload under
-`shared/antigravity/` (`plugin.json` + `rules/aitools-bootstrap.md`, 1,957 B,
+`shared/antigravity/` (`plugin.json` + `rules/aitools-bootstrap.md`, 1,740 B,
 `trigger: always_on`), staged to `~/.aitools/antigravity/` by
 `deploy-harness` and deployed to `~/.gemini/config/plugins/aitools/` by
 `scripts/setup-user-antigravity.sh` / `.ps1` (presence-guarded on
