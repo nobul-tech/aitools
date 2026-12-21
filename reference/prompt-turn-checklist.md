@@ -23,6 +23,10 @@ delegation prompts (`/delegate` skill). **Audience**: Every agent at every
 turn across all supported harnesses; the agent that builds the prompt-turn
 hook; the commander, reviewing what the hook will enforce.
 
+v1.24 (2026-12-20): How to respond now matches `@shared/rules/prompt-turn.md`
+reporting. Print a REPORT line only when that item has something to report.
+Drop the old per-item turn-record template and the TURN END report line. Keep
+OL and open RFIs. Stays in sync with the condensed rule after PR `#263`.
 v1.23 (2026-12-11, mission `9e9b-1-tierb-a`): adds Antigravity operational
 notes (bootstrap plugin loading via
 `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, future
@@ -417,7 +421,10 @@ and finish it rather than stopping short.
 - **Operational learning**: print the operational learning this turn
   produced, in full, and record what must outlive the session where the
   harness keeps it.
-- **Open session RFIs**: reprint every open one in full at the end.
+- **Open session RFIs**: reprint every open one in full at the end. Include a
+  short description of any items cited only by a catalog number, such as
+  decisions and RFIs, and a brief description of the domain or area the
+  question is about.
 - **End gate**: the agent's last step before ending any turn, whatever
   started it, is a pass through items 1 to 12 against everything it did in
   the turn; what fails is fixed before the turn ends.
@@ -432,27 +439,39 @@ and finish it rather than stopping short.
 
 ### How to respond
 
-Every reply gives the answer first, then a turn record with one or two
-sentences per item, the operational learning in full, and every open session
-RFI in full. Each turn-record line is its item's REPORT line in
+Every reply gives the answer first, in exactly the form the prompt asked for.
+Then a turn record prints the REPORT lines of items 1-12 in order, one or two
+sentences each, but only for items that have something to report. If an item
+has nothing to report, print nothing for that item. Then print this turn's
+operational learning in full, and every open session RFI in full. Each
+printed turn-record line is its item's REPORT line in
 `@shared/rules/prompt-turn.md`:
+
+- **1**: nothing that does not require user attention. Surface only new
+  operational learning, deviations, questions and ambiguities.
+- **2**: only questions and ambiguities.
+- **3**: only ambiguities and questions.
+- **4**: deviations, ambiguities and questions.
+- **5**: previously unreported items. Do not repeat prior deviations,
+  ambiguities, questions or other items that merit surfacing. Do not
+  duplicate context.
+- **6**: only deviations, ambiguities and questions. Blockers, failures,
+  warnings and other issues are deviations.
+- **7**: any new operational learning.
+- **8**: only new operational learning, deviations, ambiguities and questions.
+- **9**: only new operational learning, improvements, deviations, ambiguities
+  and questions.
+- **10**: only new suggestions that expand scope, operational learning,
+  deviations, ambiguities or questions.
+- **11**: `11 Verify: <orders, vocabulary, lossless: result>`.
+- **12**: no separate TURN END report line. Item 12 still requires outcomes,
+  next steps, and why the turn ends, in the answer.
 
 ```
 <the answer, in exactly the form the prompt asked for>
 
 --- Turn record ---
-1  Re-read:  turns 1-<n>, both sides | compacted: <none | span, restored from transcript>
-2  Parse:    <high-impact words; any unresolved>
-3  Sources:  <what was read or re-read>
-4  Resolve:  <points verified / falsified / open, with evidence>
-5  Surface:  <RFIs raised, closed | none>
-6  Process:  <improvement applied | none>
-7  Draft:    <drafted in thinking | n/a>
-8  Review:   <passes run; what changed>
-9  Files:    <files read back, readers | n/a>
-10 Whole:    <cut / filled | nothing>
-11 Verify:   <orders, vocabulary, lossless: result>
-12 Deliver:  <outcomes; next steps; why the turn ends here>
+<only the REPORT lines for items that have something to report>
 OL: <operational learning from this turn, in full | none>
 Open RFIs: <each open session RFI, in full>
 ```

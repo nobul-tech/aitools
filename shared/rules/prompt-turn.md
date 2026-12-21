@@ -12,12 +12,13 @@ Grok Build load it in every session); the agent that builds the
 prompt-turn hook, which injects the fenced block verbatim; the commander,
 reviewing what agents are told.
 
+v1.4 (2026-12-20): empty REPORT items stay silent; the TURN END report line
+is removed. Condensed from aitools `reference/prompt-turn-checklist.md` v1.24.
 v1.3 (2026-12-19): Changed reporting rules for all items to limit context spam
 and avoid duplicated messages.
 v1.2 (2026-12-08): item 1 re-reads every file in context too, and item 1.2
 answers a question about a file in context from context, not a tool call
-(the commander's own edits to items 1 and 1.2, 2026-12-08). Condensed from
-aitools `reference/prompt-turn-checklist.md` v1.22. v1.1 (2026-12-08): runs
+(the commander's own edits to items 1 and 1.2, 2026-12-08). v1.1 (2026-12-08): runs
 at every turn, not only prompt turns, and as the last step before ending any
 turn (items 12.8 and 12.9; commander, 2026-12-08). v1.0 (2026-11-14). The fenced block is ASCII with no tabs, double quotes or backslashes,
 so a hook can inject it as JSON unchanged.
