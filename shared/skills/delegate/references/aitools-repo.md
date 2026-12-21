@@ -186,3 +186,6 @@ text. Later versions record the split and later rewrites.
   brief list; paths are repo- or user-relative unless outside those trees;
   shipping recipe moved to `references/shipping.md`; standing orders reduced
   to a restatement line. Example prompt includes every table element.
+- **v3.8** (2026-12-20): live harness ops citations use deployed
+  `~/.aitools/reference/tool-ops-<harness>.md` paths; Antigravity
+  environment limits now point at that deployed ops file.

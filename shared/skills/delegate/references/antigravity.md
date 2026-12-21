@@ -2,21 +2,22 @@
 
 **Intent**: **Purpose**: Hold the Antigravity-specific delegation mechanics,
 tool equivalents, `read_file` continuation rules, `jq` transcript queries,
-mandatory `send_message` hand-back, Option (b) / D-DEL15 reconciliation, and
-verified environment limits moved out of `shared/skills/delegate/SKILL.md` for
-progressive disclosure. **Scope**: Antigravity 2.0 delegation mechanics,
-transcripts, messaging, read-depth, hooks self-enforcement, scratch, and commit
-attribution rules.
+mandatory `send_message` hand-back, and Option (b) / D-DEL15 reconciliation
+moved out of `shared/skills/delegate/SKILL.md` for progressive disclosure,
+and point to verified environment limits in
+`~/.aitools/reference/tool-ops-antigravity.md`. **Scope**: Antigravity 2.0
+delegation mechanics, transcripts, messaging, read-depth, hooks
+self-enforcement, scratch, and commit attribution rules.
 **Audience**: Agents delegating or running as delegates in Antigravity.
 
 Load this file alongside `SKILL.md` whenever your active harness is
 **Antigravity**. Full verified operational detail and known gaps: aitools
-`reference/tool-ops-antigravity.md` and the `/tool-ops` skill.
+`~/.aitools/reference/tool-ops-antigravity.md` and the `/tool-ops` skill.
 
 ## Antigravity equivalents
 
 | Delegation element | Antigravity equivalent |
-|---|---|
+| --- | --- |
 | Commander / delegate id | `Conversation ID` in `<user_information>` (`sid4` = last 4 hex digits). Handed directly to the subagent; `invoke_subagent` returns `conversationId` and `logAbsoluteUri` to the caller. Record both `conversationId` and `logAbsoluteUri` at launch. |
 | Launch call | `invoke_subagent` (`self`, `research`, `browser`, `image-generator`, `firestore-rules-author`, or custom types via `define_subagent`), `run_workflow`, or `swarm` (only when the user explicitly invoked `/swarm` or a skill requires it). Put the mission name in `Role` and record the returned `conversationId` and `logAbsoluteUri`. |
 | Own / delegate / parent transcripts | `~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/transcript.jsonl` (compact) and `transcript_full.jsonl` (read only specific lines when `truncated_fields` is present). Each subagent has its own `brain/<conversationId>/` folder — also returned verbatim as `logAbsoluteUri` on launch. |
@@ -24,9 +25,7 @@ Load this file alongside `SKILL.md` whenever your active harness is
 | **Hand-back & messaging (CRITICAL)** | **`send_message` to the parent's `Conversation ID` is MANDATORY** — final plain-text replies are NOT relayed to the caller (the caller only sees that the subagent went idle). State `send_message` to `<parent Conversation ID>` explicitly in the delegation prompt (`WRITE_BLOCKED`, `Mission brief`, `Deliverable`). Use `send_message` for the final AAR, follow-ups, and immediate blocker reports (D-DEL9). |
 | Stopping delegates / tasks | `manage_subagents` (`kill` / `kill_all`) for direct subagents; `manage_task` (`kill`) for background commands or schedules. Killing a subagent deletes its `share`/`branch` workspace — land edits first. |
 | Loading rules & skills (Elements 2 & 3) | Antigravity does not auto-load `~/.claude/*` or project `.claude/*`, and has no `Skill` tool for `~/.claude/skills/`. Read files via `read_file` (**capped at 800 lines or 46,080 bytes per call**): whenever `read_file` returns `Partial read`, call `read_file` again with `ByteOffset` — and `StartLine`/`EndLine` past 800 lines — until the entire file is read. |
-| Read depth & D-DEL15 reconciliation | For routine delegates, put the always-required items in brief `required-context` (commander, 2026-12-10, RFI `1d6c-6`): `/delegate`, user-scope and repo-scope `.md` files, user-scope and repo-scope rules, `/scratch`, task skills, and the Antigravity tool-ops reference, plus skills front matter marked `read frontmatter only`. Also read `~/.gemini/config/plugins/aitools/rules/` when it exists. **A parent-supplied skills front-matter list satisfies D-DEL15** (`shared/rules/delegation.md`). Pass `required-context`, subagent-first, and recursive pass-down to every sub-delegate. |
-| File ops & hooks | `read_file` / `edit_file` / `write_file`; no `Grep`/`Glob` tool (use `grep`/`find` via `run_command` simple commands or scratch scripts and record the harness-forced deviation in your AAR). Claude Code hooks do not fire automatically: self-enforce active guards (`standing-order-guard`, `delegation-duty-guard`, `glossary-skill-guard`, `sh-file-fixup`). |
-| Scratch & commits | Use `<repo-or-worktree>/.scratch/session-<id>/` (full `Conversation ID` or mission name verbatim — **no 10-character cap**; created by `session-start-init` via `shared/hooks/dispatch.py` once hooks are active, or manually otherwise; **NEVER** create or overwrite `.scratch/.current-session`, which is shared with live Claude Code sessions). Keep `brain/<id>/scratch/` for non-repo work only. Commits made from Antigravity carry **no attribution line** (`Co-Authored-By:` omitted; commander, 2026-12-10, RFI `1d6c-4`). |
+| File ops & hooks | `read_file` / `edit_file` / `write_file`; no `Grep`/`Glob` tool (use `grep`/`find` via `run_command` simple commands or scratch scripts and record the harness-forced deviation in your AAR). |
 
 ## Transcript queries (`jq`)
 
@@ -50,45 +49,8 @@ directly to the delegate's `transcript.jsonl`): record it alongside
 
 ## Environment limits in Antigravity
 
-Source of record: aitools `reference/tool-ops-antigravity.md` and `/tool-ops`.
-
-- **Subagent types, tool limits, and nesting depth.** `self` subagents receive
-  `invoke_subagent`, `run_workflow`, `swarm`, `send_message`, file tools,
-  `run_command`, and MCP tools; recursive `invoke_subagent` (`TypeName: "self"`)
-  chains are verified through **depth 10** on macOS (safety cap; `>10`
-  untested). `research` subagents inherit `<user_rules>` and receive 9 tools
-  (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`,
-  `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task` — no
-  file-write or delegation tools). `browser` subagents operate the built-in
-  webview browser with no shell and sandboxed file access only
-  (`browser_sandbox/uploads` and `browser_sandbox/references`). Fall back to
-  small verified batches inline when working inside a tool-restricted type
-  (`shared/rules/subagent-first.md`).
-- **Workflow-spawned agents (`run_workflow`).** Callable from main and
-  level-1 `self` subagents. `agent(type_name="self")` runs as a full main
-  agent with **22 declared tools** (21 main-agent tools **plus `finish`**),
-  inherits `<user_rules>`, and **can** call both `invoke_subagent` and nested
-  `run_workflow` (unlike Claude Code `Workflow` `agent()`). Workflow `agent()`
-  returns via `finish` (matching `schema`), whereas `invoke_subagent` children
-  return via `send_message`. `call_tool` in the workflow script raises
-  `NameError` unless `call_tool` tools are declared in `run_workflow`.
-- **`read_file` 800-line / 46,080-byte cap.** Any file exceeding 800 lines or
-  46,080 bytes returns `Partial read`. Continue with `ByteOffset` (within the
-  same `StartLine`/`EndLine` range) and `StartLine`/`EndLine` (past line 800)
-  until the full file is read. Core `shared/skills/delegate/SKILL.md` is kept
-  strictly under 20,000 bytes so it always loads in a single `read_file` call.
-- **No automatic Claude Code rule/skill/hook loading.** Subagents receive the
-  Antigravity system prompt, `<user_rules>` (auto-loaded global/plugin rules),
-  and built-in/plugin skills — never `~/.claude/*` or `<repo>/.claude/*`.
-  Always-required `required-context` is mandatory at every level.
-- **Workspace isolation.** `invoke_subagent` `Workspace` defaults to `inherit`
-  (parent's workspace). For git PRs (D-DEL4), create an isolated git worktree
-  off `origin/main` under `<repo>/.scratch/worktrees/<short-name>` rather than
-  editing the main checkout.
-- **Always async + reactive wakeup.** `invoke_subagent` runs asynchronously in
-  the background; do not poll in a loop — stop calling tools (or do other
-  independent work) and wait for the delegate's `send_message` notification.
-- **No `SessionEnd` hook.** Antigravity has no `SessionEnd` lifecycle event;
-  keep carry-forward outputs in tracked repo paths.
-- **Shared chrome-devtools browser.** Pass `pageId` on every `call_mcp_tool`
-  call when parallel delegates share `chrome-devtools-mcp`.
+Read `~/.aitools/reference/tool-ops-antigravity.md` in full. On Windows
+the same file is
+`%USERPROFILE%\.aitools\reference\tool-ops-antigravity.md`. If the
+deployed copy is missing, read aitools
+`reference/tool-ops-antigravity.md`.
