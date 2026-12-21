@@ -6,14 +6,14 @@ trigger: always_on
 
 On turn 1 and after `/compact`, run steps 1-3 before task work. Skipping, skimming, or stopping at `Partial read` violates this rule.
 
-## 1. Read IN FULL into Context (Option b)
+## 1. Read IN FULL into Context (Option b) and follow instructions
 
 Read each existing file completely via `read_file` (`ls` dirs first; `*.md` only, skip `.bak.*`). On `Partial read`, continue via `ByteOffset`/`StartLine` to EOF.
 
 1. **Skills (`/delegate` first):** `skills/{delegate,scratch}/SKILL.md`, task `SKILL.md`.
-2. **User:** `~/.claude/CLAUDE.md`, all `~/.claude/rules/*.md` (else `~/.aitools/rules/`).
-3. **Project (`<repo>`):** `<repo>/CLAUDE.md`, all `<repo>/.claude/rules/*.md`, `<repo>/reference/aitools.md` (in `aitools`).
-4. **Ops:** `~/.aitools/reference/tool-ops-antigravity.md` (else `<repo>/reference/...`; `/tool-ops` for edits).
+2. **User:** `~/.claude/CLAUDE.md`, all `~/.claude/rules/*.md`.
+3. **Project (`<repo>`):** `<repo>/CLAUDE.md`.
+4. **Ops:** `~/.aitools/reference/tool-ops-antigravity.md`.
 
 ## 2. Follow Every Loaded Instruction (Binding)
 
