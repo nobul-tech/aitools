@@ -18,9 +18,8 @@ the prompt skeleton, shipping recipe, and repo-specific facts live in
 `references/*.md`. **Audience**: Every agent launching, running as, or
 reviewing a delegate.
 
-v3.7 (2026-12-19): prompt reminds always-on items and the brief reading
-list; paths are repo- or user-relative unless outside those trees;
-shipping recipe moved to `references/shipping.md`. Changelog:
+v3.8 (2026-12-20): live harness ops citations use deployed
+`~/.aitools/reference/tool-ops-<harness>.md` paths. Changelog:
 `references/aitools-repo.md`.
 
 ## When to use
@@ -307,7 +306,8 @@ Copy `references/prompt-skeleton.md` when you need the full template.
 
 Verify `references/<harness>.md` and `/tool-ops` before planning a
 chain. Give a delegate that cannot delegate the whole task. Parallel
-browser delegates follow the page-id rule in the harness reference.
+browser delegates follow the page-id rule in `~/.aitools/reference/tool-ops-<harness>.md`
+and `/tool-ops`.
 
 ## Verifying what comes back
 

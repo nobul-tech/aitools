@@ -16,7 +16,7 @@ Load this file alongside `SKILL.md` whenever your active harness is **Claude Cod
 Also read user-scope rules in `~/.claude/rules/` and repo-scope rules in
 `.claude/rules/` when those directories exist.
 Source of record for limits: `/tool-ops` skill and aitools
-`reference/tool-ops-claude-code.md`. Verify limits before relying on them;
+`~/.aitools/reference/tool-ops-claude-code.md`. Verify limits before relying on them;
 versions move.
 
 ## Claude Code specifics
@@ -110,7 +110,7 @@ Give this to any delegate that may need the commander's decisions:
 ## Environment limits that shape delegation
 
 Verify these before relying on them; versions move. Source of record:
-`/tool-ops` skill and aitools `reference/tool-ops-claude-code.md`.
+`/tool-ops` skill and aitools `~/.aitools/reference/tool-ops-claude-code.md`.
 
 - **Nesting depth.** Claude Code caps sub-agent nesting with
   `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` (documented default 3). The Claude

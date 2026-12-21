@@ -16,7 +16,7 @@ Load this file alongside `SKILL.md` whenever your active harness is **Grok Build
 `~/.cursor/rules/` and repo-scope rules in `.cursor/rules/` when those
 directories exist. Verified agent-host 2.0.15,
 2026-12-10, macOS. Not verified on Windows or Linux. The facts are in aitools
-`reference/tool-ops-grok-build.md`. This reference states what the launch and
+`~/.aitools/reference/tool-ops-grok-build.md`. This reference states what the launch and
 the prompt contain, and names the heading; it does not restate the reference.
 
 ## Grok Build specifics
@@ -109,7 +109,7 @@ env -i HOME=<iso> GROK_HOME=<iso>/.grok PATH=/usr/bin:/bin:/usr/sbin:/sbin <bina
 
 ## Environment limits in Grok Build
 
-Source of record: aitools `reference/tool-ops-grok-build.md` (headings named
+Source of record: aitools `~/.aitools/reference/tool-ops-grok-build.md` (headings named
 below).
 
 - **Grok Build nesting.** 5 levels below the session. A level-5 agent has no
