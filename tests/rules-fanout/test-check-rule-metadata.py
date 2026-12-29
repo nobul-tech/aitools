@@ -318,6 +318,27 @@ class TestValidFixtures(unittest.TestCase):
                         msg=f"{label}: unexpected findings: {lines}",
                     )
 
+    def test_indented_scalar_with_colon_no_space_not_misclassified_as_nested_mapping(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_lf(
+                root / "shared" / "rules" / "colon-scalar.md",
+                "---\npaths:\n  C:/scripts/**\n---\n\n## Colon Scalar\n",
+            )
+            proc_ok = _run_checker(["--root", str(root)])
+            self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stdout + proc_ok.stderr)
+            self.assertEqual(_finding_lines(proc_ok.stdout), [])
+
+            _write_lf(
+                root / "shared" / "rules" / "nested-map.md",
+                "---\npaths:\n  owner: team\n---\n\n## Nested Map\n",
+            )
+            proc_bad = _run_checker(["--root", str(root)])
+            self.assertEqual(proc_bad.returncode, 1, msg=proc_bad.stdout)
+            lines = _finding_lines(proc_bad.stdout)
+            self.assertEqual(len(lines), 1, msg=f"Unexpected findings: {lines}")
+            self.assertIn("nested-map.md:2: empty-conditional-metadata:", lines[0])
+
     @unittest.skipIf(os.name != "posix", "POSIX executable bit check")
     def test_script_has_executable_bit(self) -> None:
         self.assertTrue(

@@ -45,7 +45,7 @@ from pathlib import Path
 
 OPEN_FENCE_RE = re.compile(r"^---[ \t]*$")
 CLOSE_FENCE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*$")
-TOP_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(.*)$")
+TOP_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$")
 BLOCK_ITEM_RE = re.compile(r"^[ \t]*-(?:[ \t]+(.*)|[ \t]*)$")
 
 DELIVERY_KEYS: dict[str, str] = {
@@ -325,7 +325,7 @@ def parse_frontmatter(lines: list[str]) -> tuple[bool, list[FrontmatterEntry]]:
         key = m.group(1)
         canonical = DELIVERY_KEYS.get(key.lower(), key.lower())
         key_line = i + 2
-        rest = strip_yaml_comment(m.group(2))
+        rest = strip_yaml_comment(m.group(2) or "")
 
         if rest.startswith("["):
             buf = rest

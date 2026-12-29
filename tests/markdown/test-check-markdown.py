@@ -1170,6 +1170,82 @@ class TestEngineSelection(unittest.TestCase):
             self.assertIn("MD_CLI2: Unstructured error line", proc.stdout)
             self.assertIn("1 error(s), 0 warning(s)", proc.stdout)
 
+    def test_cli2_parses_multi_alias_rules_and_retains_unmatched_errors_alongside_parsed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            cap_file = root / "cli2-capture.json"
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg=(
+                    "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\n"
+                    "Finding: :docs/multi.md\n"
+                    "Linting: 1 file\n"
+                    "Summary: 4 issues in 1 file"
+                ),
+                stderr_msg=(
+                    "docs/multi.md:1 error MD041/first-line-heading/first-line-h1 "
+                    "First line in a file should be a top-level heading\n"
+                    "docs/multi.md:4 error MD001/heading-increment "
+                    "Heading levels should only increment by one level at a time\n"
+                    "docs/multi.md:7 error MD025/single-title/single-h1 "
+                    "Multiple top-level headings in the same document\n"
+                    "docs/multi.md:9 error CUSTOM001 Custom plugin rule failed"
+                ),
+                capture_file=cap_file,
+            )
+            doc = _write_lf(root / "docs" / "multi.md", "# Clean\n\nBody.\n")
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            proc = _run_checker(["--root", tmp, "--engine", "cli2", str(doc)], env=env)
+            self.assertEqual(proc.returncode, 1, _combined(proc))
+            self.assertIn(
+                "[ERROR] docs/multi.md:1 MD041: First line in a file should be a top-level heading",
+                proc.stdout,
+            )
+            self.assertIn(
+                "[ERROR] docs/multi.md:4 MD001: Heading levels should only increment by one level at a time",
+                proc.stdout,
+            )
+            self.assertIn(
+                "[ERROR] docs/multi.md:7 MD025: Multiple top-level headings in the same document",
+                proc.stdout,
+            )
+            self.assertIn(
+                "[ERROR] <markdownlint-cli2> MD_CLI2: docs/multi.md:9 error CUSTOM001 Custom plugin rule failed",
+                proc.stdout,
+            )
+            self.assertIn("4 error(s), 0 warning(s)", proc.stdout)
+
+    def test_cli2_external_file_relative_path_deduplicates_md010(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            root.mkdir()
+            fake_bin = base / "bin"
+            cap_file = base / "cli2-capture.json"
+            ext_doc = _write_lf(
+                base / "external" / "ext-tab.md",
+                "# External\n\n```text\n+-----+\n|\thi\t|\n+-----+\n```\n",
+            )
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg="markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\nSummary: 1 issue in 1 file",
+                stderr_msg="../external/ext-tab.md:5:2 error MD010/no-hard-tabs Hard tabs [Column: 2]",
+                capture_file=cap_file,
+            )
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            proc = _run_checker(["--root", str(root), "--engine", "cli2", str(ext_doc)], env=env)
+            self.assertEqual(proc.returncode, 1, _combined(proc))
+            md010_lines = [ln for ln in proc.stdout.splitlines() if " MD010:" in ln]
+            self.assertEqual(len(md010_lines), 1, proc.stdout)
+            self.assertIn(ext_doc.resolve().as_posix(), md010_lines[0])
+
 
 class TestExplicitPathResolution(unittest.TestCase):
     """Verify --root precedence for relative positional files and --help documentation."""

@@ -97,7 +97,7 @@ CLI2_BANNER_PREFIXES: tuple[str, ...] = (
 CLI2_DIAG_RE = re.compile(
     r"^(?P<file>(?:[A-Za-z]:)?[^:\r\n]+):(?P<line>\d+)(?::(?P<col>\d+))?\s+"
     r"(?:\[?(?P<level>error|warning)\]?\s+)?"
-    r"(?P<rule>MD\d{3})(?:/(?P<alias>[A-Za-z0-9_-]+))?(?:\s+(?P<msg>.+))?$"
+    r"(?P<rule>MD\d{3})(?:/(?P<alias>[A-Za-z0-9_/-]+))?(?:\s+(?P<msg>.+))?$"
 )
 
 FENCE_OPEN_RE = re.compile(r"^([ \t]*(?:>[ \t]*)*)(`{3,}|~{3,})(.*)$")
@@ -2072,7 +2072,14 @@ def _run_cli2(
         m = CLI2_DIAG_RE.match(ln)
         if m is not None:
             raw_file = m.group("file").lstrip(":")
-            norm_file = display_rel(Path(raw_file), root) if Path(raw_file).is_absolute() else to_posix(raw_file)
+            raw_posix = to_posix(raw_file)
+            raw_p = Path(raw_posix)
+            if raw_p.is_absolute():
+                norm_file = display_rel(raw_p, root)
+            elif re.match(r"^[A-Za-z]:/", raw_posix):
+                norm_file = raw_posix
+            else:
+                norm_file = display_rel(root / raw_p, root)
             line_no = int(m.group("line"))
             sev = "WARN" if (m.group("level") or "").lower() == "warning" else "ERROR"
             rule = m.group("rule")
@@ -2086,14 +2093,13 @@ def _run_cli2(
     if proc.returncode == 0:
         return [f for f in parsed if f.severity == "WARN"], tab_lines_by_file
 
-    if parsed:
-        return parsed, tab_lines_by_file
-
-    if non_banner_lines:
-        return [
-            Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", ln)
-            for ln in non_banner_lines
-        ], tab_lines_by_file
+    combined = list(parsed)
+    combined.extend(
+        Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", ln)
+        for ln in non_banner_lines
+    )
+    if combined:
+        return combined, tab_lines_by_file
 
     return [
         Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", "markdownlint-cli2 reported lint errors")
