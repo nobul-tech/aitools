@@ -211,8 +211,8 @@ stages in strict order:
 - Verification runs by an agent or delegate MUST use an isolated `HOME`, never
   the real one (`build-deploy.sh` replaces the real dotprofile `deploy/`, `#86`).
   Propagation to a live machine after merge (`@.claude/rules/deploy-paths.md`,
-  `@shared/rules/tool-lifecycle.md` "Rebuild + propagate") runs against the real
-  `HOME` by design.
+  `@.claude/rules/tool-lifecycle.md` / `/tool-adopt` "Rebuild + propagate")
+  runs against the real `HOME` by design.
 
 ### Cross-references
 

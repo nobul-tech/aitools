@@ -62,15 +62,17 @@ file the current mission is forbidden to edit.
 
 ## Where the files live
 
-This is a user-level skill, deployed to every repo. Exemplars and
-framework files live in the aitools clone:
+This is a user-level skill, deployed to every repo. Deployed harness
+exemplars and references live under `~/.aitools/`
+(`%USERPROFILE%\.aitools\` on Windows):
 
-- Session on aitools: paths resolve from the repo root.
-- Any other repo: use the clone named by `repoPath` in
-  `~/.aitools/config.json` (`%USERPROFILE%\.aitools\config.json` on
-  Windows). Read current files from that clone.
-- No clone: use the read-only copies under `~/.aitools/reference/`
-  once deploy-harness installs them.
+- Deployed harness copies: `~/.aitools/skills/`, `~/.aitools/rules/`,
+  `~/.aitools/hooks/`, and `~/.aitools/reference/` (read-only copies
+  installed by `deploy-harness`).
+- Live aitools clone (for `CLAUDE.md` or repo-local edits): when in an
+  aitools session, resolve from the repo root; in any other repo, use
+  the clone named by `repoPath` in `~/.aitools/config.json`
+  (`%USERPROFILE%\.aitools\config.json` on Windows).
 - Glossary: load `/glossary` and follow its "Where the files live".
   `/glossary` is a project skill (S-8). If glossary data cannot be
   read, say so, define harness terms in the file, and do not invent
@@ -151,12 +153,12 @@ files lack intents. Existing files may still use the old one-line bold
 form; new and revised intents use the heading shape in
 `references/shape.md`.
 
-- Skill: aitools `shared/skills/delegate/SKILL.md`,
-  `shared/skills/scratch/SKILL.md`
-- Rule: aitools `shared/rules/delegation.md`, `shared/rules/scratch.md`
-- Markdown orientation: aitools `CLAUDE.md`
+- Skill: `~/.aitools/skills/delegate/SKILL.md`,
+  `~/.aitools/skills/scratch/SKILL.md`
+- Rule: `~/.aitools/rules/delegation.md`, `~/.aitools/rules/scratch.md`
+- Markdown orientation: `<repoPath>/CLAUDE.md` (or `~/.claude/CLAUDE.md`)
 - JSON: `meta.intent` through the governing skill
-- Code: aitools `shared/hooks/dispatch.py` module docstring
+- Code: `~/.aitools/hooks/dispatch.py` module docstring
 
 Until those exemplars are rewritten, match their purpose, scope, and
 audience content, and write the new heading shape.
@@ -263,9 +265,9 @@ true.
 
 - Shape and examples: `references/shape.md`
 - Intent audit: `/intent-audit`
-- Intent documentation framework: aitools
-  `reference/framework-intent-documentation.md`
-- Framework adoption: aitools `reference/framework-adoption.md`
-- Review after: D-DEL5, user rule `delegation.md` (aitools
-  `shared/rules/delegation.md`)
+- Intent documentation framework:
+  `~/.aitools/reference/framework-intent-documentation.md`
+- Framework adoption: `~/.aitools/reference/framework-adoption.md`
+- Review after: D-DEL5, user rule `delegation.md`
+  (`~/.aitools/rules/delegation.md`)
 - Glossary: `/glossary`

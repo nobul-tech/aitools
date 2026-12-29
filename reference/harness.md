@@ -99,7 +99,8 @@ See `@CLAUDE.md` for the full project description.
 by `/tool-registry` skill. Each gets setup scripts, platform lifecycle
 tracking, and operational metadata (via `/tool-ops` skill). Standing
 orders and hooks enforce tool selection. See
-`@shared/rules/tool-lifecycle.md` for the onboarding process.
+`@.claude/rules/tool-lifecycle.md` for lifecycle gates and `/tool-adopt`
+for the onboarding process.
 
 **Frameworks** — governance structures built by adopting concepts from
 established disciplines. Each bridges a discipline and the harness
@@ -426,7 +427,7 @@ Repeatable gate checklist for adding a new agent harness to `aitools`
 1. **Tool evaluation and Phase 2 gate**: Run `/tool-eval` across all supported
    platforms and environments (`@reference/cross-platform-detail.md`), record
    the evaluation under `reference/evaluations/`, and obtain explicit
-   commander Phase 2 approval (`@shared/rules/tool-lifecycle.md`) before
+   commander Phase 2 approval (`@.claude/rules/tool-lifecycle.md`) before
    writing `scripts/setup-<harness>.sh/.ps1` or wiring `aitools-install.*`.
 2. **Empirical behavior probe (never assume fork inheritance)**: Never infer a
    harness's behavior from an upstream parent (e.g., Antigravity vs Gemini CLI,

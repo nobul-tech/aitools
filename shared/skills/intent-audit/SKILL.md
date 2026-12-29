@@ -1,8 +1,9 @@
 ---
 name: intent-audit
-description: "Audit a file against its intent statement. Use when
-  checking if a file's content matches its stated purpose, or when
-  content may have drifted beyond scope."
+description: "Use when checking whether a file's content matches its
+  stated intent, when a file feels oversized or covers multiple topics,
+  after moving content between files, or when content may have drifted
+  beyond scope (/intent-audit)."
 ---
 
 # Intent Audit
@@ -41,7 +42,9 @@ Read the file's intent statement (`## Intent` with Purpose, Scope,
 and Audience subheadings, a legacy `**Intent**:` block, or a header
 comment). If the file has no intent statement, flag that as the
 first finding — every file needs one per the intent documentation
-framework (`reference/framework-intent-documentation.md`).
+framework (`~/.aitools/reference/framework-intent-documentation.md`;
+`%USERPROFILE%\.aitools\reference\framework-intent-documentation.md`
+on Windows).
 
 ### 1b. Audit the intent itself
 
@@ -84,7 +87,7 @@ different things in different contexts.
 **Pass 2 — Terms with multiple meanings**: Flag terms that could
 mean different things to different consumers. "Deployment" in this
 codebase means both "managed file deployment" (interactive menu)
-and "MDM/enterprise deployment" (deploy/ scripts). If the intent
+and "MDM/enterprise deployment" (MDM deploy scripts). If the intent
 uses "deployment" without qualification, that's ambiguous.
 
 **Pass 3 — Barrier test**: Read ONLY the intent statement (ignore
@@ -122,7 +125,7 @@ For each section, ask three questions:
 Each misalignment is one of:
 
 - **Scope creep**: Content serves a valid purpose but belongs
-  elsewhere. Move to correct file, add `@` reference.
+  elsewhere. Move to the correct file and add a cross-reference.
 - **State in process**: Mutable data in a process/convention
   document. Move to registry JSON or state file.
 - **Process in state**: How-to guidance in a data file. Move to rule
@@ -145,13 +148,16 @@ After classifying findings, compare the audited intent to the
 current best exemplars (weight recent > old):
 
 **Exemplar ranking** (as of 2026-03-16, most recent first; newer
-approved intents exist — e.g. `CLAUDE.md` (2026-10-26 rewrite) and
-`shared/skills/delegate/SKILL.md` v2.0 — refresh the list when you next
-rank):
+approved intents exist — e.g. `CLAUDE.md` and
+`~/.aitools/skills/delegate/SKILL.md` — refresh the list when you next
+rank; on Windows, `~/.aitools/...` resolves under
+`%USERPROFILE%\.aitools\`):
 
 1. `/tool-ops` registry `meta.intent` — approved 2026-03-15
-2. `shared/rules/tool-ops.md` **Intent** — approved 2026-03-15
-3. `.claude/rules/governed-data-access.md` **Intent** — approved 2026-03-14
+2. User rule `tool-ops.md` (`~/.aitools/rules/tool-ops.md`) **Intent**
+   — approved 2026-03-15
+3. `~/.aitools/reference/framework-governed-data-access.md` **Intent**
+   — approved 2026-03-14
 4. `/incident` registry `meta.intent` — approved 2026-03-15
 5. `/glossary` registry `meta.intent` — approved 2026-03-15
 
@@ -209,8 +215,8 @@ reviews the diff after (D-DEL5, user rule `delegation.md`).
 This skill is the audit layer for intent. A detection layer (a
 PreToolUse reminder on file write/edit tools: "Check target file's
 intent before writing.") is specified in
-`@plans/governance-and-compliance-framework.md` step 8 but not built;
-no hook checks intent today.
+`~/.aitools/reference/framework-intent-documentation.md` (planned,
+not built); no hook checks intent today.
 
 ## Anti-patterns
 
@@ -225,6 +231,9 @@ no hook checks intent today.
 ## Cross-References
 
 - Intent writing: `/intent-writing` skill
-- Framework: `@reference/framework-adoption.md`
+- Intent documentation framework:
+  `~/.aitools/reference/framework-intent-documentation.md`
+- Framework adoption: `~/.aitools/reference/framework-adoption.md`
 - Review after: D-DEL5, user rule `delegation.md`
+  (`~/.aitools/rules/delegation.md`)
 - Gap filing: `/incident` skill (aitools sessions only)

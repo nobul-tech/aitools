@@ -53,6 +53,11 @@ split + 5 `references/*.md`); adds section 5.3 (Antigravity skill loading and
 `read_file` 800-line / 46,080-byte cap, renumbering placement to 5.4), section
 4.6 (vendored upstream skills), and interpreter-prefixed skill scripts.
 
+v1.5 (2026-12-29, mission M84dd-006-tests-and-repo-doc-refs-1): updates skill
+counts (26 total: 21 shared, 5 project), moves `tool-adopt` to project scope
+(RFI `e7bd-19`), records `aitool-continue` retirement (RFI `e7bd-20`) with zero
+grandfathered size exceptions, and updates sections 4, 4.3, 5, 5.4, and 7.3.
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
 124, 123 and 125); section 6.2 names the PR that built each step. Where nothing says, this file says
@@ -122,10 +127,13 @@ Built from the 22 skills on `origin/main` (20 in `shared/skills/`, 2 in
 `.claude/skills/`; `git ls-tree origin/main shared/skills/ .claude/skills/`,
 `40777f8`; the skill set is the same as at `add7a09`). After 3cebd24: 21
 skills (17 in `shared/skills/`, 4 in `.claude/skills/`; `audit` deleted).
-On post-PR-#222 `main`: **27 skills** — **23** in `shared/skills/` (15
-aitools-authored, 1 companion `chrome-devtools-aitools`, and 7 vendored
-upstream `chrome-devtools-mcp` `v1.16.0` skills) and **4** in `.claude/skills/`
-(`frameworks`, `glossary`, `governed-data`, `incident`).
+Current: **26 skills** — **21** in `shared/skills/` (13 aitools-authored, 1
+companion `chrome-devtools-aitools`, and 7 vendored upstream
+`chrome-devtools-mcp` `v1.16.0` skills) and **5** in `.claude/skills/`
+(`frameworks`, `glossary`, `governed-data`, `incident`, `tool-adopt`),
+following the 2026-12-29 retirement of `aitool-continue` (RFI `e7bd-20`) and
+relocation of `tool-adopt` to project scope (RFI `e7bd-19`; post-PR-#222
+`main` had 27 skills: 23 shared, 4 project).
 
 ### 4.1 Directory
 
@@ -208,8 +216,9 @@ cap. Heavy or harness-specific material splits into `references/*.md` beside
 `SKILL.md`: `shared/skills/delegate/SKILL.md` (`v3.0`, PR #216) dropped from
 51.6 KB to **19,460 bytes** with 5 progressive-disclosure references
 (`shared/skills/delegate/references/{aitools-repo,antigravity,claude-code,grok-build,prompt-skeleton}.md`).
-`aitool-continue` still carries a tight temporary grandfathered ceiling
-(27,500 B) in `tests/skills/test-skill-size.sh` until its split lands.
+`aitool-continue` was retired (2026-12-29, RFI `e7bd-20`); every
+`shared/skills/*/SKILL.md` enforces `< 20,000 B` in
+`tests/skills/test-skill-size.sh` with zero grandfathered exceptions.
 `handoff` is under the 20,000-byte budget; harness support, tests, quality
 criteria, and the accepting-agent walkthrough live in
 `reference/handoff-reference.md`.
@@ -268,7 +277,7 @@ Scope modifiers compose with the base artifact `skill` (`/glossary` skill;
 | Scope | Where | What belongs there | Reaches the tools how |
 |-------|-------|--------------------|-----------------------|
 | shared skill | aitools `shared/skills/<name>/` | Harness process for every agent in every repo | deploy-harness → `~/.aitools/skills` → fan-out (section 6) |
-| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `frameworks`, `glossary`, `governed-data`, `incident`) | Loaded by Claude Code from the repo; read via `read_file` in Antigravity; not deployed (S-7) |
+| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `frameworks`, `glossary`, `governed-data`, `incident`, `tool-adopt`) | Loaded by Claude Code from the repo; read via `read_file` in Antigravity; not deployed (S-7) |
 | dotprofile skill | `<userRepoPath>/claude/skills/<name>/` | The user's own skills | Not deployed by the harness (S-7) |
 | user skill | `~/.claude/skills/<name>/`, `~/.cursor/skills/<name>/`, `~/.gemini/config/plugins/aitools/skills/<name>/` | Deployed copies (collision-guarded in Antigravity), plus the user's own and third-party skills | -- (the target) |
 
@@ -396,8 +405,9 @@ is). Shared: factual, project-agnostic, works in any repo (`tool-eval`,
 `tool-ops`, `tool-registry` and `harvest` among them since PR 128). Project:
 only what is meaningful solely inside the aitools working tree; loaded only
 in aitools sessions, never deployed (`frameworks`, `glossary`, `incident`
-since S-8, and `governed-data`). Dotprofile `claude/skills`: not a harness source.
-Names unique across the sources (pre-commit step 21).
+since S-8, `governed-data`, and `tool-adopt` since 2026-12-29 [RFI
+`e7bd-19`]). Dotprofile `claude/skills`: not a harness source. Names unique
+across the sources (pre-commit step 21).
 
 ## 6. Deployment
 
@@ -544,7 +554,7 @@ bytes here against 25,236 on main).
 | all harness skills | 22 | 6,571 B | ~1,640 | 224,487 B |
 
 The table is the record at `40777f8`; `audit` was deleted in 3cebd24 and
-not re-measured.
+`aitool-continue` was retired 2026-12-29 (not re-measured).
 
 Compared with rules: S-1's rules half adds about 78 KB (~19.5k tokens)
 every session (`@reference/rules.md` section 7); the skills half adds about
@@ -562,8 +572,9 @@ A skill used outside aitools cannot open aitools `registries/`,
 `reference/`, `plans/`, `scripts/` or `.claude/rules/` paths by a relative
 path (plan risk R3). Counts of distinct such paths in each SKILL.md body
 (`skill-cost.pl` at `40777f8`; a mention in prose counts, so this is an
-upper bound of what breaks; the `audit` row is dropped since its deletion
-in 3cebd24, and the Source column is today's):
+upper bound of what breaks; the `audit` (3cebd24) and `aitool-continue`
+(2026-12-29, RFI `e7bd-20`) rows are dropped since retirement, and the Source
+column is today's):
 
 | Skill | Source | Paths | Examples | Outside aitools |
 |-------|--------|-------|----------|-----------------|
@@ -571,8 +582,7 @@ in 3cebd24, and the Source column is today's):
 | frameworks, glossary, incident | .claude (S-8) | 4-9 (range for these six skills together) | the registries, `reference/framework-*.md` | not loaded (project skill, S-7); their "Where the files live" sections are kept |
 | tool-eval, tool-ops, tool-registry | shared (PR 128) | 4-9 (with the row above) | the registries, `reference/tool-ops-*.md`, `reference/evaluations/` | works: "Where the files live" resolves the paths in the clone named by `repoPath` (reads from `origin/main`), else the read-only `~/.aitools/registries/` copy |
 | harvest | shared (PR 128) | 6 | harvesting governance (`reference/artifact-harvesting.md`), `scripts/check-*.sh` | partly (the harvesting folder is per repo; "Where the files live") |
-| tool-adopt | shared | 19 | `shared/rules/tool-lifecycle.md`, `reference/evaluations/` | says "In the aitools repo: run every step": partly |
-| aitool-continue | shared | 6 | `.aitools/channel/handoffs/`, `reference/harness.md` | branches on the repo (by design) |
+| tool-adopt | .claude (RFI `e7bd-19`) | 19 | `.claude/rules/tool-lifecycle.md`, `reference/evaluations/` | not loaded (project skill, S-7) |
 | handoff | shared | 6 | `plans/*/handoff-prompt.md`, `.aitools/channel/handoffs/`, `reference/handoff-reference.md` | relative to the current repo (by design) |
 | intent-audit | shared | 9 | glossary and incidents registries | partly |
 | delegate | shared | 8 | `.claude/rules/*.md`, `scripts/check-pre-commit.sh` | mostly prose pointers |

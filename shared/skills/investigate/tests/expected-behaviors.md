@@ -1,9 +1,28 @@
 # /investigate expected behaviors
 
+## Intent
+
+### Purpose
+
+Record the expected auto-trigger conditions, exclusions, lifecycle
+coverage, and escalation behavior for the `/investigate` skill.
+
+### Scope
+
+Expected behavioral assertions for `/investigate` trigger detection,
+ten-step lifecycle walk, and recurrence escalation.
+
+### Audience
+
+Agents maintaining, auditing, or writing evaluation scenarios for
+`/investigate`.
+
 ## Auto-trigger tests
 
 Should auto-load when:
-- Something went wrong (error, violation, failed deployment)
+
+- Something went wrong (error, rule violation, blocked hook, check
+  failure, failed deployment)
 - User says "what happened?" or "why did this break?"
 - User asks for a postmortem
 - A recurring bug is identified
@@ -14,10 +33,12 @@ Ordinary debugging still uses the tool skill. `/investigate`
 supplements that debugging and is not the only mechanism.
 
 Should NOT auto-load for:
-- Planned refactoring (that's /planning)
-- Filing an incident (that's /incident, aitools sessions only)
+
+- Planned refactoring (that's `/planning`)
+- Filing an incident (that's `/incident`, aitools sessions only)
 
 ## Lifecycle coverage
+
 - Should walk detection through corrective-action recommendation,
   then verification criteria, dissemination, and follow-up ownership
 - First occurrence still names a preventive artifact
@@ -31,9 +52,14 @@ Should NOT auto-load for:
 - Should recommend a specific preventive artifact (test, check, CI
   action, build action, hook, rule, skill, or other harness change)
 - Worked Swiss cheese and timeline examples, and dissemination
-  destinations, are in `reference/investigate-reference.md`
+  destinations, live in `~/.aitools/reference/investigate-reference.md`
+  (`%USERPROFILE%\.aitools\reference\investigate-reference.md` on
+  Windows)
 
 ## Escalation
+
 - Any occurrence → recommend a specific preventive artifact
-- Recurrence → the previous artifact was wrong or incomplete; recommend a stronger test, check, CI action, build action, hook, rule, or skill
-- 3+ occurrences of the same root cause → structural prevention is required
+- Recurrence → the previous artifact was wrong or incomplete; recommend
+  a stronger test, check, CI action, build action, hook, rule, or skill
+- 3+ occurrences of the same root cause → structural prevention is
+  required

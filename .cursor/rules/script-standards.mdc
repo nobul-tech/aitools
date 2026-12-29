@@ -105,7 +105,7 @@ Setup scripts for tools requiring auth must check auth status on every run (not 
 Setup scripts compiling from source (`cargo install`, `pip install` with C extensions, `go install` with cgo) MUST use the two-layer prerequisite framework: **Layer 1 (preventive):** `Check-BuildPrereqs`/`check_build_prereqs` before build — missing prereqs → one `write_error` (the missing prereqs as the reason) + one `write_summary ACTION` per install command + skip build. **Layer 2 (diagnostic):** after failure, `write_error` with `error_reason`/`Get-AitErrorReason` over the captured output — it tries the known signatures (`diagnose_build_failure`/`Diagnose-BuildFailure`) first and returns `<NAME>: <REMEDY>`, else the output's error line; when a signature matches, also write its remedy as an ACTION. Both layers use centralized tables in `aitools-lib.ps1`/`.sh`. See `reference/script-standards-detail.md`.
 
 Install fields in `BuildPrereqs` entries must reference methods derived from official
-tool documentation. See `shared/rules/tool-lifecycle.md` Install method discovery.
+tool documentation. See `/tool-eval` (`.claude/rules/tool-lifecycle.md`).
 
 ### KnownPaths empirical verification
 All KnownPaths entries must be verified on the actual platform. Document date +

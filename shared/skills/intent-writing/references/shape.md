@@ -131,7 +131,8 @@ Intent:
 """
 ```
 
-Read aitools `shared/hooks/dispatch.py` for the live full text.
+Read `~/.aitools/hooks/dispatch.py` for the live full text
+(`%USERPROFILE%\.aitools\hooks\dispatch.py` on Windows).
 
 Comment syntax: `#` bash, PowerShell, Python, Ruby, Perl, YAML, TOML;
 `//` TypeScript, JavaScript, Go, Rust, C/C++; `--` SQL, Lua, Haskell;

@@ -64,6 +64,11 @@ Cursor IDE, Grok Build, and Antigravity, and the
 `shared/antigravity/ -> ~/.aitools/antigravity/ -> ~/.gemini/config/plugins/aitools/`
 deployment pipeline (PR #222).
 
+v1.9 (2026-12-29, mission M84dd-006-tests-and-repo-doc-refs-1): updates section
+4 exemplar to project rule `@.claude/rules/tool-lifecycle.md` (RFI 1 / `#261`
+Opt 3; `tool-lifecycle.md` moved back to project scope) and section 7 project
+skills note (`tool-adopt`, RFI `e7bd-19`).
+
 v1.1 changes: R-2 superseded by R-6 (Cursor gets every rule minus retired);
 R-7 (skills deploy like rules); sections 5, 6.1 and 7 describe the fan-out
 as built by the FO batches; the Claude Code rule-loading facts are verified
@@ -153,7 +158,7 @@ snapshots only drifted from their sources.
 
 ## 4. Anatomy of a rule
 
-Built from the approved exemplars: `@shared/rules/tool-lifecycle.md`,
+Built from the approved exemplars: `@.claude/rules/tool-lifecycle.md`,
 `@.claude/rules/frameworks.md`, `@.claude/rules/glossary.md`,
 `@shared/rules/scratch.md`, `@.claude/rules/hook-lifecycle.md`, and the user
 rule `delegation.md` (aitools `shared/rules/delegation.md`, the only
@@ -433,9 +438,9 @@ too. The duplicate project-level copies are removed by the commander later
 **Skills**: deployed the same way (R-7): `@reference/skills.md`, with the
 measured cost of project skills at user scope (after PR 128 only two
 project skills were left; their descriptions added about 250 bytes, ~60
-tokens, per session, section 7 there). Since 3cebd24 the
-project skills are `frameworks`, `glossary`, `governed-data` and
-`incident`, none deployed (R-8, S-7).
+tokens, per session, section 7 there). Since 3cebd24 the project skills
+were `frameworks`, `glossary`, `governed-data`, and `incident`, joined by
+`tool-adopt` on 2026-12-29 (RFI `e7bd-19`), none deployed (R-8, S-7).
 
 ## 8. Writing or changing a rule
 

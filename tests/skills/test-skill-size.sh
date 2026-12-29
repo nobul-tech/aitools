@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # test-skill-size.sh -- guard every shared/skills/*/SKILL.md against exceeding
 # the 20,000-byte progressive-disclosure budget (Claude Code compaction /
-# Antigravity context budget).
+# Antigravity context budget). Zero grandfathered exceptions.
 #
-# Grandfathered pre-split skills on current main are allowlisted with tight byte
-# ceilings so they cannot silently grow; remove each exemption as its split
-# lands.
+# Intent:
+#   Purpose: Enforce the strict < 20,000-byte size limit on every shared skill
+#   SKILL.md with zero grandfathered exceptions.
+#   Scope: Byte-size check for all shared/skills/*/SKILL.md files.
+#   Audience: Developers, agents, and CI jobs validating shared skills.
 #
 # Platform: macOS and Linux (POSIX-guarded). Bash 3.2 compatible.
 # Usage: bash tests/skills/test-skill-size.sh [--help]
@@ -26,25 +28,13 @@ case "${BASH_VERSINFO[5]:-}" in
 esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    perl -ne 'print if $. >= 2 && $. <= 12' "$0"
+    perl -ne 'print if $. >= 2 && $. <= 13' "$0"
     exit 0
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SKILLS_DIR="$ROOT/shared/skills"
 MAX_BYTES=20000
-
-# Grandfathered skills exceeding MAX_BYTES on current main (name -> ceiling).
-# Remove each entry once its progressive-disclosure split lands:
-#   - aitool-continue: 26,815 B on main (pending split)
-# (delegate was split to 19,460 B in PR #216; handoff now lives under
-# MAX_BYTES with detail in reference/handoff-reference.md.)
-skill_ceiling() {
-    case "$1" in
-        aitool-continue) printf '27500' ;;
-        *)               printf '%s' "$MAX_BYTES" ;;
-    esac
-}
 
 PASS=0
 FAIL=0
@@ -55,17 +45,12 @@ for skill_md in "$SKILLS_DIR"/*/SKILL.md; do
     COUNT=$((COUNT + 1))
     skill_name="$(basename "$(dirname "$skill_md")")"
     bytes="$(wc -c < "$skill_md" | tr -d ' ')"
-    ceiling="$(skill_ceiling "$skill_name")"
-    if [ "$bytes" -lt "$ceiling" ]; then
-        if [ "$ceiling" -gt "$MAX_BYTES" ]; then
-            printf 'PASS %s (%s B < grandfathered ceiling %s B)\n' "$skill_name" "$bytes" "$ceiling"
-        else
-            printf 'PASS %s (%s B < %s B)\n' "$skill_name" "$bytes" "$MAX_BYTES"
-        fi
+    if [ "$bytes" -lt "$MAX_BYTES" ]; then
+        printf 'PASS %s (%s B < %s B)\n' "$skill_name" "$bytes" "$MAX_BYTES"
         PASS=$((PASS + 1))
     else
-        printf 'FAIL %s (%s B >= ceiling %s B) -- split detail into references/ to stay under %s B\n' \
-            "$skill_name" "$bytes" "$ceiling" "$MAX_BYTES"
+        printf 'FAIL %s (%s B >= %s B) -- split detail into references/ to stay under %s B\n' \
+            "$skill_name" "$bytes" "$MAX_BYTES" "$MAX_BYTES"
         FAIL=$((FAIL + 1))
     fi
 done
