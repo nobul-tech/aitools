@@ -71,11 +71,11 @@ Commander Jose's 2026-12-29 rulings.
 *Updated automatically by Session Commander `7fa57ea1-3` on every mission
 launch, PR creation, blocker, review verdict, and wave transition.*
 
-- **Plan Version:** `v1.2` | **Last Updated:** `2026-12-29T22:32:00Z`
-- **Active Phase:** Plan v1.2 approved by independent `doc-reviewer`
-  (`Me7bd-021` `VERDICT: PASS`, `0` blockers) and mirrored to `main`; 5
-  execution missions running in parallel (`Me7bd-007`, `Me7bd-008`,
-  `Me7bd-009`, `Me7bd-011`, `Me7bd-012`).
+- **Plan Version:** `v1.3` | **Last Updated:** `2026-12-29T22:40:00Z`
+- **Active Phase:** Plan v1.3 synced to `main`; Wave 0 `Me7bd-007` complete
+  (`doc-reviewer PASS`, promoted to
+  `plans/all-tool-upgrades/implementation-plan.md`); 4 execution missions
+  running in parallel (`Me7bd-008`, `Me7bd-009`, `Me7bd-011`, `Me7bd-012`).
 - **Mirror Path (Git Carry-Forward):**
   `plans/user-scope-harness-overhaul/implementation-plan.md` (committed direct
   to `main` per `CLAUDE.md` Channel exception once `md-lint` + `doc-reviewer`
@@ -84,7 +84,7 @@ launch, PR creation, blocker, review verdict, and wave transition.*
 
 | Wave | Mission ID | Track / Deliverable | Status | Branch / PR | CI | Notes / Gate |
 | --- | --- | --- | --- | --- | --- | --- |
-| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` issue draft | `[/]` Running | scratch -> `plans/` | n/a | Informed by `PR #240` (`uv`/Python) |
+| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` issue draft | `[x]` Done (`PASS`) | `plans/all-tool-upgrades/implementation-plan.md` | n/a | Promoted to `main`; GH issue draft ready |
 | **W0** | `Me7bd-008` | Rearchitect `standing_order_guard.py` (Codex-aware + quote-aware + `package-runner`) | `[/]` Running | `feat/Me7bd-008-standing-order-guard-rearch` (Draft PR) | pending | Dedicated mission per Commander `#3` |
 | **W1** | `Me7bd-009` | `scripts/check-markdown.py` + `check-rule-metadata.py` + CI/check hygiene | `[/]` Running (`e8f4`) | `feat/Me7bd-009-md-lint-and-ci-hygiene` | pending | Disjoint; TDD + PR + CI |
 | **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + skill migration + repo-leak scrub | `[ ]` Briefed (Wait `e7bd-19/20`) | `feature/Me7bd-010-trim-user-rules-scrub-skills` | pending | Keep `prompt-turn.md` intact; 0 `paths:` |
@@ -370,10 +370,12 @@ Antigravity `send_message` hand-back win every conflict with Superpowers.
 
 - **Brief:**
   `.scratch/session-7fa57ea1-3a1e-48ca-84ad-f4c873b9e7bd/Me7bd-007-plan-all-tool-upgrades-brief.md`
-- **Status:** `[/]` Running (`505a70b0-7028-4022-80f8-8d9c2a605975`)
-- **Produces:** Reviewed scratch plan (to promote direct to `main` at
-  `plans/all-tool-upgrades/implementation-plan.md`) + ready-to-file GitHub
-  issue body for Incident `#187`, informed by `PR #240` (`uv`/Python).
+- **Status:** `[x]` Done (`505a70b0-7028-4022-80f8-8d9c2a605975`, independent
+  `doc-reviewer` `M5975-005` `VERDICT: PASS`, `0` blockers)
+- **Produces:** Promoted to `plans/all-tool-upgrades/implementation-plan.md`
+  (2,346 lines, 28 tasks / 7 waves extending `PR #240`) + ready-to-file GitHub
+  issue body (`Me7bd-007-plan-all-tool-upgrades-issue-body.md`) for Incident
+  `#187`.
 
 #### Mission `Me7bd-008`: Rearchitect `standing_order_guard.py` (Draft PR)
 
