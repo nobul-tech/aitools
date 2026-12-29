@@ -7,7 +7,7 @@
       "scope": "Incident entries only. NOT the filing process (incident-governance.md rule). NOT the framework documentation (framework-incident-governance.md). NOT incident reference files (reference/incident-*.md)",
       "audience": "/incident skill, /audit skill, check scripts, hooks, agents checking whether a deficiency has already been filed"
     },
-    "lastUpdated": "2026-12-12"
+    "lastUpdated": "2026-12-29"
   },
   "incidents": [
     {
@@ -4050,7 +4050,7 @@
     {
       "id": 187,
       "title": "Systemic already-installed upgrade gaps and silent false-OK bugs across setup-*.{sh,ps1} and aitools-install",
-      "status": "open",
+      "status": "planned",
       "severity": "high",
       "affected": [
         "scripts/setup-uv.ps1",
@@ -4076,9 +4076,9 @@
         "scripts/setup-user-cursor.sh",
         "scripts/setup-user-cursor.ps1"
       ],
-      "linked": "https://github.com/nobul-tech/aitools/issues/238",
+      "linked": "GH #275 (https://github.com/nobul-tech/aitools/issues/275), plans/all-tool-upgrades/implementation-plan.md, GH #238 (https://github.com/nobul-tech/aitools/issues/238)",
       "referenceFile": null,
-      "prOrIssue": "https://github.com/nobul-tech/aitools/issues/238",
+      "prOrIssue": "https://github.com/nobul-tech/aitools/issues/275",
       "rcaRef": "689c-2-investigate-uv-python-rca",
       "observation": "Full audit of all 15 managed-tool setup-* pairs and 7 inline/Step-21 delegated tools found 17/22 have Partial (9) or No (8) already-installed upgrade coverage. Severe bugs: (1) setup-uv.ps1:28-30 matches winget's 'No installed package' as LogOk 'uv already up to date', silently leaving non-winget uv frozen; (2) setup-uv.sh:56-91 installs Homebrew uv without removing ~/.local/bin/uv (which precedes Homebrew on PATH), causing an infinite no-upgrade loop; (3) setup-perl.sh:51-58 checks bare `command -v perl`, making macOS /usr/bin/perl always skip brew install/upgrade; (4) detect_go_provenance() in aitools-lib.sh:5795 misses Intel macOS /usr/local/bin/go and falls into `brew install go` instead of `brew upgrade go`; (5) setup-datadog.sh:87-90 skips Linux cargo upgrade when brew is absent; (6) setup-pandoc.sh:174-176 skips Linux apt upgrade; (7) setup-vercelcli.sh:170-173 & .ps1:46-50 skip npm upgrade; (8) setup-google-chrome.sh (in active claude-code-web), setup-bash, Node.js, pwsh, Cursor CLI agent, ripgrep, and Grok Build never upgrade on rerun.",
       "expected": "Commander directives (2026-12-12, Turn 2 & Turn 3 RFI 689c-6): when `aitools install` runs and a managed tool is already installed, that tool must upgrade through its preferred distribution channel. Only two approved `# Upgrade-Policy:` exceptions apply: `vendor-auto-update` (desktop GUI apps) and `supply-chain-hash-pin` (explicitly hash-pinned dependencies such as pywinpty; pin update cadence tracked in GH #238). Chrome (`setup-google-chrome.sh`), `setup-bash`, and all other CLI tools must upgrade on rerun.",
@@ -4091,7 +4091,7 @@
       "correctiveAction": null,
       "preventionLayer": "Prevention (tool-lifecycle.md, /tool-eval, /tool-adopt) + Detection/Audit (check-script-compliance + committed tests/)",
       "created": "2026-12-12",
-      "updated": "2026-12-12"
+      "updated": "2026-12-29"
     }
   ],
   "closed": [
