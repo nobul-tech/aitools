@@ -1613,6 +1613,97 @@ class TestDispatcherAndDedup(unittest.TestCase):
             )
             self.assertEqual(err_raw.getvalue(), b"")
 
+    def test_pretooluse_merge_and_run_hooks_order_independent_permutations_rfc0017_req_hen_016(self) -> None:
+        """RFC-0017 REQ-HEN-016: concurrent PreToolUse verdict merging is order-independent."""
+        import itertools
+
+        v_deny = HookVerdict(
+            hook_id="h-deny",
+            action="deny",
+            mode="enforce",
+            reason="hard policy block",
+            context="deny-ctx",
+            telemetry=[{"type": "hook_block", "src": "sog"}],
+            log_lines=["deny-log"],
+            metadata={"check": "and"},
+        )
+        v_obs = HookVerdict(
+            hook_id="h-obs",
+            action="deny",
+            mode="observe",
+            reason="would block only",
+            context="obs-ctx",
+            telemetry=[{"type": "hook_warn", "src": "obs"}],
+            log_lines=["obs-log"],
+            metadata={"check": "package-runner"},
+        )
+        v_advise = HookVerdict(
+            hook_id="h-advise",
+            action="allow",
+            mode="observe",
+            context="advise-ctx",
+            telemetry=[{"type": "hook_warn", "src": "gsg"}],
+            log_lines=["adv-log"],
+        )
+        v_ask = HookVerdict(
+            hook_id="h-ask",
+            action="ask",
+            mode="enforce",
+            reason="confirm action",
+            context="ask-ctx",
+            telemetry=[{"type": "hook_warn", "src": "ask"}],
+            log_lines=["ask-log"],
+            metadata={"owner": "ask"},
+        )
+
+        # Every permutation of [deny(enforce), deny(observe), allow(advise), ask] must produce the same winner
+        for perm in itertools.permutations([v_deny, v_obs, v_advise, v_ask]):
+            merged = merge_verdicts(list(perm))
+            self.assertEqual(merged.action, "deny")
+            self.assertEqual(merged.mode, "enforce")
+            self.assertEqual(merged.hook_id, "h-deny")
+            self.assertEqual(merged.reason, "hard policy block")
+            self.assertEqual(merged.metadata, {"check": "and"})
+            self.assertEqual(set(merged.context.split("\n\n")), {"deny-ctx", "obs-ctx", "advise-ctx", "ask-ctx"})
+            self.assertEqual(set(merged.log_lines), {"deny-log", "obs-log", "adv-log", "ask-log"})
+            self.assertEqual(len(merged.telemetry), 4)
+
+        # Every permutation of [ask, deny(observe), allow(advise)] must produce ask winner
+        for perm in itertools.permutations([v_ask, v_obs, v_advise]):
+            merged = merge_verdicts(list(perm))
+            self.assertEqual(merged.action, "ask")
+            self.assertEqual(merged.hook_id, "h-ask")
+            self.assertEqual(merged.reason, "confirm action")
+            self.assertEqual(merged.metadata, {"owner": "ask"})
+
+        # Verify through run_hooks() in both orders: [enforce_deny, observe_advise] vs [observe_advise, enforce_deny]
+        def hook_deny(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_deny
+
+        def hook_adv(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_advise
+
+        self._register_temp_module("_ait_test_perm_deny", hook_deny)
+        self._register_temp_module("_ait_test_perm_adv", hook_adv)
+
+        e_deny = {"id": "h-deny", "module": "_ait_test_perm_deny", "mode": "enforce"}
+        e_adv = {"id": "h-advise", "module": "_ait_test_perm_adv", "mode": "observe"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = _make_ctx(root)
+            ev = CanonicalEvent(harness="claude-code", event="pre_tool_use", capability="shell")
+            m1 = run_hooks([e_deny, e_adv], ev, ctx)
+            m2 = run_hooks([e_adv, e_deny], ev, ctx)
+            self.assertEqual(m1.action, "deny")
+            self.assertEqual(m2.action, "deny")
+            self.assertEqual(m1.hook_id, m2.hook_id)
+            self.assertEqual(m1.reason, m2.reason)
+            self.assertEqual(m1.metadata, m2.metadata)
+            self.assertEqual(set(m1.context.split("\n\n")), set(m2.context.split("\n\n")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -264,6 +264,10 @@
         "gemini-cli": "observe",
         "default": "observe"
       },
+      "config": {
+        "file_op_checks": "auto",
+        "file_op_require_capabilities": ["file_read", "file_write"]
+      },
       "timeout_sec": 10,
       "fail_mode": "open"
     },

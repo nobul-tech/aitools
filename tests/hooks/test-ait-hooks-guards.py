@@ -404,6 +404,371 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
         self.assertEqual(v_unknown.action, "deny")
         self.assertIn("file-read tool", v_unknown.reason)
 
+    def test_check_groups_are_disjoint_and_complete(self) -> None:
+        universal = set(standing_order_guard.UNIVERSAL_CHECKS)
+        file_ops = set(standing_order_guard.DEDICATED_FILE_OP_CHECKS)
+        self.assertEqual(universal & file_ops, set())
+        self.assertEqual(universal | file_ops, set(standing_order_guard.DEFAULT_CHECK_MODES.keys()))
+        self.assertEqual(standing_order_guard.DEFAULT_CHECK_MODES["package-runner"], "observe")
+        self.assertIn("package-runner", universal)
+        self.assertEqual(file_ops, {"cat", "head", "tail", "sed", "awk", "echo-redirect"})
+
+    def test_capability_gating_skips_file_ops_on_codex_enforces_on_dedicated_harnesses(self) -> None:
+        file_op_cmds = [
+            ("cat", "cat README.md"),
+            ("head", "head -n 20 README.md"),
+            ("tail", "tail -n 20 README.md"),
+            ("sed", "sed -i 's/a/b/' file.txt"),
+            ("awk", "awk '{print $1}' file.txt"),
+            ("echo-redirect", "echo hello > out.txt"),
+            ("echo-redirect", "printf 'hi\\n' > out.txt"),
+        ]
+        # Codex lacks dedicated file_read/Write tools -> skip all 6 dedicated file-op checks
+        for expected_check, cmd in file_op_cmds:
+            with self.subTest(harness="codex", check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="codex"),
+                    self.ctx,
+                    {"mode": "enforce"},
+                )
+                self.assertEqual(verdict.action, "allow")
+                self.assertTrue(verdict.metadata.get("file_op_checks_skipped"))
+
+        # Codex STILL enforces universal shell discipline + package-runner
+        universal_cmds = [
+            ("scratch", "a\nb\nc\nd"),
+            ("and", "git status && git log"),
+            ("or", "git status || echo fail"),
+            ("semicolon", "echo a; echo b"),
+            ("subshell", 'git commit -m "$(cat msg.txt)"'),
+            ("backtick", "echo `date`"),
+            ("glob-rm", "rm *.tmp"),
+            ("and", "sh -c 'git status && git log'"),
+            ("package-runner", "npx foo"),
+        ]
+        for expected_check, cmd in universal_cmds:
+            with self.subTest(harness="codex-universal", check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="codex"),
+                    self.ctx,
+                    {"mode": "enforce", "check_modes": {"package-runner": "enforce"}},
+                )
+                self.assertEqual(verdict.action, "deny")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Harnesses with dedicated read/write tools enforce all 6 file-op checks
+        for harness in ("claude-code", "cursor", "antigravity", "grok-tui", "gemini-cli", "opencode"):
+            for expected_check, cmd in file_op_cmds:
+                with self.subTest(harness=harness, check=expected_check, cmd=cmd):
+                    verdict = standing_order_guard.evaluate(
+                        self._shell_event(cmd, harness=harness),
+                        self.ctx,
+                        {"mode": "enforce"},
+                    )
+                    self.assertEqual(verdict.action, "deny")
+                    self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Dynamic manifest capability overrides: empty file_read disables; populated enables
+        v_custom_skip = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="custom-shell-only"),
+            self.ctx,
+            {
+                "mode": "enforce",
+                "harness_capabilities": {
+                    "file_read": {"custom-shell-only": ""},
+                    "file_write": {"custom-shell-only": "apply_patch"},
+                },
+            },
+        )
+        self.assertEqual(v_custom_skip.action, "allow")
+        self.assertTrue(v_custom_skip.metadata.get("file_op_checks_skipped"))
+
+        v_codex_upgraded = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="codex"),
+            self.ctx,
+            {
+                "mode": "enforce",
+                "harness_capabilities": {
+                    "file_read": {"codex": "Read"},
+                    "file_write": {"codex": "Write"},
+                },
+            },
+        )
+        self.assertEqual(v_codex_upgraded.action, "deny")
+        self.assertEqual(v_codex_upgraded.metadata.get("check"), "cat")
+
+        # Global & per-harness config.file_op_checks toggles (clean 1-line retirement path)
+        v_retired = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="claude-code"),
+            self.ctx,
+            {"mode": "enforce", "file_op_checks": False},
+        )
+        self.assertEqual(v_retired.action, "allow")
+        self.assertTrue(v_retired.metadata.get("file_op_checks_skipped"))
+
+        v_retired_still_blocks_and = standing_order_guard.evaluate(
+            self._shell_event("git status && git log", harness="claude-code"),
+            self.ctx,
+            {"mode": "enforce", "file_op_checks": False},
+        )
+        self.assertEqual(v_retired_still_blocks_and.action, "deny")
+        self.assertEqual(v_retired_still_blocks_and.metadata.get("check"), "and")
+
+        v_map_off = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="claude-code"),
+            self.ctx,
+            {"mode": "enforce", "file_op_checks": {"claude-code": False, "antigravity": True}},
+        )
+        self.assertEqual(v_map_off.action, "allow")
+        v_map_on = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="antigravity"),
+            self.ctx,
+            {"mode": "enforce", "file_op_checks": {"claude-code": False, "antigravity": True}},
+        )
+        self.assertEqual(v_map_on.action, "deny")
+
+    def test_quote_aware_scanner_allows_quoted_literals_across_commands(self) -> None:
+        allowed_cmds = [
+            "perl -e 'my $x = 1; print $x if $a && $b || $c;'",
+            "perl -ne 'print if /foo/ && /bar/' file.txt",
+            'python -c "a = 1; b = 2; print(a, b)"',
+            "python3 -c 'import os; print(\"a && b || c; `x` $(y)\")'",
+            "node -e 'const s = `x`; if (a && b || c) console.log(s);'",
+            "jq -r '.a // .b; .c | select(.x and .y)' file.json",
+            "grep -nE 'foo|bar;baz' file.txt",
+            "grep -rn \"Don't use '&&' or '||'\" tests/",
+            "grep -oE '`[^`]+`' docs/design.md | sort -u",
+            'grep -E "^\\| \\`?REQ-" rfcs/*.md | wc -l',
+            "gh pr list --jq '.[] | select(.state == \"OPEN\"); length'",
+            'gh issue comment 1 --body "Fixed \\`abc\\` and \\$(not_cmd)"',
+            "git grep 'a && b || c'",
+            "git log --grep='foo; bar'",
+            "git diff | sed 's/a;b/c/'",
+            "printf '%s' '{\"msg\":\"a > b && c; d\"}'",
+            'echo "a > b"',
+            "echo $'foo\\'bar && baz; qux'",
+            "find . -name '*.sh' -exec echo {} \\;",
+            'echo "hello \\"a && b\\""',
+            "bash scripts/check-pre-commit.sh",
+            "bash -n scripts/setup.sh",
+            "pwsh -NoProfile -File scripts/check-pre-commit.ps1",
+            'grep "sh -c" scripts/foo.sh',
+        ]
+        for cmd in allowed_cmds:
+            with self.subTest(allowed=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="antigravity"),
+                    self.ctx,
+                    {"mode": "enforce"},
+                )
+                self.assertEqual(verdict.action, "allow", f"False positive on {cmd!r}: {verdict.reason}")
+
+    def test_quote_aware_scanner_catches_live_dq_exec_unclosed_and_subshell_wrappers(self) -> None:
+        blocked_cases: list[tuple[str, str]] = [
+            ("backtick", 'grep -nE "^(\\s*[*+]\\s|```)" file.md'),
+            ("backtick", 'echo "hello `date`"'),
+            ("backtick", 'echo "hello \\\\`date`"'),
+            ("subshell", 'echo "hello $(whoami)"'),
+            ("subshell", 'echo "hello \\\\$(whoami)"'),
+            ("and", "echo 'foo\\' && echo pwned"),
+            ("and", 'echo "foo\\\\" && echo pwned'),
+            ("and", "echo 'unclosed && echo pwned"),
+            ("semicolon", 'echo "unclosed; echo pwned'),
+            ("awk", "awk '!/^\\|/ && length($0) > 80 { print NR }' file.md"),
+            ("sed", "sed -i 's/a|b/c/' file.txt"),
+            ("semicolon", "sh -c 'echo a; echo b'"),
+            ("and", "bash -c 'git status && git log'"),
+            ("or", "bash -lc 'a || b'"),
+            ("subshell", "zsh -c 'echo $(date)'"),
+            ("backtick", "dash -c 'echo `date`'"),
+            ("semicolon", "ksh -c 'a; b'"),
+            ("semicolon", "fish -c 'a; b'"),
+            ("and", "ash -c 'a && b'"),
+            ("and", 'cmd /c "echo a && echo b"'),
+            ("semicolon", 'cmd.exe /c "echo a; echo b"'),
+            ("and", "cmd /c \"echo 'a && b'\""),
+            ("and", "pwsh -c 'git status && git log'"),
+            ("or", "pwsh -NoProfile -Command 'a || b'"),
+            ("subshell", "pwsh -c 'Write-Output $(Get-Date)'"),
+            ("backtick", "powershell.exe -Command 'Write-Output `date`'"),
+            ("and", "eval 'git status && git log'"),
+            ("semicolon", 'eval "a; b"'),
+            ("semicolon", "exec sh -c 'a; b'"),
+            ("and", "xargs sh -c 'echo \"$1\" && ls' _"),
+            ("semicolon", "echo foo | xargs -I{} bash -c 'echo {}; ls'"),
+            ("and", "find . -name '*.txt' -exec sh -c 'echo \"$1\" && ls' _ {} \\;"),
+            ("and", "/bin/sh -c 'a && b'"),
+            ("and", "bash -c \"sh -c 'a && b'\""),
+        ]
+        for expected_check, cmd in blocked_cases:
+            with self.subTest(expected=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    {"mode": "enforce"},
+                )
+                self.assertEqual(verdict.action, "deny", f"Expected deny({expected_check}) for {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+    def test_pwsh_semicolon_only_exemption_preserved(self) -> None:
+        allowed_pwsh = [
+            "pwsh -NoProfile -Command '$a = 1; $b = 2'",
+            "powershell -Command 'Write-Output 1; Write-Output 2'",
+            'powershell.exe -NoProfile -Command \'$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }\'',
+            "pwsh -NoProfile -Command 'Get-Command gh -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source'",
+        ]
+        for cmd in allowed_pwsh:
+            with self.subTest(allowed=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    {"mode": "enforce"},
+                )
+                self.assertEqual(verdict.action, "allow", f"Expected allow for {cmd!r}: {verdict.reason}")
+
+        blocked_pwsh: list[tuple[str, str]] = [
+            ("semicolon", "pwsh; echo hi"),
+            ("and", "pwsh -Command 'a; b' && echo done"),
+            ("and", "pwsh -NoProfile -Command 'a && b'"),
+            ("or", "pwsh -NoProfile -Command 'a || b'"),
+            ("subshell", "pwsh -NoProfile -Command 'echo $(Get-Date)'"),
+            ("backtick", "pwsh -NoProfile -Command 'echo `date`'"),
+        ]
+        for expected_check, cmd in blocked_pwsh:
+            with self.subTest(blocked=cmd, expected=expected_check):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    {"mode": "enforce"},
+                )
+                self.assertEqual(verdict.action, "deny")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+    def test_package_runner_positive_negative_and_default_observe_mode(self) -> None:
+        # Default mode for package-runner is observe even under hook-level enforce (hook-rollout.md)
+        v_default = standing_order_guard.evaluate(
+            self._shell_event("npx markdownlint-cli2 README.md", harness="claude-code"),
+            self.ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_default.action, "deny")
+        self.assertEqual(v_default.mode, "observe")
+        self.assertEqual(v_default.metadata.get("check"), "package-runner")
+        self.assertIn("[WOULD-BLOCK]", v_default.context)
+        self.assertEqual(
+            v_default.telemetry,
+            [{"type": "hook_warn", "src": "sog", "d": {"check": "package-runner", "mode": "observe"}}],
+        )
+
+        # Positive controls when package-runner is enforced (runs BEFORE _ALLOWLIST_EXACT so npm exec is caught!)
+        positives = [
+            "npx foo",
+            "npx -y pkg@latest",
+            "bunx biome check",
+            "npm exec foo",
+            "npm exec -- foo",
+            "npm --yes exec -- foo",
+            "npm -y x foo",
+            "npm x foo",
+            "npm --prefix /tmp/app exec -- foo",
+            "FOO=1 npx foo",
+            "env -u BAR bunx foo",
+            "echo hi | npx foo",
+            "/opt/homebrew/bin/npx foo",
+            "npx.cmd foo",
+            "npm.cmd exec foo",
+            'sh -c "npx foo"',
+            "pwsh -NoProfile -Command 'npx foo'",
+            "exec npx foo",
+            "command npx foo",
+            'cmd /k "npx foo"',
+        ]
+        cfg_enforce = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        for cmd in positives:
+            with self.subTest(positive=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    cfg_enforce,
+                )
+                self.assertEqual(verdict.action, "deny", f"Expected package-runner deny on {cmd!r}")
+                self.assertEqual(verdict.mode, "enforce")
+                self.assertEqual(verdict.metadata.get("check"), "package-runner")
+                self.assertIn("Managed CLI Tools", verdict.reason)
+                self.assertIn("Repair:", verdict.reason)
+                self.assertIn("Retest:", verdict.reason)
+
+        # Negative controls MUST allow cleanly
+        negatives = [
+            "command -v npx",
+            "command -V bunx",
+            "which npx",
+            'grep -rn "npx" scripts/',
+            'git log --grep="npx"',
+            "npm test",
+            "npm run build",
+            "npm run exec",
+            "npm view npx",
+            "npm ci",
+            "npm install",
+            "bun test",
+            'echo "never use npx or npm exec"',
+            "pwsh -NoProfile -Command 'Get-Command npx -ErrorAction SilentlyContinue'",
+        ]
+        for cmd in negatives:
+            with self.subTest(negative=cmd):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    cfg_enforce,
+                )
+                self.assertEqual(verdict.action, "allow", f"False positive package-runner on {cmd!r}: {verdict.reason}")
+
+    def test_four_part_actionable_diagnostics_on_all_checks(self) -> None:
+        sample_cmds = [
+            ("scratch", "a\nb\nc\nd"),
+            ("and", "git status && git log"),
+            ("or", "git status || echo fail"),
+            ("semicolon", "echo a; echo b"),
+            ("subshell", 'git commit -m "$(cat msg.txt)"'),
+            ("backtick", "echo `date`"),
+            ("package-runner", "npx foo"),
+            ("glob-rm", "rm *.tmp"),
+            ("cat", "cat README.md"),
+            ("head", "head -n 5 README.md"),
+            ("tail", "tail -n 5 README.md"),
+            ("sed", "sed -i 's/a/b/' file.txt"),
+            ("awk", "awk '{print $1}' file.txt"),
+            ("echo-redirect", "echo hi > out.txt"),
+        ]
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        for check_name, cmd in sample_cmds:
+            with self.subTest(check=check_name):
+                verdict = standing_order_guard.evaluate(
+                    self._shell_event(cmd, harness="claude-code"),
+                    self.ctx,
+                    cfg,
+                )
+                self.assertEqual(verdict.action, "deny")
+                self.assertEqual(verdict.metadata.get("check"), check_name)
+                self.assertIn("--:", verdict.reason)
+                self.assertIn("Repair:", verdict.reason)
+                self.assertIn("Retest:", verdict.reason)
+
+    def test_glob_rm_caught_after_allowlisted_pipeline_segment_and_silent_allowlist_preserved(self) -> None:
+        """glob-rm runs before first-word allowlist; git rm and allowlisted commands stay silent-allow."""
+        v_pipe = standing_order_guard.evaluate(self._shell_event("git ls-files | xargs rm -rf *.tmp"), self.ctx, {})
+        self.assertEqual(v_pipe.action, "deny")
+        self.assertEqual(v_pipe.metadata.get("check"), "glob-rm")
+
+        v_git_rm = standing_order_guard.evaluate(self._shell_event("git rm *.tmp"), self.ctx, {})
+        self.assertEqual(v_git_rm.action, "allow")
+        self.assertEqual(v_git_rm.telemetry, [])
+
+        v_git_status = standing_order_guard.evaluate(self._shell_event("git status"), self.ctx, {})
+        self.assertEqual(v_git_status.action, "allow")
+        self.assertEqual(v_git_status.telemetry, [])
+
 
 class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
     """Cross-harness E2E tests through dispatch.py (Review Focus #4 & wire formats)."""
@@ -559,8 +924,9 @@ class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
         self.assertEqual(
             err.strip(),
             "USO: Simple Bash commands only --: Don't use '&&' to chain commands. "
-            "Make separate Bash tool calls instead. For git in another repo, use "
-            "'git -C /path' instead of 'cd /path && git'.",
+            "Repair: make separate Bash tool calls instead (for git in another repo, use "
+            "'git -C /path' instead of 'cd /path && git'). "
+            "Retest: re-run each step as its own Bash call.",
         )
 
         # 2. Antigravity: exit 0 + {"decision":"deny","reason":...}, zero foreign keys
@@ -714,6 +1080,154 @@ class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
         post_json = json.loads(out_post)
         self.assertIn("additional_context", post_json)
         self.assertIn("&&", post_json["additional_context"])
+
+    def test_codex_dispatch_skips_file_ops_but_enforces_universal_checks(self) -> None:
+        """E2E through dispatch.py: Codex skips cat/head/echo-redirect, still blocks &&."""
+        self._sog_manifest("enforce")
+
+        # Codex reading with cat -> allowed (no dedicated file_read tool)
+        rc_cat, out_cat, err_cat = _run_dispatch(
+            harness="codex",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "cx-sog-1",
+                "cwd": str(self.repo),
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat README.md"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cat, 0)
+        self.assertEqual(out_cat, "")
+        self.assertEqual(err_cat, "")
+
+        # Codex chaining with && -> still blocked with exit 2 + stderr
+        rc_and, out_and, err_and = _run_dispatch(
+            harness="codex",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "cx-sog-1",
+                "cwd": str(self.repo),
+                "tool_name": "Bash",
+                "tool_input": {"command": "git status && git log"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_and, 2)
+        self.assertEqual(out_and, "")
+        self.assertIn("&&", err_and)
+
+    def test_concurrent_pretooluse_order_independence_dispatch_rfc0017_req_hen_016(self) -> None:
+        """RFC-0017 REQ-HEN-016: standing-order-guard + sibling advisor yield same decision in both orders."""
+        import types
+
+        def advisory_hook(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> Any:
+            del event, ctx, config
+            from ait_hooks.ir import HookVerdict
+
+            return HookVerdict(
+                hook_id="sibling-advisor",
+                action="allow",
+                mode="observe",
+                context="Advisory note from sibling hook",
+                telemetry=[{"type": "hook_warn", "src": "sib", "d": {"note": "adv"}}],
+            )
+
+        mod_name = "_ait_test_sibling_pretooluse_advisor"
+        mod = types.ModuleType(mod_name)
+        mod.evaluate = advisory_hook  # type: ignore[attr-defined]
+        sys.modules[mod_name] = mod
+        self.addCleanup(sys.modules.pop, mod_name, None)
+
+        sog_entry = {
+            "id": "standing-order-guard",
+            "event": "pre_tool_use",
+            "group": "shell",
+            "capabilities": ["shell"],
+            "harnesses": ["*"],
+            "runner": "python",
+            "module": "ait_hooks.hooks.standing_order_guard",
+            "mode": "enforce",
+        }
+        adv_entry = {
+            "id": "sibling-advisor",
+            "event": "pre_tool_use",
+            "group": "shell",
+            "capabilities": ["shell"],
+            "harnesses": ["*"],
+            "runner": "python",
+            "module": mod_name,
+            "mode": "observe",
+        }
+
+        harness_cases = [
+            (
+                "claude-code",
+                "PreToolUse",
+                {
+                    "session_id": "perm-cc",
+                    "cwd": str(self.repo),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "git status && git log"},
+                },
+            ),
+            (
+                "antigravity",
+                "PreToolUse",
+                {
+                    "conversationId": "perm-agy",
+                    "workspacePaths": [str(self.repo)],
+                    "toolCall": {
+                        "id": "tc-perm",
+                        "name": "run_command",
+                        "args": {"CommandLine": "git status && git log"},
+                    },
+                },
+            ),
+            (
+                "cursor",
+                "preToolUse",
+                {
+                    "conversation_id": "perm-cur",
+                    "cwd": str(self.repo),
+                    "tool_name": "Shell",
+                    "tool_input": {"command": "git status && git log"},
+                },
+            ),
+            (
+                "codex",
+                "PreToolUse",
+                {
+                    "session_id": "perm-cx",
+                    "cwd": str(self.repo),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "git status && git log"},
+                },
+            ),
+        ]
+
+        for harness, native_event, payload in harness_cases:
+            with self.subTest(harness=harness):
+                results: list[tuple[int, str, str]] = []
+                for order in ([sog_entry, adv_entry], [adv_entry, sog_entry]):
+                    _write_manifest(self.hooks_root, order)
+                    results.append(
+                        _run_dispatch(
+                            harness=harness,
+                            native_event=native_event,
+                            payload=payload,
+                            hooks_root=self.hooks_root,
+                            home_dir=self.home,
+                            group="shell",
+                        )
+                    )
+                self.assertEqual(
+                    results[0],
+                    results[1],
+                    f"Order-dependent dispatch output on {harness}: {results[0]!r} vs {results[1]!r}",
+                )
 
 
 class GlossarySkillGuardTests(unittest.TestCase):
