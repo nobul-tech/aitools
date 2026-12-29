@@ -37,7 +37,7 @@ fi
 
 if [ "$COMMIT_COUNT" -eq 0 ]; then
     echo "No unpushed commits found."
-    step_skip "1-10" "All steps" "nothing to push"
+    step_skip "1-11" "All steps" "nothing to push"
     print_summary
     exit 0
 fi
@@ -267,6 +267,32 @@ if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH" ]; then
     fi
 else
     step_skip "10" "User repo push" "userRepoPath not configured"
+fi
+
+# ---------------------------------------------------------------------------
+# 11. Rule delivery metadata audit (shared/rules/*.md)
+# ---------------------------------------------------------------------------
+PYTHON11=""
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON11="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON11="python"
+fi
+if [ -z "$PYTHON11" ]; then
+    step_fail "11" "Rule delivery metadata" "python3 not found (required to run scripts/check-rule-metadata.py)"
+else
+    # The helper exits 0 when clean, 1 on metadata conflicts/errors, 2 on usage/env errors.
+    rmeta_rc=0
+    rmeta_out=$("$PYTHON11" "$REPO_ROOT/scripts/check-rule-metadata.py" --root "$REPO_ROOT" 2>&1) || rmeta_rc=$?
+    if [ "$rmeta_rc" -eq 0 ]; then
+        step_pass "11" "Rule delivery metadata" "shared/rules delivery metadata clean"
+    elif [ "$rmeta_rc" -eq 1 ]; then
+        echo "$rmeta_out"
+        step_fail "11" "Rule delivery metadata" "conflicting or invalid rule delivery metadata in shared/rules/"
+    else
+        echo "$rmeta_out"
+        step_fail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmeta_rc)"
+    fi
 fi
 
 # ---------------------------------------------------------------------------

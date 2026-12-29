@@ -54,6 +54,7 @@ SCAN = (
     (".claude/skills", "*.md", True),
     ("shared/skills", "*.md", True),
     (".claude/rules", "*.md", False),
+    ("shared/rules", "*.md", False),
     (".cursor/rules", "*.mdc", False),
     ("reference", "*.md", False),
     ("shared/hooks", "*.sh", True),

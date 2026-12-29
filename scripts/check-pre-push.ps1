@@ -34,7 +34,7 @@ $commitCount = $commits.Count
 
 if ($commitCount -eq 0) {
     Write-Host "No unpushed commits found."
-    StepSkip "1-10" "All steps" "nothing to push"
+    StepSkip "1-11" "All steps" "nothing to push"
     PrintSummary
     exit 0
 }
@@ -313,6 +313,41 @@ if ($script:UserRepoPath -and (Test-Path $script:UserRepoPath)) {
     }
 } else {
     StepSkip "10" "User repo push" "userRepoPath not configured"
+}
+
+# ---------------------------------------------------------------------------
+# 11. Rule delivery metadata audit (shared/rules/*.md)
+# ---------------------------------------------------------------------------
+$python11 = $null
+foreach ($candidate in @("python", "python3")) {
+    $cmd11 = Get-Command $candidate -ErrorAction SilentlyContinue
+    if ($cmd11 -and $cmd11.Source -and ($cmd11.Source -notmatch '(?i)[\\/]WindowsApps[\\/]')) {
+        $python11 = $cmd11.Source
+        break
+    }
+}
+if (-not $python11) {
+    StepFail "11" "Rule delivery metadata" "python not found (required to run scripts/check-rule-metadata.py)"
+} else {
+    $rmetaScript = Join-Path $script:RepoRoot "scripts/check-rule-metadata.py"
+    # The helper exits 0 when clean, 1 on metadata conflicts/errors, 2 on usage/env errors; native stderr must not throw.
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $rmetaOut = @(& $python11 $rmetaScript --root $script:RepoRoot 2>&1)
+        $rmetaRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($rmetaRc -eq 0) {
+        StepPass "11" "Rule delivery metadata" "shared/rules delivery metadata clean"
+    } elseif ($rmetaRc -eq 1) {
+        $rmetaOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "11" "Rule delivery metadata" "conflicting or invalid rule delivery metadata in shared/rules/"
+    } else {
+        $rmetaOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmetaRc)"
+    }
 }
 
 # ---------------------------------------------------------------------------

@@ -157,6 +157,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
 
+      - name: Markdown linter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/markdown/test-check-markdown.py
+
+      - name: Rule delivery metadata checker tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/rules-fanout/test-check-rule-metadata.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -612,6 +620,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Verify bash version
         run: |
@@ -704,6 +714,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/check-path-refs.py
 
+      - name: Skill levels audit (check-skill-levels.py)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-skill-levels.py
+
+      - name: Rule delivery metadata audit (check-rule-metadata.py)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-rule-metadata.py
+
+      - name: Markdown lint on changed files (check-markdown.py)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          python3 scripts/check-markdown.py --base origin/main --check-intent
+
       - name: OS guard tests (Windows-guarded .ps1 refuse Linux)
         run: bash tests/os-guards/test-os-guards.sh
 
@@ -745,6 +769,14 @@ jobs:
       - name: register-hooks.py & manifest v2.0 tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
+
+      - name: Markdown linter tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/markdown/test-check-markdown.py
+
+      - name: Rule delivery metadata checker tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/rules-fanout/test-check-rule-metadata.py
 
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
@@ -1161,6 +1193,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/hooks/test-register-hooks.py
+
+      - name: Markdown linter tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/markdown/test-check-markdown.py
+
+      - name: Rule delivery metadata checker tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/rules-fanout/test-check-rule-metadata.py
 
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}

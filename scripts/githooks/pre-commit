@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# Pre-commit: regenerate deploy/ when shared/ or build-deploy.sh is staged.
+# Pre-commit: retired legacy deploy/ regeneration hook (safe no-op).
 # Enable once per clone: git config core.hooksPath scripts/githooks
 # Or: bash scripts/init-hh-hooks.sh
 # Platform: every platform (Git Bash on Windows); no OS guard
 # (.claude/rules/cross-platform.md "OS guard exemptions", entry points with
 # Windows branches). Logs through aitools-lib (reference/logging.md 8.1).
+#
+# Intent:
+#   Purpose: Preserve a safe, executable git pre-commit hook entry point after
+#   retiring the legacy real-HOME build-deploy.sh and `git add deploy/` steps.
+#   Scope: Informational reminder when shared/ or scripts/build-deploy.sh is
+#   staged; never runs build-deploy.sh against real HOME and never stages the
+#   frozen aitools deploy/ directory (incident #136; .claude/rules/git-safety.md).
+#   Audience: Developers with core.hooksPath=scripts/githooks across macOS,
+#   Linux, and Windows Git Bash.
 
 set -euo pipefail
 
@@ -17,11 +26,7 @@ logging_init "pre-commit"
 STAGED="$(git diff --cached --name-only)"
 
 if echo "$STAGED" | grep -E '^shared/|^scripts/build-deploy\.sh$' >/dev/null; then
-  log "shared/ or build-deploy.sh changed -- running build-deploy.sh"
-  # The relay prints build-deploy's lines, counts a failure and gives it a
-  # reason (reference/logging.md 8.3); a failure still aborts the commit
-  run_child_relayed --summary-tool "build-deploy" "build-deploy" bash scripts/build-deploy.sh || exit 1
-  git add deploy/
+  log "shared/ or build-deploy.sh changed -- skipping legacy deploy/ regeneration (aitools deploy/ is frozen; run check-pre-push step 7 to verify dotprofile deploy/ in an isolated temp copy)"
 fi
 
 exit 0
