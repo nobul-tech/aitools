@@ -7,7 +7,7 @@
       "scope": "Tool data only. NOT lifecycle gates or onboarding checklists (shared/rules/tool-lifecycle.md). NOT evaluation process (/tool-eval skill). NOT per-tool ops metadata (tool-ops.json)",
       "audience": "/tool-registry skill, /tool-eval skill, setup scripts, check scripts, aitools-install"
     },
-    "lastUpdated": "2026-12-12",
+    "lastUpdated": "2026-12-29",
     "repositories": {
       "primary": "https://github.com/nobul-tech/aitools",
       "userTemplate": "https://github.com/nobul-jose/aitools-{username}"
@@ -1715,6 +1715,903 @@
       "nonPreferredMethods": [],
       "pathIssues": "Fresh macOS shells before profile setup may not have /opt/homebrew/bin or /usr/local/bin on PATH; aitools-install.sh Step 0 and Step 0b plus setup-brew.sh evaluate `brew shellenv` automatically.",
       "platformGotchas": "Running setup-brew.sh as a child process cannot mutate the parent installer's PATH, so aitools-install.sh re-evaluates `brew shellenv` immediately after Step 0b when brew was freshly installed."
+    },
+    "codex": {
+      "displayName": "OpenAI Codex CLI",
+      "source": "https://learn.chatgpt.com/docs/codex/cli",
+      "purpose": "OpenAI's open-source local coding agent CLI (codex, Apache-2.0, Rust) supporting interactive terminal sessions and non-interactive automation (`codex exec`). Evaluated across macOS, Windows 11, Linux, and cloud containers for uniform cross-platform installs and clean `aitools install` upgrades on rerun. Standalone CLI only; the ChatGPT desktop app (consolidated successor to discontinued Codex.app) is a separate desktop distribution that shares ~/.codex/ config and auth.",
+      "install": {
+        "macos": [
+          {
+            "method": "native",
+            "command": "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+            "preferred": true,
+            "autoUpdates": true,
+            "ccCompatible": true,
+            "notes": "Official primary macOS/Linux installer on learn.chatgpt.com/docs/codex/cli (docs omit CODEX_NON_INTERACTIVE=1, which is required for unattended scripts to suppress /dev/tty prompts). Redirects 302 to releases.openai.com/codex/install.sh with GitHub Releases fallback and double SHA-256 verification against codex-package_SHA256SUMS. Installs to ~/.codex/packages/standalone/releases/<ver>-<target>/ and links ~/.local/bin/codex + ~/.local/bin/codex-code-mode-host. Auto-prunes old releases."
+          },
+          {
+            "method": "homebrew-cask",
+            "command": "brew install --cask codex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Endorsed alternative on learn.chatgpt.com/docs/codex/cli; Homebrew/homebrew-cask Casks/c/codex.rb autobumped by BrewTestBot (~3h lag). Does not set auto_updates true, does not symlink bin/codex-code-mode-host, and breaks cross-platform parity with Windows/Linux."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g @openai/codex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Endorsed alternative on learn.chatgpt.com/docs/codex/cli (Node >=16, SLSA v1 provenance). Adds Node.js runtime dependency and macOS global-prefix PATH fragility compared to the standalone native package."
+          }
+        ],
+        "windows": [
+          {
+            "method": "native-powershell",
+            "command": "$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex",
+            "preferred": true,
+            "autoUpdates": true,
+            "ccCompatible": true,
+            "notes": "Official primary Windows installer on learn.chatgpt.com/docs/codex/cli and enterprise/windows-deployment (docs omit CODEX_NON_INTERACTIVE=1). Redirects 302 to releases.openai.com/codex/install.ps1 (Authenticode-signed by OpenAI OpCo, LLC), verifies double SHA-256, installs via NTFS junctions (no Admin/Dev Mode needed) to %USERPROFILE%\\.codex\\packages\\standalone\\ and %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe. # UNVERIFIED on live Windows 11."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g @openai/codex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Endorsed alternative on learn.chatgpt.com/docs/codex/cli and enterprise/windows-deployment (Node >=16). Adds Node.js dependency."
+          },
+          {
+            "method": "winget",
+            "command": "winget install --exact --id OpenAI.Codex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Submitted by oai-fork-bot via komac in microsoft/winget-pkgs, but omitted from official Codex CLI and Windows deployment docs. Installs portable zip without codex-code-mode-host.exe, pulls separate BurntSushi.ripgrep.MSVC and Microsoft.VCRedist.2015+ (elevation), and historically skipped releases (0.175.0, 0.178.0)."
+          }
+        ],
+        "linux": [
+          {
+            "method": "native",
+            "command": "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+            "preferred": true,
+            "autoUpdates": true,
+            "ccCompatible": true,
+            "notes": "Official primary macOS/Linux installer; downloads static musl archive codex-package-<arch>-unknown-linux-musl.tar.gz with bundled rg and bwrap, zero sudo required. Same distribution for local Ubuntu 22.04/24.04 and cloud containers (claude-code-web, cursor-cloud). # UNVERIFIED on live Linux."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g @openai/codex",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Endorsed alternative on learn.chatgpt.com/docs/codex/cli (Node >=16). Adds Node.js dependency."
+          }
+        ],
+        "deprecated": [
+          {
+            "method": "homebrew-cask-codex-app",
+            "command": "brew install --cask codex-app",
+            "autoUpdates": false,
+            "notes": "Deprecated 2026-07-12 in Homebrew/homebrew-cask (:discontinued, replacement_cask: chatgpt). Standalone Codex desktop app was consolidated into the ChatGPT desktop app."
+          }
+        ]
+      },
+      "update": {
+        "native": "codex update (internally invokes `sh -c 's=$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_INTERACTIVE=1 eval \"$s\"'`) OR re-run `curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh`",
+        "native-powershell": "codex update OR re-run `$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex` (# UNVERIFIED on live Windows 11)",
+        "homebrew-cask": "brew upgrade --cask codex",
+        "npm": "npm install -g @openai/codex@latest",
+        "winget": "winget upgrade --exact --id OpenAI.Codex"
+      },
+      "versionCheck": "codex --version",
+      "systemRequirements": "macOS 12+ (arm64/x64), Windows 10 1803+ / Windows 11 (64-bit x64/arm64 with built-in tar.exe and NTFS junction support), Linux (Ubuntu 20.04+/Debian 10+, x64/arm64, static musl standalone bundle). Internet connection and ChatGPT account or OpenAI API key. No Node.js or Rust toolchain required for standalone package (npm alternative requires Node >=16).",
+      "notes": "Phase 2 Hard Stop (Under Evaluation): no setup script, installer step, or Managed CLI Tools entry until Commander approves Phase 2 trial. Official source repo: https://github.com/openai/codex (Apache-2.0). `codex doctor --summary --no-color` reports read-only install/update/auth/connectivity diagnostics. Standalone CLI coexists cleanly with /Applications/ChatGPT.app (bundled alpha CLI) and legacy /Applications/Codex.app without modifying them or ~/.codex/packages/app-server-daemon/. Linux .deb/.rpm/.arch installers on learn.chatgpt.com/docs/linux/linux-app are for the ChatGPT desktop app preview only, not standalone Codex CLI. Set CODEX_CA_CERTIFICATE or SSL_CERT_FILE behind intercepting TLS proxies (e.g., claude-code-web).",
+      "delivery": {
+        "macos": {
+          "packageMaintainer": "OpenAI",
+          "upstreamSource": "https://chatgpt.com/codex/install.sh -> https://releases.openai.com/codex/install.sh -> https://releases.openai.com/codex/releases/<ver>/codex-package-<arch>-apple-darwin.tar.gz (GitHub Releases fallback: https://github.com/openai/codex/releases/tag/rust-v<ver>)",
+          "officialEndorsement": "learn.chatgpt.com/docs/codex/cli: primary default macOS/Linux tab (Homebrew cask codex and npm @openai/codex listed as alternatives)",
+          "provenanceVerified": "2026-12-29 (isolated-HOME install of 0.180.0 on nobul-mac: install.sh SHA-256 a1b306ce...b991d and arm64 tarball SHA-256 5f97f7d0...934b1 match GitHub Release rust-v0.180.0 and codex-package_SHA256SUMS bit-for-bit; extracted bin/codex SHA-256 80203a1d...316c, codesign --verify --strict valid Developer ID Application: OpenAI OpCo, LLC (2DC432GLL2), hardened runtime; 0 active security advisories on 0.180.0; real HOME not yet installed pending Phase 2 approval)"
+        },
+        "windows": {
+          "packageMaintainer": "OpenAI",
+          "upstreamSource": "https://chatgpt.com/codex/install.ps1 -> https://releases.openai.com/codex/install.ps1 -> https://releases.openai.com/codex/releases/<ver>/codex-package-<arch>-pc-windows-msvc.tar.gz (GitHub Releases fallback: https://github.com/openai/codex/releases/tag/rust-v<ver>)",
+          "officialEndorsement": "learn.chatgpt.com/docs/codex/cli and learn.chatgpt.com/docs/enterprise/windows-deployment: primary Windows standalone installer (install.ps1 SHA-256 1a0fedbf...35bd matches rust-v0.180.0 and is Authenticode-signed by OpenAI OpCo, LLC via Microsoft ID Verified CS AOC CA 04; npm listed as alternative; WinGet OpenAI.Codex omitted from docs)",
+          "provenanceVerified": null
+        },
+        "linux": {
+          "packageMaintainer": "OpenAI",
+          "upstreamSource": "https://chatgpt.com/codex/install.sh -> https://releases.openai.com/codex/install.sh -> https://releases.openai.com/codex/releases/<ver>/codex-package-<arch>-unknown-linux-musl.tar.gz (GitHub Releases fallback with .sigstore bundles: https://github.com/openai/codex/releases/tag/rust-v<ver>)",
+          "officialEndorsement": "learn.chatgpt.com/docs/codex/cli: primary default macOS/Linux tab (npm @openai/codex listed as alternative; Linux .deb is ChatGPT desktop app only)",
+          "provenanceVerified": null
+        }
+      },
+      "health": {
+        "macos": {
+          "flag": "yellow",
+          "reasons": [
+            "Under Evaluation (Phase 2 Hard Stop): 0.180.0 empirically verified in isolated temp HOME on nobul-mac (2026-12-29), awaiting Commander real-HOME Phase 2 trial and approval",
+            "Broad local filesystem/command execution permissions (--dangerously-bypass-approvals-and-sandbox disables OS sandbox) and plaintext ~/.codex/auth.json default unless cli_auth_credentials_store is set to keyring/auto",
+            "Desktop app alpha CLI copies exist off PATH on nobul-mac (/Applications/ChatGPT.app 0.180.0-alpha.5.1, ~/.codex/packages/app-server-daemon 0.178.0-alpha.5, legacy /Applications/Codex.app 0.131.0-alpha.9)"
+          ]
+        },
+        "windows": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified (lastVerifiedVersion null) and install/upgrade/sandbox paths (%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe) # UNVERIFIED on live Windows 11",
+            "install.ps1 throws under CODEX_NON_INTERACTIVE=1 if a pre-junction legacy flat directory exists at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin",
+            "Broad local execution permissions and plaintext auth.json default; Under Evaluation (Phase 2 Hard Stop)"
+          ]
+        },
+        "linux": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified (lastVerifiedVersion null) on live Ubuntu 22.04/24.04 and cloud containers (claude-code-web, cursor-cloud)",
+            "Container bwrap sandboxing, CODEX_CA_CERTIFICATE custom TLS proxy handling, and headless `codex login --device-auth` behavior # UNVERIFIED",
+            "Broad local execution permissions and plaintext auth.json default; Under Evaluation (Phase 2 Hard Stop)"
+          ]
+        }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/codex-multiplatform-2026-12-29.md",
+        "pendingChanges": "Phase 2 Hard Stop (shared/rules/tool-lifecycle.md): awaiting Commander hands-on trial and explicit approve/reject verdict before /tool-adopt (Phases 3-5). Live real-HOME macOS verification plus live Windows 11 and Linux/cloud-container trials pending. Yellow-flag 90-day review due 2027-03-29."
+      },
+      "lifecycle": {
+        "platformStatus": {
+          "macos": "evaluating",
+          "windows": "evaluating",
+          "linux": "evaluating"
+        },
+        "environments": {
+          "claude-code-web": {
+            "status": "evaluating",
+            "decision": "Pending Phase 2 approval and live container trial (standalone install.sh, CODEX_CA_CERTIFICATE, headless auth, bwrap behavior # UNVERIFIED)",
+            "reference": "reference/evaluations/codex-multiplatform-2026-12-29.md"
+          },
+          "cursor-cloud": {
+            "status": "evaluating",
+            "decision": "Pending Phase 2 approval and live container trial (standalone install.sh, headless auth, bwrap behavior # UNVERIFIED)",
+            "reference": "reference/evaluations/codex-multiplatform-2026-12-29.md"
+          }
+        },
+        "concurrency": "Yes -- independent CLI sessions per working directory; installer serializes concurrent installs/upgrades via $CODEX_HOME/packages/standalone/install.lock and shares ~/.codex/ SQLite state with WAL/lock files",
+        "postInstallConfig": "Authenticate via `codex login` (ChatGPT OAuth), `codex login --device-auth` (headless beta), or `printenv OPENAI_API_KEY | codex login --with-api-key`. Optional: set `cli_auth_credentials_store = \"keyring\"` or `\"auto\"` in `~/.codex/config.toml`.",
+        "dependencies": [
+          "curl or wget (macOS/Linux installer)",
+          "tar (macOS/Linux and built-in Windows tar.exe)",
+          "ripgrep (bundled inside standalone package)",
+          "bubblewrap bwrap (bundled inside Linux standalone package)"
+        ],
+        "invocation": {
+          "command": "codex",
+          "antiPatterns": [
+            "npx @openai/codex",
+            "Invoking bundled alpha binaries inside /Applications/ChatGPT.app or /Applications/Codex.app as the primary CLI",
+            "Running install.sh or install.ps1 unattended without CODEX_NON_INTERACTIVE=1",
+            "Using --dangerously-bypass-approvals-and-sandbox (--yolo) outside an externally sandboxed container"
+          ]
+        },
+        "updatePolicy": null
+      },
+      "versions": {
+        "macos": {
+          "lastVerifiedVersion": "0.180.0",
+          "lastVerified": "2026-12-29"
+        },
+        "windows": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "linux": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "minVersion": "0.39.0",
+        "minManagerVersion": null,
+        "blocked": [
+          "<=0.38.0"
+        ],
+        "notes": "macOS: 0.180.0 empirically verified 2026-12-29 in an isolated temp HOME on nobul-mac (Darwin arm64, macOS 27.0.1) across all 6 upgrade-matrix scenarios (`codex --version` -> `codex-cli 0.180.0`, `codex update`, atomic release switch + auto-prune, idempotent fast-path 0.52s/0.69s). Standalone CLI is NOT yet installed on real nobul-mac HOME (`which -a codex` exits 1) pending Phase 2 approval; three non-PATH desktop alpha copies exist on nobul-mac (ChatGPT.app 0.180.0-alpha.5.1, app-server-daemon 0.178.0-alpha.5, legacy Codex.app 0.131.0-alpha.9). Windows and Linux: null (# UNVERIFIED on live hosts). minVersion 0.39.0 and blocked <=0.38.0 reflect patched security advisories GHSA-w5fx-fh39-j5rw / CVE-2025-59532 (<=0.38.0, fixed 0.39.0) and GHSA-xrxf-jgv3-qmrm / CVE-2025-61260 (<=0.23.0)."
+      },
+      "maintenance": {
+        "harness": "Under Evaluation (Phase 2 Hard Stop) -- no setup script, aitools-install step, build-deploy block, or TOOL_CMDS entry until Commander approves Phase 2.",
+        "lastRun": {
+          "macos": null,
+          "windows": null,
+          "linux": null
+        },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Rapid release cadence (multiple daily alphas and weekly stables) increases behavior drift and makes automatic rerun upgrades critical",
+          "Historical high/critical security advisories (CVE-2025-59532 sandbox bypass <=0.38.0; CVE-2025-61260 untrusted repo MCP config exec <=0.23.0); both patched well before 0.180.0",
+          "Default plaintext ~/.codex/auth.json unless user configures cli_auth_credentials_store = 'keyring' or 'auto'",
+          "ChatGPT desktop app consolidation bundles alpha CLI copies alongside shared ~/.codex/ state",
+          "Windows install.ps1 refuses legacy pre-junction flat %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin directories under CODEX_NON_INTERACTIVE=1"
+        ]
+      },
+      "authentication": {
+        "method": "ChatGPT OAuth (Plus/Pro/Team/Enterprise/Edu via browser or device-code beta) or OpenAI Platform API key / access token via stdin",
+        "setupCommand": "codex login (browser OAuth), codex login --device-auth (headless beta), or printenv OPENAI_API_KEY | codex login --with-api-key",
+        "checkCommand": "codex login status",
+        "checkType": "exit-code-and-stderr",
+        "checkNotes": "CRITICAL: writes status text to stderr (stdout is empty). Empirically verified 2026-12-29 on macOS: exit 0 + stderr 'Logged in using ChatGPT' when ~/.codex/auth.json is present; exit 1 + stderr 'Not logged in' when logged out in isolated 0.180.0 HOME.",
+        "refreshCommand": "codex login",
+        "logoutCommand": "codex logout",
+        "tokenStorage": "Default plaintext file ~/.codex/auth.json (%USERPROFILE%\\.codex\\auth.json on Windows; moved by CODEX_HOME). Configurable via cli_auth_credentials_store = 'file' | 'keyring' | 'auto' | 'ephemeral' in ~/.codex/config.toml.",
+        "envOverride": "OPENAI_API_KEY (stdin to `codex login --with-api-key`), CODEX_ACCESS_TOKEN (stdin to `codex login --with-access-token`), CODEX_HOME, CODEX_CA_CERTIFICATE, SSL_CERT_FILE",
+        "auth0MigrationPhase": null
+      },
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          {
+            "tool": "codex",
+            "installMethod": "native",
+            "standardPath": "~/.local/bin/codex",
+            "verified": "2026-12-29 (v0.180.0, isolated HOME)",
+            "notes": "Symlink to ~/.codex/packages/standalone/current/bin/codex -> releases/0.180.0-aarch64-apple-darwin/bin/codex (companion symlink ~/.local/bin/codex-code-mode-host). Real HOME not yet installed pending Phase 2 approval."
+          }
+        ],
+        "windows": [
+          {
+            "tool": "codex",
+            "installMethod": "native-powershell",
+            "standardPath": "%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Windows 11; derived from official install.ps1 (NTFS junction to %USERPROFILE%\\.codex\\packages\\standalone\\current\\bin)"
+          }
+        ],
+        "linux": [
+          {
+            "tool": "codex",
+            "installMethod": "native",
+            "standardPath": "~/.local/bin/codex",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Linux; derived from official install.sh (symlink to ~/.codex/packages/standalone/current/bin/codex)"
+          }
+        ]
+      },
+      "nonPreferredMethods": [
+        {
+          "method": "homebrew-cask",
+          "detection": "brew list --cask codex",
+          "reason": "Homebrew-maintained (~3h lag), no auto_updates, omits bin/codex-code-mode-host symlink, and breaks cross-platform parity. Remove after verifying standalone codex: `brew uninstall --cask codex`."
+        },
+        {
+          "method": "npm",
+          "detection": "npm ls -g @openai/codex",
+          "reason": "Adds Node.js runtime dependency and macOS global-prefix PATH fragility; shadows ~/.local/bin/codex when earlier on PATH. Remove after verifying standalone codex: `npm uninstall -g @openai/codex`."
+        },
+        {
+          "method": "bun",
+          "detection": "bun pm ls -g (contains @openai/codex) or codex shim under ~/.bun/bin",
+          "reason": "Non-preferred JS package manager wrapper; shadows standalone codex when earlier on PATH. Remove after verifying standalone codex: `bun remove -g @openai/codex`."
+        },
+        {
+          "method": "winget",
+          "detection": "winget list --exact --id OpenAI.Codex",
+          "reason": "Omitted from official Codex CLI and Windows deployment docs; portable zip omits codex-code-mode-host.exe, pulls VCRedist (elevation) and separate ripgrep, and skipped releases. Remove after verifying standalone codex: `winget uninstall --exact --id OpenAI.Codex`."
+        }
+      ],
+      "pathIssues": "macOS/Linux standalone installs symlinks into ~/.local/bin (appends a fenced `# >>> Codex installer >>>` block to shell profile only if ~/.local/bin is not already on PATH). Windows installs an NTFS junction at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin and adds/prepends it to User Path. Under CODEX_NON_INTERACTIVE=1, install.sh leaves conflicting npm/bun/Homebrew installs in place and warns; future setup scripts must run install-first cleanup of non-preferred channels after verifying the standalone binary.",
+      "platformGotchas": "1) Always pass CODEX_NON_INTERACTIVE=1 in automation (`install.sh` and `install.ps1` otherwise prompt /dev/tty for 'Start Codex now?' and conflict uninstall). 2) `codex login status` writes its message to stderr (stdout is empty). 3) On Windows, pre-junction legacy flat `%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin` directories cause install.ps1 to throw under CODEX_NON_INTERACTIVE=1 until manually moved/removed. 4) Never remove /Applications/ChatGPT.app, /Applications/Codex.app, or ~/.codex/packages/app-server-daemon/ during CLI cleanup. 5) On Linux containers with TLS egress proxies (e.g., claude-code-web), set CODEX_CA_CERTIFICATE or SSL_CERT_FILE."
+    },
+    "opencode": {
+      "displayName": "OpenCode CLI",
+      "source": "https://opencode.ai/docs",
+      "purpose": "Open-source MIT-licensed agentic coding CLI/TUI (opencode, anomalyco/opencode V2). Supports interactive TUI, minimal CLI (opencode mini), headless automation (opencode run), ACP server (opencode acp), and shared background server across 75+ LLM providers. Currently under formal Phase 1-2 evaluation.",
+      "install": {
+        "macos": [
+          {
+            "method": "homebrew-tap",
+            "command": "brew install anomalyco/tap/opencode-v2",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official Anomaly V2 Homebrew tap (opencode.ai/docs homebrew tab; GitHub README 'recommended, always up to date'). Zero version lag (2.7.0), prebuilt archive with SHA-256 matching GitHub Release SHA256SUMS bit-for-bit, depends_on ripgrep, conflicts_with opencode (prevents V1 tap or lagging homebrew-core collisions). Installs to /opt/homebrew/bin/opencode (Apple Silicon) or /usr/local/bin/opencode (Intel). Live brew install awaits Phase 2 approval."
+          },
+          {
+            "method": "curl",
+            "command": "curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official V2 bash installer (hardcodes $HOME/.opencode/bin; downloads npm tarball over HTTPS without SHA-256 checksum verification; creates opencode2 shim)."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g @opencode/cli@latest",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Official V2 npm package; non-preferred on macOS due to npm global bin PATH isolation issues in Claude Code sessions (same pattern as vercel-cli)."
+          },
+          {
+            "method": "homebrew-core",
+            "command": "brew install opencode",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Homebrew Core formula lags upstream (2.5.1 on 2026-12-09 vs 2.7.0 on 2026-12-29), omits Intel macOS bottles, and builds from source with bun, rust, zig@0.16, and ghostty."
+          }
+        ],
+        "windows": [
+          {
+            "method": "npm",
+            "command": "npm install -g @opencode/cli@latest",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official V2 npm package endorsed on opencode.ai/docs (which explicitly states 'Windows package managers are not supported.'). Requires Node.js >= 22 (Step 6). Runs postinstall.mjs to place the native windows-x64, windows-x64-baseline, or windows-arm64 binary with npm SHA-512 integrity. Uninstall legacy V1 opencode-ai first to prevent EEXIST collision. On npm 11+, pass --allow-scripts=@opencode/cli to silence install-scripts warnings (expected required in npm 12+). # UNVERIFIED on live Windows 11."
+          },
+          {
+            "method": "standalone-zip",
+            "command": "Download opencode-windows-{x64,x64-baseline,arm64}.zip from https://opencode.ai/docs",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official manual fallback; no built-in opencode upgrade detection."
+          },
+          {
+            "method": "winget",
+            "command": "winget install --exact --id Anomaly.OpenCode --source winget",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Community-submitted portable zip manifest (LWWZH / pkgscout-bot; wraps GitHub Release SHA-256). Explicitly unsupported by opencode.ai/docs, omits x64-baseline fallback, and has skipped intermediate 2.6.x versions."
+          },
+          {
+            "method": "scoop",
+            "command": "scoop install opencode",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Community ScoopInstaller/Main manifest; explicitly unsupported by opencode.ai/docs; sets OPENCODE_DISABLE_AUTOUPDATE=true; scoop is not managed by aitools."
+          }
+        ],
+        "linux": [
+          {
+            "method": "curl",
+            "command": "curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official V2 native installer (opencode.ai/docs tab #1). Zero sudo, works identically on Ubuntu 24.04/22.04 workstations and root cloud containers (claude-code-web, cursor-cloud), auto-detects glibc vs musl and AVX2 vs baseline. Installs to ~/.opencode/bin/opencode (+ opencode2 shim); symlinking ~/.local/bin/opencode -> ~/.opencode/bin/opencode preserves `opencode upgrade` curl detection (verified empirically via realPath). Yellow flag: downloads tarball over HTTPS without SHA-256 verification. # UNVERIFIED on live Linux."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g @opencode/cli@latest",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official V2 npm package with SHA-512 integrity check; requires Node.js >= 22 and a user-writable global npm prefix on Linux."
+          },
+          {
+            "method": "standalone-tarball",
+            "command": "Download opencode-linux-{x64,x64-baseline,arm64}[-musl].tar.gz from https://opencode.ai/docs",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Official manual fallback with published SHA256SUMS; no opencode upgrade method detection."
+          }
+        ],
+        "deprecated": [
+          {
+            "method": "npm-v1",
+            "command": "npm install -g opencode-ai",
+            "autoUpdates": false,
+            "notes": "Legacy V1 npm package frozen at 1.19.6 (2026-11-17). Collides with @opencode/cli on bin/opencode (EEXIST) unless uninstalled first."
+          },
+          {
+            "method": "homebrew-tap-v1",
+            "command": "brew install anomalyco/tap/opencode",
+            "autoUpdates": false,
+            "notes": "Legacy V1 tap formula frozen at 1.19.6 (2026-11-17). Conflicts with anomalyco/tap/opencode-v2."
+          },
+          {
+            "method": "legacy-go-repo",
+            "command": "github.com/opencode-ai/opencode",
+            "autoUpdates": false,
+            "notes": "Archived unrelated legacy Go project (archived 2025-09-18). Hard block — never use."
+          }
+        ]
+      },
+      "update": {
+        "homebrew-tap": "brew upgrade anomalyco/tap/opencode-v2 (or `opencode upgrade`, which detects Cellar/opencode-v2 and runs brew upgrade)",
+        "curl": "opencode upgrade (detects ~/.opencode/bin/opencode and runs /v2/install --version <ver> --no-modify-path; re-running /v2/install --no-modify-path also replaces V1 1.x -> V2)",
+        "npm": "npm install -g @opencode/cli@latest (or `opencode upgrade`, which runs `npm install --global --allow-scripts=@opencode/cli --force @opencode/cli@<ver>` with Windows RetainedImage lock handling)"
+      },
+      "versionCheck": "opencode --version",
+      "systemRequirements": "macOS (ARM64 or Intel x64 with AVX), Windows 11 (x64 or ARM64), Linux Ubuntu 24.04/22.04 (x64 or ARM64, glibc or musl). x64 CPUs require SSE4.2 and POPCNT (Intel Nehalem / AMD Bulldozer or newer; baseline builds handle missing AVX2 automatically). Dependencies by preferred channel: Homebrew + ripgrep (macOS), Node.js >= 22 + npm (Windows 11), curl + tar (Linux).",
+      "notes": "OpenCode V2 uses a shared per-user background server (`opencode serve --service`, registered at ~/.local/state/opencode/service.json, SQLite DB at ~/.local/share/opencode/opencode.db) shared by CLI, TUI, Web, and OpenCode Desktop (OpenCode.app, a separate GUI distribution out of scope here). Global `update` setting in ~/.config/opencode/opencode.json(c) defaults to 'notify' (not auto-update). V2 breaking changes vs V1: new plugin API, new server API (@opencode/client), global ~/.config/opencode/cli.json replacing layered tui.json(c), LSP removed, external_directory allowed by default, and `--version` prints `opencode v2.7.0` instead of bare `1.19.6`. SECURITY.md states OpenCode does not sandbox tool execution. Ambient instructions fall back to ~/.claude/CLAUDE.md when ~/.config/opencode/AGENTS.md is absent.",
+      "delivery": {
+        "macos": {
+          "packageMaintainer": "Anomaly (github.com/anomalyco/homebrew-tap, automated via github-actions[bot])",
+          "upstreamSource": "https://opencode.ai/files/bin/<version>/opencode-darwin-{arm64,x64-baseline}.zip (identical to github.com/anomalyco/opencode/releases)",
+          "officialEndorsement": "opencode.ai/docs homebrew tab (`brew install anomalyco/tap/opencode-v2`) and github.com/anomalyco/opencode README ('recommended, always up to date')",
+          "provenanceVerified": "2026-12-29 (downloaded opencode-darwin-arm64.zip v2.7.0 SHA-256 241b846a3008c6b5ca091f50d9cedcfcebd21b298d51e9b83c451bb2821a055c matches anomalyco/homebrew-tap opencode-v2.rb, opencode.ai/update/api/latest/cli/opencode, and GitHub Immutable Release v2.7.0 SHA256SUMS bit-for-bit; binary codesign valid Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4); live brew install pending Phase 2 approval)"
+        },
+        "windows": {
+          "packageMaintainer": "Anomaly (npm scope @opencode/cli; sole listed npm maintainer thdxr <d@ironbay.co>)",
+          "upstreamSource": "https://registry.npmjs.org/@opencode/cli (+ optionalDependencies @opencode/cli-windows-{x64,x64-baseline,arm64}, repository https://github.com/anomalyco/opencode.git)",
+          "officialEndorsement": "opencode.ai/docs npm tab (`npm install -g @opencode/cli`); docs explicitly state 'Windows package managers are not supported.'",
+          "provenanceVerified": null
+        },
+        "linux": {
+          "packageMaintainer": "Anomaly (https://opencode.ai/v2/install -> https://opencode.ai/update/api/latest/cli/npm -> https://registry.npmjs.org/@opencode/cli-linux-*)",
+          "upstreamSource": "https://opencode.ai/v2/install fetching @opencode/cli-linux-{x64,x64-baseline,arm64}[-musl] tarball from registry.npmjs.org",
+          "officialEndorsement": "opencode.ai/docs curl tab #1 (`curl -fsSL https://opencode.ai/v2/install | bash`)",
+          "provenanceVerified": null
+        }
+      },
+      "health": {
+        "macos": {
+          "flag": "yellow",
+          "reasons": [
+            "Under Evaluation (Phase 2 Hard Stop): live `brew install anomalyco/tap/opencode-v2` awaits commander approval (v2.7.0 verified via exact tap archive and isolated trials on 2026-12-29)",
+            "Uses official vendor third-party Homebrew tap (anomalyco/tap/opencode-v2) because homebrew-core opencode lags 20 days at 2.5.1 and omits Intel macOS bottles",
+            "GitHub organization anomalyco reports is_verified: false (mitigated by notarized Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4) and GitHub Immutable Releases)",
+            "Shared background daemon coexistence: OpenCode.app (2.6.7 on nobul-mac) hosts `opencode-cli serve --service`; upgrading CLI requires `opencode service restart` to activate new server binary"
+          ]
+        },
+        "windows": {
+          "flag": "yellow",
+          "reasons": [
+            "Under Evaluation (Phase 2 Hard Stop) and version/paths # UNVERIFIED on live Windows 11 hardware (lastVerifiedVersion: null)",
+            "Official docs explicitly state 'Windows package managers are not supported.', requiring Node.js npm delivery (@opencode/cli)",
+            "npm package @opencode/cli lists a single maintainer (thdxr) and runs postinstall.mjs (emits npm warn install-scripts on npm 11.21.3 without --allow-scripts=@opencode/cli; expected required in npm 12+)",
+            "GitHub organization anomalyco reports is_verified: false"
+          ]
+        },
+        "linux": {
+          "flag": "yellow",
+          "reasons": [
+            "Under Evaluation (Phase 2 Hard Stop) and version/paths # UNVERIFIED on live Ubuntu 24.04/22.04 and cloud containers (lastVerifiedVersion: null)",
+            "Official curl installer (https://opencode.ai/v2/install) downloads tarballs over HTTPS without SHA-256/SHA-512 checksum verification in the script and hardcodes $HOME/.opencode/bin",
+            "GitHub organization anomalyco reports is_verified: false"
+          ]
+        }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/opencode-multiplatform-2026-12-29.md",
+        "pendingChanges": "Phase 2 Hard Stop active: awaiting Commander Jose's hands-on trial approval before creating setup scripts, installer steps, build-deploy entries, or Managed CLI Tools rows. Pending live Windows 11 and Ubuntu/cloud-container trials. Yellow-flag 90-day review due 2027-03-29."
+      },
+      "lifecycle": {
+        "platformStatus": {
+          "macos": "evaluating",
+          "windows": "evaluating",
+          "linux": "evaluating"
+        },
+        "environments": {
+          "claude-code-web": {
+            "status": "evaluating",
+            "decision": "Pending Phase 2 approval; proposed native V2 curl installer with --no-modify-path + ~/.local/bin/opencode symlink",
+            "reference": "reference/evaluations/opencode-multiplatform-2026-12-29.md"
+          },
+          "cursor-cloud": {
+            "status": "evaluating",
+            "decision": "Pending Phase 2 approval; proposed native V2 curl installer with --no-modify-path + ~/.local/bin/opencode symlink",
+            "reference": "reference/evaluations/opencode-multiplatform-2026-12-29.md"
+          }
+        },
+        "concurrency": "Yes — multiple CLI, TUI, Web, and Desktop clients share one user-account background server (`opencode serve --service`) by default, or run isolated private servers via `--standalone` or `--server <url>`",
+        "postInstallConfig": "Optional for free built-in models; connect LLM providers via `opencode auth login` (or `/connect` in TUI), `opencode service set env <KEY> <VAL>`, or ambient cloud/Claude Agent credentials. Run `opencode service restart` after upgrading to activate a new server binary.",
+        "dependencies": [
+          "Homebrew and ripgrep (macOS preferred)",
+          "Node.js >= 22 and npm (Windows 11 preferred)",
+          "curl and tar (Linux preferred)"
+        ],
+        "invocation": {
+          "command": "opencode",
+          "antiPatterns": [
+            "npx @opencode/cli",
+            "npm install -g opencode-ai (legacy V1 package; collides on bin/opencode)",
+            "brew install anomalyco/tap/opencode (legacy V1 formula frozen at 1.19.6)",
+            "brew install opencode (lagging homebrew-core formula at 2.5.1)"
+          ]
+        },
+        "updatePolicy": null
+      },
+      "versions": {
+        "macos": {
+          "lastVerifiedVersion": "2.7.0",
+          "lastVerified": "2026-12-29"
+        },
+        "windows": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "linux": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "minVersion": "2.2.6",
+        "minManagerVersion": "Homebrew (macOS); curl + tar (Linux); Node.js >= 22 + npm (Windows 11; --allow-scripts=@opencode/cli on npm 11+/12+)",
+        "blocked": [
+          "<2.2.6"
+        ],
+        "notes": "macOS 2.7.0 verified 2026-12-29 on nobul-mac (Darwin arm64) via exact anomalyco/tap/opencode-v2 archive (SHA-256 + codesign + --version) and canonicalized isolated temp-dir curl and npm 6-row matrix trials (live /opt/homebrew install awaits Phase 2 approval). Live nobul-mac currently has Desktop /Applications/OpenCode.app 2.6.7 (bundling internal opencode-cli v2.6.7, not on PATH). minVersion 2.2.6 patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx. Windows and Linux remain unverified (null)."
+      },
+      "maintenance": {
+        "harness": "Under Evaluation (Phase 2 Hard Stop — zero setup scripts, installer steps, build-deploy entries, or Managed CLI Tools entries yet)",
+        "lastRun": {
+          "macos": null,
+          "windows": null,
+          "linux": null
+        },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Recent High RCE advisory CVE-2026-154438 / GHSA-6rrh-crf8-pfvx (patched in 2.2.6, 2026-12-12) and three earlier V1 advisories (all patched); fast release cadence requires rerun upgrades",
+          "GitHub org anomalyco has is_verified: false and npm @opencode/cli lists a single maintainer (thdxr)",
+          "Official V2 curl installer (https://opencode.ai/v2/install) omits SHA-256/SHA-512 verification of downloaded tarballs",
+          "No agent sandboxing per SECURITY.md; V2 allows external_directory by default unless restricted in permissions",
+          "Upgrading CLI does not restart the shared background service (opencode service restart required); Desktop OpenCode.app shares the same service and SQLite DB",
+          "npm 12+ install-scripts enforcement will require --allow-scripts=@opencode/cli during global npm installs/upgrades",
+          "Preview Rust TUI rewrite (opencode-native 0.1.0-preview.10) is in active development and may alter future CLI packaging"
+        ]
+      },
+      "authentication": {
+        "method": "Multi-provider auth (API keys, OAuth browser/device code, auth commands, env vars, or ambient Bedrock/Vertex/Azure/Claude Agent credentials); free built-in models also available without auth",
+        "setupCommand": "opencode auth login (or /connect in TUI)",
+        "checkCommand": "opencode auth list --format json",
+        "checkType": "command-output",
+        "checkNotes": "Verified read-only 2026-12-29 on macOS (bundled opencode-cli v2.6.7): exits 0 and emits a JSON array of integration objects ({id, name, connections}) without secrets. NEVER run `opencode auth export` in scripts (prints secrets). Empty connections array indicates no saved/env providers (free models still work).",
+        "refreshCommand": "opencode auth login <provider> (OAuth refreshes automatically when supported)",
+        "logoutCommand": "opencode auth logout <integration> <label-or-id>",
+        "tokenStorage": "SQLite database at ~/.local/share/opencode/opencode.db (resolve via `opencode debug paths db`; migrated from legacy auth.json; never edit directly)",
+        "envOverride": "Provider env vars (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY) via `opencode service set env <VAR> <VAL>` for shared server or inline with `--standalone`; OPENCODE_PASSWORD / OPENCODE_SERVER_PASSWORD for server HTTP Basic Auth",
+        "auth0MigrationPhase": null
+      },
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          {
+            "tool": "OpenCode CLI",
+            "installMethod": "homebrew-tap (anomalyco/tap/opencode-v2)",
+            "standardPath": "/opt/homebrew/bin/opencode",
+            "verified": null,
+            "notes": "# UNVERIFIED on live /opt/homebrew (Phase 2 Hard Stop); formula bin.install 'opencode' targets $HOMEBREW_PREFIX/bin/opencode (/usr/local/bin/opencode on Intel)"
+          },
+          {
+            "tool": "OpenCode Desktop bundled CLI (non-PATH)",
+            "installMethod": "direct-dmg (OpenCode.app)",
+            "standardPath": "/Applications/OpenCode.app/Contents/Resources/opencode-cli",
+            "verified": "2026-12-29 (v2.6.7)",
+            "notes": "Bundled inside Desktop app; not on PATH; extracted to ~/Library/Application Support/rune-opencode.stable/cli/ for shared `serve --service`"
+          }
+        ],
+        "windows": [
+          {
+            "tool": "OpenCode CLI",
+            "installMethod": "npm (@opencode/cli)",
+            "standardPath": "%APPDATA%\\npm\\opencode.cmd",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Windows 11"
+          }
+        ],
+        "linux": [
+          {
+            "tool": "OpenCode CLI",
+            "installMethod": "curl (https://opencode.ai/v2/install)",
+            "standardPath": "~/.opencode/bin/opencode",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Linux (path verified empirically in isolated macOS trial; symlink ~/.local/bin/opencode -> ~/.opencode/bin/opencode preserves curl method detection)"
+          }
+        ]
+      },
+      "nonPreferredMethods": [
+        {
+          "method": "npm-v1 (opencode-ai)",
+          "detection": "npm list -g --depth=0 opencode-ai",
+          "reason": "Legacy V1 frozen at 1.19.6; collides with @opencode/cli on bin/opencode (EEXIST). Uninstall before installing @opencode/cli."
+        },
+        {
+          "method": "homebrew-tap-v1 (anomalyco/tap/opencode)",
+          "detection": "brew list --formula opencode (from anomalyco/tap)",
+          "reason": "Legacy V1 frozen at 1.19.6; conflicts_with anomalyco/tap/opencode-v2."
+        },
+        {
+          "method": "homebrew-core (opencode)",
+          "detection": "brew list --formula opencode (from homebrew/core)",
+          "reason": "Lags 20 days behind upstream (2.5.1 vs 2.7.0), omits Intel macOS bottles, and conflicts_with anomalyco/tap/opencode-v2."
+        },
+        {
+          "method": "curl on macOS",
+          "detection": "~/.opencode/bin/opencode",
+          "reason": "Lacks tarball SHA-256 verification and can shadow Homebrew /opt/homebrew/bin/opencode if added ahead on PATH."
+        },
+        {
+          "method": "winget (Anomaly.OpenCode)",
+          "detection": "winget list --exact --id Anomaly.OpenCode",
+          "reason": "Community-maintained portable zip explicitly unsupported by opencode.ai/docs; omits x64-baseline CPU fallback and has skipped releases."
+        },
+        {
+          "method": "scoop (opencode)",
+          "detection": "scoop list opencode",
+          "reason": "Community manifest explicitly unsupported by opencode.ai/docs; sets OPENCODE_DISABLE_AUTOUPDATE=true; scoop not managed by aitools."
+        },
+        {
+          "method": "chocolatey (opencode)",
+          "detection": "choco list --local-only opencode",
+          "reason": "Sole community maintainer (itsrainingmani), explicit non-endorsement disclaimer, requires admin elevation."
+        },
+        {
+          "method": "legacy-go-repo (opencode-ai/opencode)",
+          "detection": "Legacy Go binary / repo archived 2025-09-18",
+          "reason": "Archived unrelated project — hard block."
+        }
+      ],
+      "pathIssues": "macOS Homebrew tap installs to /opt/homebrew/bin/opencode (already on PATH). Linux V2 curl installer hardcodes $HOME/.opencode/bin (not in default aitools ~/.local/bin PATH unless symlinked from ~/.local/bin/opencode or added to shell profile). Windows npm installs to %APPDATA%\\npm (already on PATH with Node.js). Desktop OpenCode.app does not add opencode to PATH.",
+      "platformGotchas": "macOS: OpenCode.app (direct DMG or cask opencode-desktop) runs a shared background server (`opencode-cli serve --service`) that is NOT restarted by CLI upgrades; run `opencode service restart` when switching server versions. Windows: `npm install -g @opencode/cli@latest` fails with EEXIST if legacy V1 `opencode-ai` is installed; uninstall `opencode-ai` first. `npm 11+` warns on postinstall.mjs without `--allow-scripts=@opencode/cli`. Linux: `opencode.ai/v2/install` has no checksum check; passing `--no-modify-path` prevents dotfile mutation, and symlinking ~/.local/bin/opencode -> ~/.opencode/bin/opencode preserves `opencode upgrade` method detection. All platforms: `opencode --version` outputs `opencode v2.7.0` in V2 vs bare `1.19.6` in V1."
+    },
+    "markdownlint-cli2": {
+      "displayName": "markdownlint-cli2",
+      "source": "https://github.com/DavidAnson/markdownlint-cli2",
+      "purpose": "Fast, configuration-based CommonMark/GFM Markdown linter CLI (DavidAnson/markdownlint-cli2, built on the markdownlint engine). Supports directory-scoped .markdownlint-cli2.jsonc configuration, per-glob overrides, --fix, --format, and --no-modules. Managed globally so every repository, hook, and agent can invoke markdownlint-cli2 directly without a repo package.json or banned npx/bunx runners.",
+      "install": {
+        "macos": [
+          {
+            "method": "homebrew",
+            "command": "brew install markdownlint-cli2",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Listed verbatim in upstream README ('As a global CLI with Homebrew'). Official Homebrew/homebrew-core formula built from exact npm tarball (bit-exact SHA-256 verified 2026-12-29), single :any_skip_relocation all bottle, depends_on unversioned node (>= 22). Guarantees /opt/homebrew/bin (ARM) or /usr/local/bin (Intel) PATH resolution across Claude Code, Antigravity, and Grok Build (matching vercel-cli precedent). WARNING: on Macs with Homebrew node, npm prefix -g is also /opt/homebrew, so detect ownership via `brew list --formula markdownlint-cli2` and `readlink`, never path prefix."
+          },
+          {
+            "method": "npm",
+            "command": "npm install -g markdownlint-cli2@latest",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Listed #1 in upstream README ('npm install markdownlint-cli2 --global'). Works identically on nobul-mac where npm prefix -g is /opt/homebrew, but fragile on Macs using nvm/fnm/custom ~/.npm-global or keg-only node@22 (Claude Code PATH issues #5202, #3838). Alternative option disclosed to Commander at Phase 2 gate if single-manager cross-OS parity is preferred."
+          },
+          {
+            "method": "docker",
+            "command": "docker pull davidanson/markdownlint-cli2",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Official README container image; requires Docker daemon (not a managed baseline)."
+          }
+        ],
+        "windows": [
+          {
+            "method": "npm",
+            "command": "npm install -g markdownlint-cli2@latest",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Listed #1 in upstream README and sole non-container CLI distribution on Windows 11 (0 WinGet manifests, 0 Scoop manifests verified 2026-12-29). Requires Node.js >= 22 (Step 6 OpenJS.NodeJS.LTS); installs %APPDATA%\\npm\\markdownlint-cli2.cmd (# UNVERIFIED on live Windows 11)."
+          },
+          {
+            "method": "docker",
+            "command": "docker pull davidanson/markdownlint-cli2",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Official README container image; requires Docker."
+          }
+        ],
+        "linux": [
+          {
+            "method": "npm",
+            "command": "npm install -g markdownlint-cli2@latest",
+            "preferred": true,
+            "autoUpdates": false,
+            "ccCompatible": true,
+            "notes": "Listed #1 in upstream README and sole non-container CLI distribution on Ubuntu 24.04/22.04 and cloud containers (0 markdownlint-cli2 APT packages; Linuxbrew is n/a in aitools). Requires Node.js >= 22 and a writable npm prefix -g (root in claude-code-web or user-writable prefix on local Ubuntu; never sudo npm install -g). # UNVERIFIED on live Linux."
+          },
+          {
+            "method": "docker",
+            "command": "docker pull davidanson/markdownlint-cli2",
+            "preferred": false,
+            "autoUpdates": false,
+            "ccCompatible": false,
+            "notes": "Official README container image; Docker absent in claude-code-web."
+          }
+        ]
+      },
+      "update": {
+        "homebrew": "brew upgrade markdownlint-cli2",
+        "npm": "npm install -g markdownlint-cli2@latest"
+      },
+      "versionCheck": "markdownlint-cli2 --help (exits 2 by design; parse first stdout line 'markdownlint-cli2 vX.Y.Z (markdownlint vA.B.C)' -- NEVER use --version, which is not a flag and is treated as a glob)",
+      "systemRequirements": "Node.js >= 22 (engines.node >=22 in markdownlint-cli2 0.25.0 and markdownlint 0.42.2). Pure JavaScript (0 native .node addons, 0 install scripts, 0 os/cpu restrictions); runs on macOS (arm64/x64), Windows 11 (x64/arm64), and Ubuntu 24.04/22.04 (x64/arm64, local, claude-code-web, cursor-cloud).",
+      "notes": "Under Evaluation (Phase 2 Hard Stop -- 2026-12-29). Latest upstream 0.25.0 (2026-12-18) pins markdownlint 0.42.2 (which pins re2js 2.9.1, resolving high advisory GHSA-gg6h-894w-4m9c). One low-severity unreachable transitive advisory remains in katex 0.16.47 (GHSA-238p-pmpm-9mq7 via micromark-extension-math 3.1.0; markdownlint 0.42.2 imports only the math syntax extension, never KaTeX HTML rendering). MIT license; --no-modules added in 0.25.0 blocks untrusted JS configs/custom rules. Pass double-quoted globs and '#' for negations cross-platform.",
+      "delivery": {
+        "macos": {
+          "packageMaintainer": "Homebrew/homebrew-core (BrewTestBot, Michael Cho)",
+          "upstreamSource": "https://registry.npmjs.org/markdownlint-cli2/-/markdownlint-cli2-0.25.0.tgz",
+          "officialEndorsement": "DavidAnson/markdownlint-cli2 README lists 'brew install markdownlint-cli2' verbatim under Install ('As a global CLI with Homebrew')",
+          "provenanceVerified": "2026-12-29 (Formula/m/markdownlint-cli2.rb sha256 285bb72b80822f3e15b62b4e30508b92b881105577ea2a4ecad6d6cbf9f53bd9 matches live npm pack markdownlint-cli2@0.25.0 bit-for-bit; 0 build errors; 13,915 installs/365d; live brew install deferred to Phase 2)"
+        },
+        "windows": {
+          "packageMaintainer": "David Anson (npm: davidanson, GitHub: DavidAnson)",
+          "upstreamSource": "https://registry.npmjs.org/markdownlint-cli2/-/markdownlint-cli2-0.25.0.tgz",
+          "officialEndorsement": "DavidAnson/markdownlint-cli2 README #1 Install method ('npm install markdownlint-cli2 --global')",
+          "provenanceVerified": null
+        },
+        "linux": {
+          "packageMaintainer": "David Anson (npm: davidanson, GitHub: DavidAnson)",
+          "upstreamSource": "https://registry.npmjs.org/markdownlint-cli2/-/markdownlint-cli2-0.25.0.tgz",
+          "officialEndorsement": "DavidAnson/markdownlint-cli2 README #1 Install method ('npm install markdownlint-cli2 --global')",
+          "provenanceVerified": null
+        }
+      },
+      "health": {
+        "macos": {
+          "flag": "yellow",
+          "reasons": [
+            "Under Evaluation (Phase 2 Hard Stop): live brew install markdownlint-cli2 not yet executed on nobul-mac (0.25.0 empirically verified in isolated npm prefix; Homebrew formula verified read-only)",
+            "Sole human maintainer on a personal GitHub account (DavidAnson: 750 commits vs next human 4; npm maintainer davidanson only)",
+            "No npm SLSA provenance attestation on markdownlint-cli2 or markdownlint, and no SECURITY.md in either repository",
+            "Package maintainer (Homebrew/homebrew-core) differs from upstream author (though explicitly listed in README)",
+            "Low-severity unreachable transitive advisory GHSA-238p-pmpm-9mq7 in katex 0.16.47 via micromark-extension-math 3.1.0 (npm audit exits 1 on 4 low entries)"
+          ]
+        },
+        "windows": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified (lastVerifiedVersion null) and %APPDATA%\\npm\\markdownlint-cli2.cmd path # UNVERIFIED on live Windows 11",
+            "Sole human maintainer on a personal GitHub account (DavidAnson)",
+            "No npm SLSA provenance attestation and no SECURITY.md",
+            "Low-severity unreachable transitive advisory GHSA-238p-pmpm-9mq7 in katex 0.16.47"
+          ]
+        },
+        "linux": {
+          "flag": "yellow",
+          "reasons": [
+            "Version unverified (lastVerifiedVersion null) and npm prefix -g writeability on non-root Ubuntu / cloud containers # UNVERIFIED on live Linux",
+            "Sole human maintainer on a personal GitHub account (DavidAnson)",
+            "No npm SLSA provenance attestation and no SECURITY.md",
+            "Low-severity unreachable transitive advisory GHSA-238p-pmpm-9mq7 in katex 0.16.47"
+          ]
+        }
+      },
+      "evaluation": {
+        "status": "current",
+        "provenance": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md",
+        "pendingChanges": "Phase 2 Hard Stop: awaiting Commander Jose's explicit go/no-go decision (and macOS Homebrew vs single-manager npm confirmation) after hands-on testing. Pending live installs on macOS (Homebrew), Windows 11, and Linux (Ubuntu 24.04/22.04 and cloud). Yellow-flag 90-day review due 2027-03-29."
+      },
+      "lifecycle": {
+        "platformStatus": {
+          "macos": "evaluating",
+          "windows": "evaluating",
+          "linux": "evaluating"
+        },
+        "environments": {
+          "claude-code-web": {
+            "status": "evaluating",
+            "decision": "npm install -g markdownlint-cli2@latest (Node.js >= 22 required; pending Phase 2 approval and live container test)",
+            "reference": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md"
+          },
+          "cursor-cloud": {
+            "status": "evaluating",
+            "decision": "npm install -g markdownlint-cli2@latest (Node.js >= 22 required; pending Phase 2 approval and live container test)",
+            "reference": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md"
+          }
+        },
+        "concurrency": "Yes -- stateless CLI (parallel read-only lint runs are safe; serialize --fix writes on overlapping files)",
+        "postInstallConfig": "None (stateless CLI; optional per-repo .markdownlint-cli2.jsonc or .markdownlint.json)",
+        "dependencies": [
+          "Homebrew (macOS preferred method; formula depends_on unversioned node >= 22)",
+          "Node.js >= 22 and npm >= 7 (Windows 11 and Linux preferred method; macOS npm alternative)"
+        ],
+        "invocation": {
+          "command": "markdownlint-cli2",
+          "antiPatterns": [
+            "npx markdownlint-cli2",
+            "bunx markdownlint-cli2",
+            "npm exec markdownlint-cli2",
+            "markdownlint-cli2 --version (not a flag; treated as a glob and lints files when globs/noBanner are configured)",
+            "sudo apt install markdownlint (installs unrelated Ruby mdl gem, not markdownlint-cli2)"
+          ]
+        },
+        "updatePolicy": null
+      },
+      "versions": {
+        "macos": {
+          "lastVerifiedVersion": "0.25.0",
+          "lastVerified": "2026-12-29"
+        },
+        "windows": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "linux": {
+          "lastVerifiedVersion": null,
+          "lastVerified": null
+        },
+        "minVersion": "0.25.0",
+        "minManagerVersion": "Node.js >= 22 (npm >= 7); Homebrew (macOS)",
+        "blocked": [],
+        "notes": "macOS 0.25.0 (engine markdownlint 0.42.2) empirically verified 2026-12-29 on nobul-mac (Darwin 27.0.0 arm64, Node v26.15.0, npm 11.21.3) in isolated temp prefix /private/tmp/ait-eval-mdlint-20261229 (6-row upgrade matrix, npm audit, npm audit signatures, CLI --help/--version/--no-modules); live Homebrew install deferred to Phase 2 gate. minVersion 0.25.0 requires --no-modules and markdownlint 0.42.2 (resolves high re2js advisory GHSA-gg6h-894w-4m9c). Windows and Linux unverified (null)."
+      },
+      "maintenance": {
+        "harness": "Under Evaluation (Phase 2 Hard Stop -- zero setup scripts, installer steps, build-deploy blocks, shell aliases, or Managed CLI Tools rows until Phase 2 approval)",
+        "lastRun": {
+          "macos": null,
+          "windows": null,
+          "linux": null
+        },
+        "workarounds": [],
+        "upstreamRisks": [
+          "Sole human maintainer on a personal GitHub account (DavidAnson; npm maintainer davidanson only)",
+          "No npm SLSA provenance attestation on markdownlint-cli2 or markdownlint; no SECURITY.md in either repository",
+          "Low-severity unreachable transitive advisory GHSA-238p-pmpm-9mq7 (CVE-2026-103923) in katex 0.16.47 via micromark-extension-math 3.1.0; causes npm audit to exit 1 until upstream bumps katex >= 0.18.2",
+          "No --version CLI flag; --help exits 2 by design (setup scripts and TOOL_CMDS must handle exit 2 explicitly)",
+          "Homebrew formula depends_on unversioned node (currently 26.15.x), whereas aitools-install Step 6 installs keg-only node@22 on fresh Macs"
+        ]
+      },
+      "authentication": null,
+      "buildPrereqs": null,
+      "knownPaths": {
+        "macos": [
+          {
+            "tool": "markdownlint-cli2",
+            "installMethod": "homebrew",
+            "standardPath": "/opt/homebrew/bin/markdownlint-cli2",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Homebrew install (deferred to Phase 2); derived from Homebrew/homebrew-core Formula/m/markdownlint-cli2.rb (Apple Silicon)"
+          },
+          {
+            "tool": "markdownlint-cli2",
+            "installMethod": "homebrew",
+            "standardPath": "/usr/local/bin/markdownlint-cli2",
+            "verified": null,
+            "notes": "# UNVERIFIED Intel macOS Homebrew prefix"
+          }
+        ],
+        "windows": [
+          {
+            "tool": "markdownlint-cli2",
+            "installMethod": "npm",
+            "standardPath": "%APPDATA%\\npm\\markdownlint-cli2.cmd",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Windows 11"
+          }
+        ],
+        "linux": [
+          {
+            "tool": "markdownlint-cli2",
+            "installMethod": "npm",
+            "standardPath": "/usr/local/bin/markdownlint-cli2",
+            "verified": null,
+            "notes": "# UNVERIFIED on live Linux (exact bin dir depends on npm prefix -g)"
+          }
+        ]
+      },
+      "nonPreferredMethods": [
+        {
+          "method": "npm-global-on-macos",
+          "detection": "npm list -g --depth=0 markdownlint-cli2 (or readlink pointing into ../lib/node_modules/markdownlint-cli2/)",
+          "reason": "On macOS, Homebrew is preferred for guaranteed /opt/homebrew/bin PATH resolution. When Homebrew node is active, npm prefix -g is /opt/homebrew, so an npm -g copy collides directly with /opt/homebrew/bin/markdownlint-cli2 on brew link unless detected via brew list --formula / readlink and uninstalled first."
+        },
+        {
+          "method": "apt-markdownlint",
+          "detection": "dpkg -s markdownlint",
+          "reason": "Ubuntu APT package 'markdownlint' is the unrelated Ruby mdl gem (0.13.0-4 on noble), not DavidAnson/markdownlint-cli2."
+        },
+        {
+          "method": "markdownlint-cli",
+          "detection": "npm list -g --depth=0 markdownlint-cli",
+          "reason": "Separate CLI (igorshubovych/markdownlint-cli) using range pin ~0.42.2 and lacking .markdownlint-cli2.jsonc and overrides support."
+        },
+        {
+          "method": "npx-runner",
+          "detection": "n/a (prohibited invocation pattern)",
+          "reason": "Package runners (npx, bunx, npm exec) are banned by aitools Managed CLI Tools policy."
+        }
+      ],
+      "pathIssues": "On macOS, Homebrew links /opt/homebrew/bin/markdownlint-cli2 (or /usr/local/bin on Intel), guaranteed on PATH by setup-user-shell.sh. If installed via npm -g on macOS with Homebrew node, npm writes the same /opt/homebrew/bin/markdownlint-cli2 path (symlink into ../lib/node_modules/...), colliding with brew link unless uninstalled first. On Windows 11, %APPDATA%\\npm must be on persistent user PATH (verify via pwsh Get-Command, never Git Bash which). On non-root Linux, npm prefix -g must be a user-writable directory on PATH to avoid EACCES.",
+      "platformGotchas": "No --version flag exists: passing --version treats it as a glob and lints files (suppressing the banner and exiting 1 if .markdownlint-cli2.jsonc sets noBanner: true and globs). Always check version via `markdownlint-cli2 --help` and explicitly accept exit code 2. Always double-quote globs and use '#' for negations across POSIX and Windows shells; pass --no-modules when linting untrusted directories."
     }
   },
   "mcpServers": {
