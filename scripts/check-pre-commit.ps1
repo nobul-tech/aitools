@@ -437,8 +437,13 @@ if ($stagedFiles.Count -eq 0) {
 } else {
     $python18 = $null
     foreach ($candidate in @("python", "python3")) {
-        $cmd18 = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($cmd18) { $python18 = $cmd18.Source; break }
+        foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+                $python18 = $cmd.Source
+                break
+            }
+        }
+        if ($python18) { break }
     }
     if (-not $python18) {
         StepSkip "18" "Script syntax (.py)" "python not found"
@@ -477,8 +482,13 @@ Write-Host ""
 Write-Host "--- Step 20: Path references ---" -ForegroundColor White
 $python20 = $null
 foreach ($candidate in @("python", "python3")) {
-    $cmd20 = Get-Command $candidate -ErrorAction SilentlyContinue
-    if ($cmd20) { $python20 = $cmd20.Source; break }
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python20 = $cmd.Source
+            break
+        }
+    }
+    if ($python20) { break }
 }
 if (-not $python20) {
     StepFail "20" "Path references" "python not found (required to run scripts/check-path-refs.py)"

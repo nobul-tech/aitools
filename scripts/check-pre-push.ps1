@@ -320,11 +320,13 @@ if ($script:UserRepoPath -and (Test-Path $script:UserRepoPath)) {
 # ---------------------------------------------------------------------------
 $python11 = $null
 foreach ($candidate in @("python", "python3")) {
-    $cmd11 = Get-Command $candidate -ErrorAction SilentlyContinue
-    if ($cmd11 -and $cmd11.Source -and ($cmd11.Source -notmatch '(?i)[\\/]WindowsApps[\\/]')) {
-        $python11 = $cmd11.Source
-        break
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python11 = $cmd.Source
+            break
+        }
     }
+    if ($python11) { break }
 }
 if (-not $python11) {
     StepFail "11" "Rule delivery metadata" "python not found (required to run scripts/check-rule-metadata.py)"

@@ -11,6 +11,12 @@ Intent:
     diagram checks, --dupes, --instructions (WARN-only), --check-macos-meta,
     git target selection (--staged, --base, --all, explicit files), and optional
     --engine auto|python|cli2 delegation to global markdownlint-cli2 when on PATH.
+    Relative positional file paths resolve under --root first when --root DIR is
+    explicitly supplied (falling back to CWD if absent under DIR), and under CWD
+    first when --root is omitted. Auto-scan discovery (--staged, --base, --all)
+    skips ignored dirs, vendored skills (scripts/vendored-skills.json), and
+    RELEASE_NOTES.md (append-only changelog; also exempt from INTENT001/DUPE001,
+    though explicit positional invocation still checks MD* rules).
     Audience: Pre-commit Step 22, CI workflows across macOS/Linux/Windows,
     doc-reviewer subagents, and all aitools developers and agents.
 
@@ -72,11 +78,26 @@ DUPES_EXEMPT_PREFIXES: tuple[str, ...] = (
 )
 DUPES_EXEMPT_EXACT: frozenset[str] = frozenset({"RELEASE_NOTES.md"})
 
+AUTO_SCAN_EXEMPT_EXACT: frozenset[str] = frozenset({"RELEASE_NOTES.md"})
+
 INTENT_EXEMPT_PREFIXES: tuple[str, ...] = (
     "deploy/",
     "harvesting/",
     ".scratch/",
     ".aitools/",
+)
+INTENT_EXEMPT_EXACT: frozenset[str] = frozenset({"RELEASE_NOTES.md"})
+
+CLI2_BANNER_PREFIXES: tuple[str, ...] = (
+    "markdownlint-cli2 ",
+    "Finding:",
+    "Linting:",
+    "Summary:",
+)
+CLI2_DIAG_RE = re.compile(
+    r"^(?P<file>(?:[A-Za-z]:)?[^:\r\n]+):(?P<line>\d+)(?::(?P<col>\d+))?\s+"
+    r"(?:\[?(?P<level>error|warning)\]?\s+)?"
+    r"(?P<rule>MD\d{3})(?:/(?P<alias>[A-Za-z0-9_-]+))?(?:\s+(?P<msg>.+))?$"
 )
 
 FENCE_OPEN_RE = re.compile(r"^([ \t]*(?:>[ \t]*)*)(`{3,}|~{3,})(.*)$")
@@ -125,6 +146,7 @@ DEFAULT_CLI2_CONFIG: dict[str, object] = {
             "stern": False,
         },
         "MD024": {"siblings_only": True},
+        "MD060": False,
     },
     "overrides": [
         {
@@ -561,12 +583,9 @@ def _is_emphasis_only_heading(text: str) -> bool:
     return inner_s[-1] not in ".,;:!?\u3002\uff0c\uff1b\uff1a\uff01\uff1f"
 
 
-def check_core_markdown(rel_path: str, doc: ParsedDoc) -> tuple[list[Finding], set[int]]:
-    """Run built-in core MD* rules. Returns (findings, tab_line_indices)."""
+def check_file_encoding_and_eol(rel_path: str, doc: ParsedDoc) -> list[Finding]:
+    """Enforce UTF-8 without BOM and LF line endings (not covered by markdownlint MD047)."""
     findings: list[Finding] = []
-    tab_lines: set[int] = set()
-
-    # MD047: BOM, CRLF, and single trailing LF.
     if doc.has_bom:
         findings.append(
             Finding(rel_path, 1, "ERROR", "MD047", "File contains UTF-8 BOM; remove BOM")
@@ -575,6 +594,16 @@ def check_core_markdown(rel_path: str, doc: ParsedDoc) -> tuple[list[Finding], s
         findings.append(
             Finding(rel_path, 1, "ERROR", "MD047", "File contains CRLF/CR line endings; use LF")
         )
+    return findings
+
+
+def check_core_markdown(rel_path: str, doc: ParsedDoc) -> tuple[list[Finding], set[int]]:
+    """Run built-in core MD* rules. Returns (findings, tab_line_indices)."""
+    findings: list[Finding] = []
+    tab_lines: set[int] = set()
+
+    # MD047: BOM, CRLF, and single trailing LF.
+    findings.extend(check_file_encoding_and_eol(rel_path, doc))
     if doc.has_missing_trailing_lf:
         findings.append(
             Finding(
@@ -1095,10 +1124,19 @@ def _is_vendored_skill_path(rel_under_root: str | None, vendored_skills: set[str
     return False
 
 
+def _is_auto_scan_exempt(rel_under_root: str, vendored_skills: set[str]) -> bool:
+    p = to_posix(rel_under_root)
+    if p in AUTO_SCAN_EXEMPT_EXACT:
+        return True
+    return _is_vendored_skill_path(p, vendored_skills)
+
+
 def _is_intent_exempt(rel_under_root: str | None, vendored_skills: set[str]) -> bool:
     if rel_under_root is None:
         return False
     p = to_posix(rel_under_root)
+    if p in INTENT_EXEMPT_EXACT:
+        return True
     if p.startswith(INTENT_EXEMPT_PREFIXES):
         return True
     parts = p.split("/")
@@ -1151,57 +1189,65 @@ def check_intent(
         ]
 
     title = doc.headings[0]
-    expected_level = title.level + 1
-    expected_sub_level = expected_level + 1
+    if title.raw_text.strip().lower() == "intent":
+        # Document starts directly with an Intent heading (no separate document title).
+        # Evaluate its Purpose/Scope/Audience subheadings directly rather than demanding
+        # a nested Intent heading beneath it.
+        intent_pos = 0
+        intent_h = title
+        expected_sub_level = intent_h.level + 1
+    else:
+        expected_level = title.level + 1
+        expected_sub_level = expected_level + 1
 
-    first_sub_end = doc.headings[1].line_idx if len(doc.headings) > 1 else len(doc.lines)
-    early_legacy = _find_legacy_inline(title.line_idx + 1, first_sub_end)
+        first_sub_end = doc.headings[1].line_idx if len(doc.headings) > 1 else len(doc.lines)
+        early_legacy = _find_legacy_inline(title.line_idx + 1, first_sub_end)
 
-    intent_pos: int | None = None
-    for idx, h in enumerate(doc.headings[1:], start=1):
-        if h.raw_text.strip().lower() == "intent":
-            intent_pos = idx
-            break
+        intent_pos = None
+        for idx, h in enumerate(doc.headings[1:], start=1):
+            if h.raw_text.strip().lower() == "intent":
+                intent_pos = idx
+                break
 
-    if early_legacy is not None and (intent_pos is None or intent_pos > 1):
-        return [
-            Finding(
-                rel_path,
-                early_legacy + 1,
-                legacy_sev,
-                "INTENT002",
-                "Legacy inline **Intent**: block; migrate to heading shape per shape.md",
-            )
-        ]
+        if early_legacy is not None and (intent_pos is None or intent_pos > 1):
+            return [
+                Finding(
+                    rel_path,
+                    early_legacy + 1,
+                    legacy_sev,
+                    "INTENT002",
+                    "Legacy inline **Intent**: block; migrate to heading shape per shape.md",
+                )
+            ]
 
-    if intent_pos is None:
-        return [
-            Finding(
-                rel_path,
-                title.line_idx + 1,
-                "ERROR",
-                "INTENT001",
-                (
-                    f"Missing file-level Intent block (expected "
-                    f"'{'#' * expected_level} Intent' with Purpose/Scope/Audience subheadings)"
-                ),
-            )
-        ]
+        if intent_pos is None:
+            return [
+                Finding(
+                    rel_path,
+                    title.line_idx + 1,
+                    "ERROR",
+                    "INTENT001",
+                    (
+                        f"Missing file-level Intent block (expected "
+                        f"'{'#' * expected_level} Intent' with Purpose/Scope/Audience subheadings)"
+                    ),
+                )
+            ]
 
-    intent_h = doc.headings[intent_pos]
-    if intent_h.level != expected_level:
-        return [
-            Finding(
-                rel_path,
-                intent_h.line_idx + 1,
-                "ERROR",
-                "INTENT004",
-                (
-                    f"Intent heading level mismatch: expected '{'#' * expected_level} Intent' "
-                    f"under '{'#' * title.level}' title, found '{'#' * intent_h.level} Intent'"
-                ),
-            )
-        ]
+        intent_h = doc.headings[intent_pos]
+        if intent_h.level != expected_level:
+            return [
+                Finding(
+                    rel_path,
+                    intent_h.line_idx + 1,
+                    "ERROR",
+                    "INTENT004",
+                    (
+                        f"Intent heading level mismatch: expected '{'#' * expected_level} Intent' "
+                        f"under '{'#' * title.level}' title, found '{'#' * intent_h.level} Intent'"
+                    ),
+                )
+            ]
 
     # Collect section boundary and child subheadings under Intent.
     section_end = len(doc.lines)
@@ -1559,8 +1605,12 @@ def extract_sentences(doc: ParsedDoc) -> list[ExtractedSentence]:
     return sentences
 
 
-def walk_markdown_files(root: Path) -> list[Path]:
-    """Walk non-ignored Markdown files under root, skipping IGNORED_DIRS and macOS metadata."""
+def walk_markdown_files(
+    root: Path,
+    vendored_skills: set[str] | None = None,
+) -> list[Path]:
+    """Walk non-ignored Markdown files under root, skipping IGNORED_DIRS, vendored skills, RELEASE_NOTES.md, and macOS metadata."""
+    vskills = vendored_skills or set()
     results: list[Path] = []
 
     def visit(cur_dir: Path) -> None:
@@ -1578,6 +1628,9 @@ def walk_markdown_files(root: Path) -> list[Path]:
                     continue
                 visit(entry)
             elif entry.is_file() and entry.name.lower().endswith(".md"):
+                rel = entry.relative_to(root).as_posix()
+                if _is_auto_scan_exempt(rel, vskills):
+                    continue
                 results.append(entry)
 
     visit(root)
@@ -1608,7 +1661,7 @@ def check_dupes(
 ) -> tuple[list[Finding], int]:
     """Detect 12+ word prose sentences duplicated across >=2 non-exempt Markdown files."""
     corpus_paths: dict[str, Path] = {}
-    for p in walk_markdown_files(root):
+    for p in walk_markdown_files(root, vendored_skills=vendored_skills):
         rel = display_rel(p, root)
         if is_dupes_exempt(rel, vendored_skills):
             continue
@@ -1870,15 +1923,19 @@ def _run_git(root: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _git_staged_markdown(root: Path) -> list[Path]:
-    proc = _run_git(root, ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"])
+def _git_staged_markdown(root: Path, vendored_skills: set[str] | None = None) -> list[Path]:
+    proc = _run_git(root, ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR", "--"])
     if proc.returncode != 0:
         print(f"check-markdown: git diff --cached failed: {proc.stderr.strip()}", file=sys.stderr)
         raise SystemExit(2)
-    return _filter_git_md_paths(root, proc.stdout)
+    return _filter_git_md_paths(root, proc.stdout, vendored_skills=vendored_skills)
 
 
-def _git_base_markdown(root: Path, base_ref: str) -> list[Path]:
+def _git_base_markdown(
+    root: Path,
+    base_ref: str,
+    vendored_skills: set[str] | None = None,
+) -> list[Path]:
     verify = _run_git(root, ["rev-parse", "--verify", base_ref])
     if verify.returncode != 0:
         print(
@@ -1889,14 +1946,19 @@ def _git_base_markdown(root: Path, base_ref: str) -> list[Path]:
 
     mb = _run_git(root, ["merge-base", base_ref, "HEAD"])
     diff_target = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else base_ref
-    proc = _run_git(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", diff_target])
+    proc = _run_git(root, ["diff", "--name-only", "-z", "--diff-filter=ACMR", diff_target, "--"])
     if proc.returncode != 0:
         print(f"check-markdown: git diff against '{base_ref}' failed: {proc.stderr.strip()}", file=sys.stderr)
         raise SystemExit(2)
-    return _filter_git_md_paths(root, proc.stdout)
+    return _filter_git_md_paths(root, proc.stdout, vendored_skills=vendored_skills)
 
 
-def _filter_git_md_paths(root: Path, nul_stdout: str) -> list[Path]:
+def _filter_git_md_paths(
+    root: Path,
+    nul_stdout: str,
+    vendored_skills: set[str] | None = None,
+) -> list[Path]:
+    vskills = vendored_skills or set()
     paths: list[Path] = []
     for raw in nul_stdout.split("\x00"):
         if not raw:
@@ -1908,6 +1970,8 @@ def _filter_git_md_paths(root: Path, nul_stdout: str) -> list[Path]:
         if any(part in IGNORED_DIRS for part in parts[:-1]):
             continue
         if not rel.lower().endswith(".md"):
+            continue
+        if _is_auto_scan_exempt(rel, vskills):
             continue
         full = root / Path(*parts)
         if full.is_file():
@@ -1946,8 +2010,19 @@ def check_macos_meta(root: Path) -> list[Finding]:
     return findings
 
 
-def _run_cli2(cli2_bin: str, root: Path, target_files: list[Path]) -> list[Finding]:
-    """Delegate MD* checks to globally installed markdownlint-cli2."""
+def _is_cli2_banner_line(line: str) -> bool:
+    return line == "markdownlint-cli2" or line.startswith(CLI2_BANNER_PREFIXES)
+
+
+def _run_cli2(
+    cli2_bin: str,
+    root: Path,
+    target_files: list[Path],
+) -> tuple[list[Finding], dict[str, set[int]]]:
+    """Delegate MD* checks to globally installed markdownlint-cli2.
+
+    Returns (findings, reported_md010_lines_by_file).
+    """
     repo_cfg = root / ".markdownlint-cli2.jsonc"
     tmp_dir: tempfile.TemporaryDirectory[str] | None = None
     try:
@@ -1961,7 +2036,7 @@ def _run_cli2(cli2_bin: str, root: Path, target_files: list[Path]) -> list[Findi
         file_args: list[str] = []
         for p in target_files:
             rel_u = is_under_root(p, root)
-            file_args.append(rel_u if rel_u is not None else str(p.resolve()))
+            file_args.append(f":{rel_u}" if rel_u is not None else str(p.resolve()))
 
         proc = subprocess.run(
             [cli2_bin, "--config", str(cfg_path), *file_args],
@@ -1978,8 +2053,6 @@ def _run_cli2(cli2_bin: str, root: Path, target_files: list[Path]) -> list[Findi
         if tmp_dir is not None:
             tmp_dir.cleanup()
 
-    if proc.returncode == 0:
-        return []
     if proc.returncode >= 2:
         detail = (stderr or stdout).strip()
         print(
@@ -1988,18 +2061,43 @@ def _run_cli2(cli2_bin: str, root: Path, target_files: list[Path]) -> list[Findi
         )
         raise SystemExit(2)
 
-    findings: list[Finding] = []
-    combined_lines = [
-        ln.strip() for ln in (stdout + "\n" + stderr).splitlines() if ln.strip()
-    ]
-    if not combined_lines:
-        findings.append(
-            Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", "markdownlint-cli2 reported lint errors")
-        )
-    else:
-        for ln in combined_lines:
-            findings.append(Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", ln))
-    return findings
+    parsed: list[Finding] = []
+    tab_lines_by_file: dict[str, set[int]] = {}
+    non_banner_lines: list[str] = []
+
+    for raw_ln in (*stdout.splitlines(), *stderr.splitlines()):
+        ln = raw_ln.strip()
+        if not ln or _is_cli2_banner_line(ln):
+            continue
+        m = CLI2_DIAG_RE.match(ln)
+        if m is not None:
+            raw_file = m.group("file").lstrip(":")
+            norm_file = display_rel(Path(raw_file), root) if Path(raw_file).is_absolute() else to_posix(raw_file)
+            line_no = int(m.group("line"))
+            sev = "WARN" if (m.group("level") or "").lower() == "warning" else "ERROR"
+            rule = m.group("rule")
+            msg = (m.group("msg") or m.group("alias") or rule).strip()
+            parsed.append(Finding(norm_file, line_no, sev, rule, msg))
+            if rule == "MD010" and line_no > 0:
+                tab_lines_by_file.setdefault(norm_file, set()).add(line_no - 1)
+        else:
+            non_banner_lines.append(ln)
+
+    if proc.returncode == 0:
+        return [f for f in parsed if f.severity == "WARN"], tab_lines_by_file
+
+    if parsed:
+        return parsed, tab_lines_by_file
+
+    if non_banner_lines:
+        return [
+            Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", ln)
+            for ln in non_banner_lines
+        ], tab_lines_by_file
+
+    return [
+        Finding("<markdownlint-cli2>", 0, "ERROR", "MD_CLI2", "markdownlint-cli2 reported lint errors")
+    ], tab_lines_by_file
 
 
 def _resolve_default_root() -> Path:
@@ -2019,25 +2117,32 @@ def _resolve_default_root() -> Path:
     return cwd
 
 
-def _resolve_explicit_file(raw: str, root: Path) -> Path:
+def _resolve_explicit_file(raw: str, root: Path, *, explicit_root: bool = False) -> Path:
     p = Path(raw)
     if p.is_absolute():
         if p.is_file():
             return p.resolve()
         print(f"check-markdown: file not found: {raw}", file=sys.stderr)
         raise SystemExit(2)
-    cwd_cand = Path.cwd() / p
-    if cwd_cand.is_file():
-        return cwd_cand.resolve()
-    root_cand = root / p
-    if root_cand.is_file():
-        return root_cand.resolve()
+    candidates = (root / p, Path.cwd() / p) if explicit_root else (Path.cwd() / p, root / p)
+    for cand in candidates:
+        if cand.is_file():
+            return cand.resolve()
     print(f"check-markdown: file not found: {raw}", file=sys.stderr)
     raise SystemExit(2)
 
 
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
+        "Path resolution & exemptions:\n"
+        "  - When --root DIR is explicitly supplied, relative positional files resolve\n"
+        "    under DIR first (falling back to CWD only if absent under DIR). When --root\n"
+        "    is omitted, relative positional files resolve under CWD first.\n"
+        "  - Auto-scan discovery (--staged, --base, --all) skips ignored directories,\n"
+        "    vendored upstream skills listed in scripts/vendored-skills.json, and\n"
+        "    RELEASE_NOTES.md (append-only historical changelog; also exempt from\n"
+        "    INTENT001 and DUPE001, though explicit positional invocation still runs MD*).\n"
+        "\n"
         "Examples:\n"
         "  macOS / Linux (bash):\n"
         "    python3 scripts/check-markdown.py --staged --check-intent\n"
@@ -2055,18 +2160,36 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("files", nargs="*", help="Explicit Markdown file paths to check.")
-    ap.add_argument("--staged", action="store_true", help="Check git staged .md files.")
-    ap.add_argument("--base", metavar="REF", help="Check .md files changed relative to git REF.")
+    ap.add_argument(
+        "files",
+        nargs="*",
+        help=(
+            "Explicit Markdown file paths to check (relative paths resolve against --root "
+            "first when --root is explicitly given, else CWD first)."
+        ),
+    )
+    ap.add_argument(
+        "--staged",
+        action="store_true",
+        help="Check git staged .md files (skips ignored dirs, vendored skills, RELEASE_NOTES.md).",
+    )
+    ap.add_argument(
+        "--base",
+        metavar="REF",
+        help="Check .md files changed relative to git REF (skips ignored dirs, vendored skills, RELEASE_NOTES.md).",
+    )
     ap.add_argument(
         "--all",
         action="store_true",
-        help="Check all non-ignored .md files under --root (implies --dupes).",
+        help="Check all non-exempt .md files under --root (implies --dupes).",
     )
     ap.add_argument(
         "--root",
         metavar="DIR",
-        help="Repository/scan root directory (default: git toplevel or CWD).",
+        help=(
+            "Repository/scan root directory (default: git toplevel or CWD). "
+            "When explicitly supplied, relative positional files resolve under DIR before CWD."
+        ),
     )
     ap.add_argument(
         "--dupes",
@@ -2115,6 +2238,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    explicit_root = bool(args.root)
     if args.root:
         root = Path(args.root)
         if not root.is_dir():
@@ -2142,13 +2266,13 @@ def main(argv: list[str] | None = None) -> int:
     target_files: list[Path] = []
     if args.files:
         for raw in args.files:
-            target_files.append(_resolve_explicit_file(raw, root))
+            target_files.append(_resolve_explicit_file(raw, root, explicit_root=explicit_root))
     if args.staged:
-        target_files.extend(_git_staged_markdown(root))
+        target_files.extend(_git_staged_markdown(root, vendored_skills=vendored_skills))
     if args.base:
-        target_files.extend(_git_base_markdown(root, args.base))
+        target_files.extend(_git_base_markdown(root, args.base, vendored_skills=vendored_skills))
     if args.all:
-        target_files.extend(walk_markdown_files(root))
+        target_files.extend(walk_markdown_files(root, vendored_skills=vendored_skills))
 
     # Deduplicate while preserving deterministic order.
     dedup_targets: dict[Path, None] = {}
@@ -2158,10 +2282,12 @@ def main(argv: list[str] | None = None) -> int:
 
     findings: list[Finding] = []
     slug_cache: dict[Path, set[str]] = {}
+    cli2_tabs_by_file: dict[str, set[int]] = {}
 
     if targets:
         if use_cli2 and cli2_bin is not None:
-            findings.extend(_run_cli2(cli2_bin, root, targets))
+            cli2_findings, cli2_tabs_by_file = _run_cli2(cli2_bin, root, targets)
+            findings.extend(cli2_findings)
 
         for path in targets:
             rel = display_rel(path, root)
@@ -2173,10 +2299,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"check-markdown: cannot read {rel}: {exc}", file=sys.stderr)
                 return 2
 
-            reported_tabs: set[int] = set()
             if not use_cli2:
                 md_findings, reported_tabs = check_core_markdown(rel, doc)
                 findings.extend(md_findings)
+            else:
+                findings.extend(check_file_encoding_and_eol(rel, doc))
+                reported_tabs = cli2_tabs_by_file.get(rel, set())
 
             findings.extend(check_links_and_anchors(path, rel, doc, root, slug_cache))
 
@@ -2190,7 +2318,7 @@ def main(argv: list[str] | None = None) -> int:
                     rel,
                     doc,
                     reported_tab_lines=reported_tabs,
-                    check_bare_fence=use_cli2,
+                    check_bare_fence=False,
                 )
             )
 

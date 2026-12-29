@@ -24,8 +24,11 @@ Platform: macOS, Linux, Windows (Python 3.10+ stdlib only, no OS guard).
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -256,6 +259,71 @@ class TestValidFixtures(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
         self.assertEqual(_finding_lines(proc.stdout), [])
         self.assertIn("0 error(s)", proc.stdout)
+
+    def test_next_line_indented_scalar_and_flow_list_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_lf(
+                root / "shared" / "rules" / "indented-flow.md",
+                '---\npaths:\n  ["scripts/**", "shared/**"]\n---\n\n## Indented Flow\n',
+            )
+            _write_lf(
+                root / "shared" / "rules" / "indented-multi-flow.md",
+                '---\npaths:\n  [\n    "scripts/**", # first\n    "shared/**", # second\n  ]\n---\n\n## Multi\n',
+            )
+            _write_lf(
+                root / "shared" / "rules" / "indented-scalar.md",
+                '---\npaths:\n  "scripts/**"\n---\n\n## Indented Scalar\n',
+            )
+            proc_ok = _run_checker(["--root", str(root)])
+            self.assertEqual(proc_ok.returncode, 0, msg=proc_ok.stdout + proc_ok.stderr)
+            self.assertEqual(_finding_lines(proc_ok.stdout), [])
+
+        # Next-line indented scalar Always-On + next-line indented flow list Conditional MUST conflict.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_lf(
+                root / "custom" / "conflict1.md",
+                '---\ntrigger:\n  always_on\npaths:\n  ["scripts/**"]\n---\n\n## Conflict 1\n',
+            )
+            _write_lf(
+                root / "custom" / "conflict2.md",
+                '---\nalwaysApply:\n  true\nglobs:\n  "*.py"\n---\n\n## Conflict 2\n',
+            )
+            proc_conf = _run_checker(["--root", str(root), "--dirs", "custom"])
+            self.assertEqual(proc_conf.returncode, 1, msg=proc_conf.stdout)
+            lines = _finding_lines(proc_conf.stdout)
+            self.assertEqual(len(lines), 2, msg=f"Expected 2 conflict findings, got: {lines}")
+            self.assertTrue(
+                all("conflicting-delivery-metadata:" in ln for ln in lines),
+                msg=f"Unexpected findings: {lines}",
+            )
+
+        # Next-line indented empty/null/malformed conditional values MUST still fail as empty.
+        for label, fm in (
+            ("indented_empty_flow", "paths:\n  []\n"),
+            ("indented_empty_quoted", 'paths:\n  ""\n'),
+            ("indented_null", "paths:\n  null\n"),
+            ("indented_malformed_flow", 'paths:\n  ["scripts/**"\n'),
+        ):
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    _write_lf(root / "shared" / "rules" / "empty.md", f"---\n{fm}---\n\n## Empty\n")
+                    proc_emp = _run_checker(["--root", str(root)])
+                    self.assertEqual(proc_emp.returncode, 1, msg=f"{label}: {proc_emp.stdout}")
+                    lines = _finding_lines(proc_emp.stdout)
+                    self.assertTrue(
+                        any("empty-conditional-metadata:" in ln for ln in lines),
+                        msg=f"{label}: unexpected findings: {lines}",
+                    )
+
+    @unittest.skipIf(os.name != "posix", "POSIX executable bit check")
+    def test_script_has_executable_bit(self) -> None:
+        self.assertTrue(
+            bool(SCRIPT_PATH.stat().st_mode & stat.S_IXUSR),
+            f"{SCRIPT_PATH} must be executable (100755)",
+        )
 
 
 class TestMutualExclusionInvariant1(unittest.TestCase):
@@ -578,6 +646,36 @@ class TestPlatformKeyLeakageInvariant3(unittest.TestCase):
             self.assertEqual(len(lines), 1, msg=f"Expected only shared/rules leakage, got: {lines}")
             self.assertTrue(lines[0].startswith("shared/rules/leak.md:2: platform-key-leakage:"))
 
+    def test_parent_dirs_shared_and_dot_enforce_leakage_on_shared_rules_per_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_lf(
+                root / "shared" / "rules" / "leak.md",
+                "---\ntrigger: always_on\n---\n\n## Leak\n",
+            )
+            _write_lf(
+                root / "shared" / "antigravity" / "rules" / "ok.md",
+                "---\ntrigger: always_on\n---\n\n## Ok\n",
+            )
+            _write_lf(
+                root / ".cursor" / "rules" / "ok.mdc",
+                "---\nalwaysApply: true\n---\n\n## Ok\n",
+            )
+            for dir_arg in ("shared", "."):
+                with self.subTest(dir_arg=dir_arg):
+                    proc = _run_checker(["--root", str(root), "--dirs", dir_arg])
+                    self.assertEqual(proc.returncode, 1, msg=f"--dirs {dir_arg}: {proc.stdout}")
+                    lines = _finding_lines(proc.stdout)
+                    self.assertEqual(
+                        len(lines),
+                        1,
+                        msg=f"--dirs {dir_arg}: expected only shared/rules leakage, got: {lines}",
+                    )
+                    self.assertTrue(
+                        lines[0].startswith("shared/rules/leak.md:2: platform-key-leakage:"),
+                        msg=f"--dirs {dir_arg}: unexpected line: {lines[0]}",
+                    )
+
 
 class TestDiscoveryFilteringAndDeterministicOrderInvariant4(unittest.TestCase):
     """Verify Invariant 4: ignore .DS_Store, ._*, *.bak.*, scan *.md/*.mdc in sorted order."""
@@ -645,6 +743,344 @@ class TestDiscoveryFilteringAndDeterministicOrderInvariant4(unittest.TestCase):
             lines = _finding_lines(proc.stdout)
             self.assertEqual(len(lines), 1, msg=f"Unexpected findings: {lines}")
             self.assertTrue(lines[0].startswith("shared/rules/leak.md:2: platform-key-leakage:"))
+
+
+def _extract_lines_between(text: str, start_re: str, end_re: str) -> str | None:
+    """Return lines from first line matching start_re up to (excluding) first line matching end_re."""
+    lines = text.replace("\r\n", "\n").splitlines()
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if start_idx is None:
+            if re.search(start_re, line):
+                start_idx = idx
+        elif re.search(end_re, line):
+            return "\n".join(lines[start_idx:idx]) + "\n"
+    return None
+
+
+def _find_git_bash_on_windows() -> str | None:
+    """Locate Git Bash (never WSL System32 bash.exe) on Windows."""
+    candidates: list[Path] = []
+    git_exe = shutil.which("git")
+    if git_exe:
+        git_path = Path(git_exe).resolve()
+        for parent in (git_path.parent.parent, git_path.parent):
+            candidates.append(parent / "bin" / "bash.exe")
+            candidates.append(parent / "usr" / "bin" / "bash.exe")
+    candidates.extend(
+        [
+            Path(r"C:\Program Files\Git\bin\bash.exe"),
+            Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
+            Path(r"C:\Program Files (x86)\Git\bin\bash.exe"),
+        ]
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+class TestPrePushStep11Wiring(unittest.TestCase):
+    """Static parity and live isolated execution tests for check-pre-push.{sh,ps1} Step 11."""
+
+    SH_SCRIPT = REPO_ROOT / "scripts" / "check-pre-push.sh"
+    PS1_SCRIPT = REPO_ROOT / "scripts" / "check-pre-push.ps1"
+
+    def test_static_parity_step_range_shim_filter_and_bom_crlf(self) -> None:
+        sh_text = self.SH_SCRIPT.read_text(encoding="utf-8")
+        ps1_bytes = self.PS1_SCRIPT.read_bytes()
+        ps1_text = ps1_bytes.decode("utf-8")
+
+        # .ps1 raw-byte hygiene: zero UTF-8 BOM and strict CRLF endings.
+        self.assertFalse(
+            ps1_bytes.startswith(b"\xef\xbb\xbf"),
+            "scripts/check-pre-push.ps1 must not have a UTF-8 BOM",
+        )
+        self.assertIn(b"\r\n", ps1_bytes, "scripts/check-pre-push.ps1 must use CRLF line endings")
+        self.assertIsNone(
+            re.search(rb"(?<!\r)\n", ps1_bytes),
+            "scripts/check-pre-push.ps1 contains bare LF line endings",
+        )
+
+        # Zero-commits skip range updated to 1-11 in both twins.
+        self.assertIn('step_skip "1-11"', sh_text)
+        self.assertIn('StepSkip "1-11"', ps1_text)
+
+        sh_sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# Summary \+ exit")
+        ps1_sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# Summary \+ exit")
+        self.assertIsNotNone(sh_sec11, "Step 11 missing in scripts/check-pre-push.sh")
+        self.assertIsNotNone(ps1_sec11, "Step 11 missing in scripts/check-pre-push.ps1")
+        assert ps1_sec11 is not None
+
+        self.assertIn(
+            "-All",
+            ps1_sec11,
+            "Step 11 in check-pre-push.ps1 must pass -All to Get-Command",
+        )
+        self.assertIn(
+            "-CommandType Application",
+            ps1_sec11,
+            "Step 11 in check-pre-push.ps1 must pass -CommandType Application",
+        )
+        self.assertIn(
+            "WindowsApps|System32|Sysnative",
+            ps1_sec11,
+            "Step 11 in check-pre-push.ps1 must skip WindowsApps|System32|Sysnative shims",
+        )
+
+    def _run_step11_isolated(
+        self,
+        repo: Path,
+        work_tmp: Path,
+        *,
+        prepend_path: list[Path] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        (repo / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPT_PATH, repo / "scripts" / "check-rule-metadata.py")
+        iso_home = work_tmp / "iso-home"
+        iso_home.mkdir(parents=True, exist_ok=True)
+        rec_file = work_tmp / "step11.rec"
+        if rec_file.exists():
+            rec_file.unlink()
+
+        env = dict(os.environ)
+        env["HOME"] = str(iso_home)
+        env["USERPROFILE"] = str(iso_home)
+        env["STEP_REPO"] = str(repo)
+        env["STEP_REC"] = str(rec_file)
+        path_parts = [str(p) for p in (prepend_path or [])]
+        path_parts.append(str(Path(sys.executable).parent))
+        if env.get("PATH"):
+            path_parts.append(env["PATH"])
+        env["PATH"] = os.pathsep.join(path_parts)
+
+        if sys.platform != "win32":
+            sh_text = self.SH_SCRIPT.read_text(encoding="utf-8")
+            sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# Summary \+ exit")
+            self.assertIsNotNone(sec11)
+            assert sec11 is not None
+            sec_file = work_tmp / "step11-sec.sh"
+            _write_lf(sec_file, sec11)
+            runner = work_tmp / "run-step11.sh"
+            _write_lf(
+                runner,
+                (
+                    "set -euo pipefail\n"
+                    'step_pass() { printf "PASS %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_fail() { printf "FAIL %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_warn() { printf "WARN %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_skip() { printf "SKIP %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'REPO_ROOT="$STEP_REPO"\n'
+                    'cd "$REPO_ROOT"\n'
+                    f'. "{sec_file}"\n'
+                ),
+            )
+            bash_exe = shutil.which("bash") or "/bin/bash"
+            proc = subprocess.run(
+                [bash_exe, str(runner)],
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        else:
+            pwsh_exe = shutil.which("pwsh")
+            self.assertIsNotNone(pwsh_exe, "pwsh is required on Windows to test check-pre-push.ps1")
+            assert pwsh_exe is not None
+            ps1_text = self.PS1_SCRIPT.read_text(encoding="utf-8")
+            sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# Summary \+ exit")
+            self.assertIsNotNone(sec11)
+            assert sec11 is not None
+            runner = work_tmp / "run-step11.ps1"
+            _write_lf(
+                runner,
+                (
+                    '$ErrorActionPreference = "Stop"\n'
+                    '$script:RepoRoot = $env:STEP_REPO\n'
+                    'function StepPass([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "PASS $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepFail([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "FAIL $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepWarn([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "WARN $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepSkip([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "SKIP $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'Set-Location $script:RepoRoot\n'
+                    f"{sec11}\n"
+                ),
+            )
+            proc = subprocess.run(
+                [pwsh_exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+
+        res = subprocess.CompletedProcess(
+            args=proc.args,
+            returncode=proc.returncode,
+            stdout=proc.stdout.decode("utf-8", errors="replace"),
+            stderr=proc.stderr.decode("utf-8", errors="replace"),
+        )
+        records = (
+            [ln.strip() for ln in rec_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if rec_file.is_file()
+            else []
+        )
+        return res, records
+
+    def test_step11_live_pass_and_conflict_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            _write_lf(repo / "shared" / "rules" / "clean.md", "## Always On\n\nClean rule.\n")
+            proc_ok, recs_ok = self._run_step11_isolated(repo, base / "case-pass")
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stdout + proc_ok.stderr)
+            self.assertEqual(
+                recs_ok,
+                ["PASS 11 Rule delivery metadata|shared/rules delivery metadata clean"],
+            )
+
+            _write_lf(
+                repo / "shared" / "rules" / "conflict.md",
+                "---\nalwaysApply: true\npaths:\n  - scripts/**\n---\n\n## Conflict\n",
+            )
+            proc_bad, recs_bad = self._run_step11_isolated(repo, base / "case-fail")
+            self.assertEqual(proc_bad.returncode, 0, proc_bad.stdout + proc_bad.stderr)
+            self.assertEqual(len(recs_bad), 1, recs_bad)
+            self.assertTrue(recs_bad[0].startswith("FAIL 11 Rule delivery metadata|"), recs_bad)
+            self.assertIn("conflicting-delivery-metadata", proc_bad.stdout + proc_bad.stderr)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only WindowsApps Python shim test")
+    def test_step11_windows_skips_windowsapps_shim_ahead_of_real_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            _write_lf(repo / "shared" / "rules" / "clean.md", "## Always On\n\nClean rule.\n")
+            shim_dir = base / "Microsoft" / "WindowsApps"
+            shim_dir.mkdir(parents=True)
+            for name in ("python.cmd", "python3.cmd"):
+                (shim_dir / name).write_bytes(b"@echo off\r\necho SHIM_HIJACK\r\nexit /b 99\r\n")
+
+            proc, recs = self._run_step11_isolated(
+                repo,
+                base / "case-win-shim",
+                prepend_path=[shim_dir],
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("SHIM_HIJACK", proc.stdout + proc.stderr)
+            self.assertEqual(
+                recs,
+                ["PASS 11 Rule delivery metadata|shared/rules delivery metadata clean"],
+            )
+
+
+class TestBuildDeployPreflightWiring(unittest.TestCase):
+    """Static CR-strip check and live isolated preflight abort test for scripts/build-deploy.sh."""
+
+    BUILD_DEPLOY = REPO_ROOT / "scripts" / "build-deploy.sh"
+    AITOOLS_LIB = REPO_ROOT / "scripts" / "aitools-lib.sh"
+
+    def test_static_preflight_strips_cr_before_logging(self) -> None:
+        text = self.BUILD_DEPLOY.read_text(encoding="utf-8")
+        section = _extract_lines_between(
+            text,
+            r"^# Rule delivery metadata preflight:",
+            r"^# Cursor AGENTS mirror",
+        )
+        self.assertIsNotNone(section, "Rule delivery metadata preflight block missing in build-deploy.sh")
+        assert section is not None
+        self.assertIn(
+            "tr -d '\\r'",
+            section,
+            "build-deploy.sh rule-metadata preflight must strip \\r from _rm_out before logging",
+        )
+
+    def test_live_build_deploy_aborts_before_backup_on_conflicting_shared_rule(self) -> None:
+        node_exe = shutil.which("node")
+        if node_exe is None:
+            self.skipTest("node not on PATH; build-deploy.sh skips preflight without node")
+
+        bash_exe = _find_git_bash_on_windows() if sys.platform == "win32" else (shutil.which("bash") or "/bin/bash")
+        if bash_exe is None:
+            self.skipTest("Git Bash not found on Windows")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            syn_repo = base / "syn-repo"
+            dotprofile = base / "dotprofile"
+            iso_home = base / "iso-home"
+            (iso_home / ".aitools" / "logs").mkdir(parents=True)
+
+            # Minimal synthetic repo with real build-deploy.sh, aitools-lib.sh, check-rule-metadata.py.
+            (syn_repo / "scripts").mkdir(parents=True)
+            shutil.copy2(self.BUILD_DEPLOY, syn_repo / "scripts" / "build-deploy.sh")
+            shutil.copy2(self.AITOOLS_LIB, syn_repo / "scripts" / "aitools-lib.sh")
+            shutil.copy2(SCRIPT_PATH, syn_repo / "scripts" / "check-rule-metadata.py")
+            _write_lf(syn_repo / "scripts" / "register-hooks.py", "#!/usr/bin/env python3\n")
+            _write_lf(syn_repo / "shared" / "claude-shared.md", "# Shared\n")
+            _write_lf(syn_repo / "shared" / "skills" / "demo" / "SKILL.md", "---\nname: demo\n---\n")
+            _write_lf(syn_repo / "shared" / "hooks" / "dispatch.py", "#!/usr/bin/env python3\n")
+            _write_lf(syn_repo / "shared" / "hooks" / "ait_hooks" / "demo.py", "# demo\n")
+            _write_lf(
+                syn_repo / "shared" / "hooks" / "hooks-manifest.json",
+                json.dumps(
+                    {
+                        "meta": {"schemaVersion": "2.0"},
+                        "hooks": [{"id": "demo", "module": "ait_hooks.demo"}],
+                    }
+                )
+                + "\n",
+            )
+            # Conflicting shared rule MUST abort preflight before touching dotprofile/deploy/.
+            _write_lf(
+                syn_repo / "shared" / "rules" / "bad.md",
+                "---\nalwaysApply: true\npaths:\n  - scripts/**\n---\n\n## Bad\n",
+            )
+
+            sentinel = _write_lf(dotprofile / "deploy" / "sentinel.txt", "original-sentinel\n")
+
+            env = dict(os.environ)
+            for key in ("AITOOLS_PROFILE_FILE", "AITOOLS_MACHINE_ALIAS", "AITOOLS_SUMMARY_FILE"):
+                env.pop(key, None)
+            env["HOME"] = iso_home.as_posix()
+            env["USERPROFILE"] = str(iso_home)
+            env["AITOOLS_USER_REPO_PATH"] = dotprofile.as_posix()
+            env["AITOOLS_LOG_DIR"] = (iso_home / ".aitools" / "logs").as_posix()
+            env["PATH"] = os.pathsep.join(
+                [str(Path(sys.executable).parent), env.get("PATH", "")]
+            )
+
+            proc = subprocess.run(
+                [bash_exe, str(syn_repo / "scripts" / "build-deploy.sh")],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            out = (
+                proc.stdout.decode("utf-8", errors="replace")
+                + "\n"
+                + proc.stderr.decode("utf-8", errors="replace")
+            )
+            self.assertEqual(proc.returncode, 1, msg=f"Expected exit 1, got {proc.returncode}:\n{out}")
+            self.assertIn("rule delivery metadata preflight failed", out)
+            self.assertIn("check-rule-metadata:", out)
+            deploy_log = iso_home / ".aitools" / "logs" / "deploy.log"
+            self.assertTrue(deploy_log.is_file(), "expected deploy.log with preflight detail")
+            log_text = deploy_log.read_text(encoding="utf-8", errors="replace")
+            self.assertIn("shared/rules/bad.md", log_text)
+            self.assertIn("conflicting-delivery-metadata", log_text)
+            self.assertTrue(sentinel.is_file(), "sentinel.txt must remain intact")
+            self.assertEqual(sentinel.read_bytes(), b"original-sentinel\n")
+            bak_dirs = list(dotprofile.glob("deploy.bak.*"))
+            self.assertEqual(bak_dirs, [], f"Expected 0 deploy.bak.* dirs, found: {bak_dirs}")
 
 
 if __name__ == "__main__":

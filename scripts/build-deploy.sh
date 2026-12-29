@@ -215,6 +215,7 @@ if [ -z "$_py_meta" ]; then
 else
     _rm_rc=0
     _rm_out=$("$_py_meta" "$RULE_META_CHECK" --root "$REPO_ROOT" 2>&1) || _rm_rc=$?
+    _rm_out=$(printf '%s' "$_rm_out" | tr -d '\r')
     if [ "$_rm_rc" -ne 0 ]; then
         write_error "build-deploy" "rule delivery metadata preflight failed" "$(error_reason "$_rm_out" "$_rm_rc")"
         exit 1

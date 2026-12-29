@@ -376,26 +376,31 @@ def parse_frontmatter(lines: list[str]) -> tuple[bool, list[FrontmatterEntry]]:
 
         if rest == "":
             j = i + 1
-            block_items: list[tuple[str, bool]] = []
             while j < n:
-                nxt = fm_lines[j]
-                nxt_stripped = nxt.strip(" \t")
+                nxt_stripped = fm_lines[j].strip(" \t")
                 if not nxt_stripped or nxt_stripped.startswith("#"):
-                    j += 1
-                    continue
-                item_m = BLOCK_ITEM_RE.match(nxt)
-                if item_m is not None:
-                    item_raw = strip_yaml_comment(item_m.group(1) or "")
-                    block_items.append(unquote_yaml_scalar(item_raw))
-                    j += 1
-                    continue
-                if nxt[0] in (" ", "\t"):
-                    # Indented continuation / nested mapping under this key.
                     j += 1
                     continue
                 break
 
-            if block_items:
+            if j < n and BLOCK_ITEM_RE.match(fm_lines[j]) is not None:
+                block_items: list[tuple[str, bool]] = []
+                while j < n:
+                    nxt = fm_lines[j]
+                    nxt_stripped = nxt.strip(" \t")
+                    if not nxt_stripped or nxt_stripped.startswith("#"):
+                        j += 1
+                        continue
+                    item_m = BLOCK_ITEM_RE.match(nxt)
+                    if item_m is not None:
+                        item_raw = strip_yaml_comment(item_m.group(1) or "")
+                        block_items.append(unquote_yaml_scalar(item_raw))
+                        j += 1
+                        continue
+                    if nxt[0] in (" ", "\t"):
+                        j += 1
+                        continue
+                    break
                 entries.append(
                     FrontmatterEntry(
                         key=key,
@@ -405,15 +410,84 @@ def parse_frontmatter(lines: list[str]) -> tuple[bool, list[FrontmatterEntry]]:
                         items=tuple(block_items),
                     )
                 )
-            else:
-                entries.append(
-                    FrontmatterEntry(
-                        key=key,
-                        canonical_key=canonical,
-                        line=key_line,
-                        kind="empty",
+                i = j
+                continue
+
+            if j < n and fm_lines[j][0] in (" ", "\t"):
+                first_val = strip_yaml_comment(fm_lines[j])
+                if first_val.startswith("["):
+                    buf = first_val
+                    j += 1
+                    while not _flow_list_closed(buf) and j < n:
+                        if TOP_KEY_RE.match(fm_lines[j]):
+                            break
+                        chunk = strip_yaml_comment(fm_lines[j])
+                        if chunk:
+                            buf = f"{buf} {chunk}"
+                        j += 1
+                    ok, items = parse_flow_list(buf)
+                    entries.append(
+                        FrontmatterEntry(
+                            key=key,
+                            canonical_key=canonical,
+                            line=key_line,
+                            kind="inline_list" if ok else "malformed_list",
+                            items=tuple(items),
+                        )
                     )
+                    i = j
+                    continue
+
+                indented_vals: list[str] = []
+                while j < n:
+                    nxt = fm_lines[j]
+                    nxt_stripped = nxt.strip(" \t")
+                    if not nxt_stripped or nxt_stripped.startswith("#"):
+                        j += 1
+                        continue
+                    if nxt[0] not in (" ", "\t"):
+                        break
+                    cleaned_val = strip_yaml_comment(nxt)
+                    if cleaned_val:
+                        indented_vals.append(cleaned_val)
+                    j += 1
+
+                if indented_vals and not any(TOP_KEY_RE.match(v) for v in indented_vals):
+                    if len(indented_vals) == 1:
+                        val, was_quoted = unquote_yaml_scalar(indented_vals[0])
+                        entries.append(
+                            FrontmatterEntry(
+                                key=key,
+                                canonical_key=canonical,
+                                line=key_line,
+                                kind="scalar",
+                                scalar=val,
+                                scalar_quoted=was_quoted,
+                            )
+                        )
+                    else:
+                        val, was_quoted = unquote_yaml_scalar(" ".join(indented_vals))
+                        entries.append(
+                            FrontmatterEntry(
+                                key=key,
+                                canonical_key=canonical,
+                                line=key_line,
+                                kind="multiline_scalar",
+                                scalar=val,
+                                scalar_quoted=was_quoted,
+                            )
+                        )
+                    i = j
+                    continue
+
+            entries.append(
+                FrontmatterEntry(
+                    key=key,
+                    canonical_key=canonical,
+                    line=key_line,
+                    kind="empty",
                 )
+            )
             i = j
             continue
 
@@ -575,13 +649,13 @@ def _display_rel(path: Path, root: Path) -> str:
         return resolved.as_posix()
 
 
-def _is_shared_rules_dir(target_dir: Path, root: Path) -> bool:
-    """Return True when target_dir is shared/rules (or a subdirectory of it) under root."""
+def _is_shared_rules_file(path: Path, root: Path) -> bool:
+    """Return True when path is inside <root>/shared/rules/."""
     try:
-        rel = target_dir.resolve().relative_to(root.resolve()).as_posix().strip("/")
+        rel = path.resolve().relative_to(root.resolve()).as_posix().strip("/")
     except ValueError:
         return False
-    return rel == "shared/rules" or rel.startswith("shared/rules/")
+    return rel.startswith("shared/rules/")
 
 
 def discover_rule_files(root: Path, dirs: list[str]) -> list[tuple[Path, str, bool]]:
@@ -596,7 +670,6 @@ def discover_rule_files(root: Path, dirs: list[str]) -> list[tuple[Path, str, bo
         if not target_dir.is_dir():
             raise FileNotFoundError(f"target directory not found: {target_dir}")
 
-        is_shared = _is_shared_rules_dir(target_dir, root)
         for p in target_dir.rglob("*"):
             rel_to_target = p.relative_to(target_dir)
             if any(_is_ignored_subdir(part) for part in rel_to_target.parts[:-1]):
@@ -610,10 +683,8 @@ def discover_rule_files(root: Path, dirs: list[str]) -> list[tuple[Path, str, bo
 
             resolved = p.resolve()
             rel_posix = _display_rel(p, root)
-            if resolved in by_resolved:
-                prev_p, prev_rel, prev_shared = by_resolved[resolved]
-                by_resolved[resolved] = (prev_p, prev_rel, prev_shared or is_shared)
-            else:
+            is_shared = _is_shared_rules_file(p, root)
+            if resolved not in by_resolved:
                 by_resolved[resolved] = (p, rel_posix, is_shared)
 
     return sorted(by_resolved.values(), key=lambda item: item[1])

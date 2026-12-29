@@ -13,8 +13,8 @@ platform and environment in the aitools repo.
 Supported platforms and environments pointer, Windows managed Git Bash, equal
 platform visibility, one-script-per-tool (D-ENV0), environment branches, OS
 guard patterns and exemptions table, cross-language exceptions, PowerShell 7
-baseline, UTF-8 no-BOM enforcement, pre-validation commands, and hook
-portability.
+baseline, UTF-8 no-BOM enforcement, Windows platform gotchas, pre-validation
+commands, hook portability, and rule loading across harnesses.
 
 #### Audience
 

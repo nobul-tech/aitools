@@ -552,7 +552,7 @@ fi
 # ---------------------------------------------------------------------------
 echo ""
 echo "${BOLD}--- Step 22: Markdown lint ---${RESET}"
-staged_md=$(echo "$STAGED_FILES" | grep '\.md$' || true)
+staged_md=$(echo "$STAGED_FILES" | grep -i '\.md$' || true)
 if [ -z "$staged_md" ]; then
     step_skip "22" "Markdown lint" "no .md staged"
 elif [ -z "$PYTHON20" ]; then

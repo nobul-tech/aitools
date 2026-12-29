@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -99,17 +101,42 @@ def _init_git_repo(repo: Path) -> None:
     _git(repo, "config", "core.autocrlf", "false")
 
 
-def _create_fake_cli2(bin_dir: Path, exit_code: int, stdout_msg: str) -> Path:
+def _create_fake_cli2(
+    bin_dir: Path,
+    exit_code: int,
+    stdout_msg: str,
+    *,
+    stderr_msg: str = "",
+    capture_file: Path | None = None,
+) -> Path:
     """Create a cross-platform fake markdownlint-cli2 executable on PATH."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     helper_py = bin_dir / "_fake_cli2.py"
+    cap_str = str(capture_file) if capture_file is not None else ""
     _write_lf(
         helper_py,
         (
-            "import json, sys\n"
+            "import json, pathlib, sys\n"
             "marker = sys.argv[1:]\n"
-            f"print({stdout_msg!r})\n"
-            "print('CLI2_ARGV=' + json.dumps(marker))\n"
+            f"cap_path = {cap_str!r}\n"
+            "if cap_path:\n"
+            "    cfg_data = None\n"
+            "    for idx, arg in enumerate(marker):\n"
+            "        if arg == '--config' and idx + 1 < len(marker):\n"
+            "            p = pathlib.Path(marker[idx + 1])\n"
+            "            if p.is_file():\n"
+            "                cfg_data = json.loads(p.read_text(encoding='utf-8'))\n"
+            "    pathlib.Path(cap_path).write_text(\n"
+            "        json.dumps({'argv': marker, 'config': cfg_data}), encoding='utf-8'\n"
+            "    )\n"
+            f"out_msg = {stdout_msg!r}\n"
+            f"err_msg = {stderr_msg!r}\n"
+            "if out_msg:\n"
+            "    print(out_msg)\n"
+            "if err_msg:\n"
+            "    print(err_msg, file=sys.stderr)\n"
+            "if not cap_path:\n"
+            "    print('CLI2_ARGV=' + json.dumps(marker))\n"
             f"sys.exit({exit_code})\n"
         ),
     )
@@ -641,6 +668,61 @@ class TestIntentChecks(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, _combined(proc))
 
+    def test_first_heading_is_intent_does_not_demand_nested_intent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_no_title = _write_lf(
+                root / "shared" / "rules" / "legacy-intent-first.md",
+                (
+                    "## Intent\n\n"
+                    "**Purpose**: Explain behavior. **Scope**: Only this. **Audience**: Devs.\n"
+                ),
+            )
+            proc_warn = _run_checker(
+                ["--root", tmp, "--engine", "python", "--check-intent", str(legacy_no_title)]
+            )
+            self.assertEqual(proc_warn.returncode, 0, _combined(proc_warn))
+            self.assertIn("[WARN]", _combined(proc_warn))
+            self.assertIn("INTENT002", _combined(proc_warn))
+            self.assertNotIn("INTENT001", _combined(proc_warn))
+            self.assertNotIn("### Intent", _combined(proc_warn))
+
+            proc_strict = _run_checker(
+                ["--root", tmp, "--engine", "python", "--strict-intent", str(legacy_no_title)]
+            )
+            self.assertEqual(proc_strict.returncode, 1, _combined(proc_strict))
+            self.assertIn("[ERROR]", _combined(proc_strict))
+            self.assertIn("INTENT002", _combined(proc_strict))
+            self.assertNotIn("### Intent", _combined(proc_strict))
+
+            structured_no_title = _write_lf(
+                root / "shared" / "rules" / "structured-intent-first.md",
+                (
+                    "## Intent\n\n"
+                    "### Purpose\n\nExplain behavior.\n\n"
+                    "### Scope\n\nOnly this.\n\n"
+                    "### Audience\n\nDevs.\n"
+                ),
+            )
+            proc_ok = _run_checker(
+                ["--root", tmp, "--engine", "python", "--strict-intent", str(structured_no_title)]
+            )
+            self.assertEqual(proc_ok.returncode, 0, _combined(proc_ok))
+            self.assertIn("0 error(s), 0 warning(s)", proc_ok.stdout)
+
+            incomplete_no_title = _write_lf(
+                root / "shared" / "rules" / "incomplete-intent-first.md",
+                "## Intent\n\n### Purpose\n\nExplain behavior.\n",
+            )
+            proc_inc = _run_checker(
+                ["--root", tmp, "--engine", "python", "--check-intent", str(incomplete_no_title)]
+            )
+            self.assertEqual(proc_inc.returncode, 1, _combined(proc_inc))
+            self.assertIn("INTENT003", _combined(proc_inc))
+            self.assertIn("Scope", _combined(proc_inc))
+            self.assertIn("Audience", _combined(proc_inc))
+            self.assertNotIn("### Intent", _combined(proc_inc))
+
 
 class TestAsciiDiagrams(unittest.TestCase):
     """Verify ASCII diagram fence language, tab, alignment, and Unicode checks."""
@@ -944,7 +1026,7 @@ class TestEngineSelection(unittest.TestCase):
             clean = _write_lf(root / "clean.md", "# Clean\n\nBody.\n")
             proc_cli2 = _run_checker(["--root", tmp, "--engine", "cli2", str(clean)], env=env)
             self.assertEqual(proc_cli2.returncode, 1, _combined(proc_cli2))
-            self.assertIn("MD001 fake failure", _combined(proc_cli2))
+            self.assertIn("[ERROR] a.md:1 MD001: fake failure", _combined(proc_cli2))
 
             # --engine python ignores fake cli2 on PATH and passes clean.md!
             proc_py = _run_checker(["--root", tmp, "--engine", "python", str(clean)], env=env)
@@ -952,15 +1034,309 @@ class TestEngineSelection(unittest.TestCase):
 
             # Repo-local .markdownlint-cli2.jsonc is passed via --config when present.
             repo_cfg = _write_lf(root / ".markdownlint-cli2.jsonc", '{"config": {"default": true}}\n')
-            _create_fake_cli2(fake_bin, exit_code=1, stdout_msg="CFG_CHECK")
+            cfg_cap = root / "repo-cfg-capture.json"
+            _create_fake_cli2(fake_bin, exit_code=1, stdout_msg="CFG_CHECK", capture_file=cfg_cap)
             proc_cfg = _run_checker(["--root", tmp, "--engine", "cli2", str(clean)], env=env)
             self.assertEqual(proc_cfg.returncode, 1, _combined(proc_cfg))
-            self.assertIn(str(repo_cfg.resolve()), _combined(proc_cfg))
+            captured_cfg = json.loads(cfg_cap.read_text(encoding="utf-8"))
+            self.assertIn("--config", captured_cfg["argv"])
+            cfg_idx = captured_cfg["argv"].index("--config")
+            self.assertEqual(Path(captured_cfg["argv"][cfg_idx + 1]).resolve(), repo_cfg.resolve())
 
             # cli2 exiting 2 propagates tool error exit 2.
             _create_fake_cli2(fake_bin, exit_code=2, stdout_msg="fatal config error")
             proc_err = _run_checker(["--root", tmp, "--engine", "cli2", str(clean)], env=env)
             self.assertEqual(proc_err.returncode, 2, _combined(proc_err))
+
+    def test_cli2_parses_diagnostics_ignores_banners_prefixes_colon_and_disables_md060(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            cap_file = root / "cli2-capture.json"
+            banner = (
+                "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\n"
+                "Finding: :sub/doc.md\n"
+                "Linting: 1 file\n"
+                "Summary: 2 issues in 1 file"
+            )
+            diags = (
+                "sub\\doc.md:3:1 error MD001/heading-increment "
+                "Heading levels should only increment by one level at a time\n"
+                "sub/doc.md:7 MD013/line-length Line length [Expected: 80; Actual: 95]"
+            )
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg=banner,
+                stderr_msg=diags,
+                capture_file=cap_file,
+            )
+            doc = _write_lf(root / "sub" / "doc.md", "# Clean\n\nBody.\n")
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            proc = _run_checker(["--root", tmp, "--engine", "cli2", str(doc)], env=env)
+            self.assertEqual(proc.returncode, 1, _combined(proc))
+            self.assertIn(
+                "[ERROR] sub/doc.md:3 MD001: Heading levels should only increment by one level at a time",
+                proc.stdout,
+            )
+            self.assertIn(
+                "[ERROR] sub/doc.md:7 MD013: Line length [Expected: 80; Actual: 95]",
+                proc.stdout,
+            )
+            self.assertIn("2 error(s), 0 warning(s)", proc.stdout)
+            self.assertNotIn("MD_CLI2", proc.stdout)
+            self.assertNotIn("Summary:", proc.stdout)
+
+            captured = json.loads(cap_file.read_text(encoding="utf-8"))
+            self.assertIn(":sub/doc.md", captured["argv"])
+            self.assertIsNotNone(captured["config"])
+            self.assertIs(captured["config"]["config"].get("MD060"), False)
+
+    def test_cli2_enforces_bom_and_crlf_and_avoids_duplicate_md010_md040(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            cap_file = root / "cli2-capture.json"
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=0,
+                stdout_msg="markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\nSummary: 0 issues",
+                capture_file=cap_file,
+            )
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            bom_file = root / "bom.md"
+            bom_file.write_bytes(b"\xef\xbb\xbf# Clean\n\nBody.\n")
+            proc_bom = _run_checker(["--root", tmp, "--engine", "cli2", str(bom_file)], env=env)
+            self.assertEqual(proc_bom.returncode, 1, _combined(proc_bom))
+            self.assertIn("MD047", proc_bom.stdout)
+            self.assertIn("BOM", proc_bom.stdout)
+
+            crlf_file = root / "crlf.md"
+            crlf_file.write_bytes(b"# Clean\r\n\r\nBody.\r\n")
+            proc_crlf = _run_checker(["--root", tmp, "--engine", "cli2", str(crlf_file)], env=env)
+            self.assertEqual(proc_crlf.returncode, 1, _combined(proc_crlf))
+            self.assertIn("MD047", proc_crlf.stdout)
+            self.assertIn("CRLF", proc_crlf.stdout)
+
+            # Diagram with bare fence (line 3) and hard tab (line 5) reported by cli2 must NOT duplicate.
+            diag_file = _write_lf(
+                root / "diag.md",
+                "# Diag\n\n```\n+-----+\n|\thi\t|\n+-----+\n```\n",
+            )
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg="markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\nSummary: 2 issues in 1 file",
+                stderr_msg=(
+                    "diag.md:3 error MD040/fenced-code-language Fenced code blocks should have a language specified\n"
+                    "diag.md:5:2 error MD010/no-hard-tabs Hard tabs [Column: 2]"
+                ),
+                capture_file=cap_file,
+            )
+            proc_diag = _run_checker(["--root", tmp, "--engine", "cli2", str(diag_file)], env=env)
+            self.assertEqual(proc_diag.returncode, 1, _combined(proc_diag))
+            md040_lines = [ln for ln in proc_diag.stdout.splitlines() if " MD040:" in ln]
+            md010_lines = [ln for ln in proc_diag.stdout.splitlines() if " MD010:" in ln]
+            self.assertEqual(len(md040_lines), 1, proc_diag.stdout)
+            self.assertEqual(len(md010_lines), 1, proc_diag.stdout)
+
+    def test_cli2_fallback_ignores_banner_lines_when_zero_diagnostics_parsed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            cap_file = root / "cli2-capture.json"
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg=(
+                    "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\n"
+                    "Finding: :clean.md\n"
+                    "Linting: 1 file\n"
+                    "Summary: 1 issue in 1 file"
+                ),
+                stderr_msg="Unstructured error line",
+                capture_file=cap_file,
+            )
+            clean = _write_lf(root / "clean.md", "# Clean\n\nBody.\n")
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            proc = _run_checker(["--root", tmp, "--engine", "cli2", str(clean)], env=env)
+            self.assertEqual(proc.returncode, 1, _combined(proc))
+            self.assertIn("MD_CLI2: Unstructured error line", proc.stdout)
+            self.assertIn("1 error(s), 0 warning(s)", proc.stdout)
+
+
+class TestExplicitPathResolution(unittest.TestCase):
+    """Verify --root precedence for relative positional files and --help documentation."""
+
+    def test_explicit_root_resolves_relative_file_before_cwd_both_directions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cwd_dir = base / "cwd-checkout"
+            root_dir = base / "worktree-root"
+
+            # Direction 1: CWD has bad file, --root has clean file -> MUST pass (exit 0).
+            _write_lf(cwd_dir / "doc.md", "# Bad\n\n### Skipped H2\n")
+            _write_lf(root_dir / "doc.md", _clean_doc())
+            proc_pass = _run_checker(
+                ["--root", str(root_dir), "--engine", "python", "--check-intent", "doc.md"],
+                cwd=cwd_dir,
+            )
+            self.assertEqual(proc_pass.returncode, 0, _combined(proc_pass))
+            self.assertIn("0 error(s)", proc_pass.stdout)
+
+            # Direction 2: CWD has clean file, --root has bad file -> MUST fail (exit 1).
+            _write_lf(cwd_dir / "doc.md", _clean_doc())
+            _write_lf(root_dir / "doc.md", "# Bad\n\n### Skipped H2\n")
+            proc_fail = _run_checker(
+                ["--root", str(root_dir), "--engine", "python", "doc.md"],
+                cwd=cwd_dir,
+            )
+            self.assertEqual(proc_fail.returncode, 1, _combined(proc_fail))
+            self.assertIn("MD001", _combined(proc_fail))
+
+    def test_explicit_root_keeps_is_under_root_exemptions_intact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cwd_dir = base / "cwd-checkout"
+            root_dir = base / "worktree-root"
+            _write_lf(
+                root_dir / "scripts" / "vendored-skills.json",
+                json.dumps({"sources": [{"id": "up", "skills": ["vendor-one"]}]}),
+            )
+            # Identical relative path exists in BOTH CWD and --root, with no Intent block.
+            _write_lf(
+                cwd_dir / "shared" / "skills" / "vendor-one" / "SKILL.md",
+                "# Vendored\n\nNo intent here.\n",
+            )
+            _write_lf(
+                root_dir / "shared" / "skills" / "vendor-one" / "SKILL.md",
+                "# Vendored\n\nNo intent here.\n",
+            )
+            proc = _run_checker(
+                [
+                    "--root",
+                    str(root_dir),
+                    "--engine",
+                    "python",
+                    "--strict-intent",
+                    "shared/skills/vendor-one/SKILL.md",
+                ],
+                cwd=cwd_dir,
+            )
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+
+    def test_explicit_root_falls_back_to_cwd_and_omitted_root_keeps_cwd_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cwd_dir = base / "cwd-only"
+            root_dir = base / "repo"
+            root_dir.mkdir()
+            _init_git_repo(root_dir)
+            _write_lf(cwd_dir / "fallback.md", "# Clean\n\nBody.\n")
+            proc_fb = _run_checker(
+                ["--root", str(root_dir), "--engine", "python", "fallback.md"],
+                cwd=cwd_dir,
+            )
+            self.assertEqual(proc_fb.returncode, 0, _combined(proc_fb))
+
+            # Omitted --root: CWD is a subdir inside git repo; CWD file wins over repo-root file.
+            _write_lf(root_dir / "same.md", "# Bad Root\n\n### Skipped H2\n")
+            _write_lf(root_dir / "sub" / "same.md", "# Clean Subdir\n\nBody.\n")
+            proc_cwd = _run_checker(
+                ["--engine", "python", "same.md"],
+                cwd=root_dir / "sub",
+            )
+            self.assertEqual(proc_cwd.returncode, 0, _combined(proc_cwd))
+
+    def test_help_documents_relative_resolution_and_exemptions(self) -> None:
+        proc = _run_checker(["--help"])
+        self.assertEqual(proc.returncode, 0, _combined(proc))
+        out = proc.stdout
+        self.assertIn("RELEASE_NOTES.md", out)
+        self.assertIn("vendored-skills.json", out)
+        self.assertIn("CWD", out)
+        self.assertRegex(out, r"--root.*CWD|CWD.*--root")
+
+
+class TestAutoScanAndReleaseNotesExemptions(unittest.TestCase):
+    """Verify vendored skills and RELEASE_NOTES.md exemptions across auto-scan and explicit runs."""
+
+    def test_vendored_skills_and_release_notes_skipped_by_staged_base_and_all(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _init_git_repo(repo)
+            _write_lf(
+                repo / "scripts" / "vendored-skills.json",
+                json.dumps({"sources": [{"id": "up", "skills": ["vendor-one"]}]}),
+            )
+            _write_lf(repo / "README.md", _clean_doc("Readme"))
+            _git(repo, "add", "scripts/vendored-skills.json", "README.md")
+            _git(repo, "commit", "-m", "init")
+
+            _git(repo, "checkout", "-b", "feature/vendor-and-changelog")
+            long_line = "word " * 25 + "end."
+            _write_lf(
+                repo / "shared" / "skills" / "vendor-one" / "SKILL.md",
+                f"## No H1 Upstream\n\n{long_line}\n",
+            )
+            _write_lf(
+                repo / "shared" / "skills" / "vendor-one" / "references" / "deep.md",
+                "# Deep\n\n### Skipped H2\n",
+            )
+            _write_lf(
+                repo / "RELEASE_NOTES.md",
+                f"# Release Notes\n\n### Skipped H2\n\n{long_line}\n",
+            )
+            _git(
+                repo,
+                "add",
+                "shared/skills/vendor-one/SKILL.md",
+                "shared/skills/vendor-one/references/deep.md",
+                "RELEASE_NOTES.md",
+            )
+
+            proc_staged = _run_checker(
+                ["--root", tmp, "--engine", "python", "--staged", "--check-intent"]
+            )
+            self.assertEqual(proc_staged.returncode, 0, _combined(proc_staged))
+            self.assertIn("0 file(s) checked", proc_staged.stdout)
+
+            _git(repo, "commit", "-m", "sync vendored skill and update release notes")
+            proc_base = _run_checker(
+                ["--root", tmp, "--engine", "python", "--base", "main", "--check-intent"]
+            )
+            self.assertEqual(proc_base.returncode, 0, _combined(proc_base))
+            self.assertIn("0 file(s) checked", proc_base.stdout)
+
+            proc_all = _run_checker(
+                ["--root", tmp, "--engine", "python", "--all", "--check-intent"]
+            )
+            self.assertEqual(proc_all.returncode, 0, _combined(proc_all))
+            self.assertIn("1 file(s) checked", proc_all.stdout)
+
+    def test_explicit_release_notes_checks_md_rules_while_exempting_intent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_lf(root / "RELEASE_NOTES.md", "# Release Notes\n\n## v1.0.0\n\nClean entry.\n")
+            proc_ok = _run_checker(
+                ["--root", tmp, "--engine", "python", "--strict-intent", "RELEASE_NOTES.md"]
+            )
+            self.assertEqual(proc_ok.returncode, 0, _combined(proc_ok))
+            self.assertIn("0 error(s)", proc_ok.stdout)
+
+            _write_lf(root / "RELEASE_NOTES.md", "# Release Notes\n\n### Skipped H2\n")
+            proc_bad = _run_checker(
+                ["--root", tmp, "--engine", "python", "--strict-intent", "RELEASE_NOTES.md"]
+            )
+            self.assertEqual(proc_bad.returncode, 1, _combined(proc_bad))
+            self.assertIn("MD001", proc_bad.stdout)
+            self.assertNotIn("INTENT001", proc_bad.stdout)
 
 
 class TestRealRepoDogfood(unittest.TestCase):
@@ -974,6 +1350,297 @@ class TestRealRepoDogfood(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, _combined(proc))
         self.assertIn("0 error(s)", proc.stdout)
+
+
+def _extract_lines_between(text: str, start_re: str, end_re: str) -> str | None:
+    """Return lines from first line matching start_re up to (excluding) first line matching end_re."""
+    lines = text.replace("\r\n", "\n").splitlines()
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if start_idx is None:
+            if re.search(start_re, line):
+                start_idx = idx
+        elif re.search(end_re, line):
+            return "\n".join(lines[start_idx:idx]) + "\n"
+    return None
+
+
+class TestPreCommitStep22Wiring(unittest.TestCase):
+    """Static parity and live isolated execution tests for check-pre-commit.{sh,ps1} Step 22."""
+
+    SH_SCRIPT = REPO_ROOT / "scripts" / "check-pre-commit.sh"
+    PS1_SCRIPT = REPO_ROOT / "scripts" / "check-pre-commit.ps1"
+
+    def test_static_parity_shim_filter_bom_crlf_and_no_fix_advice(self) -> None:
+        sh_text = self.SH_SCRIPT.read_text(encoding="utf-8")
+        ps1_bytes = self.PS1_SCRIPT.read_bytes()
+        ps1_text = ps1_bytes.decode("utf-8")
+
+        # .ps1 raw-byte hygiene: zero UTF-8 BOM and strict CRLF endings.
+        self.assertFalse(
+            ps1_bytes.startswith(b"\xef\xbb\xbf"),
+            "scripts/check-pre-commit.ps1 must not have a UTF-8 BOM",
+        )
+        self.assertIn(b"\r\n", ps1_bytes, "scripts/check-pre-commit.ps1 must use CRLF line endings")
+        bare_lf = re.search(rb"(?<!\r)\n", ps1_bytes)
+        self.assertIsNone(bare_lf, "scripts/check-pre-commit.ps1 contains bare LF line endings")
+
+        # Both twins have Step 22 sections.
+        sh_sec22 = _extract_lines_between(sh_text, r"^# 22\. ", r"^# Summary \+ exit")
+        ps1_sec22 = _extract_lines_between(ps1_text, r"^# 22\. ", r"^# Summary \+ exit")
+        self.assertIsNotNone(sh_sec22, "Step 22 section missing in scripts/check-pre-commit.sh")
+        self.assertIsNotNone(ps1_sec22, "Step 22 section missing in scripts/check-pre-commit.ps1")
+        assert sh_sec22 is not None and ps1_sec22 is not None
+
+        # Case-insensitive .md matching parity in .sh.
+        self.assertRegex(
+            sh_sec22,
+            r"grep\s+-i\s+'\\\.md\$'",
+            "check-pre-commit.sh Step 22 must match .md case-insensitively (grep -i '\\.md$')",
+        )
+
+        # Zero --fix / -Fix advice in Step 22 step outputs (parity with test-pre-commit-steps3-10).
+        for line in sh_sec22.splitlines():
+            if not line.lstrip().startswith("#") and re.search(r"\bstep_\w+\b", line):
+                self.assertNotIn("--fix", line.lower(), f"Unexpected --fix in Step 22: {line}")
+        for line in ps1_sec22.splitlines():
+            if not line.lstrip().startswith("#") and re.search(r"\bStep\w+\b", line):
+                self.assertNotIn("-fix", line.lower(), f"Unexpected -Fix in Step 22: {line}")
+
+        # .ps1 Python discovery ($python18 and $python20) must use Get-Command -All -CommandType Application
+        # and filter WindowsApps|System32|Sysnative shims.
+        ps1_sec18 = _extract_lines_between(ps1_text, r"^# 18\. ", r"^# 20\. ")
+        ps1_sec20 = _extract_lines_between(ps1_text, r"^# 20\. ", r"^# 21\. ")
+        self.assertIsNotNone(ps1_sec18)
+        self.assertIsNotNone(ps1_sec20)
+        assert ps1_sec18 is not None and ps1_sec20 is not None
+        for label, block in (("Step 18 ($python18)", ps1_sec18), ("Step 20 ($python20)", ps1_sec20)):
+            self.assertIn(
+                "-All",
+                block,
+                f"{label} in check-pre-commit.ps1 must pass -All to Get-Command",
+            )
+            self.assertIn(
+                "-CommandType Application",
+                block,
+                f"{label} in check-pre-commit.ps1 must pass -CommandType Application",
+            )
+            self.assertIn(
+                "WindowsApps|System32|Sysnative",
+                block,
+                f"{label} in check-pre-commit.ps1 must skip WindowsApps|System32|Sysnative shims",
+            )
+
+    def _run_step22_isolated(
+        self,
+        repo: Path,
+        work_tmp: Path,
+        *,
+        prepend_path: list[Path] | None = None,
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """Execute the real Step 22 section from .sh (POSIX) or .ps1 (Windows) in isolation."""
+        shutil.copy2(SCRIPT_PATH, repo / "scripts" / "check-markdown.py")
+        iso_home = work_tmp / "iso-home"
+        iso_home.mkdir(parents=True, exist_ok=True)
+        rec_file = work_tmp / "step22.rec"
+        if rec_file.exists():
+            rec_file.unlink()
+
+        env = dict(os.environ)
+        env["HOME"] = str(iso_home)
+        env["USERPROFILE"] = str(iso_home)
+        env["STEP_REPO"] = str(repo)
+        env["STEP_REC"] = str(rec_file)
+        path_parts = [str(p) for p in (prepend_path or [])]
+        path_parts.append(str(Path(sys.executable).parent))
+        if env.get("PATH"):
+            path_parts.append(env["PATH"])
+        env["PATH"] = os.pathsep.join(path_parts)
+
+        if sys.platform != "win32":
+            sh_text = self.SH_SCRIPT.read_text(encoding="utf-8")
+            sec22 = _extract_lines_between(sh_text, r"^# 22\. ", r"^# Summary \+ exit")
+            self.assertIsNotNone(sec22)
+            assert sec22 is not None
+            sec_file = work_tmp / "step22-sec.sh"
+            _write_lf(sec_file, sec22)
+            runner = work_tmp / "run-step22.sh"
+            _write_lf(
+                runner,
+                (
+                    "set -euo pipefail\n"
+                    'BOLD=""\n'
+                    'RESET=""\n'
+                    'step_pass() { printf "PASS %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_fail() { printf "FAIL %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_warn() { printf "WARN %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'step_skip() { printf "SKIP %s %s|%s\\n" "$1" "$2" "${3:-}" >> "$STEP_REC"; }\n'
+                    'REPO_ROOT="$STEP_REPO"\n'
+                    f'PYTHON20="{sys.executable}"\n'
+                    'cd "$REPO_ROOT"\n'
+                    'STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)\n'
+                    f'. "{sec_file}"\n'
+                ),
+            )
+            bash_exe = shutil.which("bash") or "/bin/bash"
+            proc = subprocess.run(
+                [bash_exe, str(runner)],
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        else:
+            pwsh_exe = shutil.which("pwsh")
+            self.assertIsNotNone(pwsh_exe, "pwsh is required on Windows to test check-pre-commit.ps1")
+            assert pwsh_exe is not None
+            ps1_text = self.PS1_SCRIPT.read_text(encoding="utf-8")
+            py20_block = _extract_lines_between(ps1_text, r"^\$python20 = \$null", r"^if \(-not \$python20\)")
+            sec22 = _extract_lines_between(ps1_text, r"^# 22\. ", r"^# Summary \+ exit")
+            self.assertIsNotNone(py20_block)
+            self.assertIsNotNone(sec22)
+            assert py20_block is not None and sec22 is not None
+            runner = work_tmp / "run-step22.ps1"
+            _write_lf(
+                runner,
+                (
+                    '$ErrorActionPreference = "Stop"\n'
+                    '$script:RepoRoot = $env:STEP_REPO\n'
+                    'function StepPass([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "PASS $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepFail([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "FAIL $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepWarn([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "WARN $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'function StepSkip([string]$n, [string]$label, [string]$detail = "") {\n'
+                    '    Add-Content -LiteralPath $env:STEP_REC -Value "SKIP $n $label|$detail" -Encoding utf8\n'
+                    '}\n'
+                    'Set-Location $script:RepoRoot\n'
+                    '$stagedRaw = (& git diff --cached --name-only --diff-filter=ACMR) -join "`n"\n'
+                    '$stagedFiles = @()\n'
+                    'if ($stagedRaw) { $stagedFiles = @($stagedRaw -split "`n" | Where-Object { $_ }) }\n'
+                    f"{py20_block}\n"
+                    f"{sec22}\n"
+                ),
+            )
+            proc = subprocess.run(
+                [pwsh_exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(runner)],
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+
+        res = subprocess.CompletedProcess(
+            args=proc.args,
+            returncode=proc.returncode,
+            stdout=proc.stdout.decode("utf-8", errors="replace"),
+            stderr=proc.stderr.decode("utf-8", errors="replace"),
+        )
+        records = (
+            [ln.strip() for ln in rec_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if rec_file.is_file()
+            else []
+        )
+        return res, records
+
+    def test_step22_live_skip_pass_warn_fail_and_exemptions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            repo.mkdir()
+            (repo / "scripts").mkdir()
+            _init_git_repo(repo)
+            _write_lf(
+                repo / "scripts" / "vendored-skills.json",
+                json.dumps({"sources": [{"id": "up", "skills": ["vendor-one"]}]}),
+            )
+            _write_lf(repo / "README.md", _clean_doc("Init"))
+            _git(repo, "add", "scripts/vendored-skills.json", "README.md")
+            _git(repo, "commit", "-m", "init")
+
+            # 1. SKIP: non-.md file staged.
+            _write_lf(repo / "notes.txt", "hello\n")
+            _git(repo, "add", "notes.txt")
+            proc, recs = self._run_step22_isolated(repo, base / "case-skip")
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertEqual(recs, ["SKIP 22 Markdown lint|no .md staged"])
+            _git(repo, "reset", "--", "notes.txt")
+
+            # 2. PASS: clean .md file staged.
+            _write_lf(repo / "docs" / "clean.md", _clean_doc("Clean"))
+            _git(repo, "add", "docs/clean.md")
+            proc, recs = self._run_step22_isolated(repo, base / "case-pass")
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertEqual(recs, ["PASS 22 Markdown lint|staged .md files clean"])
+            _git(repo, "reset", "--", "docs/clean.md")
+
+            # 3. WARN: legacy inline **Intent**: block triggers [WARN] INTENT002 (exit 0 -> StepWarn).
+            _write_lf(
+                repo / "docs" / "legacy.md",
+                "# Legacy\n\n**Intent**: **Purpose**: P. **Scope**: S. **Audience**: A.\n",
+            )
+            _git(repo, "add", "docs/legacy.md")
+            proc, recs = self._run_step22_isolated(repo, base / "case-warn")
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertEqual(len(recs), 1, recs)
+            self.assertTrue(recs[0].startswith("WARN 22 Markdown lint|"), recs)
+            self.assertIn("INTENT002", _combined(proc))
+            _git(repo, "reset", "--", "docs/legacy.md")
+
+            # 4. FAIL: MD* error + missing Intent (also using uppercase .MD to verify case-insensitive match).
+            _write_lf(repo / "docs" / "BROKEN.MD", "# Broken\n\n### Skipped H2\n")
+            _git(repo, "add", "docs/BROKEN.MD")
+            proc, recs = self._run_step22_isolated(repo, base / "case-fail")
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertEqual(len(recs), 1, recs)
+            self.assertTrue(recs[0].startswith("FAIL 22 Markdown lint|"), recs)
+            self.assertIn("MD001", _combined(proc))
+            self.assertIn("INTENT001", _combined(proc))
+            _git(repo, "reset", "--", "docs/BROKEN.MD")
+
+            # 5. Vendored skill + RELEASE_NOTES.md skip -> PASS 22.
+            long_line = "word " * 25 + "end."
+            _write_lf(
+                repo / "shared" / "skills" / "vendor-one" / "SKILL.md",
+                f"## Upstream No H1\n\n{long_line}\n",
+            )
+            _write_lf(
+                repo / "RELEASE_NOTES.md",
+                f"# Release Notes\n\n### Skipped H2\n\n{long_line}\n",
+            )
+            _git(repo, "add", "shared/skills/vendor-one/SKILL.md", "RELEASE_NOTES.md")
+            proc, recs = self._run_step22_isolated(repo, base / "case-exempt")
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertEqual(recs, ["PASS 22 Markdown lint|staged .md files clean"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only WindowsApps Python shim test")
+    def test_step22_windows_skips_windowsapps_shim_ahead_of_real_python(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            repo.mkdir()
+            (repo / "scripts").mkdir()
+            _init_git_repo(repo)
+            _write_lf(repo / "docs" / "clean.md", _clean_doc("Clean"))
+            _git(repo, "add", "docs/clean.md")
+
+            shim_dir = base / "Microsoft" / "WindowsApps"
+            shim_dir.mkdir(parents=True)
+            for name in ("python.cmd", "python3.cmd"):
+                (shim_dir / name).write_bytes(b"@echo off\r\necho SHIM_HIJACK\r\nexit /b 99\r\n")
+
+            proc, recs = self._run_step22_isolated(
+                repo,
+                base / "case-win-shim",
+                prepend_path=[shim_dir],
+            )
+            self.assertEqual(proc.returncode, 0, _combined(proc))
+            self.assertNotIn("SHIM_HIJACK", _combined(proc))
+            self.assertEqual(recs, ["PASS 22 Markdown lint|staged .md files clean"])
 
 
 if __name__ == "__main__":

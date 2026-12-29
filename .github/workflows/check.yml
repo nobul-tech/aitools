@@ -724,9 +724,12 @@ jobs:
 
       - name: Markdown lint on changed files (check-markdown.py)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          python3 scripts/check-markdown.py --base origin/main --check-intent
+          base_ref="${BASE_REF:-main}"
+          git fetch --no-tags origin "+refs/heads/${base_ref}:refs/remotes/origin/${base_ref}"
+          python3 scripts/check-markdown.py --base "origin/${base_ref}" --check-intent
 
       - name: OS guard tests (Windows-guarded .ps1 refuse Linux)
         run: bash tests/os-guards/test-os-guards.sh
