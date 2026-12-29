@@ -12,9 +12,9 @@ Intent:
     false violations), using a general POSIX quote-aware shell scanner with an
     explicit subshell-wrapper denylist, preserving Incident #51 (`grep`/`find`
     allowed), Incident #82 (single-line read-only `sed -n` exemption), and the
-    PowerShell `;`-only exemption (`cross-platform.md`, `hook-rollout.md`), and
-    emitting 4-part actionable diagnostics (`rule/owner`, `defect`, `repair`,
-    `retest`).
+    PowerShell `;` + escape-backtick exemptions (`cross-platform.md`,
+    `hook-rollout.md`, RFI `e7bd-23`), and emitting 4-part actionable
+    diagnostics (`rule/owner`, `defect`, `repair`, `retest`).
     Scope: All 15 standing-order checks (9 universal + 6 capability-gated
     dedicated file-op checks), per-line POSIX quote-aware scanner, subshell-
     wrapper denylist, capability gating, per-check/hook observe vs. enforce
@@ -54,9 +54,12 @@ Static Shell-Parser Boundaries & Residual Risks (`viewsesh#458`):
     4. Encoded shell payloads (`pwsh -EncodedCommand <base64>`): opaque base64
        payloads are not decoded statically.
     5. Non-POSIX dialect syntax: shell-specific operators outside POSIX quoting
-       (e.g., `cmd.exe` single `&` chaining and `^` escapes; PowerShell backtick
-       escape sequences inside double quotes) are approximated rather than
-       fully emulated.
+       (e.g., `cmd.exe` single `&` chaining and `^` escapes; PowerShell
+       backtick-escaped quotes such as `` `" `` inside double quotes) are
+       approximated rather than fully emulated (PowerShell escape backticks
+       inside `pwsh`/`powershell` inline commands are exempt per RFI `e7bd-23`,
+       while outer POSIX double-quoted backticks and nested POSIX shells remain
+       blocked).
     6. POSIX parameter-expansion word-splitting (`${UNSET:-a && b}`): unquoted
        contents inside `${...}` fail safe toward operator detection without
        simulating runtime variable values.
@@ -647,7 +650,7 @@ def _scan_shell_command(command: str, *, is_cmd: bool = False) -> _ScanResult:
                 and cur_chars[0].isalpha()
                 and cur_chars[1] == ":"
                 and i + 1 < n
-                and cmd[i + 1] not in (" ", "\t", "\n")
+                and cmd[i + 1] not in (" ", "\t", "\n", '"', "'")
             ):
                 cur_chars.append("\\")
                 in_word = True
@@ -1104,8 +1107,8 @@ def _extract_subshell_payload(
     cmd: str,
     args: Sequence[_ShellWord],
     here_strings: Sequence[_ShellWord] = (),
-) -> tuple[str, str, bool, bool] | None:
-    """Return `(wrapper_label, script_text, allow_semicolon, is_cmd)` if `cmd` runs an inline script."""
+) -> tuple[str, str, bool, bool, bool] | None:
+    """Return `(wrapper_label, script_text, allow_semicolon, allow_backtick, is_cmd)` if `cmd` runs an inline script."""
     if cmd in _POSIX_SHELL_WRAPPERS:
         i = 0
         total = len(args)
@@ -1115,17 +1118,17 @@ def _extract_subshell_payload(
             if w == "--":
                 i += 1
                 if saw_c and i < total:
-                    return (f"{cmd} -c", args[i].text, False, False)
+                    return (f"{cmd} -c", args[i].text, False, False, False)
                 break
             if w in _POSIX_SHELL_ARG_FLAGS:
                 i += 2
                 continue
             if w == "--command":
                 if i + 1 < total:
-                    return (f"{cmd} --command", args[i + 1].text, False, False)
+                    return (f"{cmd} --command", args[i + 1].text, False, False, False)
                 return None
             if w.startswith("--command="):
-                return (f"{cmd} --command", w.split("=", 1)[1], False, False)
+                return (f"{cmd} --command", w.split("=", 1)[1], False, False, False)
             if w.startswith("--"):
                 i += 1
                 continue
@@ -1138,13 +1141,16 @@ def _extract_subshell_payload(
                 i += 1
                 continue
             if saw_c:
-                return (f"{cmd} -c", w, False, False)
+                return (f"{cmd} -c", w, False, False, False)
             break
         if here_strings:
-            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), False, False)
+            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), False, False, False)
         return None
 
     if cmd in _PWSH_WRAPPERS:
+        # PowerShell uses `;` for statements and `` ` `` as its escape character (not command
+        # substitution), so inline pwsh/powershell payloads exempt `;` and `` ` `` (RFI e7bd-23)
+        # while still blocking `&&`, `||`, `$(`, outer POSIX backticks, and nested POSIX shells.
         i = 0
         total = len(args)
         while i < total:
@@ -1157,7 +1163,7 @@ def _extract_subshell_payload(
             if low in _PWSH_COMMAND_FLAGS:
                 if i + 1 < total:
                     payload = " ".join(w.text for w in args[i + 1 :])
-                    return (f"{cmd} {args[i].text}", payload, True, False)
+                    return (f"{cmd} {args[i].text}", payload, True, True, False)
                 return None
             matched_prefix = False
             for pref in _PWSH_COMMAND_PREFIXES:
@@ -1165,7 +1171,7 @@ def _extract_subshell_payload(
                     first_part = args[i].text[len(pref) :]
                     parts = [p for p in [first_part, *(w.text for w in args[i + 1 :])] if p]
                     if parts:
-                        return (f"{cmd} {pref.rstrip(':')}", " ".join(parts), True, False)
+                        return (f"{cmd} {pref.rstrip(':')}", " ".join(parts), True, True, False)
                     matched_prefix = True
                     break
             if matched_prefix:
@@ -1176,10 +1182,10 @@ def _extract_subshell_payload(
             # PowerShell default positional parameter is -Command (skip .ps1 script paths)
             if not low.endswith(".ps1"):
                 payload = " ".join(w.text for w in args[i:])
-                return (f"{cmd} (positional)", payload, True, False)
+                return (f"{cmd} (positional)", payload, True, True, False)
             return None
         if here_strings:
-            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), True, False)
+            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), True, True, False)
         return None
 
     if cmd in _CMD_WRAPPERS:
@@ -1190,27 +1196,27 @@ def _extract_subshell_payload(
             if low in ("/c", "/k", "-c"):
                 if i + 1 < total:
                     payload = " ".join(w.text for w in args[i + 1 :])
-                    return (f"{cmd} {args[i].text}", payload, False, True)
+                    return (f"{cmd} {args[i].text}", payload, False, False, True)
                 return None
             if low.startswith(("/c", "/k")) and len(args[i].text) > 2:
                 first_part = args[i].text[2:]
                 parts = [p for p in [first_part, *(w.text for w in args[i + 1 :])] if p]
                 if parts:
-                    return (f"{cmd} {args[i].text[:2]}", " ".join(parts), False, True)
+                    return (f"{cmd} {args[i].text[:2]}", " ".join(parts), False, False, True)
                 return None
             if low.startswith("/") or low.startswith("-"):
                 i += 1
                 continue
             break
         if here_strings:
-            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), False, True)
+            return (f"{cmd} <<<", "\n".join(hs.text for hs in here_strings), False, False, True)
         return None
 
     if cmd == "eval":
         start = 1 if args and args[0].text == "--" else 0
         if start < len(args):
             payload = " ".join(w.text for w in args[start:])
-            return ("eval", payload, False, False)
+            return ("eval", payload, False, False, False)
         return None
 
     return None
@@ -1303,6 +1309,7 @@ def _evaluate_command_body(
     file_ops_enabled: bool,
     cfg: Mapping[str, Any],
     allow_semicolon: bool = False,
+    allow_backtick: bool = False,
     is_cmd: bool = False,
     wrapper_label: str = "",
     depth: int = 0,
@@ -1402,7 +1409,7 @@ def _evaluate_command_body(
         if immediate := record_or_return(v):
             return immediate, False
 
-    if scan.has_backtick:
+    if scan.has_backtick and not allow_backtick:
         v = _violation(
             _format_diagnostic(
                 "USO: Simple Bash commands only",
@@ -1431,7 +1438,7 @@ def _evaluate_command_body(
                     extracted = _extract_subshell_payload(sub_cmd, sub_args, sub_hs)
                     if extracted is None:
                         continue
-                    inner_label, inner_script, inner_allow_semi, inner_is_cmd = extracted
+                    inner_label, inner_script, inner_allow_semi, inner_allow_bt, inner_is_cmd = extracted
                     inner_verdict, _ = _evaluate_command_body(
                         inner_script,
                         original_command=original_command,
@@ -1441,6 +1448,7 @@ def _evaluate_command_body(
                         file_ops_enabled=file_ops_enabled,
                         cfg=cfg,
                         allow_semicolon=inner_allow_semi,
+                        allow_backtick=inner_allow_bt,
                         is_cmd=inner_is_cmd,
                         wrapper_label=inner_label,
                         depth=depth + 1,
@@ -1507,25 +1515,28 @@ def _evaluate_command_body(
     # Per-line allowlist & capability-gated Dedicated File-Op Tool checks
     all_lines_allowlisted = bool(line_commands)
     for line_scan, seg_cmd_lists in line_commands:
-        first_seg_cmds = seg_cmd_lists[0] if seg_cmd_lists else []
-        first_word = first_seg_cmds[0][0] if first_seg_cmds else ""
-        line_allowlisted = first_word in _ALLOWLIST_EXACT or first_word.startswith(_ALLOWLIST_PREFIXES)
-        if not line_allowlisted:
+        if not seg_cmd_lists:
             all_lines_allowlisted = False
-
-        if not file_ops_enabled or line_allowlisted:
             continue
 
-        # On a non-piped line, inspect every segment (e.g. `(cat file)` or `echo a & cat file`).
-        has_pipe = line_scan.has_unquoted_pipe
-        if has_pipe:
+        # Piped lines allow file-op commands (e.g. `git log | head -n 5`); allowlist tracks pipe head.
+        if line_scan.has_unquoted_pipe:
+            first_seg_cmds = seg_cmd_lists[0]
+            first_word = first_seg_cmds[0][0] if first_seg_cmds else ""
+            if not (first_word in _ALLOWLIST_EXACT or first_word.startswith(_ALLOWLIST_PREFIXES)):
+                all_lines_allowlisted = False
             continue
 
+        # On a non-piped line, inspect every segment (e.g. `(cat file)` or `git status & cat file`).
         for seg_cmds in seg_cmd_lists:
             if not seg_cmds:
+                all_lines_allowlisted = False
                 continue
             seg_word = seg_cmds[0][0]
             if seg_word in _ALLOWLIST_EXACT or seg_word.startswith(_ALLOWLIST_PREFIXES):
+                continue
+            all_lines_allowlisted = False
+            if not file_ops_enabled:
                 continue
 
             # 10-12. Dedicated File-Op Tool checks: standalone file-reading utilities

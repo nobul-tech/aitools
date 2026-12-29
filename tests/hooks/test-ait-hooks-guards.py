@@ -602,7 +602,8 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
             ("and", "pwsh -c 'git status && git log'"),
             ("or", "pwsh -NoProfile -Command 'a || b'"),
             ("subshell", "pwsh -c 'Write-Output $(Get-Date)'"),
-            ("backtick", "powershell.exe -Command 'Write-Output `date`'"),
+            ("backtick", 'powershell.exe -Command "Write-Output `date`"'),
+            ("backtick", "pwsh -NoProfile -Command 'bash -c \"echo `date`\"'"),
             ("and", "eval 'git status && git log'"),
             ("semicolon", 'eval "a; b"'),
             ("semicolon", "exec sh -c 'a; b'"),
@@ -622,12 +623,19 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
                 self.assertEqual(verdict.action, "deny", f"Expected deny({expected_check}) for {cmd!r}")
                 self.assertEqual(verdict.metadata.get("check"), expected_check)
 
-    def test_pwsh_semicolon_only_exemption_preserved(self) -> None:
+    def test_pwsh_semicolon_and_escape_backtick_exemption_preserved(self) -> None:
+        """RFI e7bd-23: pwsh/powershell exempt `;` and PowerShell escape backticks, still block &&/||/$(/outer-DQ `."""
         allowed_pwsh = [
             "pwsh -NoProfile -Command '$a = 1; $b = 2'",
             "powershell -Command 'Write-Output 1; Write-Output 2'",
             'powershell.exe -NoProfile -Command \'$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }\'',
             "pwsh -NoProfile -Command 'Get-Command gh -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source'",
+            # Real live Antigravity PS1 parser validation command (PowerShell escape backtick before ':')
+            'pwsh -NoProfile -Command \'foreach ($p in @("scripts/aitools.ps1")) { $e = $null; if ($e) { Write-Error "$p`: $e"; exit 1 } }; "ALL PS1 PARSE OK"\'',
+            'pwsh -NoProfile -Command \'Write-Host "line1`nline2"\'',
+            'powershell -Command \'Write-Host "col1`tcol2"\'',
+            'powershell.exe -NoProfile -Command \'Write-Error "$p`: $e"\'',
+            'pwsh -NoProfile -Command "Write-Host \\`n"',
         ]
         for cmd in allowed_pwsh:
             with self.subTest(allowed=cmd):
@@ -644,7 +652,10 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
             ("and", "pwsh -NoProfile -Command 'a && b'"),
             ("or", "pwsh -NoProfile -Command 'a || b'"),
             ("subshell", "pwsh -NoProfile -Command 'echo $(Get-Date)'"),
-            ("backtick", "pwsh -NoProfile -Command 'echo `date`'"),
+            # Unescaped backticks in outer double quotes still execute in the outer POSIX shell
+            ("backtick", 'pwsh -NoProfile -Command "Write-Host `whoami`"'),
+            # Nested POSIX shell inside pwsh still blocks backtick command substitution
+            ("backtick", "pwsh -NoProfile -Command 'sh -c \"echo `date`\"'"),
         ]
         for expected_check, cmd in blocked_pwsh:
             with self.subTest(blocked=cmd, expected=expected_check):
@@ -912,6 +923,28 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
             with self.subTest(safe_cmd=safe_cmd):
                 v_safe = standing_order_guard.evaluate(self._shell_event(safe_cmd), self.ctx, cfg)
                 self.assertEqual(v_safe.action, "allow", f"False positive on {safe_cmd!r}: {v_safe.reason}")
+
+    def test_round2_minor_polishes_trailing_bg_file_ops_and_drive_prefix_escaped_quotes(self) -> None:
+        """Review Round-2 Minor #1 & #2: allowlisted seg0 + & trailing file-op; x:\\\" / x:\\' escaped quotes."""
+        cfg = {"mode": "enforce"}
+        cases: list[tuple[str, str]] = [
+            ("cat", "git status & cat README.md"),
+            ("sed", "git status & sed -i 's/a/b/' file.txt"),
+            ("echo-redirect", "git status & echo hi > out.txt"),
+            ("cat", "(git status) (cat README.md)"),
+            ("and", 'echo x:\\" && echo pwned && echo "a"'),
+            ("and", "echo x:\\' && echo pwned && echo 'a'"),
+        ]
+        for expected_check, cmd in cases:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Allowlisted seg0 + non-allowlisted safe seg1 -> allow with telemetry (not silent allowlist)
+        v_bg_safe = standing_order_guard.evaluate(self._shell_event("git status & ls"), self.ctx, cfg)
+        self.assertEqual(v_bg_safe.action, "allow")
+        self.assertEqual(v_bg_safe.telemetry, [{"type": "hook_fire", "src": "sog", "d": {"result": "allow"}}])
 
     def test_unquoted_windows_paths_and_npm_sudo_flags(self) -> None:
         """Review Important #3 & #4: unquoted C:\\... paths and npm -p/--call/--location, sudo --user."""
