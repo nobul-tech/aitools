@@ -1430,6 +1430,41 @@ class TestAntigravityAdapter(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(json.loads(out), {})
 
+    def test_antigravity_pre_invocation_deduplicates_parallel_pending_notices(self) -> None:
+        """#271: parallel PreToolUse observe notices drain once per unique message on PreInvocation."""
+        ev_pre = CanonicalEvent(
+            harness="antigravity",
+            event="pre_tool_use",
+            session_id="conv-par",
+            capability="subagent",
+            native_tool="invoke_subagent",
+        )
+        for text in ("dup notice", "unique notice", "dup notice", "dup notice"):
+            rc, out, err = self.adapter.format_output(
+                HookVerdict(hook_id="delegation_duty_guard", action="allow", mode="observe", context=text),
+                ev_pre,
+                self.ctx,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), {"decision": "allow"})
+
+        ev_inv = CanonicalEvent(
+            harness="antigravity",
+            event="pre_model",
+            session_id="conv-par",
+            invocation_num=1,
+        )
+        rc, out, err = self.adapter.format_output(HookVerdict(hook_id="", action="allow"), ev_inv, self.ctx)
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        parsed = json.loads(out)
+        self.assertEqual(
+            parsed,
+            {"injectSteps": [{"systemMessage": {"systemMessage": "dup notice\n\nunique notice"}}]},
+        )
+        _assert_no_foreign_keys(self, parsed, ANTIGRAVITY_FORBIDDEN_KEYS)
+
     def test_generate_config_named_hooks_grouped_vs_flat_and_platforms(self) -> None:
         manifest: dict[str, Any] = {
             "schemaVersion": "2.0",
@@ -1931,6 +1966,39 @@ class TestCursorAdapter(unittest.TestCase):
         )
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(out), {})
+
+    def test_cursor_post_tool_use_deduplicates_parallel_pending_notices(self) -> None:
+        """#271: parallel preToolUse observe notices drain once per unique message on postToolUse."""
+        ev_pre = CanonicalEvent(
+            harness="cursor",
+            event="pre_tool_use",
+            session_id="cur-par",
+            capability="subagent",
+            native_tool="Task",
+        )
+        for text in ("cursor dup", "cursor unique", "cursor dup"):
+            rc, out, err = self.adapter.format_output(
+                HookVerdict(hook_id="delegation_duty_guard", action="allow", mode="observe", context=text),
+                ev_pre,
+                self.ctx,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), {"permission": "allow"})
+
+        ev_post = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="cur-par",
+            capability="subagent",
+            native_tool="Task",
+        )
+        rc, out, err = self.adapter.format_output(HookVerdict(hook_id="", action="allow"), ev_post, self.ctx)
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        parsed = json.loads(out)
+        self.assertEqual(parsed, {"additional_context": "cursor dup\n\ncursor unique"})
+        _assert_no_foreign_keys(self, parsed, CURSOR_FORBIDDEN_KEYS)
 
     def test_generate_config_version_1_flat_handlers(self) -> None:
         manifest: dict[str, Any] = {

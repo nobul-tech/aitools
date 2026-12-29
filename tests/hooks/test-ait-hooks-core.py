@@ -223,6 +223,134 @@ class TestCoreIRAndRuntime(unittest.TestCase):
         )
         self.assertEqual(m_obs_vs_cont.log_lines, ["would block: &&", "log-c"])
 
+    def test_concurrent_pre_tool_use_deny_and_advise_order_independent(self) -> None:
+        """Me7bd-004 P9: PreToolUse deny + advise yields identical decision in both orders."""
+        v_deny = HookVerdict(
+            hook_id="h-deny",
+            action="deny",
+            mode="enforce",
+            reason="blocked by policy",
+            context="",
+            telemetry=[{"type": "hook_block", "src": "sog", "d": {"check": "and"}}],
+            log_lines=["deny-log"],
+            metadata={"check": "and", "claude_style": "permission_decision"},
+        )
+        v_advise = HookVerdict(
+            hook_id="h-advise",
+            action="allow",
+            mode="observe",
+            reason="",
+            context="advisory notice from sibling guard",
+            telemetry=[{"type": "hook_warn", "src": "ddg", "d": {"score": 9}}],
+            log_lines=["advise-log"],
+            metadata={"score": 9},
+        )
+        v_obs_deny = HookVerdict(
+            hook_id="h-obs-deny",
+            action="deny",
+            mode="observe",
+            reason="would block in observe",
+            context="observe advisory notice",
+            telemetry=[{"type": "hook_warn", "src": "obs", "d": {"check": "or"}}],
+            log_lines=["obs-log"],
+            metadata={"check": "or"},
+        )
+
+        # 1. merge_verdicts: [deny, advise] vs [advise, deny]
+        for label, sibling in (("allow-advise", v_advise), ("observe-deny-advise", v_obs_deny)):
+            with self.subTest(pair=label):
+                m_da = merge_verdicts([v_deny, sibling])
+                m_ad = merge_verdicts([sibling, v_deny])
+                self.assertEqual(m_da.action, "deny")
+                self.assertEqual(m_ad.action, "deny")
+                self.assertEqual(m_da.mode, "enforce")
+                self.assertEqual(m_ad.mode, "enforce")
+                self.assertEqual(m_da.hook_id, "h-deny")
+                self.assertEqual(m_ad.hook_id, "h-deny")
+                self.assertEqual(m_da.reason, "blocked by policy")
+                self.assertEqual(m_ad.reason, "blocked by policy")
+                self.assertEqual(m_da.metadata, v_deny.metadata)
+                self.assertEqual(m_ad.metadata, v_deny.metadata)
+                self.assertEqual(m_da.context, sibling.context)
+                self.assertEqual(m_ad.context, sibling.context)
+                self.assertEqual(len(m_da.telemetry), 2)
+                self.assertEqual(len(m_ad.telemetry), 2)
+                self.assertEqual(
+                    {json.dumps(t, sort_keys=True) for t in m_da.telemetry},
+                    {json.dumps(t, sort_keys=True) for t in m_ad.telemetry},
+                )
+                self.assertEqual(set(m_da.log_lines), set(m_ad.log_lines))
+
+        # 2. End-to-end run_hooks permutation: [deny, advise] vs [advise, deny]
+        def _deny_eval(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_deny
+
+        def _advise_eval(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_advise
+
+        mod_deny = "_ait_test_p9_deny"
+        mod_advise = "_ait_test_p9_advise"
+        for name, fn in ((mod_deny, _deny_eval), (mod_advise, _advise_eval)):
+            mod = types.ModuleType(name)
+            mod.evaluate = fn  # type: ignore[attr-defined]
+            sys.modules[name] = mod
+            self.addCleanup(sys.modules.pop, name, None)
+
+        e_deny = {
+            "id": "h-deny",
+            "module": mod_deny,
+            "event": "pre_tool_use",
+            "capabilities": ["subagent"],
+            "mode": {"claude-code": "enforce"},
+        }
+        e_advise = {
+            "id": "h-advise",
+            "module": mod_advise,
+            "event": "pre_tool_use",
+            "capabilities": ["subagent"],
+            "mode": {"claude-code": "observe"},
+        }
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="pre_tool_use",
+            session_id="p9-sess",
+            capability="subagent",
+            native_tool="Agent",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx_da = _make_ctx(root / "da", session_dir=root / "da" / "sess")
+            ctx_ad = _make_ctx(root / "ad", session_dir=root / "ad" / "sess")
+
+            r_da = run_hooks([e_deny, e_advise], ev, ctx_da)
+            r_ad = run_hooks([e_advise, e_deny], ev, ctx_ad)
+
+            self.assertEqual(r_da.action, "deny")
+            self.assertEqual(r_ad.action, "deny")
+            self.assertEqual(r_da.mode, "enforce")
+            self.assertEqual(r_ad.mode, "enforce")
+            self.assertEqual(r_da.hook_id, "h-deny")
+            self.assertEqual(r_ad.hook_id, "h-deny")
+            self.assertEqual(r_da.reason, "blocked by policy")
+            self.assertEqual(r_ad.reason, "blocked by policy")
+            self.assertEqual(r_da.metadata, v_deny.metadata)
+            self.assertEqual(r_ad.metadata, v_deny.metadata)
+            self.assertEqual(r_da.context, "advisory notice from sibling guard")
+            self.assertEqual(r_ad.context, "advisory notice from sibling guard")
+
+            # Both runs persisted both telemetry events
+            for label, sdir in (("da", ctx_da.session_dir), ("ad", ctx_ad.session_dir)):
+                assert sdir is not None
+                recs = [
+                    json.loads(line)
+                    for line in (sdir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual({r["src"] for r in recs}, {"sog", "ddg"}, f"order={label}")
+
     def test_canonical_event_has_pr205_events_and_fields(self) -> None:
         expected_events = {
             "session_start",
@@ -443,6 +571,24 @@ class TestCoreIRAndRuntime(unittest.TestCase):
                 ["fallback notice"],
             )
             self.assertEqual(drain_pending_context(ctx_no_sess, fallback_dir=fallback), [])
+
+    def test_pending_context_drain_deduplicates_preserving_order(self) -> None:
+        """#271: parallel identical notices deduplicate while preserving first-seen order."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session_dir = root / "session-dedup"
+            ctx = _make_ctx(root, session_dir=session_dir)
+
+            enqueue_pending_context("notice-A", ctx)
+            enqueue_pending_context("notice-B", ctx)
+            enqueue_pending_context("notice-A", ctx)
+            enqueue_pending_context("notice-C", ctx)
+            enqueue_pending_context("notice-B", ctx)
+            enqueue_pending_context("notice-A", ctx)
+
+            drained = drain_pending_context(ctx)
+            self.assertEqual(drained, ["notice-A", "notice-B", "notice-C"])
+            self.assertEqual(drain_pending_context(ctx), [])
 
     def test_log_hook_format_and_rotation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

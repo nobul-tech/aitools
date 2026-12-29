@@ -420,7 +420,7 @@ def drain_pending_context(
     ctx: RuntimeContext,
     fallback_dir: Path | None = None,
 ) -> list[str]:
-    """Atomically rename, read, and unlink `.pending-context.jsonl` so notices never repeat."""
+    """Atomically rename, read, deduplicate (order-preserving), and unlink `.pending-context.jsonl`."""
     target_dir = _pending_context_dir(ctx, fallback_dir)
     if target_dir is None:
         return []
@@ -437,6 +437,7 @@ def drain_pending_context(
         return []
 
     messages: list[str] = []
+    seen: set[str] = set()
     try:
         raw_text = drain_path.read_text(encoding="utf-8", errors="replace")
         for raw_line in raw_text.splitlines():
@@ -448,8 +449,10 @@ def drain_pending_context(
             except (json.JSONDecodeError, ValueError) as exc:
                 log_hook("hook-dispatch", "warn", f"skipping corrupt pending context line: {exc}", ctx)
                 continue
-            if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"]:
-                messages.append(item["text"])
+            text = item.get("text") if isinstance(item, dict) else None
+            if isinstance(text, str) and text and text not in seen:
+                seen.add(text)
+                messages.append(text)
     except OSError as exc:
         log_hook("hook-dispatch", "warn", f"pending context drain read failed: {exc}", ctx)
     finally:
