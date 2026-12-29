@@ -71,11 +71,11 @@ Commander Jose's 2026-12-29 rulings.
 *Updated automatically by Session Commander `7fa57ea1-3` on every mission
 launch, PR creation, blocker, review verdict, and wave transition.*
 
-- **Plan Version:** `v1.3` | **Last Updated:** `2026-12-29T22:40:00Z`
-- **Active Phase:** Plan v1.3 synced to `main`; Wave 0 `Me7bd-007` complete
-  (`doc-reviewer PASS`, promoted to
-  `plans/all-tool-upgrades/implementation-plan.md`); 4 execution missions
-  running in parallel (`Me7bd-008`, `Me7bd-009`, `Me7bd-011`, `Me7bd-012`).
+- **Plan Version:** `v1.5` | **Last Updated:** `2026-12-29T23:12:00Z`
+- **Active Phase:** **Wave 0 100% COMPLETE** (`Me7bd-007` -> `GH #275`;
+  `Me7bd-008` -> Draft PR `#272` open, Linux/Windows/CodeQL/local-macOS green).
+  **All 4 Wave 1 tracks + `Me7bd-022` running in parallel** (5 active missions:
+  `Me7bd-009`, `Me7bd-010`, `Me7bd-011`, `Me7bd-012`, `Me7bd-022`).
 - **Mirror Path (Git Carry-Forward):**
   `plans/user-scope-harness-overhaul/implementation-plan.md` (committed direct
   to `main` per `CLAUDE.md` Channel exception once `md-lint` + `doc-reviewer`
@@ -84,14 +84,14 @@ launch, PR creation, blocker, review verdict, and wave transition.*
 
 | Wave | Mission ID | Track / Deliverable | Status | Branch / PR | CI | Notes / Gate |
 | --- | --- | --- | --- | --- | --- | --- |
-| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` issue draft | `[x]` Done (`PASS`) | `plans/all-tool-upgrades/implementation-plan.md` | n/a | Promoted to `main`; GH issue draft ready |
-| **W0** | `Me7bd-008` | Rearchitect `standing_order_guard.py` (Codex-aware + quote-aware + `package-runner`) | `[/]` Running | `feat/Me7bd-008-standing-order-guard-rearch` (Draft PR) | pending | Dedicated mission per Commander `#3` |
+| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` issue (`#275`) | `[x]` Done (`PASS`) | `plans/all-tool-upgrades/implementation-plan.md` | n/a | Promoted to `main`; `GH #275` filed (`Me7bd-022` updating `#187`) |
+| **W0** | `Me7bd-008` | Rearchitect `standing_order_guard.py` (Codex-aware + quote-aware + `package-runner`) | `[x]` Draft PR (`#272`) | `feat/Me7bd-008-standing-order-guard-rearch` (PR `#272`) | Linux/Win/CodeQL green; macOS runner outage | Code review PASS; 0/425 live FPs |
 | **W1** | `Me7bd-009` | `scripts/check-markdown.py` + `check-rule-metadata.py` + CI/check hygiene | `[/]` Running (`e8f4`) | `feat/Me7bd-009-md-lint-and-ci-hygiene` | pending | Disjoint; TDD + PR + CI |
-| **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + skill migration + repo-leak scrub | `[ ]` Briefed (Wait `e7bd-19/20`) | `feature/Me7bd-010-trim-user-rules-scrub-skills` | pending | Keep `prompt-turn.md` intact; 0 `paths:` |
+| **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + retire `aitool-continue` + relocate `tool-adopt` + wide path audit | `[/]` Running (`1631`) | `feature/Me7bd-010-trim-user-rules-scrub-skills` | pending | Keep `prompt-turn.md` intact; 0 `paths:` |
 | **W1** | `Me7bd-011` | Hooks `#269`+`#270`+`#271` (`delegation_scorer`, `partial_read_guard`, dedup, symlink walker) | `[/]` Running (`17f1`) | `feat/Me7bd-011-hooks-delegation-partial-read` | pending | Disjoint hook modules; rebase `hooks-manifest.json` + `test-ait-hooks-guards.py` vs `Me7bd-008` |
 | **W1** | `Me7bd-012` | Parallel `/tool-eval` (Phase 1–2) for `codex`, `opencode`, `markdownlint-cli2` | `[/]` Running (`ec8d`) | `docs/Me7bd-012-eval-codex-opencode-mdlint` | pending | **Hard stop at Phase 2 gate** |
-| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out (`~/.agents/skills/`) | `[ ]` Briefed (Wait W1B + `e7bd-14..18`) | `feature/Me7bd-013-retire-relay-bootstrap-fanout` | pending | Needs 1-min live `skills.json` canary |
-| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + `tool-ops` docs | `[ ]` Briefed (Wait W1B + `e7bd-19`) | `docs/Me7bd-014-delegate-planning-270-259` | pending | Fixes Shipping link, `precedence levels` |
+| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out (`~/.agents/skills/`) | `[ ]` Briefed (Wait W1B + `e7bd-17`) | `feature/Me7bd-013-retire-relay-bootstrap-fanout` | pending | AGY-Direct + `user-preferences.mdc` locked; needs 1-min live canary |
+| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[ ]` Briefed (Wait W1B merge) | `docs/Me7bd-014-delegate-planning-270-259` | pending | Fixes Shipping link, `precedence levels` |
 | **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[ ]` Briefed (Wait W2A spec lock) | `docs/Me7bd-015-deploy-harness-fanout-ref` | pending | Auto-deploys to `~/.aitools/reference/` |
 | **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[ ]` Briefed (Wait W1C + W0) | `feature/Me7bd-016-rfc17-pre-emission-logging` | pending | Folded from RFI 10(a) Issue A |
 | **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[ ]` Briefed (Wait W2A) | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` | pending | Folded from RFI 10(a) Issue B |
@@ -121,7 +121,7 @@ directory.
             ~/.aitools/ (single staged hub)
    +------------+------------+--------------+-------------+
    | rules/ (6) | skills/    | instructions | hooks/      |
-   | Always-On  | (23 flat)  | USER.md      | dispatch.py |
+   | Always-On  | (21 flat)  | USER.md      | dispatch.py |
    +-----+------+-----+------+------+-------+------+------+
          |            |             |              |
          v            v             v              v
@@ -213,9 +213,14 @@ per-session queue drained in `ctx.session.hook("context")`.
 
 ## Global Constraints
 
-1. **User-scope focus ONLY:** User-scope `shared/` artifacts and fan-out
-   scripts contain zero hardcoded repo-scope harness paths (no `.claude/rules/`
-   or `aitools`-internal `scripts/`/`shared/hooks/`). Keep a single generic
+1. **User-scope focus & deployed-path invariant (Commander RFI 19):**
+   User-scope `shared/` artifacts and fan-out scripts contain zero `aitools`
+   repo-relative harness paths (`reference/`, `.claude/rules/`, `scripts/`,
+   `shared/hooks/`). Skills cite their own `references/<file>.md`
+   skill-relatively (rooted at the skill dir); deployed artifacts citing
+   `reference/*.md` use the single deployed store (`~/.aitools/reference/`,
+   `%USERPROFILE%\.aitools\reference\` on Windows — never fanned out 5x; future
+   plugins may use native plugin paths). Keep a single generic
    overridable-default clause (`#259`: repo contract overrides user defaults).
 2. **Zero real-`HOME` mutations by agents:** Never run `aitools`,
    `aitools install`, `setup-user-*`, `deploy-harness`, or `build-deploy.sh`
@@ -381,14 +386,19 @@ Antigravity `send_message` hand-back win every conflict with Superpowers.
 
 - **Brief:**
   `.scratch/session-7fa57ea1-3a1e-48ca-84ad-f4c873b9e7bd/Me7bd-008-rearchitect-standing-order-guard-brief.md`
-- **Status:** `[/]` Running (`e3e412ae-9629-4bd1-a8f1-db8711c4d611`)
+- **Status:** `[x]` Draft PR `#272` open (`e3e412ae-9629-4bd1-a8f1-db8711c4d611`,
+  independent code review `Md611-001` Round-2 PASS; `CI / linux`,
+  `CI / windows`, `CodeQL`, and local `Darwin arm64` green; hosted `CI / macos`
+  cancelled by GitHub `macos-15` capacity outage)
 - **Files:** `shared/hooks/ait_hooks/hooks/standing_order_guard.py`,
   `shared/hooks/hooks-manifest.json` (SOG capability scoping),
-  `tests/hooks/test-ait-hooks-{guards,core}.py`.
+  `tests/hooks/test-ait-hooks-{guards,core}.py`,
+  `tests/hooks/test-hooks-smoke.sh`.
 - **Produces:** Capability-gated file-op vs universal shell checks
   (Codex-safe), general POSIX quote-aware scanner + subshell denylist (`pwsh`
-  `;`-only kept), pre-allowlist `package-runner` (`observe`), 685-entry 0-FP
-  replay, concurrent permutation tests, CI-green **Draft PR**.
+  `;`-only kept), pre-allowlist `package-runner` + `heredoc` (`observe`),
+  685-entry `0/425`-FP live replay, concurrent permutation tests, **Draft PR
+  `#272`**.
 
 ---
 
@@ -430,28 +440,31 @@ Antigravity `send_message` hand-back win every conflict with Superpowers.
     `githooks/pre-commit`, and 3-OS CI; pass independent `code-reviewer` +
     `doc-reviewer`, push PR, watch CI green.
 
-#### Mission `Me7bd-010` (Track 1B): User-Scope Rules Trim & Repo-Leak Scrub
+#### Mission `Me7bd-010` (Track 1B): User-Scope Rules Trim & Wide Path Audit
 
 - **Brief:**
   `.scratch/session-7fa57ea1-3a1e-48ca-84ad-f4c873b9e7bd/Me7bd-010-trim-user-rules-and-scrub-skills-brief.md`
-- **Wait Gate:** `RFI e7bd-19` (relocate `tool-adopt` & `aitools-repo.md`?) and
-  `RFI e7bd-20` (split `aitool-continue/SKILL.md` under 20 KB?).
+- **Status:** `[/]` Running (`1631fefa-c155-4ec9-9f9e-3aa05afd84dd`, `v1.1`
+  brief unlocked by Commander RFIs `e7bd-19` & `e7bd-20`)
 - **Files:**
   - Delete: `shared/rules/investigate.md`, `.cursor/rules/investigate.mdc`,
-    `shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`
+    `shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`,
+    `shared/skills/aitool-continue/` (retired per `RFI e7bd-20`)
+  - Move: `shared/skills/tool-adopt/` -> `.claude/skills/tool-adopt/` (per
+    `RFI e7bd-19`)
   - Create: `.claude/rules/tool-lifecycle.md` (~1.2 KB project rule)
   - Modify: `shared/rules/{delegation,subagent-first,scratch,web-sources,
     tool-ops}.md` (**leave `prompt-turn.md` untouched per Commander**),
     `shared/claude-shared.md` (dedup -2.5 KB, fold 2-line `git diff` note, fix
     `session-catchup.sh` & `/tool-eval`, add 1-line Antigravity
     `<repo>/CLAUDE.md` fallback & `#259` repo-overrides-user clause, use
-    `precedence levels`),
-    `shared/skills/{tool-eval,tool-registry,tool-adopt,scratch,
-    chrome-devtools-aitools,investigate,tool-ops,aitool-continue}/SKILL.md`
-    (`/delegate` and `/planning` updates live in Wave 2B `Me7bd-014`; preserve
-    `RFI 1d6c-5`/`1d6c-6` standing lines in `shared/rules/delegation.md` or
-    `reference/delegation-reference.md` until `Me7bd-014` lands),
-    `reference/delegation-reference.md`, plus `check-path-refs.py` citation
+    `precedence levels`), all 21 remaining user-scope skills under
+    `shared/skills/` (excluding `delegate/`, `planning/` owned by `Me7bd-014`,
+    and vendored `chrome-devtools/SKILL.md`: migrate `(c)` clauses AND enforce
+    skill-relative `references/` + deployed `~/.aitools/reference/` paths),
+    `tests/skills/test-skill-size.sh` (drop grandfathered `aitool-continue`
+    ceiling), `reference/delegation-reference.md`, `reference/skills.md`,
+    `reference/tool-ops-claude-code.md`, plus `check-path-refs.py` citation
     updates across affected refs.
 - **Interfaces:**
   - Consumes: `Me7bd-001` exact `(c)` lossless migration map + `Me7bd-005`
@@ -805,9 +818,15 @@ integration code. Sequentially coordinate shared files (`aitools-install`,
 - [ ] Commander runs live `aitools` + 1-shot live Antigravity
   `standing-order-guard` `deny` canary (`#208`) + Codex `/hooks` trust +
   OpenCode V2 live smoke check.
-- [ ] Review & commit `Me7bd-007`'s
-  `plans/all-tool-upgrades/implementation-plan.md` + file GitHub issue for
-  Incident `#187`.
+- [x] Review & promote `Me7bd-007`'s
+  `plans/all-tool-upgrades/implementation-plan.md` + file GitHub issue `#275`
+  for Incident `#187` (`Me7bd-022` updating `/incident` status to `planned`).
+- [ ] **Future Roadmap (Post-Overhaul):** Plan **Multi-Harness Plugin
+  Packaging** (Claude Code + Antigravity declarative plugin bundles, OpenCode
+  V2 TS runtime plugins, keeping `~/.aitools/reference/` as the single deployed
+  reference hub) and **Standalone Antigravity IDE** support
+  (`~/.gemini/AGENTS.md` and `skills.json` `entries`), per Commander RFIs
+  `e7bd-14` & `e7bd-15`.
 
 ---
 
