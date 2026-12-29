@@ -3,15 +3,19 @@
 # via shared/hooks/dispatch.py (ait_hooks.hooks.glossary_skill_guard;
 # PreToolUse capabilities file_read|file_search; advisory, never blocks).
 #
-# Covers: Read of glossary.json / glossary.md, Grep with a glossary path, and
-# Windows backslash glossary paths emit one valid JSON object whose
-# hookSpecificOutput has hookEventName "PreToolUse" and an additionalContext
-# naming /glossary skill (mirrored to stderr on claude-code for the transcript,
-# empty stderr on grok-tui); exit 0. Grok Build read_file (tool_input.target_file)
-# and grep (tool_input.path) of a glossary file get the same reminder under both
-# grok-tui and claude-code compat; a Grok read_file of another file and a
-# transcript_path ending in glossary.json are silent. Telemetry emits hook_warn
-# (src "gsg"). Other paths, empty and malformed input: silent, exit 0.
+# Covers: Read/Grep of governed registries/glossary.json (POSIX, relative,
+# Windows backslash, and symlinks resolving to registries/glossary.json) emit
+# one valid JSON object whose hookSpecificOutput has hookEventName "PreToolUse"
+# and an additionalContext naming /glossary skill (mirrored to stderr on
+# claude-code for the transcript, empty stderr on grok-tui); exit 0. Grok Build
+# read_file (tool_input.target_file) and grep (tool_input.path) of
+# registries/glossary.json get the same reminder under both grok-tui and
+# claude-code compat. Mandatory rule files (.claude/rules/glossary.md,
+# shared/rules/glossary.md, /x/reference/glossary.md, glossary.md), non-registry
+# glossary.json files (/x/other/glossary.json, /x/my-registries/glossary.json),
+# a Grok read_file of another file, symlink loops, and a transcript_path ending
+# in glossary.json are silent. Telemetry emits hook_warn (src "gsg"). Empty and
+# malformed input: silent, exit 0.
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
 # Usage: bash tests/hooks/test-glossary-skill-guard.sh
 #        AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/hooks/test-glossary-skill-guard.sh
@@ -27,12 +31,12 @@ fi
 NOGIT_NATIVE="$(native_path "$NOGIT")"
 COMMON="\"session_id\":\"s1\",\"cwd\":\"$NOGIT_NATIVE\",\"hook_event_name\":\"PreToolUse\""
 
-echo "== glossary targets: reminder reaches Claude =="
+echo "== governed registries/glossary.json targets: reminder reaches Claude =="
 for case_ in \
     "Read|file_path|/x/registries/glossary.json" \
-    "Read|file_path|/x/reference/glossary.md" \
     "Grep|path|/x/registries/glossary.json" \
-    "Read|file_path|C:\\\\x\\\\registries\\\\glossary.json"
+    "Read|file_path|C:\\\\x\\\\registries\\\\glossary.json" \
+    "Read|file_path|registries/glossary.json"
 do
     tool="${case_%%|*}"
     rest="${case_#*|}"
@@ -63,11 +67,15 @@ check "Grok read_file target_file glossary.json (claude-code compat): exit 0" [ 
 check "Grok read_file target_file glossary.json (claude-code compat): reminder naming /glossary" ctx_has PreToolUse "/glossary skill"
 check "Grok read_file target_file glossary.json (claude-code compat): stdout mirrors stderr" ctx_is PreToolUse "$ERR"
 
-grok_payload grep '{"pattern":"term","path":"/x/reference/glossary.md","output_mode":"content"}' > "$WORK/p.json"
+grok_payload grep '{"pattern":"term","path":"/x/registries/glossary.json","output_mode":"content"}' > "$WORK/p.json"
 run_dispatch grok-tui PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
-check "Grok grep path glossary.md (grok-tui): exit 0" [ "$RC" -eq 0 ]
-check "Grok grep path glossary.md (grok-tui): reminder naming /glossary" ctx_has PreToolUse "/glossary skill"
-check "Grok grep path glossary.md (grok-tui): no stderr" [ -z "$ERR" ]
+check "Grok grep path registries/glossary.json (grok-tui): exit 0" [ "$RC" -eq 0 ]
+check "Grok grep path registries/glossary.json (grok-tui): reminder naming /glossary" ctx_has PreToolUse "/glossary skill"
+check "Grok grep path registries/glossary.json (grok-tui): no stderr" [ -z "$ERR" ]
+
+grok_payload grep '{"pattern":"term","path":".claude/rules/glossary.md","output_mode":"content"}' > "$WORK/p.json"
+run_dispatch grok-tui PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
+check "Grok grep .claude/rules/glossary.md: silent" quiet0
 
 grok_payload read_file '{"target_file":"/x/registries/tool-ops.json"}' > "$WORK/p.json"
 run_dispatch grok-tui PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
@@ -86,10 +94,45 @@ run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook glossary-ski
 EV="$T_REPO/.scratch/session-gsg-sid/events.jsonl"
 check "glossary warn telemetry emitted" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"hook_warn","src":"gsg","d":{"target":"glossary.json"}'
 
-echo "== other targets and bad input: silent =="
-printf '{%s,"tool_name":"Read","tool_input":{"file_path":"/x/registries/tool-ops.json"}}' "$COMMON" > "$WORK/p.json"
-run_dispatch claude-code PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
-check "other file: exit 0, no output" quiet0
+echo "== negative controls: glossary.md rules, non-registry glossary.json, other targets, bad input =="
+for neg_target in \
+    ".claude/rules/glossary.md" \
+    "shared/rules/glossary.md" \
+    "/x/reference/glossary.md" \
+    "glossary.md" \
+    "/x/other/glossary.json" \
+    "/x/my-registries/glossary.json" \
+    "glossary.json" \
+    "/x/registries/tool-ops.json"
+do
+    printf '{%s,"tool_name":"Read","tool_input":{"file_path":"%s"}}' "$COMMON" "$neg_target" > "$WORK/p.json"
+    run_dispatch claude-code PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
+    check "negative control $neg_target: exit 0, no output" quiet0
+done
+
+POSIX_SYMLINKS=true
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) POSIX_SYMLINKS=false ;; esac
+if $POSIX_SYMLINKS; then
+    echo "== symlinks resolving to registries/glossary.json and loop fail-closed =="
+    SYM_REPO="$WORK/symrepo"
+    mkdir -p "$SYM_REPO/registries/sub"
+    printf '{"terms":[]}\n' > "$SYM_REPO/registries/glossary.json"
+    ln -s registries/glossary.json "$SYM_REPO/alias.json"
+    ln -s registries/sub "$SYM_REPO/linkSrc"
+    ln -s loop.json "$SYM_REPO/loop.json"
+    for sym_target in "alias.json" "linkSrc/../glossary.json"; do
+        printf '{"session_id":"gsg-sym","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"%s"}}' "$(native_path "$SYM_REPO")" "$sym_target" > "$WORK/p.json"
+        run_dispatch claude-code PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
+        check "symlink $sym_target: exit 0" [ "$RC" -eq 0 ]
+        check "symlink $sym_target: reminder naming /glossary" ctx_has PreToolUse "/glossary skill"
+    done
+    printf '{"session_id":"gsg-loop","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"loop.json"}}' "$(native_path "$SYM_REPO")" > "$WORK/p.json"
+    run_dispatch claude-code PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
+    check "symlink loop: fail-closed silent, exit 0" quiet0
+else
+    skip "symlink glossary tests (Windows Git Bash)"
+fi
+
 : > "$WORK/p.json"
 run_dispatch claude-code PreToolUse "$WORK/p.json" "$NOGIT" --hook glossary-skill-guard
 check "empty input: exit 0, no output" quiet0

@@ -62,6 +62,7 @@ from ait_hooks.ir import (
     Mode,
     merge_verdicts,
 )
+from ait_hooks.lib.path_walk import resolve_safe_path
 from ait_hooks.registry import load_manifest, run_hooks, select_hooks
 from ait_hooks.runtime import (
     RuntimeContext,
@@ -1703,6 +1704,213 @@ class TestDispatcherAndDedup(unittest.TestCase):
             self.assertEqual(m1.reason, m2.reason)
             self.assertEqual(m1.metadata, m2.metadata)
             self.assertEqual(set(m1.context.split("\n\n")), set(m2.context.split("\n\n")))
+
+
+class PathWalkTests(unittest.TestCase):
+    """Unit tests for ait_hooks.lib.path_walk.resolve_safe_path (viewsesh#450/#455)."""
+
+    def test_rejects_empty_and_nul_bytes(self) -> None:
+        self.assertIsNone(resolve_safe_path(""))
+        self.assertIsNone(resolve_safe_path("/tmp/a\x00b"))
+        self.assertIsNone(resolve_safe_path("a.sh", "/tmp/bad\x00cwd"))
+
+    def test_relative_anchored_to_raw_cwd_never_process_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            real_cwd = root / "real_cwd"
+            other_cwd = root / "other_cwd"
+            real_cwd.mkdir()
+            other_cwd.mkdir()
+            real_file = real_cwd / "target.sh"
+            decoy_file = other_cwd / "target.sh"
+            real_file.write_text("real\n", encoding="utf-8")
+            decoy_file.write_text("decoy\n", encoding="utf-8")
+
+            orig = os.getcwd()
+            try:
+                os.chdir(other_cwd)
+                # Relative path with explicit raw_cwd MUST anchor to raw_cwd, not os.getcwd()
+                got = resolve_safe_path("target.sh", str(real_cwd), must_exist=True)
+                self.assertEqual(got, real_file)
+
+                # Relative path with empty raw_cwd MUST NOT consult os.getcwd()
+                self.assertIsNone(resolve_safe_path("target.sh", "", must_exist=True))
+                lex = resolve_safe_path("a/../target.sh", "", must_exist=False)
+                self.assertEqual(lex, Path("target.sh"))
+                self.assertFalse(lex.is_absolute())
+
+                # Leading '..' preserved on lexical relative path with empty raw_cwd
+                self.assertEqual(
+                    resolve_safe_path("../registries/glossary.json", "", must_exist=False),
+                    Path("../registries/glossary.json"),
+                )
+            finally:
+                os.chdir(orig)
+
+    def test_component_wise_symlink_resolved_before_dotdot(self) -> None:
+        """viewsesh#450/#455: linkSrc/../foo.sh where linkSrc -> sub/deep resolves to sub/foo.sh."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            deep = root / "sub" / "deep"
+            deep.mkdir(parents=True)
+            real_target = root / "sub" / "foo.sh"
+            decoy_target = root / "foo.sh"
+            real_target.write_text("real\n", encoding="utf-8")
+            decoy_target.write_text("decoy\n", encoding="utf-8")
+
+            link_src = root / "linkSrc"
+            if not _try_symlink(link_src, Path("sub") / "deep", target_is_directory=True):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            # Relative to cwd (even when process CWD is outside root)
+            outside = root / "outside"
+            outside.mkdir()
+            orig = os.getcwd()
+            try:
+                os.chdir(outside)
+                got_rel = resolve_safe_path("linkSrc/../foo.sh", str(root), must_exist=True)
+                self.assertEqual(got_rel, real_target)
+
+                # Absolute path with intermediate symlink before ..
+                got_abs = resolve_safe_path(str(link_src / ".." / "foo.sh"), str(outside), must_exist=True)
+                self.assertEqual(got_abs, real_target)
+
+                # Symlink inside raw_cwd itself resolved before applying relative ..
+                got_cwd = resolve_safe_path("../foo.sh", str(link_src), must_exist=True)
+                self.assertEqual(got_cwd, real_target)
+
+                # Backslash-separated relative traversal on POSIX & Windows
+                got_bs = resolve_safe_path("linkSrc\\..\\foo.sh", str(root), must_exist=True)
+                self.assertEqual(got_bs, real_target)
+            finally:
+                os.chdir(orig)
+
+    def test_dangling_symlink_with_intermediate_symlink_prefix(self) -> None:
+        """Dangling dang -> linkSub/../registries/glossary.json resolves when must_exist=False, None when True."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "a" / "b").mkdir(parents=True)
+            link_sub = root / "linkSub"
+            if not _try_symlink(link_sub, Path("a") / "b", target_is_directory=True):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            dang = root / "dang"
+            if not _try_symlink(dang, Path("linkSub") / ".." / "registries" / "glossary.json"):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            expected = root / "a" / "registries" / "glossary.json"
+            self.assertEqual(resolve_safe_path("dang", str(root), must_exist=False), expected)
+            self.assertIsNone(resolve_safe_path("dang", str(root), must_exist=True))
+
+    def test_symlink_loops_and_hop_limit_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            # 1. Self-loop
+            self_loop = root / "self_loop"
+            if not _try_symlink(self_loop, Path("self_loop")):
+                self.skipTest("symlinks require privilege on this Windows host")
+            self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=False))
+            self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=True))
+
+            # 2. Mutual loop A <-> B
+            loop_a = root / "loop_a"
+            loop_b = root / "loop_b"
+            _try_symlink(loop_a, Path("loop_b"))
+            _try_symlink(loop_b, Path("loop_a"))
+            self.assertIsNone(resolve_safe_path(str(loop_a), must_exist=False))
+
+            # 3. Parent-traversal loop: cyc -> sub/back, sub/back -> ../cyc/tail
+            sub = root / "sub"
+            sub.mkdir()
+            cyc = root / "cyc"
+            back = sub / "back"
+            _try_symlink(cyc, Path("sub") / "back", target_is_directory=True)
+            _try_symlink(back, Path("..") / "cyc" / "tail", target_is_directory=True)
+            self.assertIsNone(resolve_safe_path("cyc", str(root), must_exist=False))
+
+            # 4. Non-cyclic re-entry of same symlink is allowed: x/../x/real.txt
+            real_dir = root / "real_dir"
+            real_dir.mkdir()
+            real_file = real_dir / "real.txt"
+            real_file.write_text("ok\n", encoding="utf-8")
+            x_link = root / "x"
+            _try_symlink(x_link, Path("real_dir"), target_is_directory=True)
+            self.assertEqual(resolve_safe_path("x/../x/real.txt", str(root), must_exist=True), real_file)
+
+            # 5. Chain of exactly 40 hops succeeds; 41 hops fails closed
+            chain_dir = root / "chain"
+            chain_dir.mkdir()
+            end_file = chain_dir / "end.txt"
+            end_file.write_text("end\n", encoding="utf-8")
+            prev = "end.txt"
+            for idx in range(41):
+                link_name = f"h{idx}"
+                _try_symlink(chain_dir / link_name, Path(prev))
+                prev = link_name
+            # h39 -> h38 -> ... -> h0 -> end.txt = 40 symlink expansions
+            self.assertEqual(resolve_safe_path("h39", str(chain_dir), must_exist=True), end_file)
+            # h40 -> h39 -> ... -> h0 -> end.txt = 41 symlink expansions (> default 40)
+            self.assertIsNone(resolve_safe_path("h40", str(chain_dir), must_exist=True))
+            self.assertIsNone(resolve_safe_path("h40", str(chain_dir), must_exist=False))
+            # Custom max_hops=3: h2 (3 hops) succeeds, h3 (4 hops) fails closed
+            self.assertEqual(resolve_safe_path("h2", str(chain_dir), max_hops=3, must_exist=True), end_file)
+            self.assertIsNone(resolve_safe_path("h3", str(chain_dir), max_hops=3, must_exist=True))
+
+    def test_synthetic_windows_and_posix_backslash_handling(self) -> None:
+        # Synthetic Windows drive paths (must_exist=False) work cross-platform and ignore POSIX cwd
+        win_got = resolve_safe_path(
+            "C:\\repos\\aitools\\registries\\glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_got)
+        assert win_got is not None
+        self.assertEqual(win_got.as_posix().lower(), "c:/repos/aitools/registries/glossary.json")
+
+        win_dotdot = resolve_safe_path(
+            "C:\\repos\\sub\\..\\registries\\glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_dotdot)
+        assert win_dotdot is not None
+        self.assertEqual(win_dotdot.as_posix().lower(), "c:/repos/registries/glossary.json")
+
+        # Forward-slash Windows drive path on POSIX
+        win_fwd = resolve_safe_path(
+            "C:/repos/aitools/registries/glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_fwd)
+        assert win_fwd is not None
+        self.assertEqual(win_fwd.as_posix().lower(), "c:/repos/aitools/registries/glossary.json")
+
+        # Windows drive path with must_exist=True returns None on POSIX (and when missing on Windows)
+        self.assertIsNone(
+            resolve_safe_path("C:\\definitely-nonexistent-dir\\script.sh", "/tmp", must_exist=True)
+        )
+
+        # Synthetic POSIX path with must_exist=False
+        syn = resolve_safe_path("/x/sub/../registries/glossary.json", must_exist=False)
+        self.assertIsNotNone(syn)
+        assert syn is not None
+        self.assertTrue(syn.as_posix().endswith("/x/registries/glossary.json"))
+
+        # Literal backslash in real POSIX filename preserved when file exists
+        if os.name != "nt":
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                literal_bs = root / 'q"uo\\te.sh'
+                literal_bs.write_text("echo ok\n", encoding="utf-8")
+                self.assertEqual(resolve_safe_path(str(literal_bs), must_exist=True), literal_bs)
+
+                # Non-directory intermediate component before '..' fails when must_exist=True
+                plain = root / "plain.txt"
+                plain.write_text("x\n", encoding="utf-8")
+                target = root / "sibling.sh"
+                target.write_text("echo s\n", encoding="utf-8")
+                self.assertIsNone(resolve_safe_path(str(plain / ".." / "sibling.sh"), must_exist=True))
 
 
 if __name__ == "__main__":

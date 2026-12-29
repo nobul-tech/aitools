@@ -11,7 +11,9 @@ Intent:
     rejected by `scripts/harness-db.py`'s argparse CLI). On Antigravity `stop`
     with `event.fully_idle is True`, runs a lightweight non-blocking
     `process-events --session <id>` checkpoint only (no `session end`, `ship`,
-    or `export`).
+    or `export`), skipping cleanly without subprocess spawn or log noise when
+    the session scratch directory, `events.jsonl`, or `.aitools/harness.db` is
+    absent (e.g., resumed/branched Antigravity sessions without `SessionStart`).
     Scope: `HOOK_ID`, `evaluate()`. NOT SQLite schema or CLI (`scripts/harness-db.py`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and lifecycle tests.
 
@@ -173,6 +175,45 @@ def _evaluate_session_end(
     )
 
 
+def _checkpoint_prereqs_ready(project_root: Path, safe_id: str) -> bool:
+    """Return True iff `project_root` has a real session dir with `events.jsonl` and `.aitools/harness.db`.
+
+    Mirrors `scripts/harness-db.py` `find_session_scratch_dir()` lookup order
+    (full `session-<id>` first, else legacy `session-<id[:10]>`), skipping
+    symlinks safely so resumed/branched Antigravity sessions without
+    `SessionStart` skip cleanly with zero log noise and zero subprocess spawn.
+    """
+    try:
+        if not project_root.is_dir():
+            return False
+        harness_db = project_root / ".aitools" / "harness.db"
+        if harness_db.is_symlink() or not harness_db.is_file():
+            return False
+
+        scratch_root = project_root / ".scratch"
+        if scratch_root.is_symlink() or not scratch_root.is_dir():
+            return False
+
+        candidates = [safe_id]
+        legacy_prefix = safe_id[:10]
+        if legacy_prefix and legacy_prefix != safe_id:
+            candidates.append(legacy_prefix)
+
+        session_dir: Path | None = None
+        for name in candidates:
+            cand = scratch_root / f"session-{name}"
+            if not cand.is_symlink() and cand.is_dir():
+                session_dir = cand
+                break
+        if session_dir is None:
+            return False
+
+        events_file = session_dir / "events.jsonl"
+        return not events_file.is_symlink() and events_file.is_file()
+    except OSError:
+        return False
+
+
 def _evaluate_antigravity_stop_checkpoint(
     event: CanonicalEvent,
     ctx: RuntimeContext,
@@ -192,6 +233,9 @@ def _evaluate_antigravity_stop_checkpoint(
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
 
     project_root = _resolve_project_root(event, ctx)
+    if not _checkpoint_prereqs_ready(project_root, safe_id):
+        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
+
     run_cwd = str(project_root) if project_root.is_dir() else None
     child_env = _build_child_env(ctx, config)
 

@@ -2018,15 +2018,20 @@ def cmd_process_events(args: argparse.Namespace) -> int:
         session_id = find_active_session_id(project_root)
 
     if session_id is None:
-        _log_detail("No session ID specified and no active session found")
+        msg = "No session ID specified and no active session found"
+        _log_detail(msg)
+        print(msg, file=sys.stderr)
         return 1
 
     # Find session scratch directory
     session_dir = find_session_scratch_dir(project_root, session_id)
     if session_dir is None:
-        _log_detail(
+        msg = (
             f"Session directory not found: {project_root / '.scratch'}/session-{session_id} "
-            f"(or legacy session-{session_prefix(session_id)})")
+            f"(or legacy session-{session_prefix(session_id)})"
+        )
+        _log_detail(msg)
+        print(msg, file=sys.stderr)
         return 1
 
     events_file = session_dir / "events.jsonl"
@@ -2036,7 +2041,9 @@ def cmd_process_events(args: argparse.Namespace) -> int:
 
     harness_db_path = get_harness_db_path(project_root)
     if not harness_db_path.exists():
-        _log_detail("Harness DB not found. Run 'harness-db.py init' first.")
+        msg = "Harness DB not found. Run 'harness-db.py init' first."
+        _log_detail(msg)
+        print(msg, file=sys.stderr)
         return 1
 
     delegation_skips: dict[str, int] = {}

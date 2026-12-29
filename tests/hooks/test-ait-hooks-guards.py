@@ -13,9 +13,11 @@ Purpose: Verify Task 8 of plans/harness-agnostic-hooks/implementation-plan.md
   (Claude Code, Antigravity, Cursor, Codex) including pending-context queueing
   in observe mode.
 - glossary_skill_guard.py: Claude Read/Grep, Grok read_file/grep, Antigravity
-  read_file, and Cursor Read matching *glossary.json / *glossary.md, observe
-  context + hook_warn telemetry (src: "gsg"), and silent allow on other paths
-  or transcript_path.
+  read_file, and Cursor Read matching governed registries/glossary.json only
+  (including symlinks via path_walk.py), ignoring .claude/rules/glossary.md and
+  other glossary.md / non-registry glossary.json files, observe context +
+  hook_warn telemetry (src: "gsg"), and silent allow on other paths, loops, or
+  transcript_path.
 - sh_file_fixup.py: pure-Python CRLF -> LF stripping, POSIX chmod +x (guarded
   with os.name != "nt"), git ls-files -s + git update-index --chmod=+x, Windows
   backslash paths and spaces (Review Focus #4), relative tool_input.path
@@ -1619,15 +1621,19 @@ class GlossarySkillGuardTests(unittest.TestCase):
             cwd=self.repo,
             env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
-        for path_str, expected_base in (
-            ("/x/registries/glossary.json", "glossary.json"),
-            ("/x/reference/glossary.md", "glossary.md"),
-            ("C:\\repos\\aitools\\registries\\glossary.json", "glossary.json"),
+        for path_str, cwd_str, expected_base in (
+            ("/x/registries/glossary.json", str(self.repo), "glossary.json"),
+            ("C:\\repos\\aitools\\registries\\glossary.json", str(self.repo), "glossary.json"),
+            ("registries/glossary.json", "", "glossary.json"),
+            ("registries/glossary.json", str(self.repo), "glossary.json"),
+            ("registries\\glossary.json", "", "glossary.json"),
+            ("REGISTRIES/GLOSSARY.JSON", "", "GLOSSARY.JSON"),
         ):
-            with self.subTest(path=path_str):
+            with self.subTest(path=path_str, cwd=cwd_str):
                 ev = CanonicalEvent(
                     harness="claude-code",
                     event="pre_tool_use",
+                    cwd=cwd_str,
                     capability="file_read",
                     native_tool="Read",
                     file_path=path_str,
@@ -1649,11 +1655,25 @@ class GlossarySkillGuardTests(unittest.TestCase):
             cwd=self.repo,
             env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
-        for path_str in ("/x/registries/tool-ops.json", "/x/shared/hooks/glossary-skill-guard.sh", ""):
+        for path_str in (
+            ".claude/rules/glossary.md",
+            str(self.repo / ".claude" / "rules" / "glossary.md"),
+            "shared/rules/glossary.md",
+            "/x/reference/glossary.md",
+            "glossary.md",
+            "/x/other/glossary.json",
+            "/x/my-registries/glossary.json",
+            "glossary.json",
+            "/x/registries/tool-ops.json",
+            "/x/shared/hooks/glossary-skill-guard.sh",
+            "/x/registries/glossary.json\x00",
+            "",
+        ):
             with self.subTest(path=path_str):
                 ev = CanonicalEvent(
                     harness="claude-code",
                     event="pre_tool_use",
+                    cwd=str(self.repo),
                     capability="file_read",
                     native_tool="Read",
                     file_path=path_str,
@@ -1663,15 +1683,113 @@ class GlossarySkillGuardTests(unittest.TestCase):
                 self.assertEqual(verdict.context, "")
                 self.assertEqual(verdict.telemetry, [])
 
+    def test_symlink_resolution_and_loop_fail_closed(self) -> None:
+        """Symlinks resolving to registries/glossary.json fire; loops & >40 hops fail closed silently."""
+        ctx = build_runtime_context(
+            "antigravity",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        reg_dir = self.repo / "registries"
+        reg_sub = reg_dir / "sub"
+        reg_sub.mkdir(parents=True)
+        real_glossary = reg_dir / "glossary.json"
+        real_glossary.write_text('{"terms": []}\n', encoding="utf-8")
+
+        alias_link = self.repo / "alias.json"
+        try:
+            alias_link.symlink_to(Path("registries") / "glossary.json")
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("symlinks require privilege on this Windows host")
+            raise
+
+        link_src = self.repo / "linkSrc"
+        link_src.symlink_to(Path("registries") / "sub", target_is_directory=True)
+
+        (self.repo / "a" / "b").mkdir(parents=True)
+        link_sub = self.repo / "linkSub"
+        link_sub.symlink_to(Path("a") / "b", target_is_directory=True)
+        dang_link = self.repo / "dang"
+        dang_link.symlink_to(Path("linkSub") / ".." / "registries" / "glossary.json")
+
+        outside = self.tmp_path / "outside"
+        outside.mkdir()
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(outside)
+            for rel_target in ("alias.json", "linkSrc/../glossary.json", "dang"):
+                with self.subTest(target=rel_target):
+                    ev = CanonicalEvent(
+                        harness="antigravity",
+                        event="pre_tool_use",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=rel_target,
+                    )
+                    verdict = glossary_skill_guard.evaluate(ev, ctx, {"mode": "observe"})
+                    self.assertEqual(verdict.action, "allow")
+                    self.assertIn("/glossary skill", verdict.context)
+                    self.assertEqual(
+                        verdict.telemetry,
+                        [{"type": "hook_warn", "src": "gsg", "d": {"target": "glossary.json"}}],
+                    )
+        finally:
+            os.chdir(orig_cwd)
+
+        # Symlink loop fails closed safely as silent allow (no crash)
+        loop_link = self.repo / "loop.json"
+        loop_link.symlink_to(Path("loop.json"))
+        v_loop = glossary_skill_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="pre_tool_use",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(loop_link),
+            ),
+            ctx,
+            {"mode": "observe"},
+        )
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
+        self.assertEqual(v_loop.telemetry, [])
+
+        # >40 hop chain fails closed safely as silent allow (no crash)
+        chain_dir = self.repo / "hop_chain"
+        chain_dir.mkdir()
+        prev = str(real_glossary)
+        for idx in range(41):
+            hop = chain_dir / f"h{idx}"
+            hop.symlink_to(Path(prev))
+            prev = f"h{idx}"
+        v_hops = glossary_skill_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="pre_tool_use",
+                cwd=str(chain_dir),
+                capability="file_read",
+                native_tool="read_file",
+                file_path="h40",
+            ),
+            ctx,
+            {"mode": "observe"},
+        )
+        self.assertEqual(v_hops.action, "allow")
+        self.assertEqual(v_hops.context, "")
+        self.assertEqual(v_hops.telemetry, [])
+
     def test_cross_harness_dispatch_claude_grok_antigravity_cursor(self) -> None:
-        # 1. Claude Code Read (file_path) & Grep (path)
+        # 1. Claude Code Read (file_path) & Grep (path) on governed registries/glossary.json
         for tool, key, target in (
             ("Read", "file_path", "/x/registries/glossary.json"),
-            ("Read", "file_path", "/x/reference/glossary.md"),
             ("Grep", "path", "/x/registries/glossary.json"),
             # 2. Grok Build compat: read_file (target_file) & grep (path)
             ("read_file", "target_file", "/x/registries/glossary.json"),
-            ("grep", "path", "/x/reference/glossary.md"),
+            ("grep", "path", "/x/registries/glossary.json"),
         ):
             with self.subTest(harness="claude-code", tool=tool, target=target):
                 rc, out, _ = _run_dispatch(
@@ -1692,6 +1810,54 @@ class GlossarySkillGuardTests(unittest.TestCase):
                 hso = parsed["hookSpecificOutput"]
                 self.assertEqual(hso["hookEventName"], "PreToolUse")
                 self.assertIn("/glossary skill", hso["additionalContext"])
+
+        # Mandatory repo rule .claude/rules/glossary.md MUST stay completely silent (Claude & Antigravity)
+        rule_glossary = str(self.repo / ".claude" / "rules" / "glossary.md")
+        rc_rule_cc, out_rule_cc, err_rule_cc = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "gsg-rule-cc",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Read",
+                "tool_input": {"file_path": rule_glossary},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_cc, 0)
+        self.assertEqual(out_rule_cc, "")
+        self.assertEqual(err_rule_cc, "")
+
+        agy_rule_sid = "gsg-rule-agy"
+        rc_rule_agy, out_rule_agy, err_rule_agy = _run_dispatch(
+            harness="antigravity",
+            native_event="PreToolUse",
+            payload={
+                "conversationId": agy_rule_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-rule-1",
+                    "name": "read_file",
+                    "args": {"Path": rule_glossary},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_agy, 0)
+        self.assertEqual(err_rule_agy, "")
+        self.assertEqual(json.loads(out_rule_agy), {"decision": "allow"})
+        rc_rule_pre, out_rule_pre, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={"conversationId": agy_rule_sid, "workspacePaths": [str(self.repo)], "invocationNum": 1},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_pre, 0)
+        self.assertEqual(json.loads(out_rule_pre), {})
 
         # transcript_path ending in glossary.json must NOT trigger
         rc_t, out_t, err_t = _run_dispatch(
@@ -2073,6 +2239,106 @@ class ShFileFixupTests(unittest.TestCase):
         self.assertEqual(err_c, "")
         self.assertNotIn(b"\r", cur_sh.read_bytes())
         self.assertIn("sh-file-fixup: cur.sh", json.loads(out_c)["additional_context"])
+
+    def test_sh_file_fixup_symlink_traversal_and_loops(self) -> None:
+        """viewsesh#450/#455: symlink before '..' resolves component-wise anchored to event.cwd;
+        non-.sh symlink to .sh fixes target; .sh symlink to .txt skips; loop fails closed."""
+        sub_dir = self.repo / "sub"
+        deep_dir = sub_dir / "deep"
+        deep_dir.mkdir(parents=True)
+
+        real_sh = sub_dir / "foo.sh"
+        real_sh.write_bytes(b"#!/usr/bin/env bash\r\necho real\r\n")
+        decoy_sh = self.repo / "foo.sh"
+        decoy_sh.write_bytes(b"#!/usr/bin/env bash\r\necho decoy\r\n")
+        if os.name != "nt":
+            os.chmod(real_sh, 0o644)
+            os.chmod(decoy_sh, 0o644)
+        subprocess.run(["git", "add", "sub/foo.sh", "foo.sh"], cwd=str(self.repo), check=True)
+        subprocess.run(["git", "update-index", "--chmod=-x", "sub/foo.sh", "foo.sh"], cwd=str(self.repo), check=True)
+
+        link_src = self.repo / "linkSrc"
+        try:
+            link_src.symlink_to(Path("sub") / "deep", target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("symlinks require privilege on this Windows host")
+            raise
+
+        # 1. linkSrc/../foo.sh anchored to event.cwd while process CWD is outside repo
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.nogit)
+            ev = CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                capability="file_write",
+                native_tool="write_file",
+                file_path="linkSrc/../foo.sh",
+                cwd=str(self.repo),
+            )
+            verdict = sh_file_fixup.evaluate(ev, self._ctx(self.nogit), {})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(verdict.action, "allow")
+        self.assertIn("sh-file-fixup: foo.sh", verdict.context)
+        self.assertEqual(real_sh.read_bytes(), b"#!/usr/bin/env bash\necho real\n")
+        self.assertEqual(_git_index_mode(self.repo, "sub/foo.sh"), "100755")
+        # Decoy at repo root MUST remain untouched (proves component-wise walk, not lexical collapse!)
+        self.assertEqual(decoy_sh.read_bytes(), b"#!/usr/bin/env bash\r\necho decoy\r\n")
+        self.assertEqual(_git_index_mode(self.repo, "foo.sh"), "100644")
+
+        # 2. Non-.sh symlink pointing to a .sh file resolves and fixes the real .sh target
+        alias_target = sub_dir / "aliased.sh"
+        alias_target.write_bytes(b"#!/usr/bin/env bash\r\necho alias\r\n")
+        if os.name != "nt":
+            os.chmod(alias_target, 0o644)
+        alias_link = self.repo / "run_alias"
+        alias_link.symlink_to(Path("sub") / "aliased.sh")
+        ev_alias = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path="run_alias",
+            cwd=str(self.repo),
+        )
+        v_alias = sh_file_fixup.evaluate(ev_alias, self._ctx(self.nogit), {})
+        self.assertIn("aliased.sh", v_alias.context)
+        self.assertEqual(alias_target.read_bytes(), b"#!/usr/bin/env bash\necho alias\n")
+
+        # 3. .sh symlink pointing to a non-.sh file MUST NOT touch the .txt target
+        notes = self.repo / "notes.txt"
+        notes.write_bytes(b"keep crlf\r\n")
+        fake_sh = self.repo / "fake.sh"
+        fake_sh.symlink_to(notes)
+        ev_fake = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path=str(fake_sh),
+            cwd=str(self.repo),
+        )
+        v_fake = sh_file_fixup.evaluate(ev_fake, self._ctx(self.nogit), {})
+        self.assertEqual(v_fake.context, "")
+        self.assertEqual(notes.read_bytes(), b"keep crlf\r\n")
+
+        # 4. Symlink loop fails closed cleanly (silent allow, no crash)
+        loop_sh = self.repo / "loop.sh"
+        loop_sh.symlink_to(Path("loop.sh"))
+        ev_loop = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path=str(loop_sh),
+            cwd=str(self.repo),
+        )
+        v_loop = sh_file_fixup.evaluate(ev_loop, self._ctx(self.nogit), {})
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
 
 
 _DDG_ELEMENT_SENTENCES: dict[str, str] = {

@@ -7,9 +7,10 @@ Intent:
     entries from `100644` to `100755` via `git update-index --chmod=+x` without
     relying on Perl or `cygpath`, handling Windows backslash paths, spaces, and
     relative paths cleanly across macOS, Linux, and Windows.
-    Scope: Target path resolution, pure-Python CRLF strip, POSIX chmod, git
-    index check/update with shell-quoted remediation on failure, and `hook_fire`
-    telemetry (`src: "fixup"`). NOT harness wire formatting (`adapters/`).
+    Scope: Component-wise symlink-aware target path resolution via
+    `ait_hooks.lib.path_walk.resolve_safe_path`, pure-Python CRLF strip, POSIX
+    chmod, git index check/update with shell-quoted remediation on failure, and
+    `hook_fire` telemetry (`src: "fixup"`). NOT harness wire formatting (`adapters/`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and guard tests.
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
@@ -27,13 +28,13 @@ from pathlib import Path
 from typing import Any
 
 from ait_hooks.ir import CanonicalEvent, HookVerdict
+from ait_hooks.lib.path_walk import resolve_safe_path
 from ait_hooks.runtime import RuntimeContext
 
 HOOK_ID = "sh-file-fixup"
 
 _GIT_SUBPROCESS_TIMEOUT_SEC = 10.0
 _GIT_MODE_RE = re.compile(r"^([0-7]{6}) ")
-_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
 def _first_line(text: str) -> str:
@@ -65,37 +66,16 @@ def _extract_raw_path(event: CanonicalEvent) -> str:
 
 
 def _resolve_target_path(raw_path: str, raw_cwd: str) -> Path | None:
-    """Resolve `raw_path` (supporting native Windows, backslash-normalized, and relative paths)."""
-    if not raw_path or "\x00" in raw_path:
+    """Resolve `raw_path` via component-wise symlink-aware walker anchored to `raw_cwd`."""
+    resolved = resolve_safe_path(raw_path, raw_cwd, must_exist=True)
+    if resolved is None:
         return None
-
-    # 1. Native path resolution first (preserves literal POSIX names with backslashes
-    #    and handles native Windows `C:\...` / relative paths directly).
     try:
-        native = Path(raw_path)
-        if not native.is_absolute() and raw_cwd:
-            native = Path(raw_cwd) / native
-        if native.is_file():
-            return native
+        if not resolved.is_file():
+            return None
     except OSError:
-        pass
-
-    # 2. Cross-platform Windows backslash fallback (e.g., POSIX receiving escaped `\` paths).
-    if "\\" in raw_path or (raw_cwd and "\\" in raw_cwd):
-        norm_path = raw_path.replace("\\", "/")
-        norm_cwd = raw_cwd.replace("\\", "/") if raw_cwd else ""
-        if os.name != "nt" and _WIN_DRIVE_RE.match(norm_path):
-            return None
-        try:
-            cand = Path(norm_path)
-            if not cand.is_absolute() and norm_cwd:
-                cand = Path(norm_cwd) / cand
-            if cand.is_file():
-                return cand
-        except OSError:
-            return None
-
-    return None
+        return None
+    return resolved
 
 
 def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
@@ -125,9 +105,6 @@ def evaluate(
 
     raw_path = _extract_raw_path(event)
     if not raw_path:
-        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
-
-    if not raw_path.replace("\\", "/").endswith(".sh"):
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
 
     target = _resolve_target_path(raw_path, event.cwd)
