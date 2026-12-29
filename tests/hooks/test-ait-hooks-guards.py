@@ -56,6 +56,7 @@ from ait_hooks.hooks import (
     blocked_subagent_guard,
     delegation_duty_guard,
     glossary_skill_guard,
+    partial_read_guard,
     sh_file_fixup,
     standing_order_guard,
 )
@@ -3622,6 +3623,867 @@ class BlockedSubagentGuardTests(unittest.TestCase):
         cur_json = json.loads(out_c)
         self.assertEqual(cur_json["permission"], "deny")
         self.assertIn("Explore", cur_json["agent_message"])
+
+
+class PartialReadGuardTests(unittest.TestCase):
+    """Unit & E2E tests for observe-mode PostToolUse partial_read_guard (#269/#270)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name).resolve()
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.state_tmp = self.tmp_path / "state-tmp"
+        self.state_tmp.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.session_dir = self.repo / ".scratch" / "session-prg-1"
+        self.session_dir.mkdir(parents=True)
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "partial-read-guard",
+                    "event": "post_tool_use",
+                    "group": "file_read",
+                    "capabilities": ["file_read"],
+                    "harnesses": ["antigravity", "cursor", "grok-tui", "gemini-cli"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.partial_read_guard",
+                    "mode": {
+                        "antigravity": "observe",
+                        "cursor": "observe",
+                        "grok-tui": "observe",
+                        "gemini-cli": "observe",
+                        "default": "observe",
+                    },
+                }
+            ],
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "antigravity", *, session_dir: Path | None = None) -> RuntimeContext:
+        ctx = build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        ctx.session_dir = session_dir if session_dir is not None else self.session_dir
+        return ctx
+
+    def _cfg(self, **overrides: Any) -> dict[str, Any]:
+        cfg: dict[str, Any] = {"mode": "observe", "tmp_root": self.state_tmp}
+        cfg.update(overrides)
+        return cfg
+
+    def test_tier1_byte_cap_line_cap_generic_markers_and_eof_clearing(self) -> None:
+        ctx = self._ctx("cursor")
+
+        # 1a. Tier 1 byte-cap ("Partial read ... truncated at the 46080-byte limit ... ByteOffset=46080")
+        ev_byte = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-byte",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "skills" / "delegate" / "SKILL.md"),
+            tool_response=(
+                "Partial read (lines 1-283 of 283). Showing bytes 0-46080 of 53385 in this line range, "
+                "truncated at the 46080-byte limit. To read the rest of this line range, call this tool "
+                "again with the same StartLine and EndLine and ByteOffset=46080."
+            ),
+        )
+        v_byte = partial_read_guard.evaluate(ev_byte, ctx, self._cfg())
+        self.assertEqual(v_byte.hook_id, "partial-read-guard")
+        self.assertEqual(v_byte.action, "allow")
+        self.assertEqual(v_byte.mode, "observe")
+        self.assertIn("SKILL.md", v_byte.context)
+        self.assertIn("ByteOffset=46080", v_byte.context)
+        self.assertEqual(
+            v_byte.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "SKILL.md", "kind": "byte_cap", "uncontinued": 0}}],
+        )
+
+        # 1b. Final byte-offset chunk still says "Partial read" without "truncated at" -> reaches EOF, clears silently!
+        ev_byte_eof = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-byte",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "skills" / "delegate" / "SKILL.md"),
+            read_range={"byte_offset": 46080},
+            tool_response=(
+                "Partial read (lines 1-283 of 283). Showing bytes 46080-53385 of 53385 in this line range."
+            ),
+        )
+        v_byte_eof = partial_read_guard.evaluate(ev_byte_eof, ctx, self._cfg())
+        self.assertEqual(v_byte_eof.action, "allow")
+        self.assertEqual(v_byte_eof.context, "")
+        self.assertEqual(v_byte_eof.telemetry, [])
+
+        # 2a. Tier 1 line-cap ("Showing lines 1-800 of 1200" -- NO "Partial read" substring!)
+        ev_line = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="prg-t1-line",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read_file",
+            file_path=str(self.repo / "CLAUDE.md"),
+            tool_response="Showing lines 1-800 of 1200\n1: # Header",
+        )
+        v_line = partial_read_guard.evaluate(ev_line, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_line.action, "allow")
+        self.assertIn("CLAUDE.md", v_line.context)
+        self.assertIn("StartLine=801", v_line.context)
+        self.assertEqual(
+            v_line.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "CLAUDE.md", "kind": "line_cap", "uncontinued": 0}}],
+        )
+
+        # 2b. Continuing to EOF ("Showing lines 801-1200 of 1200") clears pending state silently
+        ev_line_eof = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="prg-t1-line",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read_file",
+            file_path=str(self.repo / "CLAUDE.md"),
+            read_range={"start_line": 801, "end_line": 1200},
+            tool_response="Showing lines 801-1200 of 1200\n801: # Tail",
+        )
+        v_line_eof = partial_read_guard.evaluate(ev_line_eof, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_line_eof.context, "")
+        self.assertEqual(v_line_eof.telemetry, [])
+
+        # 3. Tier 1 generic markers ([... 400 more lines], Output truncated)
+        for marker in ("content\n[... 400 more lines]", "Output truncated after 500 lines"):
+            with self.subTest(marker=marker):
+                ev_gen = CanonicalEvent(
+                    harness="gemini-cli",
+                    event="post_tool_use",
+                    session_id="prg-t1-gen",
+                    cwd=str(self.repo),
+                    capability="file_read",
+                    native_tool="read_file",
+                    file_path=str(self.repo / ".claude" / "rules" / "delegation.md"),
+                    tool_response=marker,
+                )
+                v_gen = partial_read_guard.evaluate(ev_gen, self._ctx("gemini-cli"), self._cfg())
+                self.assertEqual(v_gen.action, "allow")
+                self.assertEqual(v_gen.mode, "observe")
+                self.assertIn("delegation.md", v_gen.context)
+                self.assertEqual(v_gen.telemetry[0]["d"]["kind"], "marker")
+
+        # 4. Negative control: rule prose mentioning "Partial read" (like aitools-bootstrap.md)
+        #    MUST NOT false-positive when the file itself was read completely!
+        ev_bootstrap_prose = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-neg",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "antigravity" / "rules" / "aitools-bootstrap.md"),
+            tool_response=(
+                "# aitools Bootstrap (v1.0)\n"
+                "Skipping, skimming, or stopping at `Partial read` violates this rule.\n"
+                "On `Partial read`, continue via `ByteOffset`/`StartLine` to EOF.\n"
+            ),
+        )
+        v_neg = partial_read_guard.evaluate(ev_bootstrap_prose, ctx, self._cfg())
+        self.assertEqual(v_neg.context, "")
+        self.assertEqual(v_neg.telemetry, [])
+
+    def test_tier2_antigravity_disk_byte_cap_line_cap_and_exact_boundaries(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+
+        # 1. Byte-cap (> 46,080 B within 100 lines)
+        big_bytes = rules_dir / "big-bytes.md"
+        big_bytes.write_text(("x" * 599 + "\n") * 100, encoding="utf-8")  # 60,000 bytes, 100 lines
+        v_b = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_bytes),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_b.action, "allow")
+        self.assertEqual(v_b.mode, "observe")
+        self.assertIn("ByteOffset=46080", v_b.context)
+        self.assertEqual(v_b.telemetry[0]["d"]["kind"], "byte_cap")
+        self.assertEqual(v_b.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Continuing with ByteOffset=46080 covers remaining 13,920 bytes -> silent allow & clears state!
+        v_b2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_bytes),
+                read_range={"byte_offset": 46080},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_b2.context, "")
+        self.assertEqual(v_b2.telemetry, [])
+
+        # 2. Line-cap (950 short lines = ~9,500 B < 46,080 B, > 800 lines)
+        big_lines = rules_dir / "big-lines.md"
+        big_lines.write_text("line text\n" * 950, encoding="utf-8")
+        v_l = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_lines),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("StartLine=801", v_l.context)
+        self.assertEqual(v_l.telemetry[0]["d"]["kind"], "line_cap")
+
+        # Continuing with StartLine=801 finishes lines 801..950 -> silent allow & clears state!
+        v_l2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_lines),
+                read_range={"start_line": 801},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_l2.context, "")
+        self.assertEqual(v_l2.telemetry, [])
+
+        # 3. Exact boundary: 800 lines & <= 46,080 B, and 46,080 B exactly -> NOT truncated!
+        exact_lines = rules_dir / "exact-800.md"
+        exact_lines.write_text("ok\n" * 800, encoding="utf-8")
+        v_el = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-3",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(exact_lines),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_el.context, "")
+        self.assertEqual(v_el.telemetry, [])
+
+        exact_bytes = rules_dir / "exact-46080.md"
+        exact_bytes.write_bytes(b"a" * 46080)
+        v_eb = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-3",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(exact_bytes),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_eb.context, "")
+        self.assertEqual(v_eb.telemetry, [])
+
+    def test_skips_binary_files_targeted_slices_and_non_mandatory_files(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+
+        # 1. Binary extension (even if large and named inside brief) & NUL-byte file
+        img_file = self.repo / "diagram.png"
+        img_file.write_bytes(b"\x89PNG\r\n\x1a\n" + (b"x" * 60000))
+        nul_md = rules_dir / "corrupt-bin.md"
+        nul_md.write_bytes(b"header\x00" + (b"y" * 60000))
+        for bin_path in (img_file, nul_md):
+            with self.subTest(binary=bin_path.name):
+                v = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-bin",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(bin_path),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v.context, "")
+                self.assertEqual(v.telemetry, [])
+
+        # 2. Intentional targeted StartLine..EndLine slice (both Tier 2 and Tier 1) -> NOT truncated!
+        long_rule = rules_dir / "long-rule.md"
+        long_rule.write_text("rule line\n" * 1000, encoding="utf-8")
+        v_slice_t2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-slice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(long_rule),
+                read_range={"start_line": 10, "end_line": 60},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_slice_t2.context, "")
+        self.assertEqual(v_slice_t2.telemetry, [])
+
+        v_slice_t1 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="cursor",
+                event="post_tool_use",
+                session_id="prg-slice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="Read",
+                file_path=str(long_rule),
+                read_range={"start_line": 10, "end_line": 60},
+                tool_response="Showing lines 10-60 of 1000\n10: rule line",
+            ),
+            self._ctx("cursor"),
+            self._cfg(),
+        )
+        self.assertEqual(v_slice_t1.context, "")
+        self.assertEqual(v_slice_t1.telemetry, [])
+
+        # 3. Non-mandatory ordinary source code & backup rule files -> NEVER warn
+        src_file = self.repo / "src" / "app.py"
+        src_file.parent.mkdir(parents=True)
+        src_file.write_text("x = 1\n" * 1200, encoding="utf-8")
+        bak_rule = rules_dir / "old.md.bak.2026-12-01"
+        bak_rule.write_text("bak\n" * 1200, encoding="utf-8")
+        for skip_path in (src_file, bak_rule):
+            with self.subTest(non_mandatory=skip_path.name):
+                v = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-skip",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(skip_path),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v.context, "")
+                self.assertEqual(v.telemetry, [])
+
+    def test_mandatory_scope_includes_governance_and_active_brief_read_in_full(self) -> None:
+        ctx = self._ctx("antigravity")
+        docs_dir = self.repo / "docs"
+        docs_dir.mkdir(parents=True)
+        must_read = docs_dir / "spec-must.md"
+        must_read.write_text("spec line\n" * 950, encoding="utf-8")
+        orient_doc = docs_dir / "orient-only.md"
+        orient_doc.write_text("orient line\n" * 950, encoding="utf-8")
+        fm_doc = docs_dir / "frontmatter-only.md"
+        fm_doc.write_text("fm line\n" * 950, encoding="utf-8")
+
+        brief = self.session_dir / "M1-demo-brief.md"
+        brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: docs/spec-must.md — read in full\n"
+            "abcd-RC002: docs/orient-only.md — develop understanding for orientation and reference\n"
+            "abcd-RC003: docs/frontmatter-only.md — read frontmatter only\n",
+            encoding="utf-8",
+        )
+
+        # Brief-listed `read in full` doc IS mandatory -> warns!
+        v_must = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-brief-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(must_read),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("spec-must.md", v_must.context)
+        self.assertIn("StartLine=801", v_must.context)
+
+        # `develop understanding` and `read frontmatter only` docs are NOT mandatory -> silent!
+        for doc in (orient_doc, fm_doc):
+            with self.subTest(excluded=doc.name):
+                v_ex = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-brief-2",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(doc),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v_ex.context, "")
+                self.assertEqual(v_ex.telemetry, [])
+
+    def test_stateful_uncontinued_tracking_mid_chunk_update_warn_once_and_clear(self) -> None:
+        ctx = self._ctx("antigravity")
+        sid = "prg-state-flow"
+        skill_dir = self.repo / "shared" / "skills" / "big"
+        skill_dir.mkdir(parents=True)
+        skill = skill_dir / "SKILL.md"
+        # 110,000 bytes across 220 lines (3 byte chunks: 0..46080, 46080..92160, 92160..110000)
+        skill.write_text(("a" * 499 + "\n") * 220, encoding="utf-8")
+        other_src = self.repo / "main.py"
+        other_src.write_text("print('hi')\n", encoding="utf-8")
+        third_src = self.repo / "util.py"
+        third_src.write_text("print('ok')\n", encoding="utf-8")
+
+        # Step 1: initial truncated read -> recorded with next_byte_offset=46080, uncontinued=0
+        v1 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("ByteOffset=46080", v1.context)
+        self.assertEqual(v1.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Step 2: mid-chunk continuation (ByteOffset=46080) -> updates next_byte_offset=92160, NOT uncontinued!
+        v2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+                read_range={"byte_offset": 46080},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("ByteOffset=92160", v2.context)
+        self.assertNotIn("Uncontinued", v2.context)
+        self.assertEqual(v2.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Step 3: move on to different (even non-mandatory!) file main.py -> warns ONCE with uncontinued=1!
+        v3 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(other_src),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("Uncontinued", v3.context)
+        self.assertIn("SKILL.md", v3.context)
+        self.assertIn("ByteOffset=92160", v3.context)
+        self.assertEqual(
+            v3.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "SKILL.md", "kind": "byte_cap", "uncontinued": 1}}],
+        )
+
+        # Step 4: read another different file util.py -> silent (warned_uncontinued already True!)
+        v4 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(third_src),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v4.context, "")
+        self.assertEqual(v4.telemetry, [])
+
+        # Step 5: return and finish SKILL.md (ByteOffset=92160 -> EOF) -> clears pending silently!
+        v5 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+                read_range={"byte_offset": 92160},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v5.context, "")
+        self.assertEqual(v5.telemetry, [])
+
+    def test_path_walk_cwd_anchoring_symlinks_loops_and_observe_only_invariant(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+        real_rule = rules_dir / "long.md"
+        real_rule.write_text("line\n" * 950, encoding="utf-8")
+
+        # 1. Relative path anchors strictly to event.cwd (never os.getcwd()), and mode="enforce" stays observe-only!
+        other_dir = self.tmp_path / "other-cwd"
+        other_dir.mkdir()
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(other_dir)
+            v_rel = partial_read_guard.evaluate(
+                CanonicalEvent(
+                    harness="antigravity",
+                    event="post_tool_use",
+                    session_id="prg-rel",
+                    cwd=str(self.repo),
+                    capability="file_read",
+                    native_tool="read_file",
+                    file_path=".claude/rules/long.md",
+                ),
+                ctx,
+                self._cfg(mode="enforce"),
+            )
+        finally:
+            os.chdir(orig_cwd)
+        self.assertEqual(v_rel.action, "allow")
+        self.assertEqual(v_rel.mode, "observe")
+        self.assertIn("StartLine=801", v_rel.context)
+
+        # 2. Symlink to mandatory file caught; symlink loop fails closed safely
+        sym_link = self.repo / "alias-notes.txt"
+        loop_a = self.repo / "loop-a.md"
+        loop_b = self.repo / "loop-b.md"
+        try:
+            sym_link.symlink_to(real_rule)
+            loop_a.symlink_to(loop_b)
+            loop_b.symlink_to(loop_a)
+        except OSError:
+            if os.name == "nt":
+                return
+            raise
+
+        v_sym = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-sym",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(sym_link),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_sym.action, "allow")
+        self.assertIn("long.md", v_sym.context)
+
+        v_loop = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-loop",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(loop_a),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
+        self.assertEqual(v_loop.telemetry, [])
+
+        # 3. tool_error skips silently
+        v_err = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-err",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                tool_error="ENOENT",
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_err.context, "")
+        self.assertEqual(v_err.telemetry, [])
+
+        # 4. Oversized targeted slice (> 800 lines) STILL catches truncation;
+        #    targeted slice reaching EOF (StartLine=801..950) clears pending state!
+        v_overslice = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                read_range={"start_line": 1, "end_line": 950},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("StartLine=801", v_overslice.context)
+
+        v_eof_slice = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                read_range={"start_line": 801, "end_line": 950},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_eof_slice.context, "")
+        self.assertEqual(v_eof_slice.telemetry, [])
+
+        # After EOF slice cleared pending, reading another file must stay silent
+        other = self.repo / "other.py"
+        other.write_text("pass\n", encoding="utf-8")
+        v_after_clear = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(other),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_after_clear.context, "")
+        self.assertEqual(v_after_clear.telemetry, [])
+
+        # 5. Symlink chain > 40 hops fails closed safely
+        chain_dir = self.repo / "chain"
+        chain_dir.mkdir()
+        prev_target = str(real_rule)
+        for idx in range(41):
+            hop = chain_dir / f"hop{idx}.md"
+            hop.symlink_to(prev_target)
+            prev_target = hop.name
+        v_chain = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-chain",
+                cwd=str(chain_dir),
+                capability="file_read",
+                native_tool="read_file",
+                file_path="hop40.md",
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_chain.context, "")
+        self.assertEqual(v_chain.telemetry, [])
+
+        # 6. Unsafe/unwritable state dir fails open gracefully (still emits stateless truncation hint)
+        bad_tmp = self.tmp_path / "bad-tmp-file"
+        bad_tmp.write_text("not a dir", encoding="utf-8")
+        v_failopen = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-failopen",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+            ),
+            ctx,
+            {"mode": "observe", "tmp_root": bad_tmp},
+        )
+        self.assertEqual(v_failopen.action, "allow")
+        self.assertEqual(v_failopen.mode, "observe")
+        self.assertIn("StartLine=801", v_failopen.context)
+
+    def test_e2e_dispatch_across_antigravity_cursor_grok_and_gemini(self) -> None:
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+        big_rule = rules_dir / "policy.md"
+        big_rule.write_text("policy line\n" * 900, encoding="utf-8")
+        iso_env = {
+            "TMPDIR": str(self.state_tmp),
+            "TEMP": str(self.state_tmp),
+            "TMP": str(self.state_tmp),
+        }
+
+        # 1. Antigravity: PostToolUse(read_file) -> {} + queued pending context -> PreInvocation drains injectSteps
+        agy_sid = "prg-e2e-agy"
+        rc1, out1, err1 = _run_dispatch(
+            harness="antigravity",
+            native_event="PostToolUse",
+            group="file_read",
+            payload={
+                "conversationId": agy_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-read-1",
+                    "name": "read_file",
+                    "args": {"Path": str(big_rule)},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc1, 0)
+        self.assertEqual(err1, "")
+        self.assertEqual(json.loads(out1), {})
+
+        rc2, out2, err2 = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={
+                "conversationId": agy_sid,
+                "workspacePaths": [str(self.repo)],
+                "invocationNum": 1,
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc2, 0)
+        self.assertEqual(err2, "")
+        drained = json.loads(out2)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("policy.md", drained)
+        self.assertIn("StartLine=801", drained)
+
+        # 2. Cursor: postToolUse(Read) with tool_output -> additional_context
+        rc_c, out_c, err_c = _run_dispatch(
+            harness="cursor",
+            native_event="postToolUse",
+            group="file_read",
+            payload={
+                "conversation_id": "prg-e2e-cur",
+                "cwd": str(self.repo),
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(big_rule)},
+                "tool_output": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_c, 0)
+        self.assertEqual(err_c, "")
+        cur_parsed = json.loads(out_c)
+        self.assertIn("StartLine=801", cur_parsed["additional_context"])
+
+        # 3. Grok TUI: PostToolUse(read_file) -> hookSpecificOutput.additionalContext
+        rc_g, out_g, err_g = _run_dispatch(
+            harness="grok-tui",
+            native_event="PostToolUse",
+            payload={
+                "hookEventName": "PostToolUse",
+                "sessionId": "prg-e2e-grok",
+                "workspaceRoot": str(self.repo),
+                "toolName": "read_file",
+                "toolInput": {"target_file": str(big_rule)},
+                "toolOutput": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_g, 0)
+        self.assertEqual(err_g, "")
+        grok_parsed = json.loads(out_g)
+        self.assertIn("StartLine=801", grok_parsed["hookSpecificOutput"]["additionalContext"])
+
+        # 4. Gemini CLI: AfterTool(read_file) -> Golden Rule single-line JSON, empty stderr
+        rc_m, out_m, err_m = _run_dispatch(
+            harness="gemini-cli",
+            native_event="AfterTool",
+            group="file_read",
+            payload={
+                "session_id": "prg-e2e-gem",
+                "cwd": str(self.repo),
+                "tool_name": "read_file",
+                "tool_input": {"file_path": str(big_rule)},
+                "tool_response": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_m, 0)
+        self.assertEqual(err_m, "")
+        self.assertNotIn("\n", out_m[:-1])
+        gem_parsed = json.loads(out_m)
+        self.assertEqual(gem_parsed["hookSpecificOutput"]["hookEventName"], "AfterTool")
+        self.assertIn("StartLine=801", gem_parsed["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":

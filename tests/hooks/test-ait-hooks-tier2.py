@@ -486,6 +486,36 @@ class TestGeminiCliAdapter(unittest.TestCase):
         self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60000)
         self.assertEqual(cfg["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 60000)
 
+    def test_parse_input_tool_response_read_range_and_after_tool_read_config(self) -> None:
+        ev = self.adapter.parse_input(
+            {
+                "session_id": "gem-prg",
+                "cwd": "/work",
+                "tool_name": "read_file",
+                "tool_input": {"file_path": "/work/SKILL.md", "offset": 1, "limit": 800},
+                "tool_response": {"output": "Showing lines 1-800 of 1200"},
+            },
+            "AfterTool",
+            {},
+        )
+        self.assertEqual(ev.event, "post_tool_use")
+        self.assertEqual(ev.capability, "file_read")
+        self.assertIn("Showing lines 1-800 of 1200", ev.tool_response)
+        self.assertEqual(ev.read_range, {"offset": 1, "limit": 800})
+
+        real_manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        real_cfg = self.adapter.generate_config(
+            real_manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "linux",
+        )
+        after_tool = real_cfg["hooks"]["AfterTool"]
+        read_groups = [g for g in after_tool if g.get("matcher") == "read_file"]
+        self.assertEqual(len(read_groups), 1)
+        self.assertEqual(read_groups[0]["hooks"][0]["timeout"], 10000)
+        self.assertIn("--group file_read", read_groups[0]["hooks"][0]["command"])
+
 
 class TestCodexAdapter(unittest.TestCase):
     """Unit tests for CodexAdapter (`codex`)."""
@@ -797,6 +827,23 @@ class TestCodexAdapter(unittest.TestCase):
         self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60)
         self.assertEqual(cfg["hooks"]["Stop"][0]["hooks"][0]["timeout"], 60)
 
+    def test_parse_input_extracts_tool_response_and_read_range(self) -> None:
+        ev = self.adapter.parse_input(
+            {
+                "session_id": "cx-prg",
+                "cwd": "/repo",
+                "tool_name": "read_file",
+                "tool_input": {"file_path": "/repo/SKILL.md", "offset": 1, "limit": 500},
+                "tool_output": "Output truncated",
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev.capability, "file_read")
+        self.assertEqual(ev.file_path, "/repo/SKILL.md")
+        self.assertEqual(ev.tool_response, "Output truncated")
+        self.assertEqual(ev.read_range, {"offset": 1, "limit": 500})
+
 
 class TestGrokTuiAdapter(unittest.TestCase):
     """Unit tests for GrokTuiAdapter (`grok-tui`)."""
@@ -1087,6 +1134,28 @@ class TestGrokTuiAdapter(unittest.TestCase):
         )
         self.assertEqual(cfg["hooks"]["SessionStart"][0]["hooks"][0]["timeout"], 60)
         self.assertEqual(cfg["hooks"]["Stop"][0]["hooks"][0]["timeout"], 60)
+
+    def test_parse_input_tool_response_and_read_range(self) -> None:
+        ev = self.adapter.parse_input(
+            {
+                "hookEventName": "PostToolUse",
+                "sessionId": "grok-prg",
+                "workspaceRoot": "/repo",
+                "toolName": "read_file",
+                "toolInput": {
+                    "target_file": "/repo/SKILL.md",
+                    "startLine": 1,
+                    "endLine": 800,
+                },
+                "toolOutput": "Showing lines 1-800 of 1500",
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev.event, "post_tool_use")
+        self.assertEqual(ev.capability, "file_read")
+        self.assertEqual(ev.tool_response, "Showing lines 1-800 of 1500")
+        self.assertEqual(ev.read_range, {"start_line": 1, "end_line": 800})
 
 
 class TestTier2RegistrationAndDispatch(unittest.TestCase):

@@ -924,6 +924,61 @@ class TestClaudeCodeAdapter(unittest.TestCase):
         self.assertFalse(any("--group disabled" in cmd for cmd in all_commands))
         self.assertFalse(any("--group cursor_only" in cmd for cmd in all_commands))
 
+    def test_ingress_extracts_tool_response_and_read_range(self) -> None:
+        ev_str = self.adapter.parse_input(
+            {
+                "tool_name": "Read",
+                "tool_input": {
+                    "file_path": "/repo/SKILL.md",
+                    "offset": 10,
+                    "limit": 200,
+                    "start_line": 10,
+                    "end_line": 209,
+                    "byte_offset": 0,
+                    "ignored_bool": True,
+                },
+                "tool_response": "Showing lines 10-209 of 500",
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_str.capability, "file_read")
+        self.assertEqual(ev_str.tool_response, "Showing lines 10-209 of 500")
+        self.assertEqual(
+            ev_str.read_range,
+            {"start_line": 10, "end_line": 209, "byte_offset": 0, "offset": 10, "limit": 200},
+        )
+
+        # Dict tool_response serialized compactly and capped at 4096 chars; bool values ignored
+        ev_dict = self.adapter.parse_input(
+            {
+                "tool_name": "Read",
+                "tool_input": {"file_path": "/repo/SKILL.md", "offset": True, "limit": "bad"},
+                "tool_output": {"text": "X" * 5000},
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(len(ev_dict.tool_response), 4096)
+        self.assertTrue(ev_dict.tool_response.startswith('{"text":"XXX'))
+        self.assertEqual(ev_dict.read_range, {})
+
+        # Empty dict/list tool_response normalizes to "" (never falsely triggers Tier 1)
+        ev_empty = self.adapter.parse_input(
+            {"tool_name": "Read", "tool_input": {"file_path": "/repo/a.md"}, "tool_response": {}},
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_empty.tool_response, "")
+
+        # Non-file_read tool leaves read_range empty even if offset/limit present
+        ev_non_read = self.adapter.parse_input(
+            {"tool_name": "Bash", "tool_input": {"command": "ls", "offset": 5, "limit": 10}},
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_non_read.read_range, {})
+
 
 class TestAntigravityAdapter(unittest.TestCase):
     def setUp(self) -> None:
@@ -1616,6 +1671,105 @@ class TestAntigravityAdapter(unittest.TestCase):
         self.assertIn(r'"C:\Users\jose smith\.aitools\hooks\dispatch.py"', win_spaces_cmd)
         self.assertNotIn("/", win_spaces_cmd)
 
+    def test_ingress_read_file_extracts_range_and_post_tool_use_file_read_config(self) -> None:
+        ev_rf = self.adapter.parse_input(
+            {
+                "conversationId": "conv-prg",
+                "cwd": "/repo",
+                "toolCall": {
+                    "id": "tc-rf",
+                    "name": "read_file",
+                    "args": {
+                        "Path": "/repo/shared/skills/delegate/SKILL.md",
+                        "StartLine": 1,
+                        "EndLine": 800,
+                        "ByteOffset": 46080,
+                    },
+                },
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_rf.event, "post_tool_use")
+        self.assertEqual(ev_rf.capability, "file_read")
+        self.assertEqual(ev_rf.file_path, "/repo/shared/skills/delegate/SKILL.md")
+        self.assertEqual(ev_rf.tool_response, "")
+        self.assertEqual(
+            ev_rf.read_range,
+            {"start_line": 1, "end_line": 800, "byte_offset": 46080},
+        )
+
+        # Bool args must not be treated as int in read_range
+        ev_bool = self.adapter.parse_input(
+            {
+                "conversationId": "conv-prg",
+                "toolCall": {
+                    "id": "tc-rf2",
+                    "name": "read_file",
+                    "args": {"Path": "/repo/CLAUDE.md", "StartLine": True, "ByteOffset": False},
+                },
+                "toolResponse": "Partial read: truncated at the 46080-byte limit.",
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_bool.read_range, {})
+        self.assertIn("Partial read", ev_bool.tool_response)
+
+        # PostToolUse(read_file) observe notice queues into .pending-context.jsonl and drains on PreInvocation
+        rc, out, err = self.adapter.format_output(
+            HookVerdict(
+                hook_id="partial-read-guard",
+                action="allow",
+                mode="observe",
+                context="[partial-read-guard] SKILL.md truncated; continue with ByteOffset=46080.",
+            ),
+            ev_rf,
+            self.ctx,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(json.loads(out), {})
+
+        ev_inv = CanonicalEvent(
+            harness="antigravity",
+            event="pre_model",
+            session_id="conv-prg",
+            invocation_num=1,
+        )
+        rc_i, out_i, err_i = self.adapter.format_output(
+            HookVerdict(hook_id="", action="allow"),
+            ev_inv,
+            self.ctx,
+        )
+        self.assertEqual(rc_i, 0)
+        self.assertEqual(err_i, "")
+        parsed_i = json.loads(out_i)
+        self.assertIn(
+            "ByteOffset=46080",
+            parsed_i["injectSteps"][0]["systemMessage"]["systemMessage"],
+        )
+        _assert_no_foreign_keys(self, parsed_i, ANTIGRAVITY_FORBIDDEN_KEYS)
+
+        # Real hooks-manifest.json registers aitools-file_read PostToolUse matcher="read_file"
+        real_manifest = json.loads(
+            (HOOKS_DIR / "hooks-manifest.json").read_text(encoding="utf-8")
+        )
+        real_cfg = self.adapter.generate_config(
+            real_manifest,
+            Path("/Users/jose/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        self.assertIn("aitools-file_read", real_cfg)
+        fr_post = real_cfg["aitools-file_read"]["PostToolUse"]
+        self.assertEqual(len(fr_post), 1)
+        self.assertEqual(fr_post[0]["matcher"], "read_file")
+        self.assertIn(
+            "--harness antigravity --event PostToolUse --group file_read",
+            fr_post[0]["hooks"][0]["command"],
+        )
+
 
 class TestCursorAdapter(unittest.TestCase):
     def setUp(self) -> None:
@@ -2143,6 +2297,42 @@ class TestCursorAdapter(unittest.TestCase):
 
         all_cmds = [h["command"] for hs in hooks_map.values() for h in hs]
         self.assertFalse(any("--group disabled" in c for c in all_cmds))
+
+    def test_ingress_read_tool_response_and_post_tool_use_file_read_config(self) -> None:
+        ev_read = self.adapter.parse_input(
+            {
+                "conversation_id": "cur-prg",
+                "cwd": "/repo",
+                "tool_name": "Read",
+                "tool_input": {
+                    "file_path": "/repo/SKILL.md",
+                    "offset": 1,
+                    "limit": 800,
+                },
+                "tool_output": "Showing lines 1-800 of 1200\ncontent",
+            },
+            "postToolUse",
+            {},
+        )
+        self.assertEqual(ev_read.event, "post_tool_use")
+        self.assertEqual(ev_read.capability, "file_read")
+        self.assertEqual(ev_read.tool_response, "Showing lines 1-800 of 1200\ncontent")
+        self.assertEqual(ev_read.read_range, {"offset": 1, "limit": 800})
+
+        # Real hooks-manifest.json registers postToolUse matcher="Read" with --group file_read
+        real_manifest = json.loads(
+            (HOOKS_DIR / "hooks-manifest.json").read_text(encoding="utf-8")
+        )
+        real_cfg = self.adapter.generate_config(
+            real_manifest,
+            Path("/Users/jose/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        post_handlers = real_cfg["hooks"]["postToolUse"]
+        read_handlers = [h for h in post_handlers if h.get("matcher") == "Read"]
+        self.assertEqual(len(read_handlers), 1)
+        self.assertIn("--group file_read", read_handlers[0]["command"])
 
 
 if __name__ == "__main__":

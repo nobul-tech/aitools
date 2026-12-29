@@ -83,6 +83,8 @@ class CanonicalEvent:
     fully_idle: bool = False
     tool_use_id: str = ""
     tool_error: str = ""
+    tool_response: str = ""
+    read_range: dict[str, int] = field(default_factory=dict)
     last_assistant_message: str = ""
     stop_reason: str = ""
     subagent_context_type: str = ""

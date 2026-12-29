@@ -415,6 +415,23 @@ class TestCoreIRAndRuntime(unittest.TestCase):
         self.assertEqual(event.subagent_context_type, "Explore")
         self.assertEqual(event.compact_trigger, "manual")
         self.assertEqual(event.session_source, "compact")
+        self.assertEqual(event.tool_response, "")
+        self.assertEqual(event.read_range, {})
+
+        # tool_response & read_range defaults are independent per instance and accept explicit values
+        ev_read_a = CanonicalEvent(harness="antigravity", event="post_tool_use", capability="file_read")
+        ev_read_b = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            capability="file_read",
+            tool_response="Showing lines 1-800 of 1200",
+            read_range={"start_line": 1, "end_line": 800, "byte_offset": 0},
+        )
+        self.assertEqual(ev_read_a.tool_response, "")
+        self.assertEqual(ev_read_a.read_range, {})
+        self.assertIsNot(ev_read_a.read_range, event.read_range)
+        self.assertEqual(ev_read_b.tool_response, "Showing lines 1-800 of 1200")
+        self.assertEqual(ev_read_b.read_range, {"start_line": 1, "end_line": 800, "byte_offset": 0})
 
         # Frozen dataclass invariant
         with self.assertRaises(dataclasses.FrozenInstanceError):
