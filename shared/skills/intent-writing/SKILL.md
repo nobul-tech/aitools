@@ -71,8 +71,9 @@ exemplars and references live under `~/.aitools/`
   installed by `deploy-harness`).
 - Live aitools clone (for `CLAUDE.md` or repo-local edits): when in an
   aitools session, resolve from the repo root; in any other repo, use
-  the clone named by `repoPath` in `~/.aitools/config.json`
-  (`%USERPROFILE%\.aitools\config.json` on Windows).
+  the clone named by `repoPath` (`<repoPath>`) in
+  `~/.aitools/config.json` (`%USERPROFILE%\.aitools\config.json` on
+  Windows).
 - Glossary: load `/glossary` and follow its "Where the files live".
   `/glossary` is a project skill (S-8). If glossary data cannot be
   read, say so, define harness terms in the file, and do not invent
