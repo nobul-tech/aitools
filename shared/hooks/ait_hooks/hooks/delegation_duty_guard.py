@@ -277,15 +277,15 @@ def _parse_modified_rules(
     return norm_keys, resolved_paths
 
 
-def _expand_braces(token: str, *, limit: int = 20) -> list[str]:
+def _expand_braces(path_expr: str, *, limit: int = 20) -> list[str]:
     """Expand a single `{a,b}` brace group into at most `limit` path strings."""
-    m = _BRACE_RE.match(token)
+    m = _BRACE_RE.match(path_expr)
     if m is None:
-        return [token]
+        return [path_expr]
     prefix, inner, suffix = m.group(1), m.group(2), m.group(3)
     parts = [p.strip() for p in inner.split(",") if p.strip()]
     if not parts:
-        return [token]
+        return [path_expr]
     return [f"{prefix}{p}{suffix}" for p in parts[:limit]]
 
 

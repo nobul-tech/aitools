@@ -71,8 +71,10 @@ a two-tier check:
     `*.bak.*` and `*.tmpmv` backups).
   * Session-specific mandatory files: any file explicitly marked `read in full`
     or `read as system instructions` inside an active `*-brief.md` in the
-    session scratch directory (excluding `develop understanding...` and
-    `read frontmatter only` items, capped at 5 briefs / 128 KB each).
+    session scratch directory OR any `*-brief.md` already read during the
+    session (for example, a delegate reading its brief from a parent's scratch
+    directory; excluding `develop understanding...` and `read frontmatter only`
+    items, capped at 5 briefs / 128 KB each).
 - **Intentional slices are respected:** If the assistant asked for a specific
   small window with both `StartLine` and `EndLine` set and that slice fits
   within `800 lines` and `46,080 bytes`, the read was deliberate — not an
@@ -348,14 +350,14 @@ def _expand_home_prefix(raw_path: str, home: Path) -> str:
     return raw_path
 
 
-def _expand_braces(token: str, *, limit: int = 20) -> list[str]:
-    m = _BRACE_RE.match(token)
+def _expand_braces(path_expr: str, *, limit: int = 20) -> list[str]:
+    m = _BRACE_RE.match(path_expr)
     if m is None:
-        return [token]
+        return [path_expr]
     prefix, inner, suffix = m.group(1), m.group(2), m.group(3)
     parts = [p.strip() for p in inner.split(",") if p.strip()]
     if not parts:
-        return [token]
+        return [path_expr]
     return [f"{prefix}{p}{suffix}" for p in parts[:limit]]
 
 
@@ -388,12 +390,12 @@ def _extract_rc_path_tokens(item_part: str, instr_part: str) -> list[str]:
 
 
 def _resolve_brief_token(
-    raw_token: str,
+    raw_ref: str,
     *,
     home: Path,
     bases: tuple[str, ...],
 ) -> Path | None:
-    cleaned = raw_token.strip().strip("`'\"()[]<>,;:")
+    cleaned = raw_ref.strip().strip("`'\"()[]<>,;:")
     if not cleaned or "<" in cleaned or ">" in cleaned:
         return None
     expanded = _expand_home_prefix(cleaned, home)
