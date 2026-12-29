@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext, drain_pending_context, enqueue_pending_context
 
@@ -79,54 +79,6 @@ _DEFAULT_CAPABILITY_MATCHERS: dict[str, str] = {
 }
 
 _FILE_WRITE_TOOLS: frozenset[str] = frozenset({"write_file", "edit_file"})
-
-_TOOL_RESPONSE_MAX_CHARS = 4096
-_TOOL_RESPONSE_KEYS: tuple[str, ...] = (
-    "tool_response",
-    "toolResponse",
-    "tool_output",
-    "toolOutput",
-    "tool_result",
-    "toolResult",
-    "result",
-    "output",
-)
-_READ_RANGE_KEY_MAP: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("start_line", ("StartLine", "startLine", "start_line")),
-    ("end_line", ("EndLine", "endLine", "end_line")),
-    ("byte_offset", ("ByteOffset", "byteOffset", "byte_offset")),
-    ("offset", ("offset", "Offset")),
-    ("limit", ("limit", "Limit")),
-)
-
-
-def _extract_tool_response(mapping: Mapping[str, Any]) -> str:
-    """Extract tool response text (string or compact JSON snippet, capped at 4,096 chars)."""
-    for key in _TOOL_RESPONSE_KEYS:
-        val = mapping.get(key)
-        if isinstance(val, str):
-            if val:
-                return val[:_TOOL_RESPONSE_MAX_CHARS]
-        elif isinstance(val, (dict, list)) and val:
-            try:
-                snippet = json.dumps(val, separators=(",", ":"), ensure_ascii=False)
-            except (TypeError, ValueError):
-                snippet = str(val)
-            if snippet:
-                return snippet[:_TOOL_RESPONSE_MAX_CHARS]
-    return ""
-
-
-def _extract_read_range(mapping: Mapping[str, Any]) -> dict[str, int]:
-    """Extract non-bool non-negative integer read-range fields into normalized keys."""
-    out: dict[str, int] = {}
-    for norm_key, aliases in _READ_RANGE_KEY_MAP:
-        for alias in aliases:
-            val = mapping.get(alias)
-            if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
-                out[norm_key] = val
-                break
-    return out
 
 
 def _first_non_empty_str(mapping: Mapping[str, Any], *keys: str) -> str:
@@ -281,7 +233,7 @@ class AntigravityAdapter(HarnessAdapter):
             cwd = _first_list_str(raw_dict.get("workspacePaths"))
         transcript_path = _first_non_empty_str(raw_dict, "transcriptPath", "transcript_path")
         tool_error = _first_non_empty_str(raw_dict, "error")
-        tool_response = _extract_tool_response(raw_dict)
+        tool_response = extract_tool_response(raw_dict)
 
         raw_tool_call = raw_dict.get("toolCall")
         tool_call: Mapping[str, Any] = raw_tool_call if isinstance(raw_tool_call, Mapping) else {}
@@ -307,7 +259,7 @@ class AntigravityAdapter(HarnessAdapter):
         elif native_tool == "read_file":
             capability = "file_read"
             file_path = _first_non_empty_str(args, "Path", "path", "AbsolutePath")
-            read_range = _extract_read_range(args)
+            read_range = extract_read_range(args)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(args, "Path", "path", "TargetFile")

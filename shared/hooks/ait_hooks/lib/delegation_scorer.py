@@ -130,11 +130,24 @@ _HOLD_NO_MERGE_RE = re.compile(
     r"\b(?:NEVER\s+merge|do\s+not\s+merge|no[\s-]merge)\b",
     re.IGNORECASE,
 )
-_READ_ONLY_AUDIT_RE = re.compile(
-    r"\bread[\s-]only\s+(?:audit|review|inspection|probe|mission)\b"
-    r"|\bNEVER\s+(?:modify|edit)\s+any\s+(?:tracked\s+)?files?\b"
+_HARD_READ_ONLY_PROHIBITION_RE = re.compile(
+    r"\bNEVER\s+(?:modify|edit)\s+any\s+(?:tracked\s+)?files?\b"
     r"|\bout\s+of\s+scope\s*:[^\n]{0,120}\b(?:repo\s+)?(?:edits?|modif(?:y|ications?)|commits?)\b"
     r"|\bforbids?\s+repo\s+edits?\b",
+    re.IGNORECASE,
+)
+_READ_ONLY_PHRASE_RE = re.compile(
+    r"\bread[\s-]only\s+(?:audit|review|inspection|probe|mission)\b",
+    re.IGNORECASE,
+)
+_DELEGATED_REVIEW_PREFIX_RE = re.compile(
+    r"\b(?:run|launch|dispatch|invoke|spawn|start|trigger|request|commission|perform|delegate|get|obtain|pass)\s+"
+    r"(?:an?\s+)?(?:(?:fresh|independent|separate|parallel|new|full)\s+){0,3}$",
+    re.IGNORECASE,
+)
+_MISSION_ROLE_PREFIX_RE = re.compile(
+    r"(?:^|(?:you\s+are|this\s+is|role|scope|intent|mission|mode|type)\s*[:(]?\s*(?:an?\s+)?|"
+    r"strictly\s+|[-*#]+\s+|\(\s*)(?:(?:independent|strictly|fresh)\s+){0,2}$",
     re.IGNORECASE,
 )
 _META_DESCRIPTION_RE = re.compile(
@@ -162,6 +175,29 @@ _HOME_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _AGY_BRAIN_RE = re.compile(r"\.gemini/antigravity/brain/([^/]+)/", re.IGNORECASE)
+_NON_TRANSCRIPT_JSONL_BASENAMES: frozenset[str] = frozenset(
+    {
+        "events.jsonl",
+        ".pending-context.jsonl",
+        "checks.jsonl",
+        "deploy.jsonl",
+        "tool-ops-audit.jsonl",
+    }
+)
+_PENDING_DRAIN_JSONL_RE = re.compile(r"^\.pending-context\.drain\.[^/]+\.jsonl$", re.IGNORECASE)
+_TRANSCRIPT_SHAPED_PATH_RE = re.compile(
+    r"(?:\.gemini/antigravity/brain/[^/]+/"
+    r"|\.claude/projects/"
+    r"|/agent-transcripts/"
+    r"|\.grok/(?:agent-host|sessions)/"
+    r"|\.codex/sessions/"
+    r"|/(?:session-archives|transcripts?)/)",
+    re.IGNORECASE,
+)
+_TRANSCRIPT_BASENAME_RE = re.compile(
+    r"(?:transcript|session|agent-[^/]+).*\.jsonl$",
+    re.IGNORECASE,
+)
 
 # --- #270 Negation-aware foreign .cursor/AGENTS.md detector ---
 _CURSOR_HARNESSES = frozenset({"cursor", "grok-tui"})
@@ -192,7 +228,7 @@ def is_non_cursor_harness(harness: str) -> bool:
 def has_unnegated_foreign_cursor_agents(text: str) -> bool:
     """Return True if `text` references `.cursor/AGENTS.md` without a preceding negation."""
     for match in _FOREIGN_CURSOR_AGENTS_RE.finditer(text):
-        window_start = max(0, match.start() - 55)
+        window_start = max(0, match.start() - 140)
         prefix = text[window_start : match.start()]
         parts = _CLAUSE_BOUNDARY_RE.split(prefix)
         clause = parts[-1] if parts else prefix
@@ -230,14 +266,29 @@ def _strip_fenced_and_blockquotes(text: str) -> list[str]:
     return out
 
 
+def _is_read_only_mission(lines: list[str]) -> bool:
+    """Return True iff the mission itself is declared read-only (not merely delegating a review)."""
+    for line in lines:
+        if _HARD_READ_ONLY_PROHIBITION_RE.search(line) is not None:
+            return True
+        for match in _READ_ONLY_PHRASE_RE.finditer(line):
+            prefix = line[: match.start()]
+            if _DELEGATED_REVIEW_PREFIX_RE.search(prefix) is not None:
+                continue
+            stripped_prefix = prefix.lstrip()
+            if not stripped_prefix or _MISSION_ROLE_PREFIX_RE.search(stripped_prefix) is not None:
+                return True
+    return False
+
+
 def _check_skill_overrides_contradiction(text: str) -> str | None:
     """#269: Detect operational shipping + PAUSE/no-merge contradicting `Skill overrides: none.`."""
     if _SKILL_OVERRIDES_NONE_RE.search(text) is None:
         return None
-    if _READ_ONLY_AUDIT_RE.search(text) is not None:
-        return None
 
     lines = _strip_fenced_and_blockquotes(text)
+    if _is_read_only_mission(lines):
+        return None
     has_overrides_none = False
     has_shipping_ref = False
     has_hold_order = False
@@ -294,10 +345,24 @@ def _normalize_transcript_key(raw_path: str) -> str | None:
         norm = norm.replace("//", "/")
     norm = _HOME_PREFIX_RE.sub("~/", norm)
 
+    basename = norm.rsplit("/", 1)[-1].lower()
+    if basename in _NON_TRANSCRIPT_JSONL_BASENAMES or _PENDING_DRAIN_JSONL_RE.match(basename):
+        return None
+
+    norm_lower = norm.lower()
+    if ("/.scratch/" in norm_lower or "/scratch/" in norm_lower) and "transcript" not in basename:
+        return None
+
     agy_match = _AGY_BRAIN_RE.search(norm)
     if agy_match is not None:
         return f"antigravity-brain:{agy_match.group(1).lower()}"
-    return norm.lower()
+
+    if (
+        _TRANSCRIPT_SHAPED_PATH_RE.search(norm) is None
+        and _TRANSCRIPT_BASENAME_RE.search(basename) is None
+    ):
+        return None
+    return norm_lower
 
 
 def _check_level_ancestor_transcripts(text: str) -> str | None:

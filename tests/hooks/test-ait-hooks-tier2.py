@@ -1530,6 +1530,83 @@ class TestTier2RegistrationAndDispatch(unittest.TestCase):
         self.assertIn("sh-file-fixup", ctx_text)
         _assert_no_foreign_keys(self, grok_parsed)
 
+    def test_tier2_adapters_preserve_head_and_tail_in_tool_response(self) -> None:
+        """Important #1: Tier-2 adapters preserve head+tail on >4 KB string and dict tool responses."""
+        big_str = (
+            "Showing lines 1-200 of 1000\n"
+            + "".join(f"{idx}: " + ("y" * 60) + "\n" for idx in range(1, 200))
+            + "\n[... 800 more lines]\n"
+        )
+        dict_resp = {"content": "A" * 5000, "note": "Output truncated", "truncated": True}
+
+        for harness_id, native_ev, str_payload, dict_payload in (
+            (
+                "gemini-cli",
+                "AfterTool",
+                {
+                    "session_id": "t2-gem-1",
+                    "cwd": "/repo",
+                    "tool_name": "read_file",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": big_str,
+                },
+                {
+                    "session_id": "t2-gem-2",
+                    "cwd": "/repo",
+                    "tool_name": "read_file",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": dict_resp,
+                },
+            ),
+            (
+                "grok-tui",
+                "PostToolUse",
+                {
+                    "sessionId": "t2-grok-1",
+                    "workspaceRoot": "/repo",
+                    "toolName": "read_file",
+                    "toolInput": {"target_file": "/repo/CLAUDE.md"},
+                    "toolOutput": big_str,
+                },
+                {
+                    "sessionId": "t2-grok-2",
+                    "workspaceRoot": "/repo",
+                    "toolName": "read_file",
+                    "toolInput": {"target_file": "/repo/CLAUDE.md"},
+                    "toolOutput": dict_resp,
+                },
+            ),
+            (
+                "codex",
+                "PostToolUse",
+                {
+                    "session_id": "t2-cx-1",
+                    "cwd": "/repo",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": big_str,
+                },
+                {
+                    "session_id": "t2-cx-2",
+                    "cwd": "/repo",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": dict_resp,
+                },
+            ),
+        ):
+            adapter = get_adapter(harness_id)
+            with self.subTest(harness=harness_id, kind="str"):
+                ev_s = adapter.parse_input(str_payload, native_ev, {})
+                self.assertLessEqual(len(ev_s.tool_response), 4096)
+                self.assertIn("Showing lines 1-200 of 1000", ev_s.tool_response)
+                self.assertIn("[... 800 more lines]", ev_s.tool_response)
+            with self.subTest(harness=harness_id, kind="dict"):
+                ev_d = adapter.parse_input(dict_payload, native_ev, {})
+                self.assertLessEqual(len(ev_d.tool_response), 4096)
+                self.assertIn("Output truncated", ev_d.tool_response)
+                self.assertIn('"truncated":true', ev_d.tool_response)
+
 
 if __name__ == "__main__":
     unittest.main()

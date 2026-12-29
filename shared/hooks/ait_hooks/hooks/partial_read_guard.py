@@ -5,16 +5,20 @@ Intent:
     mission-brief files across Antigravity, Cursor, Grok TUI, and Gemini CLI,
     track uncontinued partial reads per session in hardened temp state
     (`ait_hooks.state`, subdir `partial-reads/`), clear tracked entries once a
-    follow-up read reaches EOF, and emit crisp observe-mode continuation and
-    uncontinued-read notices (queued via `.pending-context.jsonl` ->
-    `PreInvocation` on Antigravity) without ever blocking a tool call.
-    Scope: Two-tier truncation detection (Tier 1 `event.tool_response` inspection
-    + Tier 2 deterministic disk calculation against the 800-line / 46,080-byte
-    read cap), symlink-aware path resolution via `ait_hooks.lib.path_walk`,
-    `#270` mandatory full-read scope filtering, intentional slice & binary file
-    exclusions, stateful per-session uncontinued tracking, and `hook_warn`
-    telemetry (`src: "prg"`). NOT harness wire formatting (`adapters/`) or
-    manifest dispatch (`registry.py`).
+    follow-up read reaches the end of the file (EOF), and emit crisp
+    observe-mode continuation and uncontinued-read notices (queued via
+    `.pending-context.jsonl` -> `PreInvocation` on Antigravity) without ever
+    blocking a tool call.
+    Scope: Two-tier truncation detection (Tier 1 structured header/footer
+    `event.tool_response` inspection + Tier 2 deterministic disk calculation
+    against the 800-line / 46,080-byte read cap with `StartLine`/`EndLine` and
+    `offset`/`limit` normalization), symlink-aware path resolution via
+    `ait_hooks.lib.path_walk`, `#270` mandatory full-read scope filtering via
+    `ait_hooks.lib.brief_parser`, intentional slice & binary file exclusions,
+    stateful per-session uncontinued tracking (with disambiguated labels and
+    same-turn Antigravity parallel-read deferral), harness-aware resume hints,
+    and `hook_warn` telemetry (`src: "prg"`). NOT harness wire formatting
+    (`adapters/`) or manifest dispatch (`registry.py`).
     Audience: Commander Jose, `ait_hooks.registry`, `dispatch.py`, guard tests,
     and code/doc reviewers.
 
@@ -39,26 +43,33 @@ Harnesses differ in what they hand to a `PostToolUse` hook, so this guard uses
 a two-tier check:
 
 - **Tier 1 — Harnesses that show us the tool output (Cursor, Grok TUI, Gemini CLI):**
-  When the harness sends `tool_response` / `tool_output` in the hook input, we
-  inspect that text directly for truncation signals:
+  When the harness sends `tool_response` / `tool_output` in the hook input (which
+  the shared adapter helper preserves at both head and tail up to 4,096 chars),
+  we inspect ONLY structured header/footer envelope lines outside numbered file
+  content (and structured JSON metadata fields such as `"note"` or
+  `"truncated": true`) so ordinary prose quoting read limits inside rules or
+  briefs never false-positives:
   * Byte-cap cutoffs (`Partial read ... truncated at the 46080-byte limit`,
     extracting `ByteOffset=...` when present — while recognizing that a final
     chunk like `Showing bytes 46080-53385 of 53385` without `truncated at` has
-    actually reached the end of the file).
+    actually reached the end of the file (EOF)).
   * Line-cap cutoffs (`Showing lines 1-800 of 1200`, which has NO `"Partial read"`
     phrase at all!).
-  * Generic truncation markers (`[... N more lines]`, `Output truncated`, etc.).
+  * Generic structured truncation markers (`[... N more lines]`,
+    `Output truncated`, etc.).
 
 - **Tier 2 — Antigravity (where `PostToolUse` hides the tool output):**
   Antigravity tells `PostToolUse` *which* file was read and *which* range was
-  requested (`Path`, `StartLine`, `EndLine`, `ByteOffset`), but omits the text
-  returned to the model. So when `event.tool_response` is empty, we resolve the
-  real file path safely (anchored strictly to `event.cwd`, never `os.getcwd()`,
-  with a 40-hop symlink cycle guard via `ait_hooks.lib.path_walk`), stream the
-  requested range directly from disk, and compare it against Antigravity's
-  `800 lines / 46,080 bytes` per-call ceiling. If the file keeps going past
-  that ceiling, we know for certain the read was cut off — and we compute the
-  exact `ByteOffset=...` or `StartLine=...` needed for the next call.
+  requested (`Path`, `StartLine`, `EndLine`, `ByteOffset` — or `offset`/`limit`
+  on harnesses that use offset-based ranges), but omits the text returned to the
+  model. So when `event.tool_response` is empty, we resolve the real file path
+  safely (anchored strictly to the session's working folder (`event.cwd`), never
+  `os.getcwd()`, with a 40-hop symlink cycle guard via `ait_hooks.lib.path_walk`),
+  stream the requested range directly from disk, and compare it against
+  Antigravity's `800 lines / 46,080 bytes` per-call ceiling. If the file keeps
+  going past that ceiling, we know for certain the read was cut off — and we
+  compute the exact next `ByteOffset` / `StartLine` (or `offset` on Cursor,
+  Grok TUI, and Gemini CLI) needed for the follow-up call.
 
 3. How it avoids nagging on ordinary files, binary files, or intentional slices
 -------------------------------------------------------------------------------
@@ -70,20 +81,22 @@ a two-tier check:
     `shared/rules/`, `.agents/rules/`, or `shared/antigravity/rules/` (skipping
     `*.bak.*` and `*.tmpmv` backups).
   * Session-specific mandatory files: any file explicitly marked `read in full`
-    or `read as system instructions` inside an active `*-brief.md` in the
-    session scratch directory OR any `*-brief.md` already read during the
-    session (for example, a delegate reading its brief from a parent's scratch
-    directory; excluding `develop understanding...` and `read frontmatter only`
-    items, capped at 5 briefs / 128 KB each).
+    or `read as system instructions` inside the `## required-context` section of
+    an active `*-brief.md` in the session scratch directory OR any `*-brief.md`
+    already read during the session (for example, a delegate reading its brief
+    from a parent's scratch directory; excluding `develop understanding...` and
+    `read frontmatter only` items, capped at 5 briefs / 128 KB each).
 - **Intentional slices are respected:** If the assistant asked for a specific
-  small window with both `StartLine` and `EndLine` set and that slice fits
-  within `800 lines` and `46,080 bytes`, the read was deliberate — not an
+  small window with `StartLine`+`EndLine` or `offset`+`limit` set and that slice
+  fits within `800 lines` and `46,080 bytes`, the read was deliberate — not an
   accidental cutoff — so the hook stays silent. (If that slice happens to reach
-  the end of the file, it also clears any earlier pending cutoff on that file.)
+  the end of the file (EOF), it also clears any earlier pending cutoff on that
+  file.)
 - **Binary and media files are skipped:** Images, PDFs, Office docs, audio,
-  video, archives, compiled binaries, and any file containing a NUL (`\\x00`)
-  byte in its first 512 bytes use page/frame windows rather than text caps and
-  are always skipped.
+  video, archives, databases, and compiled binaries are always skipped by
+  extension before either tier runs, and Tier 2 disk scans also skip any file
+  containing a NUL (`\\x00`) byte in its first 512 bytes, because they are
+  non-text or media formats rather than plain-text reads.
 
 4. How it remembers and clears continued reads (the per-session notepad)
 ------------------------------------------------------------------------
@@ -91,17 +104,24 @@ For each session, the hook maintains a tiny private JSON file under the
 hardened temp state directory (`partial-reads/<session_id>.json`, mode `0600`,
 owned by the current user, auto-pruned after 7 days):
 
-- **When a mandatory file `X` is cut off:** The hook writes `X` and its exact
-  next `ByteOffset` or `StartLine` onto the notepad, logs `hook_warn` telemetry
-  (`src: "prg"`, `uncontinued: 0`), and emits one short continuation hint.
+- **When a mandatory file `X` is cut off:** The hook writes `X` (using a clear
+  disambiguated label like `delegate/SKILL.md` or `.claude/rules/cross-platform.md`)
+  and its exact next offset/line onto the notepad, logs `hook_warn` telemetry
+  (`src: "prg"`, `uncontinued: 0`), and emits one short harness-appropriate
+  continuation hint (`ByteOffset=`/`StartLine=` on Antigravity; `offset=`/`limit`
+  on Cursor, Grok TUI, and Gemini CLI).
 - **When a follow-up read reads a middle chunk of `X`:** The notepad updates
   with the new next offset/line and stays helpful without scolding.
-- **When a follow-up read reaches the end of `X`:** The hook crosses `X` off
-  the notepad and returns completely silent (no message, no telemetry).
+- **When a follow-up read reaches the end of the file (EOF):** The hook crosses
+  `X` off the notepad and returns completely silent (no message, no telemetry).
 - **When the assistant moves on to a different file `Y` while `X` is unfinished:**
   The hook spots `X` still sitting on the notepad, emits ONE crisp reminder
   naming the unfinished file `X` and how to resume it (`uncontinued: 1`), and
   marks `X` as already warned so later reads of files `Z`, `W`, ... never spam.
+  On Antigravity, sibling reads launched in parallel within the same turn (while
+  `X`'s notice is still undrained in `.pending-context.jsonl` or `stepIdx`
+  matches) do NOT trigger a premature `uncontinued: 1` notice until after the
+  next model turn (`PreInvocation`) has delivered the initial hint.
 - If the temp state directory is unavailable or unsafe, the hook fails open
   gracefully and still works statelessly.
 
@@ -113,12 +133,15 @@ owned by the current user, auto-pruned after 7 days):
 - **Delivery across harnesses:** Cursor, Grok TUI, and Gemini CLI receive the
   notice directly on `PostToolUse` / `AfterTool`. Because Antigravity's
   `PostToolUse` cannot inject context directly, `AntigravityAdapter` queues the
-  notice into `.pending-context.jsonl` and delivers it cleanly at the very next
-  `PreInvocation` — right before the assistant picks its next tool call.
-- **Why Claude Code is not in `hooks-manifest.json`:** Claude Code's adapter
-  strictly limits `PostToolUse` to `Write|Edit` (Review Focus #6) so ordinary
-  `Read` calls pay zero Python startup overhead. Excluding `claude-code` in the
-  manifest preserves that fast-path invariant intact.
+  notice into `.pending-context.jsonl` and delivers it cleanly at the next model
+  turn (`PreInvocation`) — right before the assistant picks its next tool call.
+- **Why Claude Code is excluded from this hook in `hooks-manifest.json`:**
+  Claude Code's adapter strictly limits `PostToolUse` to `Write|Edit` (Claude
+  Code's `Write|Edit`-only `PostToolUse` fast-path rule, Review Focus #6) so
+  ordinary `Read` calls pay zero Python startup overhead. Excluding
+  `claude-code` from `partial-read-guard`'s `harnesses` list preserves that
+  fast-path invariant intact. (`codex` is likewise omitted because `codex` maps
+  `file_read` to `""` in `hooks-manifest.json`.)
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
 """
@@ -135,6 +158,16 @@ from pathlib import Path
 from typing import Any
 
 from ait_hooks.ir import CanonicalEvent, HookVerdict
+from ait_hooks.lib.brief_parser import (
+    expand_user_scope_bare_ref,
+    extract_rc_path_refs,
+    is_mandatory_full_instruction,
+    is_user_scope_item,
+    iter_required_context_lines,
+    parse_dir_spec,
+    resolve_brief_path,
+    split_rc_line,
+)
 from ait_hooks.lib.path_walk import resolve_safe_path
 from ait_hooks.runtime import RuntimeContext
 from ait_hooks.state import (
@@ -155,6 +188,8 @@ BINARY_PEEK_BYTES = 512
 MAX_BRIEF_FILES = 5
 MAX_BRIEF_READ_BYTES = 131_072  # 128 KB cap per mission brief
 MAX_LINE_COUNT_BYTES = 2 * 1024 * 1024  # 2 MB ceiling for full-file line tallying
+MAX_PENDING_CONTEXT_PEEK_BYTES = 65_536  # 64 KB cap for undrained-notice check
+_PENDING_CONTEXT_FILENAME = ".pending-context.jsonl"
 
 BINARY_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -224,8 +259,17 @@ _RULE_DIR_PREFIXES: tuple[str, ...] = (
     "shared/antigravity/rules/",
 )
 
-# Tier 1 response patterns (anchored to structured truncation headers/markers so prose
-# mentioning "Partial read" inside rules like aitools-bootstrap.md never false-positives).
+# Tier 1 response patterns (evaluated strictly on structured header/footer envelope
+# lines outside numbered file content so prose inside rules/briefs never false-positives).
+_NUMBERED_CONTENT_LINE_RE = re.compile(r"^\s*\d+(?:[:|\t]|\u2192)")
+_MARKDOWN_PROSE_LINE_RE = re.compile(r"^\s*(?:#{1,6}\s|[-*+]\s|>\s)")
+_BACKTICK_INLINE_RE = re.compile(r"`[^`\n]{0,300}`")
+_JSON_CONTENT_KEYS: frozenset[str] = frozenset(
+    {"content", "text", "body", "file_content", "fileContent", "data", "output", "result"}
+)
+_JSON_TRUNC_BOOL_KEYS: frozenset[str] = frozenset(
+    {"truncated", "is_truncated", "isTruncated", "has_more", "hasMore", "partial"}
+)
 _PARTIAL_READ_STRUCTURED_RE = re.compile(
     r"\bPartial read\s*(?:\(lines\s+\d+\s*-\s*\d+\s+of\s+\d+\)|[:(][^\n]{0,80}\btruncat)",
     re.IGNORECASE,
@@ -251,42 +295,15 @@ _GENERIC_TRUNC_RES: tuple[re.Pattern[str], ...] = (
     re.compile(r"\[\.\.\.\s*\d+\s+more\s+lines\]", re.IGNORECASE),
     re.compile(r"\bOutput truncated\b", re.IGNORECASE),
     re.compile(
-        r"\btruncated\b[^\n]{0,60}\b(?:limit|bytes|lines|chars|characters)\b",
-        re.IGNORECASE,
+        r"^\s*(?:\[|\(|<|--|output\s+|content\s+|file\s+|response\s+|result\s+)?"
+        r"truncated\b[^\n]{0,60}\b(?:limit|bytes|lines|chars|characters)\b",
+        re.IGNORECASE | re.MULTILINE,
     ),
     re.compile(
-        r"\b\d+\s+more\s+lines\s+(?:not\s+shown|omitted|remaining)\b",
-        re.IGNORECASE,
+        r"^\s*(?:\[|\()?\d+\s+more\s+lines\s+(?:not\s+shown|omitted|remaining)\b",
+        re.IGNORECASE | re.MULTILINE,
     ),
 )
-
-# Mission brief `## required-context` parsing patterns
-_REQ_CONTEXT_HEADING_RE = re.compile(r"^##\s+required-context\b", re.IGNORECASE)
-_ANY_H2_RE = re.compile(r"^##\s+")
-_RC_PREFIX_RE = re.compile(
-    r"^\s*(?:[-*]\s+)?(?:(?:[0-9a-f]{4}-)?RC\d{3}\s*:\s*|\d+\.\s+)",
-    re.IGNORECASE,
-)
-_DASH_SPLIT_RE = re.compile(r"\s+(?:\u2014|\u2013|--|-)\s+")
-_MANDATORY_FULL_READ_RE = re.compile(
-    r"\bread\s+(?:in\s+full|as\s+system\s+instructions)\b",
-    re.IGNORECASE,
-)
-_NON_FULL_READ_RE = re.compile(
-    r"\b(?:develop\s+understanding|read\s+frontmatter\s+only)\b",
-    re.IGNORECASE,
-)
-_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
-_BRACE_RE = re.compile(r"^(.*)\{([^{}]+)\}(.*)$")
-_PATH_TOKEN_RE = re.compile(
-    r"(?:~[/\\]|%USERPROFILE%[/\\]|[A-Za-z]:[/\\]|\.{1,2}[/\\]|/|[^\s\"'`()\[\],;:]+[/\\])"
-    r"[^\s\"'`()\[\],;:]*|"
-    r"\b[A-Za-z0-9_.-]+\.(?:md|py|sh|ps1|pl|json|ya?ml|toml|txt|ts|js)\b",
-    re.IGNORECASE,
-)
-_SKIP_GLOB_TOKEN_RE = re.compile(r"^\*(?:\.[A-Za-z0-9_*.-]+)?$")
-_USER_SCOPE_RE = re.compile(r"\buser-scope\b", re.IGNORECASE)
-_USER_PROFILE_PREFIX_RE = re.compile(r"^%USERPROFILE%[/\\]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -300,6 +317,7 @@ class _TruncationInfo:
     next_start_line: int | None = None
     total_bytes: int | None = None
     total_lines: int | None = None
+    explicit_byte_offset_hint: bool = False
 
 
 def _positive_int(config: Mapping[str, Any], key: str, default: int) -> int:
@@ -342,73 +360,56 @@ def _is_always_mandatory_path(resolved: Path) -> bool:
     return False
 
 
-def _expand_home_prefix(raw_path: str, home: Path) -> str:
-    if raw_path.startswith("~/") or raw_path.startswith("~\\"):
-        return str(home) + "/" + raw_path[2:]
-    if _USER_PROFILE_PREFIX_RE.match(raw_path):
-        return str(home) + "/" + raw_path[len("%USERPROFILE%/") :]
-    return raw_path
+def _display_label(resolved: Path, ctx: RuntimeContext, fallback: str = "") -> str:
+    """Return a concise, disambiguated display label for `resolved`.
 
+    Uses `<skill>/SKILL.md` for skill files, repo-relative paths (e.g.
+    `.claude/rules/cross-platform.md`, `CLAUDE.md`) under `ctx.project_root`,
+    `~/...` under `ctx.home`, and `<parent>/<name>` for ambiguous governance
+    basenames outside both roots.
+    """
+    name = resolved.name or fallback
+    name_lower = name.lower()
 
-def _expand_braces(path_expr: str, *, limit: int = 20) -> list[str]:
-    m = _BRACE_RE.match(path_expr)
-    if m is None:
-        return [path_expr]
-    prefix, inner, suffix = m.group(1), m.group(2), m.group(3)
-    parts = [p.strip() for p in inner.split(",") if p.strip()]
-    if not parts:
-        return [path_expr]
-    return [f"{prefix}{p}{suffix}" for p in parts[:limit]]
+    if name_lower == "skill.md" and resolved.parent.name:
+        return f"{resolved.parent.name}/{name}"
 
+    if ctx.project_root is not None:
+        for proj_base in (ctx.project_root,):
+            candidates_root = [proj_base]
+            try:
+                resolved_root = proj_base.resolve()
+                if resolved_root != proj_base:
+                    candidates_root.append(resolved_root)
+            except OSError:
+                pass
+            for root_cand in candidates_root:
+                try:
+                    rel = resolved.relative_to(root_cand).as_posix()
+                except ValueError:
+                    continue
+                if rel and len(rel) <= 80:
+                    return rel
 
-def _extract_rc_path_tokens(item_part: str, instr_part: str) -> list[str]:
-    raw_tokens: list[str] = []
-    seen: set[str] = set()
+    if ctx.home is not None:
+        candidates_home = [ctx.home]
+        try:
+            resolved_home = ctx.home.resolve()
+            if resolved_home != ctx.home:
+                candidates_home.append(resolved_home)
+        except OSError:
+            pass
+        for home_cand in candidates_home:
+            try:
+                rel_h = resolved.relative_to(home_cand).as_posix()
+            except ValueError:
+                continue
+            if rel_h and len(rel_h) <= 78:
+                return f"~/{rel_h}"
 
-    def _add(tok: str) -> None:
-        cleaned = tok.strip().strip("`'\"()[]<>,;:")
-        if not cleaned or _SKIP_GLOB_TOKEN_RE.match(cleaned):
-            return
-        for expanded in _expand_braces(cleaned):
-            if expanded not in seen:
-                seen.add(expanded)
-                raw_tokens.append(expanded)
-
-    for span in _BACKTICK_RE.findall(item_part):
-        if _PATH_TOKEN_RE.search(span):
-            _add(span)
-    for span in _BACKTICK_RE.findall(instr_part):
-        if not _SKIP_GLOB_TOKEN_RE.match(span.strip()) and (
-            "/" in span or "\\" in span or span.strip().lower().endswith(".md")
-        ):
-            _add(span)
-
-    without_bt = _BACKTICK_RE.sub(" ", item_part)
-    for m in _PATH_TOKEN_RE.finditer(without_bt):
-        _add(m.group(0))
-    return raw_tokens
-
-
-def _resolve_brief_token(
-    raw_ref: str,
-    *,
-    home: Path,
-    bases: tuple[str, ...],
-) -> Path | None:
-    cleaned = raw_ref.strip().strip("`'\"()[]<>,;:")
-    if not cleaned or "<" in cleaned or ">" in cleaned:
-        return None
-    expanded = _expand_home_prefix(cleaned, home)
-    for base in bases:
-        resolved = resolve_safe_path(expanded, base, must_exist=True)
-        if resolved is not None:
-            return resolved
-    # Fallback to synthetic path normalization (e.g. Tier 1 unit tests without files on disk)
-    for base in bases:
-        resolved = resolve_safe_path(expanded, base, must_exist=False)
-        if resolved is not None:
-            return resolved
-    return None
+    if (name_lower in _ALWAYS_FULL_BASENAMES or name_lower.endswith(".md")) and resolved.parent.name:
+        return f"{resolved.parent.name}/{name}"
+    return name
 
 
 def _collect_brief_files(
@@ -492,57 +493,29 @@ def _matches_active_brief_mandatory(
         except OSError:
             continue
 
-        in_rc = False
-        for line in brief_text.splitlines():
-            if _REQ_CONTEXT_HEADING_RE.match(line):
-                in_rc = True
+        for line in iter_required_context_lines(brief_text):
+            parts = split_rc_line(line)
+            if parts is None:
                 continue
-            if in_rc and _ANY_H2_RE.match(line):
-                break
-            if not in_rc or not line.strip():
-                continue
+            item_part, instr_part = parts
 
-            stripped = _RC_PREFIX_RE.sub("", line).strip()
-            dash_matches = list(_DASH_SPLIT_RE.finditer(stripped))
-            if not dash_matches:
-                continue
-            last_dash = dash_matches[-1]
-            item_part = stripped[: last_dash.start()].strip()
-            instr_part = stripped[last_dash.end() :].strip()
-
-            if _NON_FULL_READ_RE.search(instr_part) is not None:
-                continue
-            if _MANDATORY_FULL_READ_RE.search(instr_part) is None:
+            if not is_mandatory_full_instruction(instr_part):
                 continue
 
-            is_user_scope = _USER_SCOPE_RE.search(item_part) is not None
-            for tok in _extract_rc_path_tokens(item_part, instr_part):
-                if is_user_scope and "/" not in tok and "\\" not in tok and not tok.startswith("~"):
-                    low = tok.lower()
-                    if low == "claude.md":
-                        tok = "~/.claude/CLAUDE.md"
-                    elif low == "gemini.md":
-                        tok = "~/.gemini/GEMINI.md"
-                    elif low == "agents.md":
-                        tok = "~/.gemini/config/AGENTS.md"
-                    else:
-                        continue
+            is_user_scope = is_user_scope_item(item_part)
+            for raw_ref in extract_rc_path_refs(item_part, instr_part):
+                mapped_ref = expand_user_scope_bare_ref(raw_ref, is_user_scope=is_user_scope)
+                if mapped_ref is None:
+                    continue
 
-                only_md = False
-                is_dir_spec = False
-                target_str = tok
-                if target_str.endswith("/*.md") or target_str.endswith("\\*.md"):
-                    target_str = target_str[:-5]
-                    only_md = True
-                    is_dir_spec = True
-                elif target_str.endswith("/*") or target_str.endswith("\\*"):
-                    target_str = target_str[:-2]
-                    is_dir_spec = True
-                elif target_str.endswith("/") or target_str.endswith("\\"):
-                    only_md = True
-                    is_dir_spec = True
-
-                cand = _resolve_brief_token(target_str, home=ctx.home, bases=bases)
+                target_str, is_dir_spec, only_md = parse_dir_spec(mapped_ref)
+                cand = resolve_brief_path(
+                    target_str,
+                    home=ctx.home,
+                    bases=bases,
+                    must_exist=True,
+                    fallback_synthetic=True,
+                )
                 if cand is None:
                     continue
 
@@ -601,6 +574,102 @@ def _count_disk_lines_bounded(path: Path) -> int | None:
         return None
 
 
+def _normalize_read_range(
+    read_range: Mapping[str, int] | None,
+) -> tuple[int, int | None, int, bool]:
+    """Normalize `start_line`/`end_line` and `offset`/`limit` into `(start_line, end_line, byte_offset, has_targeted_slice)`."""
+    rr = read_range if isinstance(read_range, Mapping) else {}
+    if "start_line" in rr:
+        start_line = max(1, rr["start_line"])
+    elif "offset" in rr:
+        start_line = max(1, rr["offset"])
+    else:
+        start_line = 1
+
+    end_line: int | None = None
+    if "end_line" in rr:
+        end_line = rr["end_line"]
+    elif "limit" in rr:
+        limit_val = rr["limit"]
+        end_line = (start_line + limit_val - 1) if limit_val > 0 else (start_line - 1)
+
+    byte_offset = max(0, rr.get("byte_offset", 0))
+    has_targeted_slice = end_line is not None and (
+        ("start_line" in rr and "end_line" in rr) or ("limit" in rr)
+    )
+    return start_line, end_line, byte_offset, has_targeted_slice
+
+
+def _extract_text_envelope(text: str) -> tuple[str, str]:
+    """Extract `(header_text, footer_text)` outside numbered file content lines.
+
+    When numbered lines (`1: ...`, `10| ...`, `1\\t...`, `1→...`) are present,
+    inspects ONLY lines strictly before the first numbered line and strictly
+    after the last numbered line so file-body prose can never false-positive.
+    When no numbered lines exist, filters out markdown body prose lines and
+    backticked inline code spans while preserving structured tool headers/footers.
+    """
+    lines = text.splitlines()
+    if not lines:
+        return "", ""
+
+    first_num: int | None = None
+    last_num: int | None = None
+    for idx, line in enumerate(lines):
+        if _NUMBERED_CONTENT_LINE_RE.match(line):
+            if first_num is None:
+                first_num = idx
+            last_num = idx
+
+    if first_num is not None and last_num is not None:
+        header_text = "\n".join(lines[:first_num])
+        footer_text = "\n".join(lines[last_num + 1 :])
+        return header_text, footer_text
+
+    # Unnumbered text: keep non-markdown lines with inline backtick code stripped
+    kept: list[str] = []
+    for line in lines:
+        if _MARKDOWN_PROSE_LINE_RE.match(line):
+            continue
+        cleaned = _BACKTICK_INLINE_RE.sub(" ", line)
+        if cleaned.strip():
+            kept.append(cleaned)
+    return "\n".join(kept), ""
+
+
+def _extract_tier1_envelope(tool_response: str) -> tuple[str, str, bool]:
+    """Return `(header_text, footer_text, meta_bool_truncated)` from `tool_response`."""
+    stripped = tool_response.strip()
+    if stripped.startswith(("{", "[")):
+        try:
+            parsed = json.loads(stripped)
+        except (ValueError, json.JSONDecodeError):
+            parsed = None
+        if isinstance(parsed, dict):
+            meta_truncated = False
+            meta_parts: list[str] = []
+            header_parts: list[str] = []
+            footer_parts: list[str] = []
+            for key, val in parsed.items():
+                if key in _JSON_TRUNC_BOOL_KEYS and val is True:
+                    meta_truncated = True
+                elif isinstance(val, str) and val.strip():
+                    if key in _JSON_CONTENT_KEYS:
+                        h_part, f_part = _extract_text_envelope(val)
+                        if h_part:
+                            header_parts.append(h_part)
+                        if f_part:
+                            footer_parts.append(f_part)
+                    else:
+                        meta_parts.append(val)
+            header_text = "\n".join([*header_parts, *meta_parts])
+            footer_text = "\n".join(footer_parts)
+            return header_text, footer_text, meta_truncated
+
+    header_text, footer_text = _extract_text_envelope(tool_response)
+    return header_text, footer_text, False
+
+
 def _detect_tier1(
     tool_response: str,
     read_range: Mapping[str, int],
@@ -609,15 +678,17 @@ def _detect_tier1(
     max_bytes: int,
     extra_markers: list[str],
 ) -> _TruncationInfo:
-    """Inspect explicit `event.tool_response` for byte-cap, line-cap, or generic cutoffs."""
-    rr = read_range if isinstance(read_range, Mapping) else {}
-    has_targeted_slice = "start_line" in rr and "end_line" in rr
+    """Inspect structured `event.tool_response` envelope for byte-cap, line-cap, or generic cutoffs."""
+    _start_line, end_line, byte_offset, has_targeted_slice = _normalize_read_range(read_range)
+    header_text, footer_text, meta_bool_truncated = _extract_tier1_envelope(tool_response)
+    envelope_parts = [part for part in (header_text, footer_text) if part]
+    envelope_text = "\n".join(envelope_parts)
 
-    m_bytes = _SHOWING_BYTES_RE.search(tool_response)
-    m_byte_limit = _BYTE_LIMIT_TRUNC_RE.search(tool_response)
-    m_byte_offset = _BYTE_OFFSET_HINT_RE.search(tool_response)
-    m_lines = _SHOWING_LINES_RE.search(tool_response) or _LINES_OF_RE.search(tool_response)
-    has_partial_read = _PARTIAL_READ_STRUCTURED_RE.search(tool_response) is not None
+    m_bytes = _SHOWING_BYTES_RE.search(envelope_text)
+    m_byte_limit = _BYTE_LIMIT_TRUNC_RE.search(envelope_text)
+    m_byte_offset = _BYTE_OFFSET_HINT_RE.search(envelope_text)
+    m_lines = _SHOWING_LINES_RE.search(envelope_text) or _LINES_OF_RE.search(envelope_text)
+    has_partial_read = _PARTIAL_READ_STRUCTURED_RE.search(envelope_text) is not None
 
     b_end: int | None = int(m_bytes.group(2)) if m_bytes else None
     b_total: int | None = int(m_bytes.group(3)) if m_bytes else None
@@ -626,7 +697,9 @@ def _detect_tier1(
 
     # 1. Byte-cap detection (carefully handling final ByteOffset chunks whose header still
     #    starts with "Partial read" while showing bytes N-Total of Total without "truncated at").
-    bytes_reached_end = m_bytes is not None and b_end is not None and b_total is not None and b_end >= b_total
+    bytes_reached_end = (
+        m_bytes is not None and b_end is not None and b_total is not None and b_end >= b_total
+    )
     is_byte_trunc = (
         m_byte_limit is not None
         or (m_bytes is not None and b_end is not None and b_total is not None and b_end < b_total)
@@ -638,7 +711,7 @@ def _detect_tier1(
         elif b_end is not None and b_total is not None and b_end < b_total:
             next_bo = b_end
         else:
-            next_bo = max(0, rr.get("byte_offset", 0)) + max_bytes
+            next_bo = byte_offset + max_bytes
         return _TruncationInfo(
             truncated=True,
             reached_eof=False,
@@ -646,12 +719,13 @@ def _detect_tier1(
             next_byte_offset=next_bo,
             total_bytes=b_total,
             total_lines=l_total,
+            explicit_byte_offset_hint=m_byte_offset is not None,
         )
 
     # 2. Line-cap detection ("Showing lines 1-800 of 1200" -- has NO "Partial read" substring!)
     if m_lines is not None and l_end is not None and l_total is not None:
         if l_end < l_total:
-            if has_targeted_slice and l_end >= rr["end_line"]:
+            if has_targeted_slice and end_line is not None and l_end >= end_line:
                 return _TruncationInfo(
                     truncated=False,
                     reached_eof=False,
@@ -666,6 +740,16 @@ def _detect_tier1(
                 total_bytes=b_total,
                 total_lines=l_total,
             )
+        # Complete line-range header (e.g. "Showing lines 1-3 of 3") without byte-cap signal
+        if not meta_bool_truncated:
+            return _TruncationInfo(
+                truncated=False,
+                reached_eof=True,
+                total_bytes=b_total,
+                total_lines=l_total,
+            )
+
+    if bytes_reached_end and not meta_bool_truncated:
         return _TruncationInfo(
             truncated=False,
             reached_eof=True,
@@ -673,26 +757,20 @@ def _detect_tier1(
             total_lines=l_total,
         )
 
-    if bytes_reached_end:
-        return _TruncationInfo(
-            truncated=False,
-            reached_eof=True,
-            total_bytes=b_total,
-            total_lines=l_total,
-        )
-
-    # 3. Generic truncation markers
+    # 3. Structured JSON boolean flag or generic envelope truncation markers
+    if meta_bool_truncated:
+        return _TruncationInfo(truncated=True, reached_eof=False, kind="marker")
     for pat in _GENERIC_TRUNC_RES:
-        if pat.search(tool_response) is not None:
+        if pat.search(envelope_text) is not None:
             return _TruncationInfo(truncated=True, reached_eof=False, kind="marker")
     for lit in extra_markers:
-        if lit and lit in tool_response:
+        if lit and lit in envelope_text:
             return _TruncationInfo(truncated=True, reached_eof=False, kind="marker")
 
     # 4. Clean non-truncated response
-    if has_targeted_slice:
+    if has_targeted_slice and end_line is not None:
         disk_lines = _count_disk_lines_bounded(resolved)
-        reached = disk_lines is not None and rr["end_line"] >= disk_lines
+        reached = disk_lines is not None and end_line >= disk_lines
         return _TruncationInfo(truncated=False, reached_eof=reached, total_lines=disk_lines)
     return _TruncationInfo(truncated=False, reached_eof=True)
 
@@ -716,11 +794,8 @@ def _detect_tier2_disk(
     if not stat.S_ISREG(st.st_mode):
         return None
 
-    rr = read_range if isinstance(read_range, Mapping) else {}
-    start_line = max(1, rr.get("start_line", 1))
-    has_end = "end_line" in rr
-    end_line = rr["end_line"] if has_end else None
-    byte_offset = max(0, rr.get("byte_offset", 0))
+    start_line, end_line, byte_offset, _has_slice = _normalize_read_range(read_range)
+    has_end = end_line is not None
 
     try:
         with open(resolved, "rb") as fh:
@@ -909,57 +984,165 @@ def _save_session_state(
     return warnings
 
 
+def _extract_step_idx(raw: Mapping[str, Any] | None) -> int | None:
+    """Extract Antigravity `stepIdx` (non-bool int) if present in raw payload."""
+    if not isinstance(raw, Mapping):
+        return None
+    for key in ("stepIdx", "step_idx"):
+        val = raw.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
+
+
+def _pending_context_file(event: CanonicalEvent, ctx: RuntimeContext) -> Path | None:
+    """Locate Antigravity's `.pending-context.jsonl` queue file without creating dirs."""
+    if ctx.session_dir is not None:
+        return ctx.session_dir / _PENDING_CONTEXT_FILENAME
+    if isinstance(event.raw, Mapping):
+        art_dir = event.raw.get("artifactDirectoryPath")
+        if isinstance(art_dir, str) and art_dir.strip():
+            return Path(art_dir) / "scratch" / _PENDING_CONTEXT_FILENAME
+    return None
+
+
+def _pending_notice_is_undrained(
+    entry: Mapping[str, Any],
+    event: CanonicalEvent,
+    ctx: RuntimeContext,
+) -> bool:
+    """Return True if `entry`'s immediate notice is still queued in `.pending-context.jsonl`."""
+    queue_path = _pending_context_file(event, ctx)
+    if queue_path is None:
+        return False
+    try:
+        st = os.lstat(queue_path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+        return False
+    try:
+        with open(queue_path, "rb") as fh:
+            raw_text = fh.read(MAX_PENDING_CONTEXT_PEEK_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+
+    entry_notice = entry.get("notice")
+    entry_label = str(entry.get("basename") or entry.get("file") or "")
+    prefix_needle = f"[partial-read-guard] {entry_label}" if entry_label else ""
+
+    for line in raw_text.splitlines():
+        line_str = line.strip()
+        if not line_str:
+            continue
+        queued_text = line_str
+        try:
+            rec = json.loads(line_str)
+            if isinstance(rec, dict):
+                raw_field = rec.get("text") if isinstance(rec.get("text"), str) else rec.get("context")
+                if isinstance(raw_field, str):
+                    queued_text = raw_field
+        except (ValueError, json.JSONDecodeError):
+            pass
+        if isinstance(entry_notice, str) and entry_notice and entry_notice in queued_text:
+            return True
+        if prefix_needle and prefix_needle in queued_text:
+            return True
+    return False
+
+
+def _is_same_turn_parallel_antigravity(
+    entry: Mapping[str, Any],
+    event: CanonicalEvent,
+    ctx: RuntimeContext,
+    current_step_idx: int | None,
+) -> bool:
+    """Return True when an Antigravity read is a same-turn parallel sibling of `entry`."""
+    if event.harness != "antigravity":
+        return False
+    entry_step = entry.get("step_idx")
+    if (
+        current_step_idx is not None
+        and isinstance(entry_step, int)
+        and not isinstance(entry_step, bool)
+        and entry_step == current_step_idx
+    ):
+        return True
+    return _pending_notice_is_undrained(entry, event, ctx)
+
+
+def _uses_antigravity_params(harness: str) -> bool:
+    return not harness or harness.strip().lower() == "antigravity"
+
+
 def _format_truncation_notice(
-    basename: str,
+    label: str,
     trunc: _TruncationInfo,
     *,
     max_lines: int,
     max_bytes: int,
+    harness: str = "",
 ) -> str:
+    agy_params = _uses_antigravity_params(harness)
     if trunc.kind == "byte_cap" and trunc.next_byte_offset is not None:
+        use_byte_offset_param = agy_params or trunc.explicit_byte_offset_hint
+        if use_byte_offset_param:
+            resume_clause = f"Continue reading with ByteOffset={trunc.next_byte_offset} before acting."
+        else:
+            resume_clause = "Continue reading the remaining content (using offset/limit) to EOF before acting."
         if trunc.total_bytes is not None:
             return (
-                f"[partial-read-guard] {basename} was truncated at the {max_bytes:,}-byte limit "
+                f"[partial-read-guard] {label} was truncated at the {max_bytes:,}-byte limit "
                 f"({trunc.next_byte_offset:,}/{trunc.total_bytes:,} B; mandatory full-read file). "
-                f"Continue reading with ByteOffset={trunc.next_byte_offset} before acting."
+                f"{resume_clause}"
             )
         return (
-            f"[partial-read-guard] {basename} was truncated at the byte limit "
-            f"(mandatory full-read file). Continue reading with ByteOffset={trunc.next_byte_offset} "
-            "before acting."
+            f"[partial-read-guard] {label} was truncated at the byte limit "
+            f"(mandatory full-read file). {resume_clause}"
         )
     if trunc.kind == "line_cap" and trunc.next_start_line is not None:
         shown_end = max(1, trunc.next_start_line - 1)
+        if agy_params:
+            resume_clause = f"Continue reading with StartLine={trunc.next_start_line} before acting."
+        else:
+            resume_clause = (
+                f"Continue reading with offset={trunc.next_start_line} (and limit) before acting."
+            )
         if trunc.total_lines is not None:
             return (
-                f"[partial-read-guard] {basename} was truncated at line {shown_end} of "
-                f"{trunc.total_lines} (mandatory full-read file). Continue reading with "
-                f"StartLine={trunc.next_start_line} before acting."
+                f"[partial-read-guard] {label} was truncated at line {shown_end} of "
+                f"{trunc.total_lines} (mandatory full-read file). {resume_clause}"
             )
         return (
-            f"[partial-read-guard] {basename} was truncated at the {max_lines}-line limit "
-            f"(mandatory full-read file). Continue reading with StartLine={trunc.next_start_line} "
-            "before acting."
+            f"[partial-read-guard] {label} was truncated at the {max_lines}-line limit "
+            f"(mandatory full-read file). {resume_clause}"
         )
     return (
-        f"[partial-read-guard] {basename} was partially read (mandatory full-read file). "
+        f"[partial-read-guard] {label} was partially read (mandatory full-read file). "
         "Continue reading the remaining content to EOF before acting."
     )
 
 
-def _format_uncontinued_notice(entry: Mapping[str, Any], current_basename: str) -> str:
-    entry_base = str(entry.get("basename") or entry.get("file") or "mandatory file")
+def _format_uncontinued_notice(
+    entry: Mapping[str, Any],
+    current_label: str,
+    *,
+    harness: str = "",
+) -> str:
+    entry_label = str(entry.get("basename") or entry.get("file") or "mandatory file")
     next_bo = entry.get("next_byte_offset")
     next_sl = entry.get("next_start_line")
+    agy_params = _uses_antigravity_params(harness)
+    explicit_bo = entry.get("explicit_byte_offset_hint") is True
     if isinstance(next_bo, int) and not isinstance(next_bo, bool) and next_bo > 0:
-        resume_hint = f"ByteOffset={next_bo}"
+        resume_hint = f"ByteOffset={next_bo}" if (agy_params or explicit_bo) else "offset/limit to EOF"
     elif isinstance(next_sl, int) and not isinstance(next_sl, bool) and next_sl > 0:
-        resume_hint = f"StartLine={next_sl}"
+        resume_hint = f"StartLine={next_sl}" if agy_params else f"offset={next_sl}"
     else:
         resume_hint = "to EOF"
     return (
-        f"[partial-read-guard] Uncontinued partial read: {entry_base} was not finished "
-        f"before reading {current_basename}. Resume {entry_base} ({resume_hint}) to read it in full."
+        f"[partial-read-guard] Uncontinued partial read: {entry_label} was not finished "
+        f"before reading {current_label}. Resume {entry_label} ({resume_hint}) to read it in full."
     )
 
 
@@ -999,8 +1182,9 @@ def evaluate(
     )
 
     canon_key = _canon_key(resolved)
-    basename = resolved.name or event.file_path
+    label = _display_label(resolved, ctx, fallback=event.file_path)
     safe_sid = sanitize_token(event.session_id, default="")
+    current_step_idx = _extract_step_idx(event.raw)
 
     pending, briefs, log_lines, state_available = _load_session_state(safe_sid, tmp_root)
     state_dirty = False
@@ -1022,23 +1206,26 @@ def evaluate(
     uncontinued_files: list[str] = []
 
     # Check if the assistant moved on to a different file while an earlier mandatory file
-    # is still uncontinued (emit once per uncontinued file, then mark warned_uncontinued=True).
+    # is still uncontinued (emit once per uncontinued file, then mark warned_uncontinued=True;
+    # defer on Antigravity same-turn parallel reads until PreInvocation drains the first notice).
     for other_key, entry in pending.items():
         if other_key == canon_key:
             continue
         if entry.get("warned_uncontinued") is True:
             continue
+        if _is_same_turn_parallel_antigravity(entry, event, ctx, current_step_idx):
+            continue
         entry["warned_uncontinued"] = True
         state_dirty = True
-        entry_base = str(entry.get("basename") or entry.get("file") or "file")
+        entry_label = str(entry.get("basename") or entry.get("file") or "file")
         entry_kind = str(entry.get("kind") or "unknown")
-        uncontinued_files.append(entry_base)
-        notices.append(_format_uncontinued_notice(entry, basename))
+        uncontinued_files.append(entry_label)
+        notices.append(_format_uncontinued_notice(entry, label, harness=event.harness))
         telemetry.append(
             {
                 "type": "hook_warn",
                 "src": "prg",
-                "d": {"file": entry_base, "kind": entry_kind, "uncontinued": 1},
+                "d": {"file": entry_label, "kind": entry_kind, "uncontinued": 1},
             }
         )
 
@@ -1071,30 +1258,33 @@ def evaluate(
         if trunc is not None:
             if trunc.truncated:
                 truncated_now = True
+                immediate_notice = _format_truncation_notice(
+                    label,
+                    trunc,
+                    max_lines=max_lines,
+                    max_bytes=max_bytes,
+                    harness=event.harness,
+                )
                 pending[canon_key] = {
                     "file": str(resolved),
-                    "basename": basename,
+                    "basename": label,
                     "kind": trunc.kind,
                     "next_byte_offset": trunc.next_byte_offset,
                     "next_start_line": trunc.next_start_line,
                     "total_bytes": trunc.total_bytes,
                     "total_lines": trunc.total_lines,
+                    "explicit_byte_offset_hint": trunc.explicit_byte_offset_hint,
+                    "step_idx": current_step_idx,
+                    "notice": immediate_notice,
                     "warned_uncontinued": False,
                 }
                 state_dirty = True
-                notices.append(
-                    _format_truncation_notice(
-                        basename,
-                        trunc,
-                        max_lines=max_lines,
-                        max_bytes=max_bytes,
-                    )
-                )
+                notices.append(immediate_notice)
                 telemetry.append(
                     {
                         "type": "hook_warn",
                         "src": "prg",
-                        "d": {"file": basename, "kind": trunc.kind, "uncontinued": 0},
+                        "d": {"file": label, "kind": trunc.kind, "uncontinued": 0},
                     }
                 )
             elif trunc.reached_eof and canon_key in pending:

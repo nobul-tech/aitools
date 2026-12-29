@@ -13,7 +13,7 @@ Intent:
     platforms, and native POSIX filenames containing literal backslashes.
     NOT hook policy matching (`ait_hooks/hooks/`).
     Audience: Hook evaluators (`sh_file_fixup`, `glossary_skill_guard`,
-    `partial_read_guard`) and core hook tests.
+    `delegation_duty_guard`, `partial_read_guard`) and core hook tests.
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
 """
@@ -135,10 +135,10 @@ def _walk_anchored(
     *,
     max_hops: int,
     must_exist: bool,
-) -> tuple[Path | None, bool, bool]:
+) -> tuple[Path | None, bool, bool, int]:
     """Walk `segments` left-to-right from `(anchor, start_parts)`, expanding symlinks before `..`.
 
-    Returns `(resolved_path, hit_fs_leaf_or_bs_symlink, failed_closed)`.
+    Returns `(resolved_path, hit_fs_leaf_or_bs_symlink, failed_closed, hops_used)`.
     """
     resolved_parts = list(start_parts)
     pending: deque[str | _EndLink] = deque(segments)
@@ -153,9 +153,9 @@ def _walk_anchored(
             start_st = os.lstat(start_path)
             last_was_nondir = not stat.S_ISDIR(start_st.st_mode)
         except (FileNotFoundError, NotADirectoryError):
-            last_was_nondir = False
+            return None, False, False, hops
         except (OSError, ValueError):
-            return None, False, True
+            return None, False, True, hops
 
     while pending:
         item = pending.popleft()
@@ -165,19 +165,19 @@ def _walk_anchored(
 
         if not item or item == ".":
             if must_exist and last_was_nondir:
-                return None, False, True
+                return None, False, True, hops
             continue
 
         if item == "..":
             if must_exist and last_was_nondir:
-                return None, False, True
+                return None, False, True, hops
             if resolved_parts:
                 resolved_parts.pop()
             last_was_nondir = False
             continue
 
         if must_exist and last_was_nondir:
-            return None, False, True
+            return None, False, True, hops
 
         candidate = anchor.joinpath(*resolved_parts, item)
         try:
@@ -185,21 +185,21 @@ def _walk_anchored(
         except (FileNotFoundError, NotADirectoryError):
             st = None
         except (OSError, ValueError):
-            return None, False, True
+            return None, False, True, hops
 
         if st is not None and _is_symlink_stat(st):
             hops += 1
             if hops > max_hops:
-                return None, False, True
+                return None, False, True, hops
             link_key = os.path.normcase(str(candidate))
             if link_key in active_links:
-                return None, False, True
+                return None, False, True, hops
             try:
                 target_str = os.readlink(candidate)
             except OSError:
-                return None, False, True
+                return None, False, True, hops
             if not target_str or "\x00" in target_str:
-                return None, False, True
+                return None, False, True, hops
 
             if "\\" in item:
                 followed_bs_symlink = True
@@ -223,10 +223,13 @@ def _walk_anchored(
                     resolved_parts.clear()
                 elif t_drive and not t_root:
                     if anchor.drive.lower() != t_drive.lower():
-                        return None, False, True
+                        return None, False, True, hops
 
             last_was_nondir = False
             continue
+
+        if st is None and must_exist:
+            return None, False, False, hops
 
         resolved_parts.append(item)
         last_was_nondir = st is not None and not stat.S_ISDIR(st.st_mode)
@@ -238,12 +241,12 @@ def _walk_anchored(
     except (FileNotFoundError, NotADirectoryError):
         leaf_exists = False
     except (OSError, ValueError):
-        return None, False, True
+        return None, False, True, hops
 
     if must_exist and not leaf_exists:
-        return None, False, False
+        return None, False, False, hops
 
-    return final_path, (leaf_exists or followed_bs_symlink), False
+    return final_path, (leaf_exists or followed_bs_symlink), False, hops
 
 
 def _resolve_native_pass(
@@ -259,7 +262,10 @@ def _resolve_native_pass(
     # 1. Absolute native path: ignore raw_cwd completely.
     if (os.name != "nt" and p_root) or (os.name == "nt" and p_drive and p_root):
         anchor = Path(p_drive + p_root) if os.name == "nt" else Path("/")
-        return _walk_anchored(anchor, [], p_segs, max_hops=max_hops, must_exist=must_exist)
+        res_path, hit_fs, failed_closed, _ = _walk_anchored(
+            anchor, [], p_segs, max_hops=max_hops, must_exist=must_exist
+        )
+        return res_path, hit_fs, failed_closed
 
     # 2. Windows root-only path (e.g. `/x/registries/glossary.json` on Windows):
     #    inherit drive from raw_cwd if available, otherwise resolve lexically when must_exist=False.
@@ -267,13 +273,14 @@ def _resolve_native_pass(
         if cwd_str:
             c_drive, _, _ = _split_native(cwd_str)
             if c_drive:
-                return _walk_anchored(
+                res_path, hit_fs, failed_closed, _ = _walk_anchored(
                     Path(c_drive + "\\"),
                     [],
                     p_segs,
                     max_hops=max_hops,
                     must_exist=must_exist,
                 )
+                return res_path, hit_fs, failed_closed
         if must_exist:
             return None, False, False
         collapsed = _collapse_lexical_rooted(p_segs)
@@ -305,25 +312,29 @@ def _resolve_native_pass(
         return Path(p_drive + ("\\".join(collapsed) if collapsed else "")), False, False
 
     cwd_anchor = Path(c_drive + c_root) if os.name == "nt" else Path("/")
-    resolved_cwd, _, cwd_failed_closed = _walk_anchored(
+    resolved_cwd, _, cwd_failed_closed, cwd_hops = _walk_anchored(
         cwd_anchor,
         [],
         c_segs,
         max_hops=max_hops,
-        must_exist=False,
+        must_exist=must_exist,
     )
-    if cwd_failed_closed or resolved_cwd is None:
+    if cwd_failed_closed:
         return None, False, True
+    if resolved_cwd is None:
+        return None, False, False
 
+    remaining_hops = max_hops - cwd_hops
     rc_drive, rc_root, rc_segs = _split_native(str(resolved_cwd))
     base_anchor = Path(rc_drive + rc_root) if os.name == "nt" else Path("/")
-    return _walk_anchored(
+    res_path, hit_fs, failed_closed, _ = _walk_anchored(
         base_anchor,
         rc_segs,
         p_segs,
-        max_hops=max_hops,
+        max_hops=remaining_hops,
         must_exist=must_exist,
     )
+    return res_path, hit_fs, failed_closed
 
 
 def resolve_safe_path(
@@ -372,7 +383,8 @@ def resolve_safe_path(
 
     # Cross-platform Windows path handling on POSIX (backslash paths or forward-slash `C:/...`).
     has_backslash = "\\" in raw_path or "\\" in raw_cwd
-    norm_path = raw_path.replace("\\", "/") if has_backslash else raw_path
+    norm_path = raw_path.replace("\\", "/") if "\\" in raw_path else raw_path
+    norm_cwd = raw_cwd.replace("\\", "/") if "\\" in raw_cwd else raw_cwd
     is_win_drive = bool(_WIN_DRIVE_RE.match(norm_path))
     is_win_unc = raw_path.startswith("\\\\") and bool(_WIN_UNC_RE.match(norm_path))
 
@@ -381,8 +393,25 @@ def resolve_safe_path(
             return None
         return _normalize_windows_lexical_on_posix(norm_path)
 
+    cwd_win_drive = _WIN_DRIVE_RE.match(norm_cwd) if norm_cwd else None
+    cwd_win_unc = (
+        _WIN_UNC_RE.match(norm_cwd) if (raw_cwd.startswith("\\\\") or norm_cwd.startswith("//")) else None
+    )
+    if (cwd_win_drive is not None or cwd_win_unc is not None) and (
+        raw_path.startswith("\\") or not norm_path.startswith("/")
+    ):
+        if must_exist:
+            return None
+        if raw_path.startswith("\\"):
+            if cwd_win_drive is not None:
+                return _normalize_windows_lexical_on_posix(f"{cwd_win_drive.group(1)}{norm_path}")
+            assert cwd_win_unc is not None
+            return _normalize_windows_lexical_on_posix(
+                f"//{cwd_win_unc.group(1)}/{cwd_win_unc.group(2)}{norm_path}"
+            )
+        return _normalize_windows_lexical_on_posix(f"{norm_cwd.rstrip('/')}/{norm_path}")
+
     if has_backslash:
-        norm_cwd = raw_cwd.replace("\\", "/") if raw_cwd else ""
         fb_path, _, fb_failed_closed = _resolve_native_pass(
             norm_path,
             norm_cwd,

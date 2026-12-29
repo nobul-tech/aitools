@@ -59,7 +59,7 @@
           "event": "SessionEnd",
           "matcher": "",
           "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
-          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes against dispatch.py from a clean non-git temp CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl (full 23-entry hook catalog in shared/hooks/hooks-manifest.json v2.0)"
+          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes against dispatch.py from a clean non-git temp CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl (full 24-entry hook catalog in shared/hooks/hooks-manifest.json v2.0)"
         }
       ],
       "contextInjection": {
@@ -518,6 +518,12 @@
           "purpose": "Normalize LF endings, ensure +x, and update git index mode on .sh writes via write_file or edit_file"
         },
         {
+          "event": "PostToolUse",
+          "matcher": "read_file",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PostToolUse --group file_read (shared/hooks/ait_hooks/hooks/partial_read_guard.py)",
+          "purpose": "Detect truncated read_file calls on mandatory full-read governance and mission-brief files via deterministic disk calculation (800-line / 46,080-byte cap), track uncontinued reads per session with disambiguated labels and same-turn parallel deferral, emit hook_warn telemetry (src prg), and queue observe-only continuation hints for PreInvocation drain (never blocks)"
+        },
+        {
           "event": "Stop",
           "matcher": "",
           "script": "shared/hooks/dispatch.py --harness antigravity --event Stop --group stop (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
@@ -595,7 +601,7 @@
       },
       "kpis": [
         { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
-        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/ddg/gsg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/gsg/prg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
         { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per invoke_subagent call) in session events.jsonl", "unit": "elements present / 10" },
         { "name": "stopCheckpointRate", "source": "harness_db_sessionend.py Stop (fullyIdle: true) and session_catchup.py SessionStart logs in ~/.aitools/logs/", "unit": "checkpoints/session" }
       ],
@@ -642,6 +648,20 @@
           "cases": [
             {
               "input": {"conversationId":"agy-audit-1","toolCall":{"name":"write_file","args":{"Path":"/tmp/example.py"}}},
+              "expectExit": 0,
+              "expectStdout": "^\\{\\}\\s*$",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "partial-read-guard",
+          "harness": "antigravity",
+          "event": "PostToolUse",
+          "cases": [
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"read_file","args":{"Path":"/tmp/example.py"}}},
               "expectExit": 0,
               "expectStdout": "^\\{\\}\\s*$",
               "expectStderr": null

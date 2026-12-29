@@ -949,7 +949,7 @@ class TestClaudeCodeAdapter(unittest.TestCase):
             {"start_line": 10, "end_line": 209, "byte_offset": 0, "offset": 10, "limit": 200},
         )
 
-        # Dict tool_response serialized compactly and capped at 4096 chars; bool values ignored
+        # Dict tool_response serialized compactly and capped at <= 4096 chars (valid JSON); bool values ignored
         ev_dict = self.adapter.parse_input(
             {
                 "tool_name": "Read",
@@ -959,8 +959,9 @@ class TestClaudeCodeAdapter(unittest.TestCase):
             "PostToolUse",
             {},
         )
-        self.assertEqual(len(ev_dict.tool_response), 4096)
+        self.assertLessEqual(len(ev_dict.tool_response), 4096)
         self.assertTrue(ev_dict.tool_response.startswith('{"text":"XXX'))
+        self.assertEqual(json.loads(ev_dict.tool_response)["text"][:3], "XXX")
         self.assertEqual(ev_dict.read_range, {})
 
         # Empty dict/list tool_response normalizes to "" (never falsely triggers Tier 1)
@@ -2333,6 +2334,86 @@ class TestCursorAdapter(unittest.TestCase):
         read_handlers = [h for h in post_handlers if h.get("matcher") == "Read"]
         self.assertEqual(len(read_handlers), 1)
         self.assertIn("--group file_read", read_handlers[0]["command"])
+
+    def test_tool_response_preserves_head_and_tail_for_large_strings_and_dicts(self) -> None:
+        """Important #1 & Minor #1: shared base extract_tool_response preserves head + tail <= 4,096 chars."""
+        from ait_hooks.adapters import base as adapter_base
+
+        self.assertTrue(callable(getattr(adapter_base, "extract_tool_response", None)))
+        self.assertTrue(callable(getattr(adapter_base, "extract_read_range", None)))
+
+        big_str = (
+            "Showing lines 1-200 of 1000\n"
+            + "".join(f"{idx}: " + ("x" * 60) + "\n" for idx in range(1, 200))
+            + "\n[... 800 more lines]\n"
+        )
+        self.assertGreater(len(big_str), 10_000)
+
+        for harness_id, native_ev, payload in (
+            (
+                "cursor",
+                "postToolUse",
+                {
+                    "conversation_id": "ht-cur",
+                    "cwd": "/repo",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": big_str,
+                },
+            ),
+            (
+                "antigravity",
+                "PostToolUse",
+                {
+                    "conversationId": "ht-agy",
+                    "cwd": "/repo",
+                    "toolCall": {"name": "read_file", "args": {"Path": "/repo/CLAUDE.md"}},
+                    "toolOutput": big_str,
+                },
+            ),
+            (
+                "claude-code",
+                "PostToolUse",
+                {
+                    "session_id": "ht-cc",
+                    "cwd": "/repo",
+                    "tool_name": "Read",
+                    "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                    "tool_response": big_str,
+                },
+            ),
+        ):
+            with self.subTest(harness=harness_id, kind="large_str"):
+                ev = get_adapter(harness_id).parse_input(payload, native_ev, {})
+                self.assertLessEqual(len(ev.tool_response), 4096)
+                self.assertIn("Showing lines 1-200 of 1000", ev.tool_response)
+                self.assertIn("[... 800 more lines]", ev.tool_response)
+
+        # Dict response with huge content + trailing metadata keys MUST preserve trailing keys <= 4,096 chars
+        for dict_resp, expected_sub in (
+            ({"content": "A" * 5000, "note": "Output truncated"}, "Output truncated"),
+            ({"content": "B" * 8000, "truncated": True}, '"truncated":true'),
+            (
+                {"output": "HEAD_MARKER\n" + ("C" * 6000) + "\n[... 500 more lines]", "status": "partial"},
+                "[... 500 more lines]",
+            ),
+        ):
+            with self.subTest(dict_key=expected_sub):
+                ev_dict = self.adapter.parse_input(
+                    {
+                        "conversation_id": "ht-dict",
+                        "cwd": "/repo",
+                        "tool_name": "Read",
+                        "tool_input": {"file_path": "/repo/CLAUDE.md"},
+                        "tool_response": dict_resp,
+                    },
+                    "postToolUse",
+                    {},
+                )
+                self.assertLessEqual(len(ev_dict.tool_response), 4096)
+                self.assertIn(expected_sub, ev_dict.tool_response)
+                parsed_back = json.loads(ev_dict.tool_response)
+                self.assertIsInstance(parsed_back, dict)
 
 
 if __name__ == "__main__":

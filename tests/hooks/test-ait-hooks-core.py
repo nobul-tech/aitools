@@ -2075,6 +2075,89 @@ class PathWalkTests(unittest.TestCase):
                 target.write_text("echo s\n", encoding="utf-8")
                 self.assertIsNone(resolve_safe_path(str(plain / ".." / "sibling.sh"), must_exist=True))
 
+    def test_must_exist_rejects_nonexistent_parent_dotdot_win_clamp_and_shared_hop_budget(self) -> None:
+        """Code Minor #3: reject nonexistent_dir/../real.sh when must_exist=True, clamp Windows
+        relative '..' at drive root on POSIX, and share hop budget cleanly across cwd + raw_path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            real_sh = root / "real.sh"
+            real_sh.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            # 1. Traversing '..' through a non-existent directory MUST fail when must_exist=True
+            self.assertIsNone(
+                resolve_safe_path(f"{root}/nonexistent_dir/../real.sh", str(root), must_exist=True)
+            )
+            self.assertIsNone(
+                resolve_safe_path("nonexistent_dir/../real.sh", str(root), must_exist=True)
+            )
+            self.assertIsNone(
+                resolve_safe_path("../real.sh", str(root / "nonexistent_cwd"), must_exist=True)
+            )
+            # When must_exist=False, lexical traversal of synthetic non-existent segments still works
+            self.assertEqual(
+                resolve_safe_path("nonexistent_dir/../real.sh", str(root), must_exist=False),
+                real_sh,
+            )
+
+            # 2. Synthetic Windows relative '..' against C:\repo clamps at C:/ (never pops C:)
+            win_clamped = resolve_safe_path(
+                r"..\..\..\registries\glossary.json",
+                r"C:\repo",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_clamped)
+            assert win_clamped is not None
+            self.assertEqual(win_clamped.as_posix().lower(), "c:/registries/glossary.json")
+
+            win_clamped_fwd = resolve_safe_path(
+                "../../../registries/glossary.json",
+                "C:/repo",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_clamped_fwd)
+            assert win_clamped_fwd is not None
+            self.assertEqual(win_clamped_fwd.as_posix().lower(), "c:/registries/glossary.json")
+
+            win_drive_root_rel = resolve_safe_path(
+                r"\registries\glossary.json",
+                r"C:\repo\sub",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_drive_root_rel)
+            assert win_drive_root_rel is not None
+            self.assertEqual(win_drive_root_rel.as_posix().lower(), "c:/registries/glossary.json")
+
+            # 3. Shared single-call hop budget across raw_cwd + raw_path
+            base_dir = root / "budget_base"
+            base_dir.mkdir()
+            target_file = base_dir / "end.txt"
+            target_file.write_text("ok\n", encoding="utf-8")
+
+            cwd_chain = root / "cwd_chain"
+            cwd_chain.mkdir()
+            prev_cwd: Path = base_dir
+            for idx in range(25):
+                link_d = cwd_chain / f"d{idx}"
+                if not _try_symlink(link_d, prev_cwd, target_is_directory=True):
+                    self.skipTest("symlinks require privilege on this Windows host")
+                prev_cwd = link_d
+
+            prev_file = "end.txt"
+            for idx in range(20):
+                link_f = base_dir / f"f{idx}"
+                _try_symlink(link_f, Path(prev_file))
+                prev_file = f"f{idx}"
+
+            # 25 hops in cwd + 20 hops in raw_path = 45 > 40 -> MUST fail closed!
+            self.assertIsNone(resolve_safe_path("f19", str(cwd_chain / "d24"), must_exist=True))
+            # 20 hops in cwd (d19) + 20 hops in raw_path (f19) = 40 <= 40 -> MUST succeed!
+            self.assertEqual(
+                resolve_safe_path("f19", str(cwd_chain / "d19"), must_exist=True),
+                target_file,
+            )
+            # 21 hops in cwd (d20) + 20 hops in raw_path (f19) = 41 > 40 -> MUST fail closed!
+            self.assertIsNone(resolve_safe_path("f19", str(cwd_chain / "d20"), must_exist=True))
+
 
 if __name__ == "__main__":
     unittest.main()

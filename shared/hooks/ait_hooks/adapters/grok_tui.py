@@ -6,8 +6,8 @@ Intent:
     TUI's exact wire contracts with zero foreign harness keys, supply native
     tool display names, and generate `~/.grok/hooks/aitools.json` (multiplexing
     `PostToolUse` under a single `matcher: ""` handler when empty-matcher hooks
-    are present so `subagent_skills_list`, `compaction_handoff`, and
-    `sh_file_fixup` run in one Python process with zero double-firing).
+    are present so `subagent_skills_list`, `compaction_handoff`, `sh_file_fixup`,
+    and `partial_read_guard` run in one Python process with zero double-firing).
     Scope: `GrokTuiAdapter` implementation only. NOT adapter registry wiring
     (`adapters/__init__.py`) or other harnesses.
     Audience: `shared/hooks/dispatch.py`, `scripts/register-hooks.py`, and
@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 
@@ -93,54 +93,6 @@ _FILE_WRITE_TOOLS = frozenset({"write", "search_replace", "Write", "Edit"})
 _FILE_SEARCH_TOOLS = frozenset({"grep", "Grep", "Glob"})
 _SUBAGENT_TOOLS = frozenset({"spawn_subagent", "Agent", "Task"})
 _WORKFLOW_TOOLS = frozenset({"Execute", "Workflow"})
-
-_TOOL_RESPONSE_MAX_CHARS = 4096
-_TOOL_RESPONSE_KEYS: tuple[str, ...] = (
-    "tool_response",
-    "toolResponse",
-    "tool_output",
-    "toolOutput",
-    "tool_result",
-    "toolResult",
-    "result",
-    "output",
-)
-_READ_RANGE_KEY_MAP: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("start_line", ("StartLine", "startLine", "start_line")),
-    ("end_line", ("EndLine", "endLine", "end_line")),
-    ("byte_offset", ("ByteOffset", "byteOffset", "byte_offset")),
-    ("offset", ("offset", "Offset")),
-    ("limit", ("limit", "Limit")),
-)
-
-
-def _extract_tool_response(mapping: Mapping[str, Any]) -> str:
-    """Extract tool response text (string or compact JSON snippet, capped at 4,096 chars)."""
-    for key in _TOOL_RESPONSE_KEYS:
-        val = mapping.get(key)
-        if isinstance(val, str):
-            if val:
-                return val[:_TOOL_RESPONSE_MAX_CHARS]
-        elif isinstance(val, (dict, list)) and val:
-            try:
-                snippet = json.dumps(val, separators=(",", ":"), ensure_ascii=False)
-            except (TypeError, ValueError):
-                snippet = str(val)
-            if snippet:
-                return snippet[:_TOOL_RESPONSE_MAX_CHARS]
-    return ""
-
-
-def _extract_read_range(mapping: Mapping[str, Any]) -> dict[str, int]:
-    """Extract non-bool non-negative integer read-range fields into normalized keys."""
-    out: dict[str, int] = {}
-    for norm_key, aliases in _READ_RANGE_KEY_MAP:
-        for alias in aliases:
-            val = mapping.get(alias)
-            if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
-                out[norm_key] = val
-                break
-    return out
 
 
 def _first_non_empty_str(mapping: Mapping[str, Any], *keys: str) -> str:
@@ -286,7 +238,7 @@ class GrokTuiAdapter(HarnessAdapter):
         transcript_path = _first_non_empty_str(raw_dict, "transcriptPath", "transcript_path")
         tool_use_id = _first_non_empty_str(raw_dict, "toolUseId", "tool_use_id")
         tool_error = _first_non_empty_str(raw_dict, "error", "toolError", "tool_error")
-        tool_response = _extract_tool_response(raw_dict)
+        tool_response = extract_tool_response(raw_dict)
         subagent_context_type = _extract_subagent_context_type(raw_dict)
 
         native_tool = _first_non_empty_str(raw_dict, "toolName", "tool_name")
@@ -305,7 +257,7 @@ class GrokTuiAdapter(HarnessAdapter):
         elif native_tool in _FILE_READ_TOOLS:
             capability = "file_read"
             file_path = _first_non_empty_str(raw_tool_input, "target_file", "file_path", "path")
-            read_range = _extract_read_range(raw_tool_input)
+            read_range = extract_read_range(raw_tool_input)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(raw_tool_input, "file_path", "path", "target_file")
@@ -623,7 +575,8 @@ class GrokTuiAdapter(HarnessAdapter):
 
             # Multiplex all PostToolUse hooks into a single matcher="" handler (no --group)
             # whenever empty-matcher PostToolUse hooks exist so subagent_skills_list,
-            # compaction_handoff, and sh_file_fixup run in one process with zero double-firing.
+            # compaction_handoff, sh_file_fixup, and partial_read_guard run in one process
+            # with zero double-firing.
             if native_ev == "PostToolUse" and post_tool_has_empty_matcher:
                 if post_tool_emitted:
                     continue

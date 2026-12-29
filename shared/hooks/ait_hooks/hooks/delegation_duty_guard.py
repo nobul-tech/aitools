@@ -6,7 +6,8 @@ Intent:
     `invoke_subagent`, Cursor `Task`/`subagentStart`, and Codex `spawn_agent`)
     against the ten `/delegate` v3.8 duty elements via `ait_hooks.lib.delegation_scorer`,
     run observe-mode `#270` mission-brief auditing (`audit_mission_brief()` using
-    `ait_hooks.lib.path_walk.resolve_safe_path`), stay completely silent (`context=""`)
+    `ait_hooks.lib.brief_parser` and `ait_hooks.lib.path_walk.resolve_safe_path`),
+    stay completely silent (`context=""`)
     on passing 10/10 launches with zero advisories/warnings (`#271`) while still
     emitting `delegation` telemetry (`src: "ddg"`), and return concise zero-path
     targeted guidance or non-blocking advisories when elements are missing or
@@ -31,6 +32,17 @@ from pathlib import Path
 from typing import Any
 
 from ait_hooks.ir import CanonicalEvent, HookVerdict, Mode
+from ait_hooks.lib.brief_parser import (
+    expand_user_scope_bare_ref,
+    extract_rc_path_refs,
+    is_mandatory_full_instruction,
+    is_user_scope_item,
+    iter_required_context_lines,
+    locate_mission_brief,
+    parse_dir_spec,
+    resolve_brief_path,
+    split_rc_line,
+)
 from ait_hooks.lib.delegation_scorer import (
     DEFAULT_MAX_CHARS,
     DUTY_TOTAL,
@@ -56,43 +68,13 @@ FRONTMATTER_PEEK_BYTES = 512  # Bounded YAML frontmatter peek
 
 _PROMPT_KEYS: tuple[str, ...] = ("prompt", "Prompt", "task")
 
-_BRIEF_TOKEN_RE = re.compile(
-    r"""(?:^|[\s"'`(<=:])([^\s"'`<>()\[\]]+-brief\.md)\b""",
-    re.IGNORECASE,
-)
-_BRIEF_LINE_RE = re.compile(r"([^\r\n\"'`<>]+-brief\.md)\s*$", re.IGNORECASE)
 _MODIFIED_RULES_RE = re.compile(
     r"^\s*(?:[-*]\s+)?modified_rules\s*:\s*(.*)$",
     re.IGNORECASE,
 )
-_REQ_CONTEXT_HEADING_RE = re.compile(r"^##\s+required-context\b", re.IGNORECASE)
 _ANY_H2_RE = re.compile(r"^##\s+")
-_RC_PREFIX_RE = re.compile(
-    r"^\s*(?:[-*]\s+)?(?:(?:[0-9a-f]{4}-)?RC\d{3}\s*:\s*|\d+\.\s+)",
-    re.IGNORECASE,
-)
-_DASH_SPLIT_RE = re.compile(r"\s+(?:—|–|--|-)\s+")
-_MANDATORY_FULL_READ_RE = re.compile(
-    r"\bread\s+(?:in\s+full|as\s+system\s+instructions)\b",
-    re.IGNORECASE,
-)
-_NON_FULL_READ_RE = re.compile(
-    r"\b(?:develop\s+understanding|read\s+frontmatter\s+only)\b",
-    re.IGNORECASE,
-)
-_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
-_BRACE_RE = re.compile(r"^(.*)\{([^{}]+)\}(.*)$")
-_PATH_TOKEN_RE = re.compile(
-    r"(?:~[/\\]|%USERPROFILE%[/\\]|[A-Za-z]:[/\\]|\.{1,2}[/\\]|/|[^\s\"'`()\[\],;:]+[/\\])"
-    r"[^\s\"'`()\[\],;:]*|"
-    r"\b[A-Za-z0-9_.-]+\.(?:md|py|sh|ps1|pl|json|ya?ml|toml|txt|ts|js)\b",
-    re.IGNORECASE,
-)
-_SKIP_GLOB_TOKEN_RE = re.compile(r"^\*(?:\.[A-Za-z0-9_*.-]+)?$")
 _TRIGGER_ALWAYS_ON_RE = re.compile(r"^\s*trigger\s*:\s*always_on\s*$", re.IGNORECASE)
 _PATHS_KEY_RE = re.compile(r"^\s*paths\s*:", re.IGNORECASE)
-_USER_SCOPE_RE = re.compile(r"\buser-scope\b", re.IGNORECASE)
-_USER_PROFILE_PREFIX_RE = re.compile(r"^%USERPROFILE%[/\\]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -144,84 +126,6 @@ def _positive_int_from_config(config: Mapping[str, Any], key: str, default: int)
     return default
 
 
-def _expand_home_prefix(raw_path: str, home: Path) -> str:
-    """Expand leading `~/`, `~\\`, or `%USERPROFILE%\\` against explicit `home`."""
-    if raw_path.startswith("~/") or raw_path.startswith("~\\"):
-        return str(home) + "/" + raw_path[2:]
-    if _USER_PROFILE_PREFIX_RE.match(raw_path):
-        return str(home) + "/" + raw_path[len("%USERPROFILE%/") :]
-    return raw_path
-
-
-def _resolve_existing_path(
-    raw_path: str,
-    *,
-    home: Path,
-    bases: tuple[Path | None, ...],
-) -> Path | None:
-    """Resolve `raw_path` safely via `resolve_safe_path` against ordered base dirs."""
-    cleaned = raw_path.strip().strip("`'\"()[]<>,;:")
-    if not cleaned or "<" in cleaned or ">" in cleaned:
-        return None
-    expanded = _expand_home_prefix(cleaned, home)
-
-    tried_empty = False
-    for base in bases:
-        base_str = str(base) if base is not None else ""
-        if not base_str:
-            if tried_empty:
-                continue
-            tried_empty = True
-        resolved = resolve_safe_path(expanded, base_str, must_exist=True)
-        if resolved is not None:
-            return resolved
-    return None
-
-
-def _locate_mission_brief(
-    text: str,
-    *,
-    home: Path,
-    cwd: Path | None,
-    project_root: Path | None,
-) -> Path | None:
-    """Extract and safely resolve the referenced `*-brief.md` path from `text`."""
-    if "-brief.md" not in text.lower():
-        return None
-
-    candidates: list[str] = []
-    for match in _BRIEF_TOKEN_RE.finditer(text):
-        candidates.append(match.group(1))
-        if len(candidates) >= 10:
-            break
-
-    if not candidates:
-        for line in text.splitlines():
-            if "-brief.md" not in line.lower():
-                continue
-            m = _BRIEF_LINE_RE.search(line.strip())
-            if m is not None:
-                tail = m.group(1).strip()
-                if ": " in tail:
-                    tail = tail.rsplit(": ", 1)[-1].strip()
-                candidates.append(tail)
-                if len(candidates) >= 10:
-                    break
-
-    bases = (cwd, project_root, None)
-    for raw_cand in candidates:
-        resolved = _resolve_existing_path(raw_cand, home=home, bases=bases)
-        if resolved is None:
-            continue
-        try:
-            st = os.stat(resolved)
-        except OSError:
-            continue
-        if stat.S_ISREG(st.st_mode):
-            return resolved
-    return None
-
-
 def _normalize_rel_key(raw: str) -> str:
     norm = raw.strip().strip("`'\"()[]").replace("\\", "/")
     while norm.startswith("./"):
@@ -248,9 +152,9 @@ def _parse_modified_rules(
         inline = m.group(1).strip()
         if inline and inline.lower() not in ("none", "[]", "n/a", "-", "null"):
             for part in inline.split(","):
-                tok = part.strip().strip("`'\"[]")
-                if tok and tok.lower() not in ("none", "n/a"):
-                    raw_items.append(tok)
+                item = part.strip().strip("`'\"[]")
+                if item and item.lower() not in ("none", "n/a"):
+                    raw_items.append(item)
         idx += 1
         while idx < len(lines):
             sub = lines[idx]
@@ -259,70 +163,26 @@ def _parse_modified_rules(
             sub_m = re.match(r"^\s+[-*]\s+(.+)$", sub)
             if sub_m is None:
                 break
-            tok = sub_m.group(1).strip().strip("`'\"")
-            if tok and tok.lower() not in ("none", "n/a"):
-                raw_items.append(tok)
+            item = sub_m.group(1).strip().strip("`'\"")
+            if item and item.lower() not in ("none", "n/a"):
+                raw_items.append(item)
             idx += 1
 
     norm_keys: set[str] = set()
     resolved_paths: set[Path] = set()
-    bases = (project_root, cwd, None)
+    bases: tuple[Path | str | None, ...] = (project_root, cwd, None)
     for item in raw_items:
         key = _normalize_rel_key(item)
         if key:
             norm_keys.add(key)
-        resolved = _resolve_existing_path(item, home=home, bases=bases)
+        resolved = resolve_brief_path(item, home=home, bases=bases, must_exist=True)
         if resolved is not None:
             resolved_paths.add(resolved)
     return norm_keys, resolved_paths
 
 
-def _expand_braces(path_expr: str, *, limit: int = 20) -> list[str]:
-    """Expand a single `{a,b}` brace group into at most `limit` path strings."""
-    m = _BRACE_RE.match(path_expr)
-    if m is None:
-        return [path_expr]
-    prefix, inner, suffix = m.group(1), m.group(2), m.group(3)
-    parts = [p.strip() for p in inner.split(",") if p.strip()]
-    if not parts:
-        return [path_expr]
-    return [f"{prefix}{p}{suffix}" for p in parts[:limit]]
-
-
-def _extract_rc_path_tokens(item_part: str, instr_part: str) -> list[str]:
-    """Extract candidate file/directory paths from one `## required-context` line."""
-    raw_tokens: list[str] = []
-    seen: set[str] = set()
-
-    def _add(tok: str) -> None:
-        cleaned = tok.strip().strip("`'\"()[]<>,;:")
-        if not cleaned or _SKIP_GLOB_TOKEN_RE.match(cleaned):
-            return
-        for expanded in _expand_braces(cleaned):
-            if expanded not in seen:
-                seen.add(expanded)
-                raw_tokens.append(expanded)
-
-    # Backticked paths in item_part (and explicit paths inside parentheticals of instr_part)
-    for span in _BACKTICK_RE.findall(item_part):
-        if _PATH_TOKEN_RE.search(span):
-            _add(span)
-    for span in _BACKTICK_RE.findall(instr_part):
-        if not _SKIP_GLOB_TOKEN_RE.match(span.strip()) and (
-            "/" in span or "\\" in span or span.strip().lower().endswith(".md")
-        ):
-            _add(span)
-
-    # Bare path tokens in item_part outside backticks
-    without_bt = _BACKTICK_RE.sub(" ", item_part)
-    for m in _PATH_TOKEN_RE.finditer(without_bt):
-        _add(m.group(0))
-
-    return raw_tokens
-
-
 def _resolve_rc_targets(
-    tokens: list[str],
+    refs: list[str],
     *,
     is_user_scope_line: bool,
     home: Path,
@@ -330,38 +190,20 @@ def _resolve_rc_targets(
     cwd: Path | None,
     max_remaining: int,
 ) -> list[Path]:
-    """Resolve `required-context` path tokens (files, dirs, or `*.md` globs) safely."""
+    """Resolve `required-context` path refs (files, dirs, or `*.md` globs) safely."""
     out: list[Path] = []
-    bases = (project_root, cwd, None)
+    bases: tuple[Path | str | None, ...] = (project_root, cwd, None)
 
-    for tok in tokens:
+    for raw_ref in refs:
         if len(out) >= max_remaining:
             break
 
-        # Handle bare filenames on explicit `user-scope` lines (avoid colliding with repo root)
-        if is_user_scope_line and "/" not in tok and "\\" not in tok and not tok.startswith("~"):
-            lower = tok.lower()
-            if lower == "claude.md":
-                tok = "~/.claude/CLAUDE.md"
-            elif lower == "gemini.md":
-                tok = "~/.gemini/GEMINI.md"
-            elif lower == "agents.md":
-                tok = "~/.gemini/config/AGENTS.md"
-            else:
-                continue
+        mapped_ref = expand_user_scope_bare_ref(raw_ref, is_user_scope=is_user_scope_line)
+        if mapped_ref is None:
+            continue
 
-        # Handle directory globs (`dir/*.md`, `dir/*`) or directory paths (`dir/`)
-        only_md = False
-        target_str = tok
-        if target_str.endswith("/*.md") or target_str.endswith("\\*.md"):
-            target_str = target_str[:-5]
-            only_md = True
-        elif target_str.endswith("/*") or target_str.endswith("\\*"):
-            target_str = target_str[:-2]
-        elif target_str.endswith("/") or target_str.endswith("\\"):
-            only_md = True
-
-        resolved = _resolve_existing_path(target_str, home=home, bases=bases)
+        target_str, _is_dir_spec, only_md = parse_dir_spec(mapped_ref)
+        resolved = resolve_brief_path(target_str, home=home, bases=bases, must_exist=True)
         if resolved is None:
             continue
 
@@ -520,7 +362,7 @@ def audit_mission_brief(
     text = raw_text[:max_chars] if max_chars > 0 else ""
     effective_home = home if home is not None else Path.home()
 
-    brief_path = _locate_mission_brief(
+    brief_path = locate_mission_brief(
         text,
         home=effective_home,
         cwd=cwd,
@@ -555,7 +397,6 @@ def audit_mission_brief(
         cwd=cwd,
     )
 
-    in_rc = False
     seen_files: set[Path] = set()
     stat_count = 0
     read_in_full_bytes = 0
@@ -564,33 +405,20 @@ def audit_mission_brief(
     foreign_cursor_flagged = False
     non_cursor = is_non_cursor_harness(harness)
 
-    for line in brief_text.splitlines():
-        if _REQ_CONTEXT_HEADING_RE.match(line):
-            in_rc = True
-            continue
-        if in_rc and _ANY_H2_RE.match(line):
-            break
-        if not in_rc or not line.strip():
-            continue
-
+    for line in iter_required_context_lines(brief_text):
         if non_cursor and not foreign_cursor_flagged and has_unnegated_foreign_cursor_agents(line):
             foreign_cursor_flagged = True
 
-        stripped = _RC_PREFIX_RE.sub("", line).strip()
-        dash_matches = list(_DASH_SPLIT_RE.finditer(stripped))
-        if not dash_matches:
+        parts = split_rc_line(line)
+        if parts is None:
             continue
-        last_dash = dash_matches[-1]
-        item_part = stripped[: last_dash.start()].strip()
-        instr_part = stripped[last_dash.end() :].strip()
+        item_part, instr_part = parts
 
-        if _NON_FULL_READ_RE.search(instr_part) is not None:
-            continue
-        if _MANDATORY_FULL_READ_RE.search(instr_part) is None:
+        if not is_mandatory_full_instruction(instr_part):
             continue
 
-        tokens = _extract_rc_path_tokens(item_part, instr_part)
-        if not tokens:
+        refs = extract_rc_path_refs(item_part, instr_part)
+        if not refs:
             continue
 
         remaining = MAX_BRIEF_STAT_CALLS - stat_count
@@ -598,8 +426,8 @@ def audit_mission_brief(
             continue
 
         targets = _resolve_rc_targets(
-            tokens,
-            is_user_scope_line=_USER_SCOPE_RE.search(item_part) is not None,
+            refs,
+            is_user_scope_line=is_user_scope_item(item_part),
             home=effective_home,
             project_root=resolved_project,
             cwd=cwd,
