@@ -3,13 +3,15 @@
 
 Purpose: Verify Task 8 of plans/harness-agnostic-hooks/implementation-plan.md
 (v1.2) with 100% strangler-fig parity and cross-platform Windows/POSIX safety:
-- standing_order_guard.py: all 13 checks, exemptions (pwsh/powershell/perl
-  semicolons, Incident #82 single-line read-only sed -n, pipelines, allowlist,
-  Incident #51 grep/find on Antigravity), command-only scanning (Review Focus #4
-  metadata subshell immunity), per-check and hook-level observe/enforce modes,
-  harness-aware tool display names, telemetry, and cross-harness dispatch.py
-  wire contracts (Claude Code, Antigravity, Cursor) including pending-context
-  queueing in observe mode.
+- standing_order_guard.py: all 15 checks (9 universal + 6 capability-gated
+  dedicated file-op checks), POSIX quote-aware scanner, subshell-wrapper
+  denylist, exemptions (pwsh/powershell/perl semicolons, Incident #82
+  single-line read-only sed -n, pipelines, allowlist, Incident #51 grep/find
+  on Antigravity), command-only scanning (Review Focus #4 metadata subshell
+  immunity), per-check and hook-level observe/enforce modes, harness-aware
+  tool display names, telemetry, and cross-harness dispatch.py wire contracts
+  (Claude Code, Antigravity, Cursor, Codex) including pending-context queueing
+  in observe mode.
 - glossary_skill_guard.py: Claude Read/Grep, Grok read_file/grep, Antigravity
   read_file, and Cursor Read matching *glossary.json / *glossary.md, observe
   context + hook_warn telemetry (src: "gsg"), and silent allow on other paths
@@ -92,9 +94,16 @@ def _git_index_mode(repo_dir: Path, rel_path: str) -> str:
     return out[:6] if len(out) >= 6 else ""
 
 
-def _write_manifest(hooks_root: Path, hooks: list[dict[str, Any]]) -> None:
+def _write_manifest(
+    hooks_root: Path,
+    hooks: list[dict[str, Any]],
+    *,
+    capabilities: dict[str, dict[str, str]] | None = None,
+) -> None:
     hooks_root.mkdir(parents=True, exist_ok=True)
-    manifest = {"schemaVersion": "2.0", "hooks": hooks}
+    manifest: dict[str, Any] = {"schemaVersion": "2.0", "hooks": hooks}
+    if capabilities is not None:
+        manifest["capabilities"] = capabilities
     (hooks_root / "hooks-manifest.json").write_text(
         json.dumps(manifest, indent=2),
         encoding="utf-8",
@@ -141,7 +150,7 @@ def _run_dispatch(
 
 
 class StandingOrderGuardUnitTests(unittest.TestCase):
-    """Unit tests covering all 13 standing_order_guard checks, exemptions, and modes."""
+    """Unit tests covering all 15 standing_order_guard checks, exemptions, and modes."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -410,7 +419,10 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
         self.assertEqual(universal & file_ops, set())
         self.assertEqual(universal | file_ops, set(standing_order_guard.DEFAULT_CHECK_MODES.keys()))
         self.assertEqual(standing_order_guard.DEFAULT_CHECK_MODES["package-runner"], "observe")
+        self.assertEqual(standing_order_guard.DEFAULT_CHECK_MODES["heredoc"], "observe")
         self.assertIn("package-runner", universal)
+        self.assertIn("heredoc", universal)
+        self.assertEqual(len(universal), 9)
         self.assertEqual(file_ops, {"cat", "head", "tail", "sed", "awk", "echo-redirect"})
 
     def test_capability_gating_skips_file_ops_on_codex_enforces_on_dedicated_harnesses(self) -> None:
@@ -732,6 +744,7 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
             ("semicolon", "echo a; echo b"),
             ("subshell", 'git commit -m "$(cat msg.txt)"'),
             ("backtick", "echo `date`"),
+            ("heredoc", "tee out.txt <<'EOF'\nhello\nEOF"),
             ("package-runner", "npx foo"),
             ("glob-rm", "rm *.tmp"),
             ("cat", "cat README.md"),
@@ -741,7 +754,7 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
             ("awk", "awk '{print $1}' file.txt"),
             ("echo-redirect", "echo hi > out.txt"),
         ]
-        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce", "heredoc": "enforce"}}
         for check_name, cmd in sample_cmds:
             with self.subTest(check=check_name):
                 verdict = standing_order_guard.evaluate(
@@ -768,6 +781,271 @@ class StandingOrderGuardUnitTests(unittest.TestCase):
         v_git_status = standing_order_guard.evaluate(self._shell_event("git status"), self.ctx, {})
         self.assertEqual(v_git_status.action, "allow")
         self.assertEqual(v_git_status.telemetry, [])
+
+    def test_multiline_two_and_three_line_commands_split_segments_and_pipes_per_line(self) -> None:
+        """Review Critical #1: unquoted newlines start new logical lines with isolated pipes/allowlists."""
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce", "heredoc": "enforce"}}
+        bypasses: list[tuple[str, str]] = [
+            ("package-runner", "echo ok\nnpx evil-pkg"),
+            ("package-runner", "git status\nnpx evil-pkg"),
+            ("glob-rm", "echo ok\nrm -rf *.tmp"),
+            ("and", "echo ok\nsh -c 'git status && git log'"),
+            ("cat", "echo ok\ncat README.md"),
+            ("sed", "ls\nsed -i 's/a/b/' file.txt"),
+            ("echo-redirect", "echo ok\necho pwned > out.txt"),
+            ("cat", "cat README.md\necho hi | wc -l"),
+            ("cat", "git status\ncat README.md"),
+        ]
+        for expected_check, cmd in bypasses:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Clean 2-line allowlisted commands still silent-allow
+        v_clean = standing_order_guard.evaluate(self._shell_event("git status\ngit branch"), self.ctx, cfg)
+        self.assertEqual(v_clean.action, "allow")
+        self.assertEqual(v_clean.telemetry, [])
+
+        # Allowlisted line 1 + non-allowlisted safe line 2 -> allow with telemetry (not silent allowlist)
+        v_mixed = standing_order_guard.evaluate(self._shell_event("git status\nls -la"), self.ctx, cfg)
+        self.assertEqual(v_mixed.action, "allow")
+        self.assertEqual(v_mixed.telemetry, [{"type": "hook_fire", "src": "sog", "d": {"result": "allow"}}])
+
+        # Unquoted # shell comments on 2-3 line commands do not false-positive
+        v_comment = standing_order_guard.evaluate(self._shell_event("# step 1; step 2\ngit status"), self.ctx, cfg)
+        self.assertEqual(v_comment.action, "allow")
+
+    def test_quoted_env_assignments_unwrap_cleanly(self) -> None:
+        """Review Critical #2: FOO=\"1\" / HOME='/tmp/x' unwrap as env assignments, while \"FOO=1\" does not."""
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        cases: list[tuple[str, str]] = [
+            ("package-runner", 'FOO="1" npx foo'),
+            ("package-runner", 'env FOO="1" npx foo'),
+            ("and", "HOME='/tmp/x' sh -c 'git status && git log'"),
+            ("glob-rm", 'DIR="/tmp" rm *.tmp'),
+            ("cat", 'LC_ALL="C" cat README.md'),
+            ("package-runner", "FOO=$'bar baz' bunx prettier"),
+        ]
+        for expected_check, cmd in cases:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Quoted LHS is NOT an env assignment in POSIX -> should not treat 'npx' as command
+        v_quoted_lhs = standing_order_guard.evaluate(self._shell_event('"FOO=1" npx'), self.ctx, cfg)
+        self.assertEqual(v_quoted_lhs.action, "allow")
+
+        # Env-prefixed single-line read-only sed -n (#82) allowed
+        v_env_sed = standing_order_guard.evaluate(
+            self._shell_event("LC_ALL=C sed -n '1,5p' file.txt"),
+            self.ctx,
+            cfg,
+        )
+        self.assertEqual(v_env_sed.action, "allow")
+
+    def test_subshell_wrapper_option_variants_here_strings_env_split_and_ansi_c(self) -> None:
+        """Review Important #1 & Minor #1: wrapper flags, here-strings, pwsh/cmd variants, env -S, ANSI-C."""
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        positives: list[tuple[str, str]] = [
+            ("and", "sh -c -- 'git status && git log'"),
+            ("and", "bash --norc -c 'git status && git log'"),
+            ("and", "bash --noprofile --norc -c 'git status && git log'"),
+            ("and", "bash +e -c 'git status && git log'"),
+            ("and", "bash -O extglob -c 'git status && git log'"),
+            ("and", "bash <<< 'git status && git log'"),
+            ("package-runner", "zsh <<< 'npx foo'"),
+            ("and", "pwsh -Command:'Get-Item a && Get-Item b'"),
+            ("and", "pwsh -NoProfile 'Get-Item a && Get-Item b'"),
+            ("and", 'cmd /c"echo a && echo b"'),
+            ("package-runner", 'env -S "npx foo"'),
+            ("and", """env -S "sh -c 'git status && git log'" """),
+            ("scratch", "sh -c $'a\\nb\\nc\\nd'"),
+            ("package-runner", "sh -c $'echo ok\\nnpx foo'"),
+            ("and", "sh -c $'echo a \\x26\\x26 echo b'"),
+        ]
+        for expected_check, cmd in positives:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # Negative controls: pwsh running a .ps1 file and non-shell here-strings still allow
+        for safe_cmd in (
+            "pwsh -NoProfile scripts/check-pre-commit.ps1",
+            "pwsh -NoProfile -Command:'$a = 1; $b = 2'",
+            "python3 - <<< 'a && b'",
+            "grep foo <<< 'a && b'",
+        ):
+            with self.subTest(safe_cmd=safe_cmd):
+                v_safe = standing_order_guard.evaluate(self._shell_event(safe_cmd), self.ctx, cfg)
+                self.assertEqual(v_safe.action, "allow", f"False positive on {safe_cmd!r}: {v_safe.reason}")
+
+    def test_redirections_grouping_control_tokens_and_fd_redirects(self) -> None:
+        """Review Important #2 & Minor #3: >|, prefix redirects, (...), &, !, builtin, and FD-only redirects."""
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        positives: list[tuple[str, str]] = [
+            ("cat", "cat README.md >| out.txt"),
+            ("sed", "sed -i 's/a/b/' file.txt >| /dev/null"),
+            ("package-runner", "</dev/null npx foo"),
+            ("and", "</dev/null sh -c 'git status && git log'"),
+            ("cat", "<README.md cat"),
+            ("package-runner", "2>/dev/null npx foo"),
+            ("echo-redirect", ">out.txt echo hello"),
+            ("package-runner", "(npx foo)"),
+            ("cat", "(cat README.md)"),
+            ("glob-rm", "(rm *.tmp)"),
+            ("and", "(sh -c 'git status && git log')"),
+            ("package-runner", "echo a & npx foo"),
+            ("package-runner", "! npx foo"),
+            ("and", "builtin eval 'git status && git log'"),
+        ]
+        for expected_check, cmd in positives:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+        # FD-only redirects (>&2, 1>&2) are not file writes
+        for safe_cmd in ('echo "error" >&2', "printf 'warn\\n' 1>&2"):
+            with self.subTest(safe_cmd=safe_cmd):
+                v_safe = standing_order_guard.evaluate(self._shell_event(safe_cmd), self.ctx, cfg)
+                self.assertEqual(v_safe.action, "allow", f"False positive on {safe_cmd!r}: {v_safe.reason}")
+
+    def test_unquoted_windows_paths_and_npm_sudo_flags(self) -> None:
+        """Review Important #3 & #4: unquoted C:\\... paths and npm -p/--call/--location, sudo --user."""
+        cfg = {"mode": "enforce", "check_modes": {"package-runner": "enforce"}}
+        positives: list[tuple[str, str]] = [
+            ("and", r'C:\Windows\System32\cmd.exe /c "echo a && echo b"'),
+            ("package-runner", r"C:\nodejs\npx.cmd prettier --check ."),
+            ("package-runner", "npm -p exec foo"),
+            ("package-runner", 'npm --call "x" exec foo'),
+            ("package-runner", "npm --location user exec foo"),
+            ("package-runner", "npm -L user x foo"),
+            ("package-runner", "sudo --user root npx foo"),
+            ("package-runner", "sudo --chdir /tmp bunx foo"),
+        ]
+        for expected_check, cmd in positives:
+            with self.subTest(expected_check=expected_check, cmd=cmd):
+                verdict = standing_order_guard.evaluate(self._shell_event(cmd), self.ctx, cfg)
+                self.assertEqual(verdict.action, "deny", f"Expected {expected_check} deny on {cmd!r}")
+                self.assertEqual(verdict.metadata.get("check"), expected_check)
+
+    def test_heredoc_universal_check_observe_default_and_negative_controls(self) -> None:
+        """Review Important #6 / Objective 1: heredoc universal check (observe default; 4+ lines still hit scratch)."""
+        # Default mode for heredoc is observe (safe rollout per hook-rollout.md)
+        v_obs = standing_order_guard.evaluate(
+            self._shell_event("tee out.txt <<'EOF'\nhello\nEOF", harness="codex"),
+            self.ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_obs.action, "deny")
+        self.assertEqual(v_obs.mode, "observe")
+        self.assertEqual(v_obs.metadata.get("check"), "heredoc")
+        self.assertIn("heredoc", v_obs.reason.lower())
+
+        # Enforced across ALL harnesses including Codex on 1-3 line heredocs
+        cfg_enf = {"mode": "enforce", "check_modes": {"heredoc": "enforce"}}
+        for harness in ("claude-code", "antigravity", "codex"):
+            for cmd in (
+                "tee out.txt <<'EOF'\nhello\nEOF",
+                "sh <<EOF\necho hi\nEOF",
+                "cat <<-EOF\nhello\nEOF",
+            ):
+                with self.subTest(harness=harness, cmd=cmd):
+                    v = standing_order_guard.evaluate(self._shell_event(cmd, harness=harness), self.ctx, cfg_enf)
+                    self.assertEqual(v.action, "deny")
+                    self.assertEqual(v.mode, "enforce")
+                    self.assertEqual(v.metadata.get("check"), "heredoc")
+
+        # 4+ line heredocs still trigger scratch first (enforce by default)
+        v_scratch = standing_order_guard.evaluate(
+            self._shell_event("cat <<'EOF'\nline1\nline2\nEOF"),
+            self.ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_scratch.action, "deny")
+        self.assertEqual(v_scratch.mode, "enforce")
+        self.assertEqual(v_scratch.metadata.get("check"), "scratch")
+
+        # Quoted << and non-shell <<< here-strings do NOT trigger heredoc
+        for safe_cmd in (
+            "python3 -c 'print(1 << 4)'",
+            'grep "<<" file.py',
+            "perl -e 'print 1 << 2'",
+            "grep foo <<< 'hello world'",
+        ):
+            with self.subTest(safe_cmd=safe_cmd):
+                v_ok = standing_order_guard.evaluate(self._shell_event(safe_cmd), self.ctx, cfg_enf)
+                self.assertEqual(v_ok.action, "allow", f"False positive heredoc on {safe_cmd!r}: {v_ok.reason}")
+
+    def test_disk_manifest_capability_loading_cache_invalidation_and_corrupt_fallback(self) -> None:
+        """Review Important #5: disk-loaded hooks-manifest.json capabilities + cache invalidation + corrupt JSON."""
+        temp_hooks = self.tmp_path / "disk-hooks"
+        _write_manifest(
+            temp_hooks,
+            hooks=[],
+            capabilities={
+                "file_read": {"custom-shell-only": "", "claude-code": ""},
+                "file_write": {"custom-shell-only": "Edit", "claude-code": "Write|Edit"},
+            },
+        )
+        disk_ctx = build_runtime_context(
+            "custom-shell-only",
+            hooks_root=temp_hooks,
+            cwd=self.nogit,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+
+        # Disk manifest marks custom-shell-only and claude-code without file_read -> skip cat
+        v_custom = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="custom-shell-only"),
+            disk_ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_custom.action, "allow")
+        self.assertTrue(v_custom.metadata.get("file_op_checks_skipped"))
+
+        v_cc_override = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="claude-code"),
+            disk_ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_cc_override.action, "allow")
+        self.assertTrue(v_cc_override.metadata.get("file_op_checks_skipped"))
+
+        # Mutate manifest on disk (distinct size/mtime) -> cache invalidates and now blocks cat
+        _write_manifest(
+            temp_hooks,
+            hooks=[],
+            capabilities={
+                "file_read": {"custom-shell-only": "ReadFile", "claude-code": "Read"},
+                "file_write": {"custom-shell-only": "WriteFile", "claude-code": "Write|Edit"},
+            },
+        )
+        v_reloaded = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="custom-shell-only"),
+            disk_ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_reloaded.action, "deny")
+        self.assertEqual(v_reloaded.metadata.get("check"), "cat")
+
+        # Corrupt JSON on disk -> fails open cleanly to _DEFAULT_HARNESS_FILE_CAPABILITIES
+        (temp_hooks / "hooks-manifest.json").write_text("{not valid json", encoding="utf-8")
+        v_corrupt_cc = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="claude-code"),
+            disk_ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_corrupt_cc.action, "deny")
+        v_corrupt_codex = standing_order_guard.evaluate(
+            self._shell_event("cat README.md", harness="codex"),
+            disk_ctx,
+            {"mode": "enforce"},
+        )
+        self.assertEqual(v_corrupt_codex.action, "allow")
 
 
 class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
@@ -1082,10 +1360,33 @@ class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
         self.assertIn("&&", post_json["additional_context"])
 
     def test_codex_dispatch_skips_file_ops_but_enforces_universal_checks(self) -> None:
-        """E2E through dispatch.py: Codex skips cat/head/echo-redirect, still blocks &&."""
-        self._sog_manifest("enforce")
+        """E2E through dispatch.py: disk manifest capabilities skip file ops on Codex, enforce on Claude."""
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "standing-order-guard",
+                    "event": "pre_tool_use",
+                    "group": "guards",
+                    "capabilities": ["shell"],
+                    "harnesses": ["*"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.standing_order_guard",
+                    "mode": "enforce",
+                    "config": {
+                        "file_op_checks": "auto",
+                        "file_op_require_capabilities": ["file_read", "file_write"],
+                    },
+                }
+            ],
+            capabilities={
+                "shell": {"claude-code": "Bash", "codex": "Bash"},
+                "file_read": {"claude-code": "Read", "codex": ""},
+                "file_write": {"claude-code": "Write|Edit", "codex": "Edit|Write"},
+            },
+        )
 
-        # Codex reading with cat -> allowed (no dedicated file_read tool)
+        # Codex reading with cat -> allowed (disk manifest capabilities.file_read.codex == "")
         rc_cat, out_cat, err_cat = _run_dispatch(
             harness="codex",
             native_event="PreToolUse",
@@ -1101,6 +1402,24 @@ class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
         self.assertEqual(rc_cat, 0)
         self.assertEqual(out_cat, "")
         self.assertEqual(err_cat, "")
+
+        # Claude Code reading with cat against the same disk manifest -> blocked with exit 2
+        rc_cc_cat, out_cc_cat, err_cc_cat = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "cc-sog-cap-1",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cat README.md"},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_cc_cat, 2)
+        self.assertEqual(out_cc_cat, "")
+        self.assertIn("'cat'", err_cc_cat)
 
         # Codex chaining with && -> still blocked with exit 2 + stderr
         rc_and, out_and, err_and = _run_dispatch(
