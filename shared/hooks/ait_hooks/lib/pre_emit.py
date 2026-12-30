@@ -35,11 +35,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from ait_hooks.runtime import RuntimeContext, log_hook, sanitize_for_log
+from ait_hooks.runtime import (
+    ALL_UNSAFE_CODEPOINTS as _ALL_UNSAFE_CODEPOINTS,
+    BIDI_INVISIBLE_CODEPOINTS,
+    UNSAFE_CONTROL_CODEPOINTS,
+    UNSAFE_STRIP_TABLE as _STRIP_TRANSLATION_TABLE,
+    RuntimeContext,
+    log_hook,
+    sanitize_for_log,
+)
 
 PreEmitOutcome = Literal["ok", "sanitized", "truncated", "fallback"]
 
 TRUNCATION_MARKER = "[truncated]"
+_MARKER_JSON_BYTES = len(json.dumps(TRUNCATION_MARKER, ensure_ascii=False).encode("utf-8"))
 DEFAULT_MAX_BYTES = 16_384
 
 # Per-harness wire byte caps (bytes per emitted stream). Chosen above all
@@ -54,49 +63,6 @@ HARNESS_BYTE_CAPS: dict[str, int] = {
     "codex": 12_288,
     "gemini-cli": 16_384,
 }
-
-# Exact 24 RFC-0007 REQ-HRN-108 / RFC-0042 REQ-HOK-608 invisible, directional,
-# and line/paragraph separator code points (Trojan Source / spoofing defense).
-BIDI_INVISIBLE_CODEPOINTS: frozenset[int] = frozenset(
-    {
-        0x061C,  # ARABIC LETTER MARK
-        0x200B,  # ZERO WIDTH SPACE
-        0x200C,  # ZERO WIDTH NON-JOINER
-        0x200D,  # ZERO WIDTH JOINER
-        0x200E,  # LEFT-TO-RIGHT MARK
-        0x200F,  # RIGHT-TO-LEFT MARK
-        0x2028,  # LINE SEPARATOR
-        0x2029,  # PARAGRAPH SEPARATOR
-        0x202A,  # LEFT-TO-RIGHT EMBEDDING
-        0x202B,  # RIGHT-TO-LEFT EMBEDDING
-        0x202C,  # POP DIRECTIONAL FORMATTING
-        0x202D,  # LEFT-TO-RIGHT OVERRIDE
-        0x202E,  # RIGHT-TO-LEFT OVERRIDE
-        0x2060,  # WORD JOINER
-        0x2061,  # FUNCTION APPLICATION
-        0x2062,  # INVISIBLE TIMES
-        0x2063,  # INVISIBLE SEPARATOR
-        0x2064,  # INVISIBLE PLUS
-        0x2065,  # RESERVED INVISIBLE FORMAT
-        0x2066,  # LEFT-TO-RIGHT ISOLATE
-        0x2067,  # RIGHT-TO-LEFT ISOLATE
-        0x2068,  # FIRST STRONG ISOLATE
-        0x2069,  # POP DIRECTIONAL ISOLATE
-        0xFEFF,  # ZERO WIDTH NO-BREAK SPACE / BOM
-    }
-)
-
-# NUL, C0 controls (excluding \t U+0009 and \n U+000A), DEL (U+007F), and C1 controls.
-UNSAFE_CONTROL_CODEPOINTS: frozenset[int] = frozenset(
-    {0x0000}
-    | set(range(0x0001, 0x0009))
-    | set(range(0x000B, 0x0020))
-    | {0x007F}
-    | set(range(0x0080, 0x00A0))
-)
-
-_ALL_UNSAFE_CODEPOINTS: frozenset[int] = UNSAFE_CONTROL_CODEPOINTS | BIDI_INVISIBLE_CODEPOINTS
-_STRIP_TRANSLATION_TABLE: dict[int, None] = {cp: None for cp in _ALL_UNSAFE_CODEPOINTS}
 
 # Structural / enum JSON fields that must never be mutated by byte-cap truncation.
 _PROTECTED_JSON_KEYS: frozenset[str] = frozenset(
@@ -132,9 +98,10 @@ _CODEX_STOP_DECISIONS: frozenset[str] = frozenset({"block", "allow"})
 _GEMINI_DECISIONS: frozenset[str] = frozenset({"allow", "deny", "ask"})
 _GEMINI_STOP_DECISIONS: frozenset[str] = frozenset({"deny", "allow"})
 
-_PLAIN_TEXT_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset(
-    {"session_start", "pre_compact", "post_compact"}
+_STRICT_PLAIN_TEXT_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset(
+    {"pre_compact", "post_compact"}
 )
+_DUAL_MODE_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset({"session_start"})
 _KNOWN_HARNESSES: frozenset[str] = frozenset(HARNESS_BYTE_CAPS.keys())
 
 
@@ -152,6 +119,19 @@ class PreEmitResult:
 
 def _reject_json_constant(const: str) -> Any:
     raise ValueError(f"non-standard JSON constant not allowed: {const}")
+
+
+def _no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        obj[key] = val
+    return obj
+
+
+def _json_str_bytes(value: str) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
 
 def _serialize_json_line(obj: Mapping[str, Any]) -> str:
@@ -267,8 +247,11 @@ def _validate_antigravity_inject_steps(steps: Any) -> str | None:
     if not isinstance(steps, list):
         return "antigravity injectSteps must be a JSON array"
     for idx, step in enumerate(steps):
-        if not isinstance(step, dict) or not step:
-            return f"antigravity injectSteps[{idx}] must be a non-empty JSON object"
+        if not isinstance(step, dict) or len(step) != 1:
+            return (
+                f"antigravity injectSteps[{idx}] must be a JSON object with exactly one "
+                "oneof field (systemMessage or errorMessage)"
+            )
         unknown = sorted(set(step.keys()) - {"systemMessage", "errorMessage"})
         if unknown:
             return f"antigravity injectSteps[{idx}] has unknown key(s): {', '.join(unknown)}"
@@ -614,6 +597,31 @@ def _shrink_single_leaf_to_fit(
     return True
 
 
+def _truncate_json_str_to_budget(text: str, max_json_bytes: int) -> str:
+    """Binary-search largest UTF-8-safe prefix + `[truncated]` whose JSON encoding fits `max_json_bytes`."""
+    if _json_str_bytes(text) <= max_json_bytes:
+        return text
+    if max_json_bytes <= _MARKER_JSON_BYTES:
+        return TRUNCATION_MARKER
+    orig_bytes = text.encode("utf-8", errors="strict")
+    lo = 0
+    hi = len(orig_bytes)
+    best = TRUNCATION_MARKER
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        end = mid
+        if end < len(orig_bytes):
+            while end > 0 and (orig_bytes[end] & 0xC0) == 0x80:
+                end -= 1
+        cand = orig_bytes[:end].decode("utf-8", errors="strict") + TRUNCATION_MARKER
+        if _json_str_bytes(cand) <= max_json_bytes:
+            best = cand
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
 def enforce_byte_cap(
     harness: str,
     event: str,
@@ -646,20 +654,30 @@ def enforce_byte_cap(
         if parsed_json is None:
             new_stdout, out_truncated = truncate_utf8_bytes(stdout, cap)
         else:
+            # First try lossless JSON compaction (e.g., pretty-printed payload fitting <= cap)
+            compact = _serialize_json_line(parsed_json)
+            if len(compact.encode("utf-8")) <= cap:
+                return compact, new_stderr, err_truncated, None
+
             working = copy.deepcopy(parsed_json)
             leaves = _collect_truncatable_leaves(working)
             if not leaves:
                 return stdout, new_stderr, False, f"{harness} JSON payload exceeds {cap}-byte cap with no truncatable fields"
 
-            # Sort leaves longest-first deterministically
-            leaves.sort(key=lambda pair: len(pair[0][pair[1]].encode("utf-8")), reverse=True)
+            # Only leaves longer than the serialized marker can actually shrink;
+            # never inflate a shorter leaf (e.g. "ok") into a longer "[truncated]".
+            shrinkable = [
+                (p_dict, p_key)
+                for p_dict, p_key in leaves
+                if _json_str_bytes(p_dict[p_key]) > _MARKER_JSON_BYTES
+            ]
 
-            # Check whether shrinking all truncatable leaves to the marker alone can fit
             probe = copy.deepcopy(working)
             for p_dict, p_key in _collect_truncatable_leaves(probe):
-                p_dict[p_key] = TRUNCATION_MARKER
+                if _json_str_bytes(p_dict[p_key]) > _MARKER_JSON_BYTES:
+                    p_dict[p_key] = TRUNCATION_MARKER
             min_wire = len(_serialize_json_line(probe).encode("utf-8"))
-            if min_wire > cap:
+            if min_wire > cap or not shrinkable:
                 return (
                     stdout,
                     new_stderr,
@@ -667,35 +685,46 @@ def enforce_byte_cap(
                     f"{harness} JSON envelope ({min_wire} B) exceeds wire byte cap ({cap} B)",
                 )
 
-            # If multiple large fields exist (e.g. Cursor user_message + agent_message),
-            # first trim oversized secondary fields proportionally so one field cannot starve the cap.
-            if len(leaves) > 1:
-                available_content = max(0, cap - min_wire)
-                fair_share = max(len(TRUNCATION_MARKER), available_content // len(leaves) + len(TRUNCATION_MARKER))
-                for p_dict, p_key in leaves[1:]:
-                    val = p_dict[p_key]
-                    if len(val.encode("utf-8")) > fair_share:
-                        shrunk, _ = truncate_utf8_bytes(val, fair_share)
+            # Water-filling fair allocation in JSON-serialized bytes:
+            # small shrinkable leaves keep their full content while larger leaves
+            # share remaining budget equally (accounting for JSON escape expansion).
+            fixed_wire = min_wire - (_MARKER_JSON_BYTES * len(shrinkable))
+            remaining_budget = cap - fixed_wire
+            by_size = sorted(shrinkable, key=lambda pair: _json_str_bytes(pair[0][pair[1]]))
+            for idx, (p_dict, p_key) in enumerate(by_size):
+                rem_count = len(by_size) - idx
+                share = remaining_budget // rem_count
+                cur_json_len = _json_str_bytes(p_dict[p_key])
+                if cur_json_len <= share:
+                    remaining_budget -= cur_json_len
+                else:
+                    shrunk = _truncate_json_str_to_budget(p_dict[p_key], max(_MARKER_JSON_BYTES, share))
+                    if shrunk != p_dict[p_key]:
                         p_dict[p_key] = shrunk
+                        out_truncated = True
+                    remaining_budget -= _json_str_bytes(p_dict[p_key])
 
-            # Shrink largest fields until the complete serialized JSON wire line fits <= cap
-            fitted = False
-            for p_dict, p_key in leaves:
-                if len(_serialize_json_line(working).encode("utf-8")) <= cap:
-                    fitted = True
-                    break
-                if _shrink_single_leaf_to_fit(working, p_dict, p_key, cap):
-                    fitted = True
-                    break
-                # Setting this leaf to TRUNCATION_MARKER wasn't enough on its own; keep it at
-                # TRUNCATION_MARKER and continue shrinking the next largest leaf.
-                p_dict[p_key] = TRUNCATION_MARKER
-
+            # Defensive fallback if serialized length still exceeds cap
             serialized = _serialize_json_line(working)
-            if not fitted and len(serialized.encode("utf-8")) > cap:
+            if len(serialized.encode("utf-8")) > cap:
+                by_desc = sorted(
+                    shrinkable,
+                    key=lambda pair: _json_str_bytes(pair[0][pair[1]]),
+                    reverse=True,
+                )
+                for p_dict, p_key in by_desc:
+                    if len(_serialize_json_line(working).encode("utf-8")) <= cap:
+                        break
+                    if _shrink_single_leaf_to_fit(working, p_dict, p_key, cap):
+                        out_truncated = True
+                        break
+                    p_dict[p_key] = TRUNCATION_MARKER
+                    out_truncated = True
+                serialized = _serialize_json_line(working)
+
+            if len(serialized.encode("utf-8")) > cap:
                 return stdout, new_stderr, False, f"{harness} JSON payload could not fit within {cap} bytes"
             new_stdout = serialized
-            out_truncated = True
 
     return new_stdout, new_stderr, (out_truncated or err_truncated), None
 
@@ -710,6 +739,7 @@ def validate_and_sanitize(
     ctx: RuntimeContext | None = None,
     max_bytes: int | None = None,
     strict_schema: bool = True,
+    expect_json: bool | None = None,
     home: Path | str | None = None,
 ) -> PreEmitResult:
     """Execute the 5-step RFC-0017 FIG-0017-11 pre-emission validation pipeline."""
@@ -745,56 +775,74 @@ def validate_and_sanitize(
         err_s1, err_rep = sanitize_utf8(stderr)
         utf8_repaired = out_rep or err_rep
 
-        # --- Step 2: Strip NUL, C0/C1/DEL controls (preserving \n/\t), and 24 bidi/invisibles ---
-        out_s2, out_strip = strip_unsafe_chars(out_s1)
+        # --- Step 2 (stderr — always plain text) ---
         err_s2, err_strip = strip_unsafe_chars(err_s1)
-        chars_stripped = out_strip or err_strip
+        chars_stripped = err_strip
 
-        # --- Step 3: Strict JSON & adapter wire-contract validation ---
+        # --- Step 3 (exit code / stderr / JSON framing & schema validation) ---
         enforce_harness_schema = strict_schema and harness in _KNOWN_HARNESSES
         if enforce_harness_schema:
             if harness in ("antigravity", "cursor", "gemini-cli"):
                 if exit_code != 0:
                     return _do_fallback(f"{harness} requires exit code 0, got {exit_code}")
-                if err_s2:
+                if err_s1:
                     return _do_fallback(f"{harness} requires empty stderr")
             elif harness in ("claude-code", "grok-tui", "codex"):
                 if exit_code not in (0, 2):
                     return _do_fallback(f"{harness} invalid exit code {exit_code}")
 
         parsed_json: dict[str, Any] | None = None
-        stripped_out = out_s2.strip()
+        stripped_s1 = out_s1.strip()
         must_be_json_obj = enforce_harness_schema and harness in ("antigravity", "cursor", "gemini-cli")
-        allows_plain_text = (
-            not enforce_harness_schema
-            or (harness in ("claude-code", "grok-tui") and event in _PLAIN_TEXT_EVENTS_CLAUDE_GROK)
+        is_strict_plain_event = (
+            enforce_harness_schema
+            and harness in ("claude-code", "grok-tui")
+            and event in _STRICT_PLAIN_TEXT_EVENTS_CLAUDE_GROK
+        )
+        is_dual_mode_event = (
+            enforce_harness_schema
+            and harness in ("claude-code", "grok-tui")
+            and event in _DUAL_MODE_EVENTS_CLAUDE_GROK
         )
 
         should_parse_json = False
         if must_be_json_obj:
             should_parse_json = True
-        elif stripped_out:
-            if not allows_plain_text:
-                should_parse_json = True
-            elif stripped_out.startswith("{") or stripped_out.startswith("["):
+        elif expect_json is True:
+            should_parse_json = True
+        elif expect_json is False or is_strict_plain_event:
+            should_parse_json = False
+        elif stripped_s1:
+            if is_dual_mode_event or not enforce_harness_schema:
+                should_parse_json = stripped_s1.startswith("{")
+            else:
                 should_parse_json = True
 
+        normalized_wire = False
         if should_parse_json:
-            if not stripped_out:
+            # Parse untouched post-Step-1 JSON BEFORE stripping raw chars so raw
+            # bidi/control key smuggling and RFC 8259 raw C0 violations are caught.
+            if not stripped_s1:
                 return _do_fallback(f"{harness}/{event} requires non-empty JSON object on stdout")
             try:
-                loaded = json.loads(stripped_out, parse_constant=_reject_json_constant)
+                loaded = json.loads(
+                    stripped_s1,
+                    parse_constant=_reject_json_constant,
+                    object_pairs_hook=_no_duplicate_keys_hook,
+                )
             except (json.JSONDecodeError, ValueError) as exc:
                 return _do_fallback(f"invalid JSON on stdout for {harness}/{event}: {exc}")
             if not isinstance(loaded, dict):
-                return _do_fallback(f"expected JSON object on stdout for {harness}/{event}, got {type(loaded).__name__}")
+                return _do_fallback(
+                    f"expected JSON object on stdout for {harness}/{event}, got {type(loaded).__name__}"
+                )
 
             key_err = _check_json_keys_safe(loaded)
             if key_err is not None:
                 return _do_fallback(key_err)
 
             # Recursively run Step 1 + Step 2 on decoded JSON string values
-            # (catches JSON-escaped \u0000, \u0007, \r, \ud800, \u202e, etc.)
+            # (catches both raw bidi/C1 and JSON-escaped \u0000, \u0007, \r, \ud800, \u202e)
             cleaned_obj, json_rep, json_strip = _sanitize_json_values(loaded)
             if json_rep:
                 utf8_repaired = True
@@ -819,13 +867,26 @@ def validate_and_sanitize(
                 if schema_err is not None:
                     return _do_fallback(schema_err)
 
-            if json_rep or json_strip or (harness == "gemini-cli" and "\n" in out_s2.rstrip("\n")):
+            out_s2 = out_s1
+            if json_rep or json_strip:
                 out_s2 = _serialize_json_line(parsed_json)
+            elif harness == "gemini-cli":
+                compact_gem = _serialize_json_line(parsed_json)
+                if out_s1 != compact_gem:
+                    out_s2 = compact_gem
+                    normalized_wire = True
+        else:
+            # Plain-text stdout: run Step 2 directly
+            out_s2, out_strip = strip_unsafe_chars(out_s1)
+            if out_strip:
+                chars_stripped = True
 
         if utf8_repaired:
             steps.append("step1_utf8")
         if chars_stripped:
             steps.append("step2_strip_chars")
+        if normalized_wire:
+            steps.append("step3_normalize")
 
         # --- Step 4: Per-harness wire byte-cap enforcement ---
         out_s4, err_s4, truncated, cap_err = enforce_byte_cap(
@@ -838,6 +899,9 @@ def validate_and_sanitize(
         )
         if cap_err is not None:
             return _do_fallback(cap_err)
+        compacted_wire = (not truncated) and (out_s4 != out_s2)
+        if compacted_wire:
+            steps.append("step4_compact")
         if truncated:
             steps.append("step4_truncate")
 
@@ -848,7 +912,7 @@ def validate_and_sanitize(
         outcome: PreEmitOutcome
         if truncated:
             outcome = "truncated"
-        elif utf8_repaired or chars_stripped:
+        elif utf8_repaired or chars_stripped or normalized_wire or compacted_wire:
             outcome = "sanitized"
         else:
             outcome = "ok"

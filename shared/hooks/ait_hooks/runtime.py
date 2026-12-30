@@ -29,6 +29,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import IO, Any
 
@@ -45,55 +46,67 @@ _LOG_TRUNCATION_MARKER = "[truncated]"
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$", re.ASCII)
 _VALID_LOG_LEVELS = frozenset({"info", "ok", "warn", "error", "detail"})
 
-# Control & 24 RFC-0007 REQ-HRN-108 bidi/invisible chars stripped from log records.
-_LOG_STRIP_TABLE: dict[int, None] = {
-    cp: None
-    for cp in (
-        {0x0000}
-        | set(range(0x0001, 0x0009))
-        | set(range(0x000B, 0x0020))
-        | {0x007F}
-        | set(range(0x0080, 0x00A0))
-        | {
-            0x061C,
-            0x200B,
-            0x200C,
-            0x200D,
-            0x200E,
-            0x200F,
-            0x2028,
-            0x2029,
-            0x202A,
-            0x202B,
-            0x202C,
-            0x202D,
-            0x202E,
-            0x2060,
-            0x2061,
-            0x2062,
-            0x2063,
-            0x2064,
-            0x2065,
-            0x2066,
-            0x2067,
-            0x2068,
-            0x2069,
-            0xFEFF,
-        }
-    )
-}
+# Exact 24 RFC-0007 REQ-HRN-108 / RFC-0042 REQ-HOK-608 invisible, directional,
+# and line/paragraph separator code points (single source of truth shared with pre_emit.py).
+BIDI_INVISIBLE_CODEPOINTS: frozenset[int] = frozenset(
+    {
+        0x061C,  # ARABIC LETTER MARK
+        0x200B,  # ZERO WIDTH SPACE
+        0x200C,  # ZERO WIDTH NON-JOINER
+        0x200D,  # ZERO WIDTH JOINER
+        0x200E,  # LEFT-TO-RIGHT MARK
+        0x200F,  # RIGHT-TO-LEFT MARK
+        0x2028,  # LINE SEPARATOR
+        0x2029,  # PARAGRAPH SEPARATOR
+        0x202A,  # LEFT-TO-RIGHT EMBEDDING
+        0x202B,  # RIGHT-TO-LEFT EMBEDDING
+        0x202C,  # POP DIRECTIONAL FORMATTING
+        0x202D,  # LEFT-TO-RIGHT OVERRIDE
+        0x202E,  # RIGHT-TO-LEFT OVERRIDE
+        0x2060,  # WORD JOINER
+        0x2061,  # FUNCTION APPLICATION
+        0x2062,  # INVISIBLE TIMES
+        0x2063,  # INVISIBLE SEPARATOR
+        0x2064,  # INVISIBLE PLUS
+        0x2065,  # RESERVED INVISIBLE FORMAT
+        0x2066,  # LEFT-TO-RIGHT ISOLATE
+        0x2067,  # RIGHT-TO-LEFT ISOLATE
+        0x2068,  # FIRST STRONG ISOLATE
+        0x2069,  # POP DIRECTIONAL ISOLATE
+        0xFEFF,  # ZERO WIDTH NO-BREAK SPACE / BOM
+    }
+)
 
+# NUL, C0 controls (excluding \t U+0009 and \n U+000A), DEL (U+007F), and C1 controls.
+UNSAFE_CONTROL_CODEPOINTS: frozenset[int] = frozenset(
+    {0x0000}
+    | set(range(0x0001, 0x0009))
+    | set(range(0x000B, 0x0020))
+    | {0x007F}
+    | set(range(0x0080, 0x00A0))
+)
+
+ALL_UNSAFE_CODEPOINTS: frozenset[int] = UNSAFE_CONTROL_CODEPOINTS | BIDI_INVISIBLE_CODEPOINTS
+UNSAFE_STRIP_TABLE: dict[int, None] = {cp: None for cp in ALL_UNSAFE_CODEPOINTS}
+
+_HOME_RIGHT_BOUNDARY = r"""(?=$|[/\\\s'"`,;:\)\]}>]|\.(?=$|\s))"""
 _POSIX_HOME_RE = re.compile(
-    r"""(?<![A-Za-z0-9_.-])(?:/Users|/home)/[^/\s'"`,;:\)\]}>]+(?=$|[/\\\s'"`,;:\)\]}>])"""
+    r"""(?<![A-Za-z0-9_.-])(?:/Users|/home)/[^/\s'"`,;:\)\]}>]+(?<!\.)""" + _HOME_RIGHT_BOUNDARY
 )
 _WIN_HOME_RE = re.compile(
-    r"""(?<![A-Za-z0-9_.-])[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)[^/\\\s'"`,;:\)\]}>]+(?=$|[/\\\s'"`,;:\)\]}>])"""
+    r"""(?<![A-Za-z0-9_.-])[A-Za-z]:(?:\\{1,2}|/)(?i:Users)(?:\\{1,2}|/)[^/\\\s'"`,;:\)\]}>]+(?<!\.)"""
+    + _HOME_RIGHT_BOUNDARY
+)
+_MSYS_HOME_RE = re.compile(
+    r"""(?<![A-Za-z0-9_.-])/[A-Za-z]/(?i:Users)/[^/\s'"`,;:\)\]}>]+(?<!\.)""" + _HOME_RIGHT_BOUNDARY
 )
 _PEM_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
 )
 _BEARER_CRED_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
+_AUTH_TOKEN_CRED_RE = re.compile(r"(?i)\b(Authorization\s*:\s*Token)\s+[A-Za-z0-9._~+/=-]{8,}")
 _BASIC_CRED_RE = re.compile(r"(?i)\b(Basic)\s+[A-Za-z0-9+/=]{12,}")
+_URL_CRED_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://)([^/\s@:]+):([^/\s@]+)@")
 _JWT_CRED_RE = re.compile(
     r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
 )
@@ -106,12 +119,60 @@ _PREFIXED_CRED_RE = re.compile(
     r"|AIza[0-9A-Za-z_-]{20,}"
     r"|xox[baprs]-[0-9A-Za-z-]{10,})\b"
 )
+_CRED_KEY_RE = re.compile(
+    r"(?i:(?:^|[_.-])(?:"
+    r"password|passwd|secret|credentials?"
+    r"|(?:api|private|access|auth|signing|encryption|master)[_-]?key"
+    r"|(?:[a-z0-9]+[_-])?token"
+    r")(?:$|[_.-]))"
+    r"|(?:Password|Passwd|Secret|Credentials?|ApiKey|PrivateKey|AccessKey|AuthKey|Token)(?:$|[A-Z0-9_.-])"
+)
+_KV_PROSE_PREFIXES = frozenset(
+    {
+        "unexpected",
+        "invalid",
+        "missing",
+        "unknown",
+        "expected",
+        "illegal",
+        "bad",
+        "extra",
+        "unterminated",
+    }
+)
+_TRAILING_WORD_RE = re.compile(r"([A-Za-z]+)$")
 _KV_CRED_RE = re.compile(
-    r"(?i)\b([A-Z0-9_.-]*(?:pass(?:word|wd)?|secr(?:et)?|api[_-]?key|tok(?:en)?|auth[_-]?key|private[_-]?key|access[_-]?key|credential)[A-Z0-9_.-]*)"
-    r"(\s*[:=]\s*)"
-    r"(['\"]?)(?!\[REDACTED\])([^\s'\",;}{]{6,})\3"
+    r"(?i)"
+    r"(?<![A-Za-z0-9_.-])"
+    r"(?P<kq>['\"]?)"
+    r"(?P<key>[A-Za-z0-9_.-]*(?:passw|secret|credential|key|token)[A-Za-z0-9_.-]*)"
+    r"(?P=kq)"
+    r"(?P<sep>\s*[:=]\s*)"
+    r"(?:"
+    r'"(?P<dq>(?!\[REDACTED\])(?:\\.|[^"\\\r\n]){6,})(?P<dq_end>"?)'
+    r"|'(?P<sq>(?!\[REDACTED\])(?:\\.|[^'\\\r\n]){6,})(?P<sq_end>'?)"
+    r"|(?P<uq>(?!\[REDACTED\])[^\s'\",;}{]{6,})"
+    r")"
 )
 _EMAIL_PII_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+
+
+def _redact_kv_match(match: re.Match[str]) -> str:
+    key = match.group("key")
+    if not _CRED_KEY_RE.search(key):
+        return match.group(0)
+    kq = match.group("kq")
+    if not kq and key.lower() == "token":
+        before = match.string[: match.start()].rstrip()
+        prev_match = _TRAILING_WORD_RE.search(before)
+        if prev_match and prev_match.group(1).lower() in _KV_PROSE_PREFIXES:
+            return match.group(0)
+    sep = match.group("sep")
+    if match.group("dq") is not None:
+        return f'{kq}{key}{kq}{sep}"[REDACTED]{match.group("dq_end")}'
+    if match.group("sq") is not None:
+        return f"{kq}{key}{kq}{sep}'[REDACTED]{match.group('sq_end')}"
+    return f"{kq}{key}{kq}{sep}[REDACTED]"
 
 
 @dataclass
@@ -407,21 +468,32 @@ def _rotate_log_file(log_path: Path, max_bytes: int, backup_count: int) -> None:
         pass
 
 
-def _home_path_variants(home: Path | str | None) -> list[str]:
-    """Build normalized home-directory prefix strings (longest-first) for `~` substitution."""
+@lru_cache(maxsize=32)
+def _compiled_home_patterns(
+    home_str: str,
+    env_home: str,
+    env_userprofile: str,
+    is_win_os: bool,
+) -> tuple[tuple[str, re.Pattern[str], bool], ...]:
+    """Build and cache normalized home-directory replacement regexes (longest-first)."""
     raw_candidates: list[str] = []
-    if home is not None:
-        s_home = str(home).strip()
-        if s_home:
-            raw_candidates.append(s_home)
-            try:
-                raw_candidates.append(str(Path(s_home).resolve()))
-            except OSError:
-                pass
-    try:
-        expanded = os.path.expanduser("~")
-    except (OSError, RuntimeError):
-        expanded = ""
+    if home_str:
+        raw_candidates.append(home_str)
+        try:
+            raw_candidates.append(str(Path(home_str).resolve()))
+        except OSError:
+            pass
+
+    expanded = ""
+    if is_win_os and env_userprofile.strip():
+        expanded = env_userprofile.strip()
+    elif not is_win_os and env_home.strip():
+        expanded = env_home.strip()
+    else:
+        try:
+            expanded = os.path.expanduser("~")
+        except (OSError, RuntimeError):
+            expanded = ""
     if isinstance(expanded, str) and expanded.strip() and expanded.strip() != "~":
         raw_candidates.append(expanded.strip())
         try:
@@ -429,22 +501,42 @@ def _home_path_variants(home: Path | str | None) -> list[str]:
         except OSError:
             pass
 
-    variants: set[str] = set()
+    variant_ci: dict[str, bool] = {}
+
+    def _add(val: str, ci: bool) -> None:
+        if len(val) < 2:
+            return
+        if len(val) == 2 and val[1] == ":":
+            return
+        variant_ci[val] = variant_ci.get(val, False) or ci
+
     for cand in raw_candidates:
         trimmed = cand.rstrip("/\\")
         if len(trimmed) < 2:
             continue
-        if len(trimmed) == 2 and trimmed[1] == ":":
-            continue
-        variants.add(trimmed)
+        is_win_drive = len(trimmed) >= 3 and trimmed[0].isalpha() and trimmed[1] == ":"
+        ci = is_win_drive or is_win_os
         posix_form = trimmed.replace("\\", "/")
         win_form = trimmed.replace("/", "\\")
-        variants.add(posix_form)
-        variants.add(win_form)
+        _add(trimmed, ci)
+        _add(posix_form, ci)
+        _add(win_form, ci)
         if "\\" in win_form:
-            variants.add(win_form.replace("\\", "\\\\"))
+            _add(win_form.replace("\\", "\\\\"), ci)
+        if is_win_drive:
+            _add(f"/{trimmed[0].lower()}{posix_form[2:]}", True)
 
-    return sorted(variants, key=len, reverse=True)
+    compiled: list[tuple[str, re.Pattern[str], bool]] = []
+    for variant in sorted(variant_ci.keys(), key=len, reverse=True):
+        ci = variant_ci[variant]
+        flags = re.IGNORECASE if ci else 0
+        pat = re.compile(
+            r"""(?<![A-Za-z0-9_.-])""" + re.escape(variant) + _HOME_RIGHT_BOUNDARY,
+            flags,
+        )
+        needle = variant.lower() if ci else variant
+        compiled.append((needle, pat, ci))
+    return tuple(compiled)
 
 
 def sanitize_for_log(
@@ -457,9 +549,10 @@ def sanitize_for_log(
 
     Implements RFC-0017 REQ-HEN-019 privacy protections:
     - Replaces user home paths (`home`, `os.path.expanduser("~")`, and generic
-      `/Users/<user>`, `/home/<user>`, `C:\\Users\\<user>`) with `~`;
-    - Redacts Bearer/Basic credentials, JWTs, PEM keys, provider API prefixes,
-      and credential key=value assignments with `[REDACTED]`;
+      `/Users/<user>`, `/home/<user>`, `C:\\Users\\<user>`, `/c/Users/<user>`) with `~`;
+    - Redacts Bearer/Token/Basic/URL credentials, JWTs, PEM keys, provider API
+      prefixes, and credential key=value assignments (including JSON-quoted and
+      quoted delimiter values) with `[REDACTED]`;
     - Redacts email addresses with `[REDACTED_EMAIL]`;
     - Strips NUL, C0/C1/DEL control chars, lone UTF-16 surrogates, and all 24
       Unicode bidi/invisible characters;
@@ -473,24 +566,38 @@ def sanitize_for_log(
         raw = "".join("\ufffd" if 0xD800 <= ord(ch) <= 0xDFFF else ch for ch in raw)
 
     cleaned = raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-    cleaned = cleaned.translate(_LOG_STRIP_TABLE)
+    cleaned = cleaned.translate(UNSAFE_STRIP_TABLE)
 
-    for variant in _home_path_variants(home):
-        if variant in cleaned:
-            cleaned = re.sub(
-                r"""(?<![A-Za-z0-9_.-])""" + re.escape(variant) + r"""(?=$|[/\\\s'"`,;:\)\]}>])""",
-                "~",
-                cleaned,
-            )
+    home_str = str(home).strip() if home is not None else ""
+    patterns = _compiled_home_patterns(
+        home_str,
+        os.environ.get("HOME", ""),
+        os.environ.get("USERPROFILE", ""),
+        os.name == "nt",
+    )
+    cleaned_lower: str | None = None
+    for needle, pat, ci in patterns:
+        if ci:
+            if cleaned_lower is None:
+                cleaned_lower = cleaned.lower()
+            if needle in cleaned_lower:
+                cleaned = pat.sub("~", cleaned)
+                cleaned_lower = None
+        elif needle in cleaned:
+            cleaned = pat.sub("~", cleaned)
+            cleaned_lower = None
 
     cleaned = _POSIX_HOME_RE.sub("~", cleaned)
     cleaned = _WIN_HOME_RE.sub("~", cleaned)
+    cleaned = _MSYS_HOME_RE.sub("~", cleaned)
     cleaned = _PEM_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", cleaned)
     cleaned = _BEARER_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
+    cleaned = _AUTH_TOKEN_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
     cleaned = _BASIC_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
+    cleaned = _URL_CRED_RE.sub(r"\1\2:[REDACTED]@", cleaned)
     cleaned = _JWT_CRED_RE.sub("[REDACTED]", cleaned)
     cleaned = _PREFIXED_CRED_RE.sub("[REDACTED]", cleaned)
-    cleaned = _KV_CRED_RE.sub(r"\1\2\3[REDACTED]\3", cleaned)
+    cleaned = _KV_CRED_RE.sub(_redact_kv_match, cleaned)
     cleaned = _EMAIL_PII_RE.sub("[REDACTED_EMAIL]", cleaned)
 
     if max_chars > 0 and len(cleaned) > max_chars:
@@ -622,6 +729,7 @@ def emit_compliance_log(
     duration_ms: int,
     validation_steps: tuple[str, ...] | list[str] = (),
     error: str = "",
+    intended_decision: str = "",
     max_bytes: int = LOG_MAX_BYTES,
     backup_count: int = LOG_BACKUP_COUNT,
 ) -> None:
@@ -631,6 +739,7 @@ def emit_compliance_log(
     commands, file contents, prompt bodies, emails, secrets, or home paths.
     Fail-safe: swallows OSError silently so a broken log path never breaks a hook.
     """
+    clean_decision = sanitize_for_log(decision, home=ctx.home, max_chars=32)
     record: dict[str, Any] = {
         "schemaVersion": COMPLIANCE_SCHEMA_VERSION,
         "timestamp": _utc_now(),
@@ -638,12 +747,16 @@ def emit_compliance_log(
         "event": sanitize_for_log(event, home=ctx.home, max_chars=64),
         "nativeEvent": sanitize_for_log(native_event, home=ctx.home, max_chars=64),
         "hookId": sanitize_for_log(hook_id, home=ctx.home, max_chars=128),
-        "decision": sanitize_for_log(decision, home=ctx.home, max_chars=32),
+        "decision": clean_decision,
         "mode": sanitize_for_log(mode, home=ctx.home, max_chars=32),
         "validationOutcome": sanitize_for_log(validation_outcome, home=ctx.home, max_chars=32),
         "exitCode": int(exit_code),
         "durationMs": max(0, int(duration_ms)),
     }
+    if intended_decision:
+        clean_intended = sanitize_for_log(intended_decision, home=ctx.home, max_chars=32)
+        if clean_intended and clean_intended != clean_decision:
+            record["intendedDecision"] = clean_intended
     if validation_steps:
         record["validationSteps"] = [
             sanitize_for_log(str(step), home=ctx.home, max_chars=64)

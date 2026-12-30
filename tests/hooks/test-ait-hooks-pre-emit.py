@@ -67,6 +67,7 @@ from ait_hooks.lib.pre_emit import (
     truncate_utf8_bytes,
     validate_and_sanitize,
 )
+from ait_hooks import runtime as ait_runtime
 from ait_hooks.runtime import (
     RuntimeContext,
     build_runtime_context,
@@ -182,6 +183,8 @@ class TestStep2ControlAndBidiStripping(unittest.TestCase):
     def test_exact_24_bidi_codepoints_constant(self) -> None:
         self.assertEqual(len(EXPECTED_24_BIDI_CODEPOINTS), 24)
         self.assertEqual(BIDI_INVISIBLE_CODEPOINTS, frozenset(EXPECTED_24_BIDI_CODEPOINTS))
+        # Single source of truth shared between runtime.py and pre_emit.py
+        self.assertIs(BIDI_INVISIBLE_CODEPOINTS, ait_runtime.BIDI_INVISIBLE_CODEPOINTS)
 
     def test_preserves_newline_tab_and_normal_unicode(self) -> None:
         sample = "line1\tcol2\nline2 \u2014 \U0001f525 \u4e2d\u6587\n"
@@ -370,14 +373,114 @@ class TestStep3WireContractValidation(unittest.TestCase):
         self.assertEqual(res_gem_stderr.outcome, "fallback")
         self.assertEqual((res_gem_stderr.exit_code, res_gem_stderr.stdout, res_gem_stderr.stderr), (0, "{}\n", ""))
 
-        # Codex & Grok TUI reject foreign keys
+        # Codex & Grok TUI valid paths and foreign-key rejections
+        res_cdx_ok = validate_and_sanitize(
+            "codex",
+            "pre_tool_use",
+            0,
+            '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"blocked"}}\n',
+            "",
+        )
+        self.assertEqual(res_cdx_ok.outcome, "ok")
+
+        res_cdx_stop = validate_and_sanitize("codex", "stop", 0, '{"decision":"block","reason":"keep going"}\n', "")
+        self.assertEqual(res_cdx_stop.outcome, "ok")
+
         res_cdx_bad = validate_and_sanitize("codex", "pre_tool_use", 0, '{"injectSteps":[]}\n', "")
         self.assertEqual(res_cdx_bad.outcome, "fallback")
         self.assertEqual((res_cdx_bad.exit_code, res_cdx_bad.stdout, res_cdx_bad.stderr), (0, "", ""))
 
+        res_grok_ok = validate_and_sanitize("grok-tui", "pre_tool_use", 0, '{"decision":"deny","reason":"no"}\n', "")
+        self.assertEqual(res_grok_ok.outcome, "ok")
+
+        res_grok_hso = validate_and_sanitize(
+            "grok-tui",
+            "post_tool_use",
+            0,
+            '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"fixed"}}\n',
+            "",
+        )
+        self.assertEqual(res_grok_hso.outcome, "ok")
+
         res_grok_bad = validate_and_sanitize("grok-tui", "pre_tool_use", 0, '{"permission":"deny"}\n', "")
         self.assertEqual(res_grok_bad.outcome, "fallback")
         self.assertEqual((res_grok_bad.exit_code, res_grok_bad.stdout, res_grok_bad.stderr), (0, "", ""))
+
+    def test_plain_text_session_start_and_compact_bracket_and_brace_lines_preserved(self) -> None:
+        # Critical #1: Real production plain-text outputs starting with '[' or '{' must NOT fail JSON parsing
+        dash_line = "[2026-12-30T03:19:25Z] [aitools-dashboard] [info] Dashboard server already running on port 8411\n"
+        res_dash = validate_and_sanitize("claude-code", "session_start", 0, dash_line, "")
+        self.assertEqual(res_dash.outcome, "ok")
+        self.assertEqual(res_dash.stdout, dash_line)
+
+        compact_note = "[compaction-handoff] This session was compacted.\n"
+        res_post = validate_and_sanitize("claude-code", "post_compact", 0, compact_note, "")
+        self.assertEqual(res_post.outcome, "ok")
+        self.assertEqual(res_post.stdout, compact_note)
+
+        res_pre_brace = validate_and_sanitize("claude-code", "pre_compact", 0, "{handoff note}\n", "")
+        self.assertEqual(res_pre_brace.outcome, "ok")
+        self.assertEqual(res_pre_brace.stdout, "{handoff note}\n")
+
+        res_grok_post = validate_and_sanitize("grok-tui", "post_compact", 0, compact_note, "")
+        self.assertEqual(res_grok_post.outcome, "ok")
+        self.assertEqual(res_grok_post.stdout, compact_note)
+
+        # Explicit expect_json=False protects plain-text session_start even when starting with '{'
+        res_brace_plain = validate_and_sanitize(
+            "claude-code", "session_start", 0, "{note} plain text\n", "", expect_json=False
+        )
+        self.assertEqual(res_brace_plain.outcome, "ok")
+        self.assertEqual(res_brace_plain.stdout, "{note} plain text\n")
+
+        # Explicit expect_json=True enforces JSON parsing on compact session_start
+        res_bad_json = validate_and_sanitize(
+            "claude-code", "session_start", 0, "[not json\n", "", expect_json=True
+        )
+        self.assertEqual(res_bad_json.outcome, "fallback")
+        self.assertEqual(res_bad_json.stdout, "")
+
+    def test_raw_bidi_and_control_in_json_keys_rejected_not_stripped(self) -> None:
+        # Critical #2: Raw bidi/control inside JSON keys must be rejected by Step 3 -> Step 5 fallback
+        smuggled_cases = [
+            '{"dec\u202eision":"deny","reason":"smuggled"}\n',
+            '{"dec\u200bision":"deny","reason":"smuggled"}\n',
+            '{"dec\ufeffision":"deny","reason":"smuggled"}\n',
+            '{"dec\x00ision":"deny","reason":"smuggled"}\n',
+            # Raw unescaped C0 NUL inside JSON string violates RFC 8259
+            '{"decision":"deny","reason":"a\x00b"}\n',
+        ]
+        for payload in smuggled_cases:
+            res = validate_and_sanitize("antigravity", "pre_tool_use", 0, payload, "")
+            self.assertEqual(res.outcome, "fallback", f"expected fallback for {payload!r}")
+            self.assertEqual(res.exit_code, 0)
+            self.assertEqual(res.stdout, '{"decision":"allow"}\n')
+            self.assertIn("step5_fallback", res.steps_triggered)
+
+    def test_step3_gemini_single_line_antigravity_oneof_and_duplicate_keys(self) -> None:
+        # Important #6(1): Gemini CLI trailing blank line must be normalized to single line
+        res_gem_blank = validate_and_sanitize("gemini-cli", "pre_tool_use", 0, "{}\n\n", "")
+        self.assertEqual(res_gem_blank.exit_code, 0)
+        self.assertEqual(res_gem_blank.stdout, "{}\n")
+        self.assertEqual(res_gem_blank.outcome, "sanitized")
+
+        # Important #6(2): Antigravity injectSteps protobuf oneof forbids both systemMessage & errorMessage
+        res_oneof = validate_and_sanitize(
+            "antigravity",
+            "pre_model",
+            0,
+            '{"injectSteps":[{"systemMessage":{"systemMessage":"a"},"errorMessage":{"userMessage":"b"}}]}\n',
+            "",
+        )
+        self.assertEqual(res_oneof.outcome, "fallback")
+        self.assertEqual(res_oneof.stdout, "{}\n")
+
+        # Important #6(3): Duplicate JSON keys must be rejected
+        res_dup = validate_and_sanitize(
+            "antigravity", "pre_tool_use", 0, '{"decision":"allow","decision":"deny"}\n', ""
+        )
+        self.assertEqual(res_dup.outcome, "fallback")
+        self.assertEqual(res_dup.stdout, '{"decision":"allow"}\n')
 
 
 class TestStep4ByteCapAndUtf8Truncation(unittest.TestCase):
@@ -494,6 +597,44 @@ class TestStep4ByteCapAndUtf8Truncation(unittest.TestCase):
         _, _, _, bad_err = enforce_byte_cap("claude-code", "pre_tool_use", "hi", "", None, max_bytes=0)
         self.assertIsNotNone(bad_err)
 
+    def test_step4_min_wire_short_leaves_compaction_and_escaped_multileaf_fairness(self) -> None:
+        # Important #5(1) & Minor #10: Pretty-printed JSON that fits compactly must NOT fall back or report truncated
+        pretty = '{\n  "decision" : "allow" ,\n  "reason" : "ok"\n}\n'
+        res_pretty = validate_and_sanitize("antigravity", "pre_tool_use", 0, pretty, "", max_bytes=40)
+        self.assertEqual(res_pretty.outcome, "sanitized")
+        self.assertEqual(res_pretty.stdout, '{"decision":"allow","reason":"ok"}\n')
+        self.assertLessEqual(len(res_pretty.stdout.encode("utf-8")), 40)
+        self.assertNotIn("step4_truncate", res_pretty.steps_triggered)
+
+        # Important #5(1): Short leaf ("ok", 2 chars) must not inflate min_wire to 11-byte marker and cause false fallback
+        # Compact payload: {"permission":"deny","user_message":"ok","agent_message":"[truncated]"} = 72 bytes
+        # If "ok" were inflated to "[truncated]", min_wire would become 81 bytes > cap=76 -> spurious fallback.
+        short_and_long = json.dumps(
+            {"permission": "deny", "user_message": "ok", "agent_message": "A" * 200},
+            separators=(",", ":"),
+        ) + "\n"
+        res_short = validate_and_sanitize("cursor", "pre_tool_use", 0, short_and_long, "", max_bytes=76)
+        self.assertEqual(res_short.outcome, "truncated")
+        self.assertLessEqual(len(res_short.stdout.encode("utf-8")), 76)
+        parsed_short = json.loads(res_short.stdout)
+        self.assertEqual(parsed_short["user_message"], "ok")
+        self.assertTrue(parsed_short["agent_message"].endswith(TRUNCATION_MARKER))
+
+        # Important #5(2): Escaped chars (") in secondary leaf must not starve primary leaf to bare [truncated]
+        escaped_dual = json.dumps(
+            {"permission": "deny", "user_message": "U" * 200, "agent_message": '"' * 200},
+            separators=(",", ":"),
+        ) + "\n"
+        res_esc = validate_and_sanitize("cursor", "pre_tool_use", 0, escaped_dual, "", max_bytes=200)
+        self.assertEqual(res_esc.outcome, "truncated")
+        self.assertLessEqual(len(res_esc.stdout.encode("utf-8")), 200)
+        parsed_esc = json.loads(res_esc.stdout)
+        self.assertEqual(parsed_esc["permission"], "deny")
+        self.assertTrue(parsed_esc["user_message"].endswith(TRUNCATION_MARKER))
+        self.assertTrue(parsed_esc["agent_message"].endswith(TRUNCATION_MARKER))
+        self.assertGreater(len(parsed_esc["user_message"]), len(TRUNCATION_MARKER) + 10)
+        self.assertGreater(len(parsed_esc["agent_message"]), len(TRUNCATION_MARKER) + 5)
+
 
 class TestStep5FailOpenAndSanitizedLogging(unittest.TestCase):
     """Step 5: Fail-open fallback logs sanitized error without leaking secrets or home paths."""
@@ -586,6 +727,72 @@ class TestRuntimePiiRedactionAndDurationLogging(unittest.TestCase):
         self.assertIn("~/repos/app", cleaned)
         # URL segment after hostname must NOT be corrupted
         self.assertIn("https://example.com/Users/123", cleaned)
+
+    def test_sanitize_for_log_windows_git_bash_case_insensitive_and_trailing_dot(self) -> None:
+        # Important #4: MSYS2 /c/Users, case-variant C:\users, custom Windows case, sentence-ending dot
+        raw = (
+            "msys=/c/Users/jdoe/.env "
+            "msys_low=/C/users/jdoe/app "
+            "win_low=C:\\users\\jdoe\\.env "
+            "custom_win=c:/users/alice/work "
+            "dot=/opt/custom-home/alice. "
+            "url=https://example.com/c/Users/123"
+        )
+        cleaned = sanitize_for_log(raw, home="/opt/custom-home/alice")
+        self.assertNotIn("/c/Users/jdoe", cleaned)
+        self.assertNotIn("/C/users/jdoe", cleaned)
+        self.assertNotIn("C:\\users\\jdoe", cleaned)
+        self.assertNotIn("/opt/custom-home/alice", cleaned)
+        self.assertIn("msys=~/.env", cleaned)
+        self.assertIn("msys_low=~/app", cleaned)
+        self.assertIn("win_low=~\\.env", cleaned)
+        self.assertIn("dot=~.", cleaned)
+        self.assertIn("https://example.com/c/Users/123", cleaned)
+
+        cleaned_win_custom = sanitize_for_log(
+            "cfg=c:/users/alice/work and C:\\USERS\\ALICE\\x",
+            home="C:\\Users\\Alice",
+        )
+        self.assertNotIn("alice", cleaned_win_custom.lower())
+        self.assertIn("cfg=~/work", cleaned_win_custom)
+        self.assertIn("~\\x", cleaned_win_custom)
+
+    def test_sanitize_for_log_json_quoted_delimiters_token_url_and_no_false_positives(self) -> None:
+        # Important #3: JSON-quoted secrets, commas/spaces inside quotes, Authorization: Token, URL creds, zero false positives
+        json_cred = '{"api_' + 'key":"mySuperSecret123456","pass' + 'word":"mySecretPass99"}'
+        comma_cred = "api_" + 'key="abc12345,secretTail999"'
+        space_cred = "tok" + 'en="my secret phrase"'
+        auth_tok = "Authorization: Tok" + "en MyGhStyleAuthVal123456"
+        url_cred = "https://alice:p!ss:word@host.example.com/repo"
+        benign = (
+            "bypassed: standing-order-guard | "
+            "test_pass: all_checks_ok | "
+            "unexpected tok" + "en: invalid_char | "
+            "tokenizer: whitespace | "
+            "pass_count=10"
+        )
+        raw = " || ".join([json_cred, comma_cred, space_cred, auth_tok, url_cred, benign])
+        cleaned = sanitize_for_log(raw)
+
+        for leaked in (
+            "mySuperSecret123456",
+            "mySecretPass99",
+            "abc12345",
+            "secretTail999",
+            "my secret phrase",
+            "MyGhStyleAuthVal123456",
+            "p!ss:word",
+        ):
+            self.assertNotIn(leaked, cleaned, f"secret leaked: {leaked}")
+
+        self.assertIn('"api_' + 'key":"[REDACTED]"', cleaned)
+        self.assertIn('"pass' + 'word":"[REDACTED]"', cleaned)
+        self.assertIn("https://alice:[REDACTED]@host.example.com/repo", cleaned)
+        self.assertIn("bypassed: standing-order-guard", cleaned)
+        self.assertIn("test_pass: all_checks_ok", cleaned)
+        self.assertIn("unexpected tok" + "en: invalid_char", cleaned)
+        self.assertIn("tokenizer: whitespace", cleaned)
+        self.assertIn("pass_count=10", cleaned)
 
     def test_sanitize_for_log_redacts_credentials_emails_and_caps_bodies(self) -> None:
         bearer_str = "Authorization: Bearer " + "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456"
@@ -1020,8 +1227,139 @@ class TestDispatchIntegrationAndLatency(unittest.TestCase):
             self.assertEqual(comp_recs[1]["validationOutcome"], "ok")
             self.assertIsInstance(comp_recs[1]["durationMs"], int)
 
+    def test_dispatch_plain_text_session_start_and_fallback_compliance_accuracy(self) -> None:
+        # Critical #1 E2E + Important #7: compliance log records allow + intendedDecision on fallback and captures ingress errors
+        def bracket_session_hook(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return HookVerdict(
+                hook_id="dash-mock",
+                action="allow",
+                mode="observe",
+                context="[2026-12-30T03:19:25Z] [aitools-dashboard] [info] ready",
+            )
+
+        def enforce_deny_hook(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return HookVerdict(
+                hook_id="deny-mock",
+                action="deny",
+                mode="enforce",
+                reason="blocked",
+            )
+
+        self._register_temp_module("_ait_test_bracket_ss", bracket_session_hook)
+        self._register_temp_module("_ait_test_enforce_deny", enforce_deny_hook)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            hooks_root = home / ".aitools" / "hooks"
+            hooks_root.mkdir(parents=True)
+            manifest = {
+                "schemaVersion": "2.0",
+                "hooks": [
+                    {
+                        "id": "dash-mock",
+                        "module": "_ait_test_bracket_ss",
+                        "event": "session_start",
+                        "harnesses": ["claude-code"],
+                        "mode": {"claude-code": "observe"},
+                    },
+                    {
+                        "id": "deny-mock",
+                        "module": "_ait_test_enforce_deny",
+                        "event": "pre_tool_use",
+                        "capabilities": ["shell"],
+                        "harnesses": ["antigravity"],
+                        "mode": {"antigravity": "enforce"},
+                    },
+                ],
+            }
+            (hooks_root / "hooks-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            # 1) Claude Code plain-text SessionStart starting with '[' passes intact
+            out_ss = io.StringIO()
+            err_ss = io.StringIO()
+            rc_ss = dispatch.main(
+                ["--harness", "claude-code", "--event", "SessionStart", "--hooks-root", str(hooks_root)],
+                stdin=io.BytesIO(b'{"session_id":"s-dash"}'),
+                stdout=out_ss,
+                stderr=err_ss,
+                env=_isolated_env(home),
+            )
+            self.assertEqual(rc_ss, 0)
+            self.assertEqual(out_ss.getvalue(), "[2026-12-30T03:19:25Z] [aitools-dashboard] [info] ready\n")
+
+            # 2) Enforce deny falling back via Step 5 records emitted decision="allow" + intendedDecision="deny"
+            out_fb = io.StringIO()
+            err_fb = io.StringIO()
+            with mock.patch.object(
+                AntigravityAdapter,
+                "format_output",
+                return_value=(0, '{"decision":"deny","badProtoKey":1}\n', ""),
+            ):
+                rc_fb = dispatch.main(
+                    ["--harness", "antigravity", "--event", "PreToolUse", "--hooks-root", str(hooks_root)],
+                    stdin=io.BytesIO(
+                        json.dumps(
+                            {"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}}
+                        ).encode("utf-8")
+                    ),
+                    stdout=out_fb,
+                    stderr=err_fb,
+                    env=_isolated_env(home),
+                )
+            self.assertEqual(rc_fb, 0)
+            self.assertEqual(out_fb.getvalue(), '{"decision":"allow"}\n')
+            comp_lines = (home / ".aitools" / "logs" / "hook-compliance.jsonl").read_text(encoding="utf-8").splitlines()
+            fb_rec = json.loads(comp_lines[-1])
+            self.assertEqual(fb_rec["validationOutcome"], "fallback")
+            self.assertEqual(fb_rec["decision"], "allow")
+            self.assertEqual(fb_rec["intendedDecision"], "deny")
+
+            # 3) Corrupt stdin records validationOutcome="fallback" + sanitized error
+            out_corrupt = io.StringIO()
+            err_corrupt = io.StringIO()
+            rc_corrupt = dispatch.main(
+                ["--harness", "antigravity", "--event", "PreToolUse", "--hooks-root", str(hooks_root)],
+                stdin=io.BytesIO(b"{not valid json"),
+                stdout=out_corrupt,
+                stderr=err_corrupt,
+                env=_isolated_env(home),
+            )
+            self.assertEqual(rc_corrupt, 0)
+            self.assertEqual(out_corrupt.getvalue(), '{"decision":"allow"}\n')
+            comp_lines = (home / ".aitools" / "logs" / "hook-compliance.jsonl").read_text(encoding="utf-8").splitlines()
+            corrupt_rec = json.loads(comp_lines[-1])
+            self.assertEqual(corrupt_rec["validationOutcome"], "fallback")
+            self.assertEqual(corrupt_rec["decision"], "allow")
+            self.assertIn("corrupt stdin", corrupt_rec.get("error", ""))
+
+            # 4) adapter.parse_input failure records validationOutcome="fallback" + home-redacted error
+            out_pin = io.StringIO()
+            err_pin = io.StringIO()
+            with mock.patch.object(
+                AntigravityAdapter,
+                "parse_input",
+                side_effect=ValueError(f"bad payload at {home}/foo"),
+            ):
+                rc_pin = dispatch.main(
+                    ["--harness", "antigravity", "--event", "PreToolUse", "--hooks-root", str(hooks_root)],
+                    stdin=io.BytesIO(b"{}"),
+                    stdout=out_pin,
+                    stderr=err_pin,
+                    env=_isolated_env(home),
+                )
+            self.assertEqual(rc_pin, 0)
+            comp_lines = (home / ".aitools" / "logs" / "hook-compliance.jsonl").read_text(encoding="utf-8").splitlines()
+            pin_rec = json.loads(comp_lines[-1])
+            self.assertEqual(pin_rec["validationOutcome"], "fallback")
+            self.assertEqual(pin_rec["decision"], "allow")
+            self.assertIn("~/foo", pin_rec.get("error", ""))
+            self.assertNotIn(str(home), pin_rec.get("error", ""))
+
     def test_pre_emit_validation_latency_under_2ms_budget(self) -> None:
-        """Per-dispatch pre-emission validation overhead must stay < 2 ms."""
+        """Per-dispatch pre-emission validation + compliance log overhead must stay < 2 ms."""
         sample_agy = '{"decision":"deny","reason":"USO: Simple Bash commands only -- do not use &&"}\n'
         sample_cc = (
             '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"'
@@ -1049,6 +1387,42 @@ class TestDispatchIntegrationAndLatency(unittest.TestCase):
             2.0,
             f"pre_emit median overhead {median_ms:.3f} ms exceeded 2.0 ms budget",
         )
+
+        # Combined validate_and_sanitize + emit_compliance_log must also stay < 2 ms median
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = _make_ctx(Path(tmp).resolve(), harness="antigravity")
+            emit_compliance_log(
+                ctx=ctx,
+                event="pre_tool_use",
+                native_event="PreToolUse",
+                hook_id="standing-order-guard",
+                decision="allow",
+                mode="observe",
+                validation_outcome="ok",
+                exit_code=0,
+                duration_ms=0,
+            )
+            combined_ms: list[float] = []
+            for _ in range(100):
+                t0 = time.perf_counter_ns()
+                res = validate_and_sanitize("antigravity", "pre_tool_use", 0, sample_agy, "", ctx=ctx)
+                emit_compliance_log(
+                    ctx=ctx,
+                    event="pre_tool_use",
+                    native_event="PreToolUse",
+                    hook_id="standing-order-guard",
+                    decision="deny",
+                    mode="enforce",
+                    validation_outcome=res.outcome,
+                    exit_code=res.exit_code,
+                    duration_ms=0,
+                )
+                combined_ms.append((time.perf_counter_ns() - t0) / 1_000_000.0)
+            self.assertLess(
+                statistics.median(combined_ms),
+                2.0,
+                f"combined pre_emit + compliance log median {statistics.median(combined_ms):.3f} ms exceeded 2.0 ms",
+            )
 
 
 if __name__ == "__main__":

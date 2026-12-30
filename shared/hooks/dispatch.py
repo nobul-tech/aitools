@@ -218,8 +218,10 @@ def main(
         return int(fb_rc)
 
     # 3. Safe stdin parsing (Review Focus #5)
+    ingress_err_msg = ""
     raw, parse_err = parse_raw_stdin(in_stream)
     if parse_err is not None:
+        ingress_err_msg = f"corrupt stdin for {args.harness}/{args.event}: {parse_err}"
         ctx_err = build_runtime_context(
             args.harness,
             hooks_root=hooks_root,
@@ -229,7 +231,7 @@ def main(
         log_hook(
             "hook-dispatch",
             "warn",
-            f"corrupt stdin for {args.harness}/{args.event}: {parse_err}",
+            ingress_err_msg,
             ctx_err,
         )
 
@@ -237,6 +239,10 @@ def main(
     try:
         event = adapter.parse_input(raw, args.event, environ)
     except Exception as exc:  # noqa: BLE001 -- fail-open ingress isolation
+        ingress_err_msg = (
+            f"adapter parse_input failed for {args.harness}/{args.event} "
+            f"({type(exc).__name__}): {exc}"
+        )
         ctx_err = build_runtime_context(
             args.harness,
             hooks_root=hooks_root,
@@ -246,7 +252,7 @@ def main(
         log_hook(
             "hook-dispatch",
             "error",
-            f"adapter parse_input failed for {args.harness}/{args.event} ({type(exc).__name__}): {exc}",
+            ingress_err_msg,
             ctx_err,
         )
         event = CanonicalEvent(harness=args.harness, event="pre_tool_use", raw=raw)
@@ -287,6 +293,20 @@ def main(
         log_hook("hook-dispatch", "error", format_err_msg, ctx)
         exit_code, out_text, err_text = fail_open_fallback(args.harness, event.event)
 
+    expect_json: bool | None = None
+    if args.harness in ("claude-code", "grok-tui"):
+        if event.event in ("pre_compact", "post_compact"):
+            expect_json = False
+        elif event.event == "session_start":
+            style = (
+                verdict.metadata.get("claude_style", "")
+                if isinstance(verdict.metadata, Mapping)
+                else ""
+            )
+            expect_json = bool(out_text) and (
+                event.session_source == "compact" or style == "additional_context"
+            )
+
     pre_result = validate_and_sanitize(
         harness=args.harness,
         event=event.event,
@@ -295,26 +315,32 @@ def main(
         stderr=err_text,
         ctx=ctx,
         strict_schema=_uses_strict_wire_schema(adapter),
+        expect_json=expect_json,
     )
 
-    compliance_outcome = "fallback" if format_err_msg else pre_result.outcome
-    compliance_steps = (
-        ("step5_fallback",) if format_err_msg and "step5_fallback" not in pre_result.steps_triggered else pre_result.steps_triggered
-    )
-    compliance_error = format_err_msg or pre_result.error_reason
+    is_fallback = bool(ingress_err_msg or format_err_msg or pre_result.outcome == "fallback")
+    compliance_outcome = "fallback" if is_fallback else pre_result.outcome
+    steps_list = list(pre_result.steps_triggered)
+    if (ingress_err_msg or format_err_msg) and "step5_fallback" not in steps_list:
+        steps_list.append("step5_fallback")
+    compliance_steps = tuple(steps_list)
+    compliance_error = ingress_err_msg or format_err_msg or pre_result.error_reason
+    emitted_decision = "allow" if is_fallback else verdict.action
+    intended_decision = verdict.action if (is_fallback and verdict.action != "allow") else ""
 
     emit_compliance_log(
         ctx=ctx,
         event=event.event,
         native_event=args.event,
         hook_id=verdict.hook_id,
-        decision=verdict.action,
+        decision=emitted_decision,
         mode=verdict.mode,
         validation_outcome=compliance_outcome,
         exit_code=pre_result.exit_code,
         duration_ms=_elapsed_ms(start_ns),
         validation_steps=compliance_steps,
         error=compliance_error,
+        intended_decision=intended_decision,
     )
 
     if _write_stdout_safe(out_stream, pre_result.stdout):
