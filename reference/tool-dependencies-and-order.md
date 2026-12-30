@@ -1,6 +1,21 @@
 # Managed Tool Dependencies and Execution Order
 
-**Intent**: **Purpose**: Document the complete per-tool dependency matrix, ASCII dependency and execution-order graphs, and verified ordering hazards for every managed tool, MCP server, and harness deployment step across all supported platforms and environments, establishing the authoritative target order for `aitools-install` and `aitools`. **Scope**: Inter-tool runtime, installer, package-manager, and build dependencies; dependency DAG and current-vs-target execution order ASCII diagrams; verified ordering hazards and cross-platform gaps. NOT per-tool install commands, verified versions, or provenance (use the `/tool-registry` skill). NOT evaluation criteria or onboarding checklists (`shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`). NOT per-harness operational behavior (`reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`). NOT script modifications themselves (tracked by the remediation GitHub issue). **Audience**: Maintainers, agents adopting or reordering tools in `scripts/`, and the commander reviewing installation order decisions.
+**Intent**: **Purpose**: Document the complete per-tool dependency matrix,
+ASCII dependency and execution-order graphs, and verified ordering hazards for
+every managed tool, MCP server, and harness deployment step across all
+supported platforms and environments, establishing the authoritative target
+order for `aitools-install` and `aitools`. **Scope**: Inter-tool runtime,
+installer, package-manager, and build dependencies; dependency DAG and
+current-vs-target execution order ASCII diagrams; verified ordering hazards
+and cross-platform gaps. NOT per-tool install commands, verified versions, or
+provenance (use the `/tool-registry` skill). NOT evaluation criteria,
+lifecycle gates, or onboarding checklists (`/tool-eval` skill,
+`.claude/rules/tool-lifecycle.md`, `/tool-adopt` skill). NOT per-harness
+operational behavior (`reference/tool-ops-claude-code.md`,
+`reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`). NOT
+script modifications themselves (tracked by the remediation GitHub issue).
+**Audience**: Maintainers, agents adopting or reordering tools in `scripts/`,
+and the commander reviewing installation order decisions.
 
 v1.1 (2026-12-12, mission `689c-4-reorder-install-tools`, closes Issue `#236`): Remediated ordering hazards **H1–H7** in `scripts/aitools-install.{sh,ps1}`, `scripts/aitools`, `scripts/aitools.ps1`, and `scripts/setup-perl.sh`. Implemented the Phase A–E execution order (`brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go -> gh/config/shell -> apps -> deploy-harness -> unified setup-user-* -> sync-relay`), unified daily `deploy_configs` / `Deploy-Configs` with Step 24, added POSIX in-session `PATH` hygiene (`$HOME/.local/bin` ahead of Homebrew + `$HOME/.cargo/bin`), switched Step 25 & daily relay sync to `harness_python` / `Get-HarnessPython`, fixed macOS `setup-perl.sh` to verify system `perl` before requiring `brew`, updated Step 3 Python description to reflect unpinned `setup-python` (PR `#240`), and added TDD ordering test suites `tests/install-order/test-install-order.{sh,ps1}` in 3-OS CI. H8 (`GB-20`) and H9 (`#14`) remain open tracked follow-ups.
 
@@ -391,7 +406,8 @@ Every finding below was verified directly against live source scripts during the
 ## 6. Cross-References
 
 - **Managed tool metadata, install commands, versions, and provenance**: `/tool-registry` skill
-- **Tool evaluation criteria and lifecycle gates**: `shared/rules/tool-evaluation.md`, `shared/rules/tool-lifecycle.md`, `/tool-eval` skill, `/tool-adopt` skill
+- **Tool evaluation criteria and lifecycle gates**: `/tool-eval` skill,
+  `.claude/rules/tool-lifecycle.md`, `/tool-adopt` skill
 - **Authoritative platform and environment list**: `reference/cross-platform-detail.md` ("Supported platforms and environments")
 - **Big-picture architecture and repo map**: `reference/aitools.md`
 - **Deployment paths and MDM run order (`deploy-harness` before `setup-user-*`)**: `.claude/rules/deploy-paths.md`

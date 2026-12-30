@@ -1,22 +1,34 @@
 ---
 name: optimize-plan
-description: "Review and improve an existing plan file. Use when a plan needs re-evaluation after new discoveries, scope changes, or multiple implementation sessions. Detects stale sections, dependency issues, leverage opportunities, and scope drift."
+description: "Use when an existing multi-session plan needs re-evaluation
+  after new discoveries, scope changes, completed batches, or repeated
+  revisions, when starting a new session on a plan, or when a plan feels
+  stale or unwieldy (/optimize-plan)."
 ---
+
+# Optimize Plan
 
 ## Intent
 
-**Purpose**: Provide structured re-evaluation of an existing plan
-file against current state -- detecting stale sections, dependency
-shifts, leverage opportunities, scope drift, and missing content.
-**Scope**: Plan re-evaluation and optimization only. NOT plan
-creation from scratch (see `/planning`). NOT plan execution or
-code implementation. NOT governance auditing.
-**Audience**: Any agent working on a multi-session plan that needs
-re-evaluation after new discoveries, scope changes, or multiple
-implementation sessions.
+### Purpose
 
-This is NOT a one-shot review -- invoke periodically after major batches,
-mid-session discoveries, or when the plan feels unwieldy.
+Equip agents to re-evaluate an existing plan file against current
+project state: detecting stale sections, dependency shifts, leverage
+opportunities, scope drift, and missing content.
+
+### Scope
+
+Plan re-evaluation and optimization of an existing plan file. Plan
+creation from scratch belongs in `/planning`; plan execution, code
+implementation, and governance auditing stay outside this skill.
+
+### Audience
+
+Agents working on a multi-session plan that needs re-evaluation after
+new discoveries, scope changes, or multiple implementation sessions.
+
+This is NOT a one-shot review -- invoke periodically after major
+batches, mid-session discoveries, or when the plan feels unwieldy.
 
 ## When to use
 
@@ -30,20 +42,38 @@ mid-session discoveries, or when the plan feels unwieldy.
 
 ### Step 1: Load current state
 
-Read the plan file in full (if your harness read tool truncates — e.g., Antigravity `read_file` at 800 lines / 46,080 bytes — continue with `ByteOffset` / `StartLine` until the entire plan is read). Then read these for comparison:
+Read the plan file in full. If your harness read tool truncates (for
+example, Antigravity `read_file` at 800 lines / 46,080 bytes), continue
+with `ByteOffset` / `StartLine` until the entire plan is read. Then
+read these for comparison:
+
 - Open incidents, through the `/incident` skill (aitools sessions only;
-  never read the incident registry directly) — are gaps referenced in the
-  plan still open?
+  never read the incident registry directly) — are gaps referenced in
+  the plan still open?
 - `ROADMAP.md` — does the plan's scope match the roadmap entry?
-- Recent git log (`git log --oneline -20`) — what changed since the plan
-  was last updated?
+- Recent git history — what changed since the plan was last updated?
+
+  macOS / Linux (bash):
+
+  ```bash
+  git log --oneline -20
+  ```
+
+  Windows (PowerShell):
+
+  ```powershell
+  git log --oneline -20
+  ```
+
 - Any rules the plan references — are they still current?
 
 ### Step 2: Stale section detection
 
 For each section of the plan:
+
 - Do counts match? (e.g., "30 skills" in one place, "41" in another)
-- Are "done" markers current? (steps marked done that aren't, or vice versa)
+- Are "done" markers current? (steps marked done that aren't, or vice
+  versa)
 - Do cross-references still resolve? (deleted files, renamed sections)
 - Are any decisions superseded by later work?
 
@@ -52,6 +82,7 @@ Flag each stale item with what's wrong and what the current state is.
 ### Step 3: Dependency analysis
 
 Map what depends on what:
+
 - Which implementation steps block other steps?
 - Have completed steps changed the requirements for upcoming steps?
 - Are there circular dependencies or steps that should be reordered?
@@ -62,6 +93,7 @@ scope changed — Step N may need revision."
 ### Step 4: Leverage assessment
 
 For each remaining step, estimate downstream impact:
+
 - How many other steps does this unblock?
 - How many sessions will use this once built?
 - Does this reduce friction for all future work or just one task?
@@ -112,26 +144,29 @@ Output a structured report:
 
 ## Context-window awareness
 
-Plan review depth scales with the active model's context-window tier:
-- **Large (`1M+` tokens, e.g., Opus extended, Gemini 1M+ models)**: Read all
-  referenced rules and reference files. Full cross-reference validation. Deep
-  dependency analysis.
-- **Standard (`~200k` tokens, e.g., standard Opus/Sonnet tiers)**: Read the
-  plan + open incidents (`/incident` skill) + git log. Spot-check
-  cross-references.
-- **Compact (`<=100k` tokens, e.g., Haiku, flash-lite tiers)**: Read only the
-  plan. Surface-level consistency check.
+Plan review depth scales with the active model's context-window size:
 
-Check your harness's context budget indicator before loading reference files
-(e.g., `/context` in Claude Code when available).
+- **Large (`1M+` tokens, e.g., Opus extended, Gemini 1M+ models)**: Read
+  all referenced rules and reference files. Full cross-reference
+  validation. Deep dependency analysis.
+- **Standard (`~200k` tokens, e.g., standard Opus/Sonnet models)**: Read
+  the plan, open incidents (`/incident` skill), and git log. Spot-check
+  cross-references.
+- **Compact (`<=100k` tokens, e.g., Haiku, flash-lite models)**: Read
+  only the plan. Surface-level consistency check.
+
+Check your harness's context budget indicator before loading reference
+files (e.g., `/context` in Claude Code when available).
 
 ## Platform awareness
 
 This skill does NOT enforce cross-platform checks. Platform coverage
 is a project-specific concern. If the plan is for a cross-platform
-project, apply that project's rules (in aitools:
-`.claude/rules/cross-platform.md`; the sub-agent batch pattern in
-`reference/plan-execution-detail.md`).
+project, apply that project's rules (for aitools, cross-platform
+detail lives in `~/.aitools/reference/cross-platform-detail.md` and
+the sub-agent batch pattern lives in
+`~/.aitools/reference/plan-execution-detail.md`; on Windows, both
+resolve under `%USERPROFILE%\.aitools\reference\`).
 
 If scripts are modified but only one platform is shown, flag it as a
 contextual question: "Scripts modified but only one platform shown.

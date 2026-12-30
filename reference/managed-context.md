@@ -426,8 +426,8 @@ back (the previous file is kept as `CLAUDE.md.bak.<timestamp>`, at most 20).
                                shared/claude-shared.md is staged
   rule ....................... .claude/rules/deploy-paths.md "Template sync";
                                a Managed CLI Tools row added to one must be
-                               added to the other (shared/rules/tool-lifecycle.md
-                               "Dotprofile priority")
+                               added to the other (/tool-adopt step 5,
+                               .claude/rules/tool-lifecycle.md)
 ```
 
 The two are expected to differ in personal content (the dotprofile carries
@@ -526,7 +526,7 @@ templates with tokens, and each endpoint renders its own
 - Never run `setup-user-claude`, `setup-user-antigravity`, any other
   `setup-user-*`, or `deploy-harness` against the real `HOME` from an agent;
   propagation is the commander's `aitools` run
-  (`shared/rules/tool-lifecycle.md` "Rebuild + propagate").
+  (`.claude/rules/tool-lifecycle.md`, `/tool-adopt` step 5 rebuild/propagate).
 - When the commander reports "my CLAUDE.md change disappeared", check
   `deploy.log` for `local edits overwritten (non-interactive run, backup
   kept): ~/.claude/CLAUDE.md` / `Diff in ~/.claude/CLAUDE.md -- overwriting

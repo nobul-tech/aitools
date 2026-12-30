@@ -5,11 +5,11 @@
       "id": 1,
       "eval_name": "slash-trigger",
       "prompt": "/mission-control",
-      "expected_output": "The skill loads. The agent runs or names the four monitoring layers and points to reference/mc-reference.md for commands, rather than treating a dashboard as the only check.",
+      "expected_output": "The skill loads. The agent runs or names the four monitoring layers and points to ~/.aitools/reference/mc-reference.md for commands, rather than treating a dashboard as the only check.",
       "files": [],
       "assertions": [
         "The reply names all four monitoring layers",
-        "The reply points to reference/mc-reference.md for commands",
+        "The reply points to ~/.aitools/reference/mc-reference.md for commands",
         "The reply does not treat dashboard HTTP 200 as sufficient health"
       ]
     },
@@ -61,10 +61,10 @@
       "id": 6,
       "eval_name": "retrieve-activity-snippet",
       "prompt": "Where is the Claude Code last-activity snippet for /mission-control, and how do I run it?",
-      "expected_output": "The agent opens reference/mc-reference.md, finds the last-activity.py snippet, and says to write it to scratch and run it against the last transcript line.",
+      "expected_output": "The agent opens ~/.aitools/reference/mc-reference.md, finds the last-activity.py snippet, and says to write it to scratch and run it against the last transcript line.",
       "files": [],
       "assertions": [
-        "The reply cites reference/mc-reference.md",
+        "The reply cites ~/.aitools/reference/mc-reference.md",
         "The reply says to write the snippet to scratch rather than inline a 4+ line command"
       ]
     }

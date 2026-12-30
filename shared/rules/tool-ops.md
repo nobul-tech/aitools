@@ -1,31 +1,28 @@
 ## Tool Operations
 
-**Intent**: **Purpose**: Govern per-tool operational metadata for
-managed tools with deep harness integration — governance modes,
-deny rules, hooks, context injection, and verification specs.
-**Scope**: The operational governance principle and trigger directive
-only. **Audience**: Every agent,
-every session — tool behavior assumptions are the failure mode.
+### Intent
+
+#### Purpose
+
+Prevent assumptions about managed-tool behavior by requiring verification via
+`/tool-ops`.
+
+#### Scope
+
+Operational check principle, `/tool-ops` trigger, and governed-data gate.
+
+#### Audience
+
+Every agent relying on or updating managed-tool behavior in any repo.
 
 ### Governing principle
 
-Before assuming how a managed tool behaves — its settings, hook
-interactions, permission patterns, or documentation access — check
-the tool's ops reference. The assumption is the failure mode. Invoke
-the `/tool-ops` skill to check coverage.
+Before assuming how a managed tool behaves — settings, hooks, permissions,
+limits, or doc access — check its ops reference via `/tool-ops`. The assumption
+is the failure mode.
 
-### When to invoke /tool-ops
+### Trigger and access gate
 
-Invoke the `/tool-ops` skill when ANY of these arise:
-
-- Checking a tool's deny rules, hooks, or operational behavior
-- Verifying how to read a tool's documentation (e.g., chrome-devtools /
-  browser vs WebFetch / search_web, or built-in local docs such as
-  Antigravity `agy-customizations`)
-- Adding or updating per-tool operational metadata
-- Discussing tool governance modes (audit vs active)
-- User asks about tool-ops or says /tool-ops
-
-The skill provides the governed process for reading and writing
-the tool-ops registry. Accessing the registry directly bypasses
-that process.
+Invoke `/tool-ops` when checking or updating tool operational metadata,
+governance modes, hooks, or doc access, or on `/tool-ops`. Read and write
+tool-ops metadata only through `/tool-ops`; never access the registry directly.

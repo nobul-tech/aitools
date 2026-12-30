@@ -1,19 +1,35 @@
 ---
 name: chrome-devtools-aitools
-description: "Use when running Chrome DevTools MCP in an aitools-managed harness (Claude Code, Cursor, Antigravity, or Claude Code web), expanding JS accordions/tabs/FAQs, reading vendor docs via raw .md or llms.txt shortcuts, sharing a browser across parallel agents, or hitting filePath workspace-root restrictions."
+description: "Use when running Chrome DevTools MCP in an aitools-managed
+  harness (Claude Code, Cursor, Antigravity, or Claude Code web), reading web
+  pages through a real browser, expanding JS accordions/tabs/FAQs, reading
+  vendor docs via raw .md or llms.txt shortcuts, sharing a browser across
+  parallel agents, or hitting filePath workspace-root restrictions."
 ---
+
+# Chrome DevTools MCP (aitools Companion)
 
 ## Intent
 
-**Purpose**: Supplement the upstream vendored Chrome DevTools MCP skills with
-`aitools`-specific harness configuration, concurrency discipline, accordion/FAQ
-extraction, raw Markdown documentation shortcuts, and Antigravity file-path
-constraints without modifying upstream skill files. **Scope**: `aitools`
-harness addenda and reusable browser-reading patterns only. NOT core Chrome
-DevTools MCP tool workflows (see the 7 upstream skills listed under
-Cross-References). NOT MCP server installation, flags, or registry data (see
-the `/tool-registry` skill). **Audience**: Every agent using Chrome DevTools
-MCP in any repo, platform, or harness managed by `aitools`.
+### Purpose
+
+Supplement the upstream vendored Chrome DevTools MCP skills with
+`aitools` browser-first rationale, harness configuration, concurrency
+discipline, accordion and FAQ extraction, raw Markdown documentation
+shortcuts, and Antigravity file-path constraints without modifying
+upstream skill files.
+
+### Scope
+
+`aitools` browser-reading addenda and reusable patterns: browser-first
+rationale, `--isolated` and D-CHR2 lifecycle args, shared-browser
+`pageId` discipline, expanding accordions/tabs/FAQs, raw `.md` and
+`llms.txt` shortcuts, and Antigravity `filePath` workspace-root rules.
+
+### Audience
+
+Every agent reading web sources or operating Chrome DevTools MCP in any
+repo, platform, or environment managed by `aitools`.
 
 ## Overview
 
@@ -22,13 +38,29 @@ upstream updates sync with zero merge conflicts. All `aitools` overrides,
 multi-agent rules, and documentation shortcuts live here in the non-colliding
 `chrome-devtools-aitools` companion skill.
 
+## Why Browser-First Reading
+
+Non-browser fetch or search-summary tools (`WebFetch` in Claude Code,
+`search_web` in Antigravity) convert HTML to Markdown or search snippets
+and summarize them through a smaller model: two layers of information
+loss. They do not run JavaScript, so they miss single-page applications
+(SPAs), tabbed install instructions, platform toggles, and lazy-loaded
+content, and they can paraphrase commands, versions, and flags. A real
+browser renders the page the way a human sees it and returns the text
+unchanged.
+
+When `chrome-devtools-mcp` is unavailable or fails on a page in
+Antigravity, use Antigravity's built-in `browser` subagent before
+falling back to `search_web` (see user rule `web-sources.md` for
+fallback disclosure rules).
+
 ## Harness Browser Lifecycle (`--isolated` and D-CHR2)
 
 Upstream docs describe a persistent Chrome profile; `aitools` intentionally
 overrides that default across all managed harnesses:
 
 | Environment | Managed MCP args | Why |
-|---|---|---|
+| --- | --- | --- |
 | Local macOS / Linux (Claude Code, Cursor, Antigravity) | `npx [-y] chrome-devtools-mcp@latest --isolated` (`-y` in Cursor and Antigravity) | Fresh temporary `user-data-dir` per server start prevents Chrome profile lock collisions across concurrent sessions. Trade-off: no saved logins across restarts. |
 | Local Windows (Claude Code, Cursor, Antigravity) | `cmd /c npx [-y] chrome-devtools-mcp@latest --isolated` (`-y` in Cursor and Antigravity) | Same `--isolated` concurrency guarantee via Windows `cmd /c` launcher. |
 | Claude Code web (`AITOOLS_ENVIRONMENT=claude-code-web`) | `npx -y chrome-devtools-mcp@latest --isolated --headless --chromeArg=--no-sandbox` | Decision D-CHR2: Linux container runs as root with no X server; Chrome trusts the root NSS store populated with the agent-proxy CA. |
@@ -38,10 +70,25 @@ overrides that default across all managed harnesses:
   registration without spawning duplicate servers.
 - **Antigravity plugin coexistence**: When the Antigravity Marketplace
   `chrome-devtools-plugin` is enabled, `aitools` skips fanning out the 7
-  colliding upstream skill names into `~/.gemini/config/skills/` while still
-  deploying `chrome-devtools-aitools`.
-- **Inspecting flags**: Run `npx -y chrome-devtools-mcp@latest --help` for the
-  full CLI flag reference.
+  colliding upstream skill names into
+  `~/.gemini/config/plugins/aitools/skills/` while still deploying
+  `chrome-devtools-aitools`.
+
+### Inspecting CLI flags
+
+Run the server CLI with `--help` for the full flag reference:
+
+macOS / Linux (bash):
+
+```bash
+npx -y chrome-devtools-mcp@latest --help
+```
+
+Windows (PowerShell):
+
+```powershell
+npx -y chrome-devtools-mcp@latest --help
+```
 
 ## Shared-Browser `pageId` Discipline (`--pageIdRouting`)
 
@@ -70,6 +117,7 @@ text stays hidden until clicked. In `take_snapshot`, collapsed items appear as
 `tab` or `button` elements with `expandable` state and no inner content.
 
 **Pattern:**
+
 1. Call `take_snapshot` (with `pageId`) to locate collapsed `tab` / `button`
    elements (`expandable` without `expanded`).
 2. Call `click` (with `pageId` and element `uid`) to expand one item.
@@ -78,6 +126,7 @@ text stays hidden until clicked. In `take_snapshot`, collapsed items appear as
 4. Repeat for each remaining accordion item.
 
 **Operational tips:**
+
 - **Single-open accordions**: Clicking the next item may collapse the previous
   one — snapshot immediately after each click.
 - **Accessible name text**: Expanded content often renders directly inside the
@@ -95,7 +144,7 @@ MCP yields clean, verbatim text without parsing a massive rendered DOM (while
 staying browser-first per user rule `web-sources.md`):
 
 | Source | Raw Markdown / Index Pattern | Example |
-|---|---|---|
+| --- | --- | --- |
 | **Claude Code** | `https://code.claude.com/docs/en/<topic>.md` and `https://code.claude.com/docs/llms.txt` | `https://code.claude.com/docs/en/mcp.md` (rendered pages also have a top-right "Copy page" menu: Copy page / View as Markdown / Open in Claude) |
 | **Vercel** | Append `.md` to docs path | `https://vercel.com/docs/agent-resources/vercel-mcp.md`, `https://vercel.com/docs/agent-resources/vercel-plugin.md` |
 | **Webflow** | Append `.md` to developer docs path; index at `/mcp/llms.txt` | `https://developers.webflow.com/mcp/reference/getting-started.md`, `https://developers.webflow.com/mcp/llms.txt` |
@@ -119,25 +168,43 @@ back to the OS temp directory when the client does not negotiate roots.
 ## Common Mistakes
 
 | Mistake | Fix |
-|---|---|
-| Editing files inside the 7 vendored upstream skill directories | Put `aitools`-specific guidance here in `chrome-devtools-aitools`; upstream directories are overwritten verbatim by aitools `scripts/sync-vendored-skills.sh`. |
+| --- | --- |
+| Editing files inside the 7 vendored upstream skill directories | Put `aitools`-specific guidance here in `chrome-devtools-aitools`; upstream directories are overwritten verbatim by `<repoPath>/scripts/sync-vendored-skills.sh` (`repoPath` in `~/.aitools/config.json`, or `%USERPROFILE%\.aitools\config.json` on Windows). |
 | Omitting `pageId` or relying on `select_page` in parallel sessions | Capture `pageId` from `new_page` or `list_pages` and pass it on every page-scoped call. |
 | Expecting saved browser cookies/logins across restarts | Remember `--isolated` uses a throwaway profile; authenticate in-session when needed. |
-| Passing arbitrary `$HOME` or `/Users/...` paths to `filePath` in Antigravity | Write snapshots/screenshots inside an active workspace root (e.g. session scratch) or the OS temp dir. |
+| Passing arbitrary `$HOME`, `/Users/...`, or `%USERPROFILE%\...` paths to `filePath` in Antigravity | Write snapshots/screenshots inside an active workspace root (e.g. session scratch) or the OS temp dir. |
 | Reading or citing the raw tool registry JSON path | Invoke the `/tool-registry` skill for MCP server versions, flags, and platform configs. |
 
 ## Cross-References
 
 **Upstream vendored Chrome DevTools MCP skills** (load by skill name):
-- `chrome-devtools` — core page navigation, snapshots, CSS inspection (`get_css_styles`), logpoints (`set_logpoints`), network mocks, and extension testing
+
+- `chrome-devtools` — core page navigation, snapshots, CSS inspection
+  (`get_css_styles`), logpoints (`set_logpoints`), network mocks, and
+  extension testing
 - `a11y-debugging` — accessibility auditing based on web.dev guidelines
-- `cookie-debugging` — cookie, session, auth redirect, and consent debugging
-- `debug-optimize-lcp` — Largest Contentful Paint performance profiling and optimization
-- `inspect-in-devtools` — interactive Chrome DevTools UI inspection and comment threads
-- `memory-leak-debugging` — heap snapshots and JS/Node.js memory leak diagnosis
-- `troubleshooting` — diagnosing connection, target, and server startup failures
+- `cookie-debugging` — cookie, session, auth redirect, and consent
+  debugging
+- `debug-optimize-lcp` — Largest Contentful Paint performance profiling
+  and optimization
+- `inspect-in-devtools` — interactive Chrome DevTools UI inspection and
+  comment threads
+- `memory-leak-debugging` — heap snapshots and JS/Node.js memory leak
+  diagnosis
+- `troubleshooting` — diagnosing connection, target, and server startup
+  failures
 
 **Governance and maintenance:**
-- MCP server versions, platform commands, and overrides: `/tool-registry` skill
+
+- MCP server versions, platform commands, and overrides: `/tool-registry`
+  skill
 - Browser-first web reading rule: user rule `web-sources.md`
-- Vendored upstream pin and sync tool: aitools `scripts/vendored-skills.json` and `scripts/sync-vendored-skills.sh`
+- Google Chrome (`chrome-devtools-mcp`) operational reference:
+  `~/.aitools/reference/tool-ops-google-chrome.md`
+  (`%USERPROFILE%\.aitools\reference\tool-ops-google-chrome.md` on
+  Windows)
+- Vendored upstream pin and sync tool:
+  `<repoPath>/scripts/vendored-skills.json` and
+  `<repoPath>/scripts/sync-vendored-skills.sh` (resolve `<repoPath>` from
+  `repoPath` in `~/.aitools/config.json`, or
+  `%USERPROFILE%\.aitools\config.json` on Windows)

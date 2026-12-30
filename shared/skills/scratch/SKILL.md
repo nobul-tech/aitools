@@ -1,27 +1,34 @@
 ---
 name: scratch
-description: "Use when writing a temp script, captured command output,
-  commit message, PR body, issue body, or comment body; when a shell
-  command is too long or compound to inline; when the session scratch
-  directory is needed and no Session scratch directory line is in
-  context; when a subagent or git worktree needs a scratch directory;
-  or when naming a file under .scratch. Finds or creates the session
-  scratch directory and puts those temporary files there. Use this
-  skill whenever an agent writes temp files, even if the user did not
-  say /scratch."
+description: "Use when writing a temp script, captured command output, commit
+  message, PR body, issue body, or comment body; when a shell command is too
+  long or compound to inline or blocked by standing-order-guard; when the
+  session scratch directory is needed and no Session scratch directory line is
+  in context; when a subagent or git worktree needs a scratch directory; or
+  when naming a file under .scratch, even if the user did not say /scratch."
 ---
 
 # Scratch
 
 ## Intent
 
-**Purpose**: Equip every agent to find or create its session scratch
-directory and put temporary session files there. **Scope**: Managing
-temporary files in a `.scratch` directory: SessionStart creation,
-directory name, finding the directory, subagent and worktree placement,
-file names, and writing temp scripts, captured output, commit messages,
-and PR, issue, or comment bodies into that directory. **Audience**:
-Every agent in every project.
+### Purpose
+
+Equip every agent to find or create its session scratch directory and
+place temporary session files there.
+
+### Scope
+
+Managing temporary files in a `.scratch/` directory: SessionStart hook
+creation, directory naming, finding the directory, Antigravity brain
+scratch boundaries, subagent and worktree placement, file naming, and
+writing temp scripts, captured output, commit messages, and PR, issue,
+or comment bodies.
+
+### Audience
+
+Every agent creating or managing temporary session files in any repo,
+and every delegating agent specifying a delegate's scratch path.
 
 ## Overview
 
@@ -37,18 +44,21 @@ Use this skill when any of these arise:
 
 - Writing a temp script, captured output, commit message, or PR,
   issue, or comment body
+- `standing-order-guard` blocks a long or compound shell command
 - The session scratch directory is needed and no
   `Session scratch directory:` line is in context
 - A subagent or git worktree needs a scratch directory
-- Naming a file under `.scratch`
+- Naming a file under `.scratch`, or choosing a name whose harvest
+  outcome matters
 - The user says `/scratch`
 
 ## SessionStart hook
 
 On session start, the SessionStart hook
-`aitools shared/hooks/ait_hooks/hooks/session_start_init.py` creates
-the session scratch directory. When the harness delivers that hook
-output, context contains:
+`~/.aitools/hooks/ait_hooks/hooks/session_start_init.py`
+(`%USERPROFILE%\.aitools\hooks\ait_hooks\hooks\session_start_init.py`
+on Windows) creates the session scratch directory. When the harness
+delivers that hook output, context contains:
 
 ```text
 Session scratch directory: /abs/path/.scratch/session-<id>
@@ -87,6 +97,11 @@ Finding your directory.
 4. Do not treat `.scratch/.current-session` as the source of truth.
    The SessionStart hook writes that pointer only for Claude Code.
    Other harnesses and every subagent leave it alone.
+5. Keep Antigravity's built-in
+   `~/.gemini/antigravity/brain/<id>/scratch/`
+   (`%USERPROFILE%\.gemini\antigravity\brain\<id>\scratch\` on Windows)
+   for **non-repo** work only; repo temporary files always go in
+   `<root>/.scratch/session-<id>/`.
 
 ## Subagents
 
@@ -104,8 +119,16 @@ Default process:
    `<root>/.scratch/session-<mission name>/` in the repo or worktree
    you work in:
 
+   macOS / Linux (bash):
+
    ```bash
    mkdir -p /abs/path/.scratch/session-<mission-name>
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   New-Item -ItemType Directory -Force -Path 'C:\abs\path\.scratch\session-<mission-name>'
    ```
 
 3. Put your temporary files only in that directory.
@@ -123,14 +146,16 @@ has given other directions.
 
 Put these in the session scratch directory:
 
-- every temp script
+- every temp script (longer than about three lines, or using `&&`,
+  `||`, `;`, `$(...)`, or backticks)
 - every captured command or check output
 - every commit message
 - every PR, issue, or comment body
 
 Write each file with the file-write tool (`Write` in Claude Code,
-Cursor, and Grok Build; `write_file` in Antigravity). A file-write
-keeps the body out of the shell tool.
+Cursor, and Grok Build; `write_file` in Antigravity), not with heredocs
+or `echo` redirects in a shell call. A file-write keeps the body out of
+the shell tool.
 
 Keep carry-forward artifacts out of scratch: plans, mission reports,
 decisions, and anything another session or machine needs. Those go to
@@ -158,8 +183,16 @@ about at the top level of the session directory.
 Write the commit message to `<session dir>/commit-msg.txt` with the
 file-write tool, then commit with that file:
 
+macOS / Linux (bash):
+
 ```bash
 git commit -F /abs/path/.scratch/session-<id>/commit-msg.txt
+```
+
+Windows (PowerShell):
+
+```powershell
+git commit -F 'C:\abs\path\.scratch\session-<id>\commit-msg.txt'
 ```
 
 ## PR, issue, or comment body
@@ -167,8 +200,16 @@ git commit -F /abs/path/.scratch/session-<id>/commit-msg.txt
 Write the body to `<session dir>/pr-body.md` with the file-write
 tool, then pass that file:
 
+macOS / Linux (bash):
+
 ```bash
 gh pr create --body-file /abs/path/.scratch/session-<id>/pr-body.md
+```
+
+Windows (PowerShell):
+
+```powershell
+gh pr create --body-file 'C:\abs\path\.scratch\session-<id>\pr-body.md'
 ```
 
 The same `--body-file` pattern works for `gh issue create` and
@@ -193,6 +234,7 @@ place so the session's temporary files stay together.
 | Truncate the id to 10 characters. | Use the full id or mission name. |
 | Reuse `.current-session`. | Use your own session directory. |
 | Write subagent files in main scratch. | Use the worktree `.scratch/`. |
+| Put repo temp files in Antigravity brain scratch. | Use `<root>/.scratch/session-<id>/`; brain scratch is for non-repo work only. |
 | Save a plan or report in scratch. | Use a tracked path. |
 | Delete the scratch dir when done. | Leave it. |
 
@@ -202,6 +244,9 @@ Stop and fix the path or name if you are about to:
 
 - write a temp script, log, commit message, or PR body outside your
   session scratch directory
+- put temporary repo files in Antigravity's
+  `~/.gemini/antigravity/brain/<id>/scratch/` instead of
+  `<root>/.scratch/session-<id>/`
 - inline a commit message or PR body instead of writing it in the
   session scratch directory
 - truncate a session directory name to 10 characters
@@ -216,5 +261,10 @@ Stop and fix the path or name if you are about to:
 - Governing rule: user rule `scratch.md`
 - Harvest policy: `/harvest`
 - Delegation prompts: `/delegate`
+- Hook and harvester reference:
+  `~/.aitools/reference/scratch-reference.md`
+  (`%USERPROFILE%\.aitools\reference\scratch-reference.md` on Windows)
 - SessionStart hook:
-  `aitools shared/hooks/ait_hooks/hooks/session_start_init.py`
+  `~/.aitools/hooks/ait_hooks/hooks/session_start_init.py`
+  (`%USERPROFILE%\.aitools\hooks\ait_hooks\hooks\session_start_init.py`
+  on Windows)

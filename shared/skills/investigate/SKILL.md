@@ -1,33 +1,39 @@
 ---
 name: investigate
-description: "Use when a rule was violated, a deployment failed, a bug
-  recurred, a process broke down, a near-miss was caught, ordinary
-  debugging is underway, or the user asks what happened, why something
-  broke, or for a postmortem. Finds a systemic cause and names a
-  preventive artifact."
+description: "Use when a rule was violated, a hook blocked a violation, a
+  check script flagged a failure, a deployment failed, a bug recurred, a
+  process broke down, a near-miss was caught, ordinary debugging of a known
+  tool is underway (supplements it; keep tool-specific debugging with the
+  tool skill), or the user asks what happened, why something broke, or for a
+  postmortem. Not for planned refactoring (/planning) or filing an incident
+  (/incident in aitools sessions)."
 ---
+
+# Investigate
 
 ## Intent
 
-**Purpose**: Equip every agent to investigate what went wrong or
-almost went wrong, find a systemic cause, and leave a corrective
-action that holds. **Scope**: The investigation process only:
-detection, triage, RCA, remediation, corrective action, verification,
-dissemination, and follow-up.
-**Audience**: Any agent responding to a rule violation, deployment
-failure, recurring bug, process breakdown, near-miss, or ordinary
-debugging.
+### Purpose
 
-v2.8 (2026-12-19): `/investigate` supplements ordinary debugging and
-is not the only debugging mechanism. v2.7: adversarial-review fixes: near-miss tracker
-exception on step 9; recommend-only gates on steps 5, 6, and 9;
-session-reply near-miss log fields; named-artifact red flag matches
-step 7. v2.6: a near-miss is logged in the session and names a
-preventive artifact; it does not get a tracker entry unless filed
-as an incident. v2.5: lifecycle steps numbered in walk order.
-Three-layer check is step 3. Barrier analysis is step 6 and sits
-before corrective action. Earlier notes: aitools
-`reference/investigate-reference.md`, "Version history".
+Equip every agent to investigate what went wrong or almost went wrong,
+find a systemic cause, and leave a corrective action that holds.
+
+### Scope
+
+The investigation process: detection, triage, three-layer check, root
+cause analysis (RCA), remediation, barrier analysis, corrective action,
+verification, dissemination, and follow-up.
+
+### Audience
+
+Any agent responding to a rule violation, blocked hook, check failure,
+deployment failure, recurring bug, process breakdown, near-miss, or
+ordinary debugging.
+
+v2.9 (2026-12-29): triggers-only description carries retired trigger
+clauses; deployed `~/.aitools/reference/` paths across all repos.
+Earlier notes: `~/.aitools/reference/investigate-reference.md`
+("Version history").
 
 If the same type of incident recurs after a corrective action, the
 corrective action was wrong. A corrective action is specific work
@@ -35,8 +41,7 @@ that prevents the issue from happening again.
 
 ## When to use
 
-The governing rule is user rule `investigate.md`. Invoke
-`/investigate` when ANY of these arise:
+Invoke `/investigate` when ANY of these arise:
 
 - A rule was violated, a hook blocked a violation, or a check script
   flagged a failure
@@ -59,24 +64,24 @@ filing an incident (`/incident`, aitools sessions only).
 This is a user-level skill, deployed to every repo. The investigation
 runs in the current repo.
 
-Worked Swiss cheese and timeline examples, dissemination
-destinations, registry-field mapping, and follow-up ownership live
-in aitools `reference/investigate-reference.md`:
+Supporting references live under `~/.aitools/reference/` on macOS and
+Linux (`%USERPROFILE%\.aitools\reference\` on Windows), deployed from
+the aitools clone (`repoPath` in `~/.aitools/config.json`, or
+`%USERPROFILE%\.aitools\config.json` on Windows):
 
-- **In the aitools repo**: that path from the repo root.
-- **In any other repo**: the clone named by `repoPath` in
-  `~/.aitools/config.json` (`%USERPROFILE%\.aitools\config.json` on
-  Windows), else the read-only copy
-  `~/.aitools/reference/investigate-reference.md`.
+- Worked Swiss cheese and timeline examples, dissemination
+  destinations, near-miss logging, registry-field mapping, and
+  follow-up ownership: `~/.aitools/reference/investigate-reference.md`
+- Framework sources (5 Whys, Swiss cheese, barrier analysis):
+  `~/.aitools/reference/framework-incident-investigation.md`
+- Three-layer governance:
+  `~/.aitools/reference/framework-three-layer-governance.md`
+- Incident governance framework (severity scale and lifecycle):
+  `~/.aitools/reference/framework-incident-governance.md`
 
-Read the reference when you need a worked Swiss cheese or timeline
-example; where to record the incident; how RCA fields map onto the
-incident registry; or who owns follow-up.
-
-Framework sources (5 Whys, Swiss cheese, barrier analysis) live in
-aitools `reference/framework-incident-investigation.md`. Three-layer
-governance lives in aitools
-`reference/framework-three-layer-governance.md`.
+Read `~/.aitools/reference/investigate-reference.md` when you need a
+worked Swiss cheese or timeline example, where to record the incident,
+how RCA fields map onto the incident registry, or who owns follow-up.
 
 ## Near-miss reporting
 
@@ -91,8 +96,8 @@ preventive artifact. Skip only implementation when the commander
 asked for investigation only. The session reply logs the near-miss:
 what almost happened, the detection source, the hole, and the named
 preventive artifact. Do not add an effectiveness-tracker entry for a
-near-miss unless it is also filed as an incident. Detail: aitools
-`reference/investigate-reference.md` "Near-miss logging".
+near-miss unless it is also filed as an incident. Detail:
+`~/.aitools/reference/investigate-reference.md` "Near-miss logging".
 An observe-mode hook that saw the pattern is a detection near-miss:
 name the hook id, the harnesses it covers, and whether it fired or
 failed open.
@@ -126,9 +131,9 @@ Assess severity and blast radius:
 - **Medium**: documentation drift, minor behavioral inconsistency
 - **Low**: cleanup, style, future-proofing
 
-In an aitools session this is the same scale as
-`.claude/rules/incident-governance.md` "Severity". Outside aitools,
-use the same scale.
+This matches the incident governance severity classification
+(`~/.aitools/reference/framework-incident-governance.md`; `/incident`
+in aitools sessions). Use the same scale outside aitools.
 
 Does this need immediate mitigation? If so, fix first, investigate
 after.
@@ -169,10 +174,9 @@ reminder is not a systemic cause.
 The fix is not a session-budget reminder. The fix is a named
 artifact that makes the skipped validation fail closed, for example
 a `check-pre-commit` step that refuses a commit when the pre-deploy
-validation did not run, or a `/planning` skill step in
-`shared/skills/planning/SKILL.md` that stops the batch when the
-session budget is exceeded. Name the file. "Be more careful"
-(Why 1) is not a fix.
+validation did not run, or a `/planning` skill step that stops the
+batch when the session budget is exceeded. Name the file. "Be more
+careful" (Why 1) is not a fix.
 
 #### Contributing factors (Swiss cheese model)
 
@@ -186,7 +190,7 @@ does this hook cover? Did it fire or fail open?
 Strengthen the weakest layer. Adding another rule to prevention does
 not close a detection or audit hole.
 
-Worked example: aitools `reference/investigate-reference.md`
+Worked example: `~/.aitools/reference/investigate-reference.md`
 "Swiss cheese example".
 
 #### Timeline reconstruction
@@ -195,7 +199,7 @@ For a complex incident, build a timeline from the last known good
 state through detection. Mark the decision points where a different
 action would have changed the outcome.
 
-Worked example: aitools `reference/investigate-reference.md`
+Worked example: `~/.aitools/reference/investigate-reference.md`
 "Timeline example".
 
 #### Common root cause categories
@@ -206,7 +210,7 @@ Worked example: aitools `reference/investigate-reference.md`
 | **Missing enforcement** | Rule exists but no hook blocks violations | Promote from rule to hook; name the hook id |
 | **Scope creep** | Plan expanded mid-session, new code untested | A `/planning` skill step or check that refuses an untested mid-batch expansion; name the file |
 | **Assumption** | "Probably X" without verification | A test or check that fails on the unverified claim; name the file |
-| **Tool gap** | No skill for the tool being used | Build the skill; name `shared/skills/<name>/SKILL.md` |
+| **Tool gap** | No skill for the tool being used | Build the skill; name `~/.aitools/skills/<name>/SKILL.md` (or the target skill path) |
 | **Stale spec** | Rule references deleted file or old behavior | Correct the named rule or reference file |
 
 A typical fix that does not name a file, test, check step, CI job,
@@ -263,7 +267,7 @@ motivated it:
      skill step or named rule file. Process problem: named rule
      file, named skill step, test, check, or CI job.
 5. **Document coverage**: "This hook prevents X-class failures on
-   <covered harnesses>. It does not prevent Y-class failures
+   `<covered harnesses>`. It does not prevent Y-class failures
    (reasoning/connection) or harnesses where it does not run or
    fails open." State which harnesses the hook covers, and whether
    it fired or failed open.
@@ -284,7 +288,7 @@ Tightening wording that an agent must remember is still a reminder.
 | --- | --- | --- |
 | **Test** | The failure is a missing or weak assertion | Add a unit, eval, or regression case that reproduces the incident |
 | **Check** | A repo check should have flagged it | Add a `check-pre-commit` or `check-pre-push` step |
-| **CI action** | The gap only shows after push | Add or tighten a job in `.github/workflows/` |
+| **CI action** | The gap only shows after push | Add or tighten a job in `<repo>/.github/workflows/` |
 | **Build action** | The build should refuse the bad state | Fail the build when the invariant is broken |
 | **Hook** | The bad tool call or event can be detected live | Add or widen a hook; name harness coverage and fail-open behavior |
 | **Rule or skill** | Agents lacked a written process | Add a trigger directive to a named rule file, or a numbered step to a named `SKILL.md`. A CLAUDE.md coaching bullet is not a rule |
@@ -322,8 +326,8 @@ not claim the incident is blocked.
 ### 9. Dissemination
 
 Record the incident so later sessions learn from it. Destinations
-and the effectiveness-tracker entry format: aitools
-`reference/investigate-reference.md` "Dissemination".
+and the effectiveness-tracker entry format:
+`~/.aitools/reference/investigate-reference.md` "Dissemination".
 
 - **Effectiveness tracker**: add an incident entry when the user
   repo is reachable. A near-miss gets a tracker entry only when it
@@ -350,7 +354,7 @@ Check that the corrective action holds:
   harness change.
 
 The investigating agent, and later sessions that see the recurrence,
-own this check. Detail: aitools `reference/investigate-reference.md`
+own this check. Detail: `~/.aitools/reference/investigate-reference.md`
 "Follow-up ownership".
 
 ## Escalation
@@ -402,14 +406,14 @@ Stop and re-run the matching step if you are about to:
 ## Cross-references
 
 - Worked Swiss cheese and timeline examples, dissemination,
-  registry fields, follow-up: aitools
-  `reference/investigate-reference.md`
-- Framework: aitools `reference/framework-incident-investigation.md`
-- Three-layer governance: aitools
-  `reference/framework-three-layer-governance.md`
+  registry fields, follow-up:
+  `~/.aitools/reference/investigate-reference.md`
+- Framework: `~/.aitools/reference/framework-incident-investigation.md`
+- Three-layer governance:
+  `~/.aitools/reference/framework-three-layer-governance.md`
+- Incident governance framework:
+  `~/.aitools/reference/framework-incident-governance.md`
+  (use `/incident` in aitools sessions)
 - Incident filing: `/incident` skill (aitools sessions only)
 - Planning corrective-action implementation: `/planning` skill
-- Incident governance (aitools sessions):
-  `.claude/rules/incident-governance.md`
-- Governing trigger: user rule `investigate.md`
 - Eval prompts: `evals/evals.json`

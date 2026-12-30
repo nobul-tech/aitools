@@ -98,7 +98,10 @@ These increase confidence (but don't skip the checks above):
 1. Verify official publisher/org and upstream repository (not an unverified community wrapper when an official server exists)
 2. Check transport and isolation behavior (e.g., stdio state isolation such as `--isolated` so concurrent harness sessions do not collide on a shared profile lock)
 3. Review requested permissions, credentials, and network/filesystem access scope
-4. Check cross-harness configuration compatibility (Claude Code, Antigravity, Cursor / Grok Build) and user- vs project-level scoping (see `@shared/rules/tool-lifecycle.md` "MCP servers")
+4. Check cross-harness configuration compatibility (Claude Code, Antigravity,
+   Cursor / Grok Build) and user- vs project-level scoping (see
+   `/tool-registry` for per-harness MCP disable-scope asymmetries and
+   `@.claude/rules/tool-lifecycle.md`)
 5. Check maintenance health (recent releases, open security issues)
 
 ### Antigravity Marketplace Plugins

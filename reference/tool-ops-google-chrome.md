@@ -25,7 +25,7 @@ Alternatives tested and not chosen (evaluation record has the evidence):
 |---|---|
 | R1: non-root user `chromeuser` + launcher script (sandbox on) | Commander chose R4. R1 keeps Chrome's sandbox but adds a user account, a launcher, `runuser`, and a per-start CA sync to keep alive across reclaims. Remains the documented upgrade path if the security trade-off changes. |
 | R2: Chrome for Testing + non-root user | Versioned install path; same extra parts as R1. |
-| R3: pre-installed Playwright Chromium 141 | Degraded: not a browser chrome-devtools-mcp supports, 13 major versions behind stable (`tool-evaluation.md` principles 1, 3). |
+| R3: pre-installed Playwright Chromium 141 | Degraded: not a browser chrome-devtools-mcp supports, 13 major versions behind stable (`/tool-eval` principles 1, 3). |
 | Symlink `/opt/google/chrome/chrome` -> another binary | Fixes only the missing executable; still fails as root. |
 | Wrapper script at `/opt/google/chrome/chrome` adding `--no-sandbox` | Disables the sandbox invisibly to anyone reading the MCP config. |
 
@@ -229,6 +229,6 @@ Not done:
 - Claude Code operational reference: `reference/tool-ops-claude-code.md`
 - Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
 - Environment notes: dotprofile `environments/claude-code-web/CLAUDE.md`
-- Evaluation principles: `@shared/rules/tool-evaluation.md`
-- Lifecycle and onboarding: `@shared/rules/tool-lifecycle.md`
+- Evaluation principles: `/tool-eval` skill
+- Lifecycle and onboarding: `@.claude/rules/tool-lifecycle.md`, `/tool-adopt`
 - Web sources rule (chrome-devtools for docs): `@shared/rules/web-sources.md`
