@@ -106,9 +106,11 @@ _PEM_KEY_RE = re.compile(
 _BEARER_CRED_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
 _AUTH_TOKEN_CRED_RE = re.compile(r"(?i)\b(Authorization\s*:\s*Token)\s+[A-Za-z0-9._~+/=-]{8,}")
 _BASIC_CRED_RE = re.compile(r"(?i)\b(Basic)\s+[A-Za-z0-9+/=]{12,}")
-_URL_CRED_RE = re.compile(r"""(\b[A-Za-z][A-Za-z0-9+.-]*://)([^/\s@:?#'"]+):([^/\s@?#'"]+)@""")
+_URL_CRED_RE = re.compile(
+    r"""((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://)([^/\s@:?#'"]+):([^/\s@?#'"]+)@"""
+)
 _JWT_CRED_RE = re.compile(
-    r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
 )
 _PREFIXED_CRED_RE = re.compile(
     r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}"
@@ -139,7 +141,7 @@ _KV_PROSE_PREFIXES = frozenset(
         "unterminated",
     }
 )
-_TRAILING_WORD_RE = re.compile(r"([A-Za-z]+)$")
+_TRAILING_WORD_RE = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z]+)$")
 _KV_CRED_RE = re.compile(
     r"(?i)"
     r"(?<![A-Za-z0-9_.-])"
@@ -153,7 +155,9 @@ _KV_CRED_RE = re.compile(
     r"|(?P<uq>(?!\[REDACTED\])[^\s'\",;}{\]\)]{6,})"
     r")"
 )
-_EMAIL_PII_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_EMAIL_PII_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}\b"
+)
 
 
 def _redact_kv_match(match: re.Match[str]) -> str:
@@ -595,15 +599,20 @@ def sanitize_for_log(
     cleaned = _POSIX_HOME_RE.sub("~", cleaned)
     cleaned = _WIN_HOME_RE.sub("~", cleaned)
     cleaned = _MSYS_HOME_RE.sub("~", cleaned)
-    cleaned = _PEM_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", cleaned)
+    if "PRIVATE KEY-----" in cleaned:
+        cleaned = _PEM_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", cleaned)
     cleaned = _BEARER_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
     cleaned = _AUTH_TOKEN_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
     cleaned = _BASIC_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
-    cleaned = _URL_CRED_RE.sub(r"\1\2:[REDACTED]@", cleaned)
-    cleaned = _JWT_CRED_RE.sub("[REDACTED]", cleaned)
+    if "://" in cleaned and "@" in cleaned:
+        cleaned = _URL_CRED_RE.sub(r"\1\2:[REDACTED]@", cleaned)
+    if ".eyJ" in cleaned:
+        cleaned = _JWT_CRED_RE.sub("[REDACTED]", cleaned)
     cleaned = _PREFIXED_CRED_RE.sub("[REDACTED]", cleaned)
-    cleaned = _KV_CRED_RE.sub(_redact_kv_match, cleaned)
-    cleaned = _EMAIL_PII_RE.sub("[REDACTED_EMAIL]", cleaned)
+    if ":" in cleaned or "=" in cleaned:
+        cleaned = _KV_CRED_RE.sub(_redact_kv_match, cleaned)
+    if "@" in cleaned:
+        cleaned = _EMAIL_PII_RE.sub("[REDACTED_EMAIL]", cleaned)
 
     if max_chars > 0 and len(cleaned) > max_chars:
         if max_chars <= len(_LOG_TRUNCATION_MARKER):

@@ -877,6 +877,30 @@ class TestRuntimePiiRedactionAndDurationLogging(unittest.TestCase):
         self.assertLess(dt_kv_ms, 50.0, f"O(N^2) callback regression in _redact_kv_match: {dt_kv_ms:.2f} ms on 40 KB")
         self.assertNotIn("abcdef123456", scrubbed_kv)
 
+        # Round 4 Important #1: O(N) linearity guards on dotted/hyphenated/JWT payloads (no _EMAIL_PII_RE/_URL_CRED_RE/_JWT_CRED_RE ReDoS)
+        for label, payload in (
+            ("dotted_40kb", "a." * 20000),
+            ("hyphen_40kb", "a-" * 20000),
+            ("dotted_at_40kb", "a." * 20000 + "@x"),
+            ("jwt_prefix_20kb", "eyJ-" * 5000),
+        ):
+            ts = time.perf_counter_ns()
+            _ = sanitize_for_log(payload)
+            elapsed_ms = (time.perf_counter_ns() - ts) / 1_000_000.0
+            self.assertLess(elapsed_ms, 50.0, f"O(N^2) regex regression on {label}: {elapsed_ms:.2f} ms")
+
+        # Round 4 Minor #1: Underscore/digit-prefixed identifiers before colon-delimited cred must still redact
+        prefixed_ident = " | ".join(
+            [
+                "foo_invalid tok" + "en: secret123456",
+                "err_bad tok" + "en: secret654321",
+                "1bad tok" + "en: secret999888",
+            ]
+        )
+        cleaned_pref = sanitize_for_log(prefixed_ident)
+        for leaked in ("secret123456", "secret654321", "secret999888"):
+            self.assertNotIn(leaked, cleaned_pref, f"identifier-prefixed cred leaked: {leaked}")
+
         # Round 3 Minor #1: SECRETKEY and digit-suffixed credential env vars redact without false positives
         rotated = " | ".join(
             [
