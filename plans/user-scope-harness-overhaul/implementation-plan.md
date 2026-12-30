@@ -71,12 +71,13 @@ Commander Jose's 2026-12-29 rulings.
 *Updated automatically by Session Commander `7fa57ea1-3` on every mission
 launch, PR creation, blocker, review verdict, and wave transition.*
 
-- **Plan Version:** `v1.13` | **Last Updated:** `2026-12-30T01:05:00Z`
-- **Active Phase:** **WAVE 0 + WAVE 1 100% COMPLETE!** All **6 PRs**
-  (`#272` Draft, `#273`, `#274`, `#276`, `#277`, `#278`) are **8/8 3-OS CI +
-  CodeQL GREEN** (`48/48` checks passed), independently reviewed (`PASS`), and
-  `MERGEABLE`. Awaiting Commander merge order (`RFI e7bd-27`) + 1-min
-  `skills.json` canary approval (`RFI e7bd-28`) to launch Waves 2–4.
+- **Plan Version:** `v1.16` | **Last Updated:** `2026-12-30T03:05:00Z`
+- **Active Phase:** **WAVE 0 + WAVE 1 100% MERGED (`6/6` PRs on `main` @
+  `5a27c94d`: `#272`, `#273`, `#274`, `#276`, `#277`, `#278`)!** Live macOS
+  `skills.json` `"exclude"` canary **PASSED (`T`)** and cleaned up. **4
+  parallel tracks actively executing across Waves 2–4:** **Wave 2A
+  (`Me7bd-013`)**, **Wave 2B (`Me7bd-014`)**, **Wave 3A (`Me7bd-016`)**, and
+  **Wave 4C (`Me7bd-020`)**!
 - **Mirror Path (Git Carry-Forward):**
   `plans/user-scope-harness-overhaul/implementation-plan.md` (committed direct
   to `main` per `CLAUDE.md` Channel exception once `md-lint` + `doc-reviewer`
@@ -85,20 +86,20 @@ launch, PR creation, blocker, review verdict, and wave transition.*
 
 | Wave | Mission ID | Track / Deliverable | Status | Branch / PR | CI | Notes / Gate |
 | --- | --- | --- | --- | --- | --- | --- |
-| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` (`#275` / PR `#276`) | `[x]` Done (`PASS`) | `plans/all-tool-upgrades/implementation-plan.md` + PR `#276` | **8/8 GREEN** | Promoted to `main`; `GH #275` + PR `#276` ready |
-| **W0** | `Me7bd-008` | Rearchitect `standing_order_guard.py` (Codex-aware + quote-aware + `package-runner`) | `[x]` Draft PR `#272` (Ready) | `feat/Me7bd-008-standing-order-guard-rearch` (PR `#272`) | **8/8 GREEN** (`275/275` steps) | Option A + `pwsh` backtick done; Round-3 PASS; `0/752` live FPs |
-| **W1** | `Me7bd-009` | `scripts/check-markdown.py` + `check-rule-metadata.py` + CI/check hygiene | `[x]` PR `#273` (Ready) | `feat/Me7bd-009-md-lint-and-ci-hygiene` (PR `#273`) | **8/8 GREEN** (`284/284` steps) | Code + Doc PASS (`0/0/0`); `100` unit tests |
-| **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + retire `aitool-continue` + relocate `tool-adopt` + wide path audit | `[x]` PR `#278` (Ready) | `feature/Me7bd-010-trim-user-rules-scrub-skills` (PR `#278`) | **8/8 GREEN** | Doc PASS; `69.5 KB -> 25.2 KB`; `0` leaks (`39` files) |
-| **W1** | `Me7bd-011` | Hooks `#269`+`#270`+`#271` (`delegation_scorer`, `partial_read_guard`, dedup, symlink walker) | `[x]` PR `#277` (Ready) | `feat/Me7bd-011-hooks-delegation-partial-read` (PR `#277`) | **8/8 GREEN** (`275/275` steps) | Code + Plain-English Doc PASS; rebase vs `#272` on merge |
-| **W1** | `Me7bd-012` | Parallel `/tool-eval` (Phase 1–2) for `codex`, `opencode`, `markdownlint-cli2` | `[x]` PR `#274` (Phase 2 APPROVED) | `docs/Me7bd-012-eval-codex-opencode-mdlint` (PR `#274`) | **8/8 GREEN** | Doc-review PASS; RFIs `24`-`26` APPROVED |
-| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out + P-2 `cursor-cloud` | `[ ]` Briefed (Wait W1B merge + canary) | `feature/Me7bd-013-retire-relay-bootstrap-fanout` | pending | ALL RFIs resolved (AGY-Direct, `user-preferences.mdc`, P-2) |
-| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[ ]` Briefed (Wait W1B merge) | `docs/Me7bd-014-delegate-planning-270-259` | pending | Fixes Shipping link, `precedence levels` |
+| **W0** | `Me7bd-007` | All-tool `aitools install` upgrades plan + Incident `#187` (`#275` / PR `#276`) | `[x]` Merged | `plans/all-tool-upgrades/implementation-plan.md` + PR `#276` | **8/8 GREEN** | Promoted to `main`; `GH #275` + PR `#276` merged (`f50bec2b`) |
+| **W0** | `Me7bd-008` | Rearchitect `standing_order_guard.py` (Codex-aware + quote-aware + `package-runner`) | `[x]` Merged | `feat/Me7bd-008-standing-order-guard-rearch` (PR `#272`) | **8/8 GREEN** (`275/275` steps) | Merged (`c0dd84f1`); Option A + `pwsh` backtick; `0/752` FPs |
+| **W1** | `Me7bd-009` | `scripts/check-markdown.py` + `check-rule-metadata.py` + CI/check hygiene | `[x]` Merged | `feat/Me7bd-009-md-lint-and-ci-hygiene` (PR `#273`) | **8/8 GREEN** (`284/284` steps) | Merged (`e3abf8ac`); `check-markdown.py` now LIVE on `main` |
+| **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + retire `aitool-continue` + relocate `tool-adopt` + wide path audit | `[x]` Merged | `feature/Me7bd-010-trim-user-rules-scrub-skills` (PR `#278`) | **8/8 GREEN** | Merged (`5287ab09`); `69.5 KB -> 25.2 KB`; `0` leaks (`39` files) |
+| **W1** | `Me7bd-011` | Hooks `#269`+`#270`+`#271` (`delegation_scorer`, `partial_read_guard`, dedup, symlink walker) | `[x]` Merged | `feat/Me7bd-011-hooks-delegation-partial-read` (PR `#277`) | **8/8 GREEN** (`284/284` steps) | Merged (`82a12c37` -> `5a27c94d`); 0-conflict rebase, 1st-try CI |
+| **W1** | `Me7bd-012` | Parallel `/tool-eval` (Phase 1–2) for `codex`, `opencode`, `markdownlint-cli2` | `[x]` Merged | `docs/Me7bd-012-eval-codex-opencode-mdlint` (PR `#274`) | **8/8 GREEN** | Merged (`3b9dbabf`); Phase 2 RFIs `24`–`26` APPROVED |
+| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out + P-2 `cursor-cloud` | `[/]` Running | `feature/Me7bd-013-retire-relay-bootstrap-fanout` | running | Launched w/ verified (`T`) `"/.agents/skills/<skill>"` `exclude` |
+| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[/]` Running | `docs/Me7bd-014-delegate-planning-270-259` | running | Launched (`c5c0b2c9`); consumes `Me7bd-010` carry-forward |
 | **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[ ]` Briefed (Wait W2A spec lock) | `docs/Me7bd-015-deploy-harness-fanout-ref` | pending | Auto-deploys to `~/.aitools/reference/` |
-| **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[ ]` Briefed (Wait W1C + W0) | `feature/Me7bd-016-rfc17-pre-emission-logging` | pending | Folded from RFI 10(a) Issue A |
+| **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[/]` Running | `feature/Me7bd-016-rfc17-pre-emission-logging` | running | Launched off `5a27c94d` (`Me7bd-011` merged) |
 | **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[ ]` Briefed (Wait W2A) | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` | pending | Folded from RFI 10(a) Issue B |
-| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[ ]` Phase 2 APPROVED (Wait W2A + `#272`/`#274`) | `feature/Me7bd-018-adopt-codex` | pending | Standalone installer + `codex update` |
-| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[ ]` Phase 2 APPROVED (Wait W1C + W2A + `#274`) | `feature/Me7bd-019-adopt-opencode` | pending | `@opencode/plugin` V2, NEVER `spawnSync` |
-| **W4** | `Me7bd-020` | `/tool-adopt markdownlint-cli2` + `.markdownlint-cli2.jsonc` (`--engine auto`) | `[ ]` Phase 2 APPROVED (Wait W1A + `#274`) | `feature/Me7bd-020-adopt-markdownlint-cli2` | pending | Brew macOS + npm Win/Linux; rerun upgrade |
+| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[ ]` Phase 2 APPROVED (Wait W2A) | `feature/Me7bd-018-adopt-codex` | pending | Standalone installer + `codex update` |
+| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[ ]` Phase 2 APPROVED (Wait `#277` + W2A) | `feature/Me7bd-019-adopt-opencode` | pending | `@opencode/plugin` V2, NEVER `spawnSync` |
+| **W4** | `Me7bd-020` | `/tool-adopt markdownlint-cli2` + `.markdownlint-cli2.jsonc` (`--engine auto`) | `[/]` Running | `feature/Me7bd-020-adopt-markdownlint-cli2` | running | Launched (`25e204db`); Brew macOS + npm Win/Linux |
 
 ---
 
@@ -608,8 +609,10 @@ safely under its 20k budget, and on RFIs `e7bd-14`..`e7bd-18`.*
     Wave 4 Codex, zero Agent Relay Channel files/callers, isolated
     `build-deploy.sh` green.
 - **Steps:**
-  - [ ] Run 1-min isolated/canary verification for Antigravity `skills.json`
-    `"exclude"` behavior; write RED tests for `setup-user-agents`, updated
+  - [x] Run 1-min isolated/canary verification for Antigravity `skills.json`
+    `"exclude"` behavior (`Me7bd-023`/`Me7bd-023b` VERIFIED `T`: anchored
+    `"/.agents/skills/<name>"` drops `36 -> 35` while preserving Marketplace
+    plugin); write RED tests for `setup-user-agents`, updated
     `setup-user-antigravity`, Cursor compat defaults, and zombie
     `~/.cursor/AGENTS.md` strip.
   - [ ] Implement script updates, relay/bootstrap deletions, allowlist entries,
