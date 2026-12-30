@@ -377,7 +377,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 (macOS, Claude Desktop). It adds to this RFC and changes no text of sections 1
 to 14.
 
-Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+Sources: the labels D1 to D5 (documentation read on 2026-12-30 with
 chrome-devtools) and E1 to E5 (observations of the same day) refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
 to #43). The terms work type, subagent definition and pinned agent type are
@@ -454,13 +454,16 @@ and effort.
 Home: a new check, `model-policy`, inside `delegation-duty-guard` (PreToolUse
 on capability `subagent`). It is evaluated for harness `claude-code` only.
 
-Inputs (D3, #43): `tool_input.subagent_type`, `tool_input.model`,
-`tool_input.effort` and `tool_input.prompt` of the `Agent` call; the
-launcher's own model from the common `model` field; the work type from `work
-type: <id>` in the prompt, else from `work_type:` in the mission brief the
-guard already reads. The D3 fields are documented and were not observed, so
-the implementing mission first captures one real payload and records it
-under #43.
+Inputs (D3, #43): `tool_input.subagent_type`, `tool_input.model` and
+`tool_input.prompt` of the `Agent` call; the launcher's own model from the
+common `model` field; the work type from `work type: <id>` in the prompt, else
+from `work_type:` in the mission brief the guard already reads. These fields
+are documented and were not observed. The documentation lists no `effort`
+field in the `tool_input` of an `Agent` call (D3); the `effort` parameter is
+seen in the call's input in the launcher's transcript (E1 to E3), and whether
+the hook input carries it is not established. So the implementing mission
+first captures one real payload and records it under #43, and it builds the
+two effort findings below only if the payload carries `tool_input.effort`.
 
 Policy data: `config.model_policy` of the hook's manifest entry holds, per
 work type, the model ID, the effort and the pinned agent type of the policy
@@ -472,7 +475,7 @@ The check predicts the delegate's model from the call:
 | --- | --- |
 | A pinned agent type, no `model` | The type's model |
 | Any type, `model: "fable"` | The model the `fable` alias names (D2), held beside the policy data |
-| Any type, any other `model` value | Not the row's model: an alias cannot name Opus 5.5 (#39) |
+| Any type, any other `model` value | Treated as not the row's model: an alias cannot name a version (#39), and RFC 0006 A.2.3 forbids `model: "opus"` for `code` work whatever the launcher runs on |
 | Another type, no `model` | The launcher's model; unknown when the input has no `model` field |
 
 It adds one advisory line per finding to the launcher's context
@@ -482,8 +485,8 @@ It adds one advisory line per finding to the launcher's context
 | --- | --- | --- |
 | `no-work-type` | Neither the prompt nor the brief states a work type | State `work type: <id>` |
 | `wrong-model` | The row sets a model and the predicted model is another one, or unknown | Launch the row's pinned agent type with no `model` |
-| `param-on-pinned` | A pinned agent type is launched with a `model` or an `effort` parameter | Drop the parameter |
-| `no-effort` | The row sets an effort, the type is not pinned, and `tool_input.effort` is not the row's effort | Pass the row's effort, or launch the pinned agent type |
+| `param-on-pinned` | A pinned agent type is launched with a `model` parameter, or with an `effort` parameter where the payload carries one | Drop the parameter |
+| `no-effort` (only where the payload carries `tool_input.effort`) | The row sets an effort, the type is not pinned, and `tool_input.effort` is not the row's effort | Pass the row's effort, or launch the pinned agent type |
 
 Work type `other` gets no advisory. The existing `delegation` telemetry event
 (`src: "ddg"`) gains `d.model_policy` with `work_type`, `subagent_type`,
@@ -557,9 +560,10 @@ The implementing mission writes each test first and shows it failing.
 | # | Test | What it proves |
 | --- | --- | --- |
 | T1 | Definition lint: every file under `shared/subagents/` has exactly the four frontmatter fields of RFC 0006 A.2.2, with a full model ID, not an alias | A definition cannot ship with an alias or an extra field |
-| T2 | Policy drift: the model, effort and pinned agent type of each row are equal in the RFC 0006 policy table, the definitions and the hook's `config.model_policy` | A change of one row cannot be applied in one place only |
-| T3 | Deployment under an isolated `HOME`, the `.sh` suite on macOS and Linux and the `.ps1` suite on Windows: after `deploy-harness` and `setup-user-claude`, `~/.claude/agents/` holds both definitions, equal to their sources; a file the harness did not deploy is kept; a retired definition is backed up and removed; nothing is created under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/` | The delivery path of the RFC 0004 v3 amendment, and that other harnesses are untouched |
-| T4 | Hook unit tests: a pinned launch with a matching work type gives no context; `model: "opus"` with `work type: code` gives `wrong-model`; `general-purpose` with `work type: code` and a launcher that is not on Opus 5.5 gives `wrong-model`; a pinned type with an `effort` parameter gives `param-on-pinned`; a `work type: other` probe gives no context; a prompt with no work type gives `no-work-type`; another harness gives no `model_policy` output | A.3.2, with its negative controls |
+| T2 | Policy drift: the model, effort and agent type of each row are equal in the RFC 0006 policy table, the definitions and the hook's `config.model_policy`, and the work types and agent types of the launch recipe's list (`shared/skills/delegate/references/claude-code.md`) equal the table's | A change of one row cannot be applied in one place only |
+| T3 | Deployment under an isolated `HOME`, the `.sh` suite on macOS and Linux and the `.ps1` suite on Windows: after `deploy-harness` and `setup-user-claude`, `~/.claude/agents/` holds both definitions, equal to their sources; a file the harness did not deploy is kept; a retired definition is backed up and removed; nothing is created under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/` | The delivery path of the RFC 0004 v3 amendment, and that the harness writes into no other harness's directory. It does not show that no other harness reads `~/.claude/agents/` (T8) |
+| T4 | Hook unit tests: a pinned launch with a matching work type gives no context; `model: "opus"` with `work type: code` gives `wrong-model`; `general-purpose` with `work type: code` and a launcher that is not on Opus 5.5 gives `wrong-model`; a pinned type with a `model` parameter gives `param-on-pinned`; a `work type: other` probe gives no context; a prompt with no work type gives `no-work-type`; another harness gives no `model_policy` output | A.3.2, with its negative controls |
 | T5 | The pre-deploy smoke tests of `.claude/rules/hook-rollout.md` through `dispatch.py`, with a compliant and a violating `Agent` input: exit 0 for both, advisory JSON for the second only | The check never blocks |
 | T6 | `read-session.py --models` on fixture transcripts: one model, two models, no assistant message | The target form of A.3.1 |
-| T7 | Live probe, by the session commander, after the definitions are deployed and the session restarted: a `code-delegate` and an `rfc-delegate` launched from the main session, and a `code-delegate` launched from inside an `rfc-delegate`; each passes the transcript check | D-DEL16 holds end to end; it settles the "Not established" items of `reference/tool-ops-claude-code.md` |
+| T7 | Live probe, by the session commander, after the definitions are deployed, the interim project copies removed and the session restarted: a `code-delegate` and an `rfc-delegate` launched from the main session, and a `code-delegate` launched from inside an `rfc-delegate`; each passes the transcript check | D-DEL16 holds end to end; it settles most "Not established" items of `reference/tool-ops-claude-code.md` |
+| T8 | Observation, not an automated test: with a definition present in `~/.claude/agents/`, open the Cursor / Grok Build editor and the Grok Build terminal UI and record whether each lists the pinned types and what it does with them | What D5 means on this machine, for RFI e2e0-1 (RFC 0006 amendment, A.2.7) |

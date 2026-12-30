@@ -581,7 +581,7 @@ delegate, and a general-purpose delegate loads `CLAUDE.md` and the rules
 relies on that current behaviour.
 
 Sources. Every statement about Claude Code below carries a label or an item
-number of `reference/tool-ops-claude-code.md`. D1 to D4 are documentation
+number of `reference/tool-ops-claude-code.md`. D1 to D5 are documentation
 pages read on 2026-12-30 with chrome-devtools; E1 to E5 are observations of
 the same day. Both sets, with URLs, section names, agent ids and results, are
 in that reference under "Subagent Model and Effort" (items #39 to #43).
@@ -609,8 +609,12 @@ Commander, 2026-12-30T21:49Z, session `ee20674a`, verbatim:
 It is recorded as D-DEL16 in the `delegation.md` decisions ledger
 (`reference/delegation-reference.md`). Scope: Claude Code only.
 
-Policy table. This is the only copy: RFC 0004 v3, RFC 0008, RFC 0009, the
-ledger and the `/delegate` Claude Code reference point here.
+Policy table. The models and efforts have this one copy: RFC 0004 v3, RFC
+0008, RFC 0009, the ledger and the `/delegate` Claude Code reference point
+here. That reference repeats two columns, the work types and their agent
+types, with no model and no effort, because a delegate working in another
+repo cannot read this file; test T2 of RFC 0008 A.3.5 fails when the two
+differ.
 
 | Work type | Work | Model | Effort | Agent type | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -631,7 +635,11 @@ session agent's reading, written here for his review after (D-DEL5):
 - `doc`: the delegate writes or reviews only documents that are not RFCs:
   rules, skills, references, plans, mission briefs. This row holds what the
   session uses until the commander answers RFI d8de-7. His answer changes this
-  one row and nothing else.
+  one row of the table. If he confirms Fable 5.2, only the row's status
+  changes. If he names another model, the row's agent type changes with it,
+  and three things follow that row: the same line of the launch recipe, the
+  `description` of the two definitions, and the hook's policy data; T2 fails
+  until all agree.
 - `other`: probes, read-only research, git housekeeping, observation. The
   delegating agent states the model in the mission brief.
 
@@ -703,13 +711,19 @@ Agent(
 
 1. No `model` and no `effort` parameter. Claude Code takes the parameter
    before the definition, so a parameter would undo the pin (D1).
-2. Never `model: "opus"` for `code` work. The parameter takes an alias only,
-   and the `opus` alias is Opus 5.6, not Opus 5.5 (D1, D2, E1).
-3. The same call works wherever the `Agent` tool exists: in the main session
-   and in delegates at levels 1 and 2 under the default depth limit of 3
-   (`reference/tool-ops-claude-code.md` #27). A level-3 delegate has no
-   `Agent` tool and does its work itself, so its launcher picks the type for
-   the work it hands down.
+2. Never `model: "opus"` for `code` work. The parameter takes an alias only
+   and cannot name a version (D1). The `opus` alias is Opus 5.6 (D2), and
+   from a Fable 5.2 launcher it ran Opus 5.6 (E1). From a launcher that
+   itself runs an Opus version the documentation says the alias keeps the
+   launcher's version (D1); that was not observed, and the rule does not
+   depend on it.
+3. The same call is meant to work wherever the `Agent` tool exists: in the
+   main session and in delegates at levels 1 and 2 under the default depth
+   limit of 3 (`reference/tool-ops-claude-code.md` #27). The documentation
+   says nested subagents are defined and launched like top-level ones (D1);
+   a pinned type launched from inside a delegate was not observed (RFC 0008
+   A.3.5, T7). A level-3 delegate has no `Agent` tool and does its work
+   itself, so its launcher picks the type for the work it hands down.
 4. Name the type on every launch and never rely on inheritance. A delegate
    often needs another model than its launcher (a `code` mission launches its
    document reviewer as `rfc` or `doc`), and a definition's model outranks the
@@ -723,8 +737,8 @@ delegating agent then uses the first row that applies:
 
 | The delegate needs | The launcher itself runs on that model | Launch |
 | --- | --- | --- |
-| any model | yes | `general-purpose`, no `model`, `effort: "high"`: the delegate inherits the launcher's model (D1) |
-| Fable 5.2 | no | `general-purpose`, `model: "fable"`, `effort: "high"`: the `fable` alias is Fable 5.2 (D2, E2, E3) |
+| any model | yes | `general-purpose`, no `model`, `effort: "high"`: the delegate inherits the launcher's model (D1; not observed) |
+| Fable 5.2 | no | `general-purpose`, `model: "fable"`, `effort: "high"`: the `fable` alias is Fable 5.2 (D2; E2 and E3 show it from a Fable 5.2 launcher only) |
 | Opus 5.5 | no | none. Do not launch. Report `MODEL_BLOCKED: <mission> needs claude-opus-5-5 and code-delegate is not loaded` to the delegating agent at once (D-DEL9) |
 
 A launcher knows its own model from its system prompt, which names the model
@@ -753,7 +767,7 @@ launches the pinned type that carries it.
 
 | Mechanism | What it would do (D1, D2, D4) | Why not |
 | --- | --- | --- |
-| `model: "opus"` on the Agent call | Runs the Opus version the alias points to | That is Opus 5.6 (E1) |
+| `model: "opus"` on the Agent call | Runs the Opus version the alias points to, or the launcher's own when the launcher is on Opus | From a Fable 5.2 launcher that was Opus 5.6 (E1) |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` in the settings `env` | Makes the `opus` alias Opus 5.5 everywhere | It changes `opus` for the commander's own sessions and `/model` too, which is his choice to make; nothing at the launch shows it; and where the variable is unset the launch silently runs Opus 5.6. Open as RFI 33ec-1 (A.4) |
 | `CLAUDE_CODE_SUBAGENT_MODEL` | Default model for subagents that have none | One model; the policy needs two. A parameter and a definition outrank it |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` | Forces one model on every subagent | It makes Claude Code ignore the pinned definitions. It must stay unset (E5: unset) |
@@ -763,13 +777,21 @@ launches the pinned type that carries it.
 
 #### A.2.7 Other harnesses
 
-Nothing changes outside Claude Code. The definitions are deployed to
-`~/.claude/agents/` only; nothing is written under `~/.agents/`, `~/.cursor/`,
-`~/.grok/` or `~/.gemini/`. The launch check of A.3 runs for the `claude-code`
-harness only. Antigravity, Grok Build, Cursor, Codex and OpenCode keep
-choosing a delegate's model as their own `/delegate` references say. Not
-checked: whether Grok Build's Claude compatibility reads `~/.claude/agents/`;
-the implementing mission checks it.
+The harness changes nothing for another harness. The definitions are written
+under `~/.claude/agents/` only; nothing is written under `~/.agents/`,
+`~/.cursor/`, `~/.grok/` or `~/.gemini/`. The launch check of A.3 runs for the
+`claude-code` harness only. Antigravity, Grok Build, Cursor, Codex and
+OpenCode keep choosing a delegate's model as their own `/delegate` references
+say.
+
+One other harness is documented to read that directory. The Cursor / Grok
+Build editor lists `~/.claude/agents/` among its user subagent locations, as
+Claude compatibility, and uses a definition's `model` (D5); the Grok Build
+terminal UI reads only its own directories. This was not observed on this
+machine. If it holds here, the two pinned types would also be offered in the
+editor, outside the scope the commander gave the decision. Whether that is
+acceptable is his call (A.4, RFI e2e0-1). The implementing mission observes
+what the editor does before the definitions are deployed.
 
 #### A.2.8 State on 2026-12-30
 
@@ -778,7 +800,8 @@ the implementing mission checks it.
 | Decision and policy table | Recorded: this amendment and ledger entry D-DEL16 |
 | Launch recipe for delegating agents | Written: `shared/skills/delegate/references/claude-code.md` "Model and effort of delegates" |
 | Claude Code facts | Recorded: `reference/tool-ops-claude-code.md` items #39 to #43 |
-| Pinned definitions in `shared/subagents/` | Not written. Two untracked interim copies sit in the aitools main checkout's `.claude/agents/`; the session that wrote them has not loaded them (E4) |
+| Pinned definitions in `shared/subagents/` | Not written. Two untracked interim copies sit in the aitools main checkout's `.claude/agents/`; the session that wrote them has not loaded them (E4). A project definition outranks a user one of the same name (D1), so the session commander removes the interim copies once the deployed ones exist, and before test T7 |
+| `work_type` and `model` in the mission brief and the prompt | Stated in the `/delegate` Claude Code reference only. The brief schema in `shared/skills/delegate/SKILL.md` and `shared/skills/delegate/references/prompt-skeleton.md` do not carry them yet |
 | Deployment to `~/.claude/agents/` | Not built (RFC 0004 v3 amendment) |
 | Launch check in `delegation-duty-guard` | Not built (RFC 0008 amendment) |
 | Transcript check | Two shell commands in `reference/tool-ops-claude-code.md`; the `read-session.py --models` form is not built |
@@ -816,10 +839,17 @@ RFC 0008 "Amendment 2026-12-30" defines the checks; in short:
    settings default is `"model": "opus"`, E5). Suggested: leave it unset,
    because D-DEL16 is met without it; set it only if he wants `opus` to mean
    Opus 5.5 in his own sessions too.
-3. The `other` row has no model. Missions of session `ee20674a` that fall in
+3. **RFI e2e0-1** (open, raised by the reviewer `M33ec-002`): the Cursor /
+   Grok Build editor is documented to load subagents from `~/.claude/agents/`
+   (D5), so the pinned types would appear there too. Is that acceptable?
+   Suggested: accept it if the implementing mission observes that the types
+   stay idle in the editor unless named; otherwise turn the editor's
+   third-party imports off or hold the deployment, because Claude Code loads
+   user-scope definitions from that directory only.
+4. The `other` row has no model. Missions of session `ee20674a` that fall in
    it state Fable 5.2 in their briefs.
-4. Workflow `agent()` calls are not covered: whether they can name a pinned
+5. Workflow `agent()` calls are not covered: whether they can name a pinned
    type is not established. Until it is, `code`, `rfc` and `doc` work is
    launched with the `Agent` tool.
-5. The reading of the rows in A.1 beyond the commander's two sentences is the
+6. The reading of the rows in A.1 beyond the commander's two sentences is the
    session agent's and awaits his review.

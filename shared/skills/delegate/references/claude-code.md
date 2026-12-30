@@ -130,10 +130,11 @@ names below.
 
 Commander decision D-DEL16 (2026-12-30) applies to Claude Code only: the
 delegating agent sets the model and effort of every delegate it launches, and
-checks them. The policy table (work type, model, effort) has one copy, in
-aitools `rfcs/0006-delegation-architecture.md` "Amendment 2026-12-30"; the
-commander's words are in `~/.aitools/reference/delegation-reference.md`
-(D-DEL16). The Claude Code facts behind this recipe are items #39 to #43 of
+checks them. The models and efforts have one copy, the policy table in aitools
+`rfcs/0006-delegation-architecture.md` "Amendment 2026-12-30"; the list in
+step 1 repeats only its work types and agent types. The commander's words are
+in `~/.aitools/reference/delegation-reference.md` (D-DEL16). The Claude Code
+facts behind this recipe are items #39 to #43 of
 `~/.aitools/reference/tool-ops-claude-code.md`. On Windows both deployed files
 are under `%USERPROFILE%\.aitools\reference\`.
 
@@ -154,7 +155,7 @@ its own `<project>/.claude/agents/`.
    | --- | --- | --- |
    | `code` | writes or reviews code: scripts, hooks, tests, CI | `code-delegate` |
    | `rfc` | writes or reviews an RFC | `rfc-delegate` |
-   | `doc` | writes or reviews only other documents (provisional row) | `rfc-delegate` |
+   | `doc` | writes or reviews only other documents | `rfc-delegate` |
    | `other` | probes, read-only research, housekeeping | `general-purpose`; the brief states the model |
 
    A mission that changes any code is `code`; it launches its document
@@ -162,7 +163,8 @@ its own `<project>/.claude/agents/`.
 
 2. **Launch the pinned agent type with no `model` and no `effort`
    parameter.** A parameter overrides the pin. Never pass `model: "opus"`: the
-   parameter takes aliases only, and that alias is not Opus 5.5.
+   parameter takes aliases only, cannot name a version, and from a Fable
+   session that alias ran Opus 5.6.
 
    ```text
    Agent(
@@ -183,9 +185,11 @@ its own `<project>/.claude/agents/`.
 
    - You run on the model the delegate needs (your system prompt names your
      model): launch `general-purpose` with no `model` and `effort: "high"`.
-     It inherits your model.
+     It should inherit your model (documented, not yet observed: step 4
+     decides).
    - The delegate needs Fable and you do not run on it: launch
-     `general-purpose` with `model: "fable"` and `effort: "high"`.
+     `general-purpose` with `model: "fable"` and `effort: "high"` (observed
+     from a Fable session only: step 4 decides).
    - The delegate needs Opus 5.5 and you do not run on it: do not launch.
      Send `MODEL_BLOCKED: <mission> needs claude-opus-5-5 and code-delegate is
      not loaded` to your delegating agent with `SendMessage` at once.

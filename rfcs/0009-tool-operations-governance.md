@@ -321,7 +321,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 (macOS, Claude Desktop). It adds to this RFC and changes no text of sections 1
 to 11.
 
-Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+Sources: the labels D1 to D5 (documentation read on 2026-12-30 with
 chrome-devtools) and E1 to E5 (observations of the same day) refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
 to #43).
@@ -367,8 +367,8 @@ re-verified.
 
 The facts are re-verified with the model probe:
 
-1. Read the four documentation pages D1 to D4 in a real browser and compare
-   them with the paraphrases in the section; note the date.
+1. Read the documentation pages D1 to D5 in a real browser and compare them
+   with the paraphrases in the section; note the date.
 2. From the main session launch one probe through each pinned agent type, with
    no `model` and no `effort` parameter, and one `general-purpose` probe with
    `model: "opus"`. Each probe replies with one word and uses no tool.

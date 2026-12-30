@@ -347,7 +347,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 to 15. It amends this file only; the long-form copy
 `rfcs/rfc-0004-v3-harness-architecture.md` is not changed.
 
-Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+Sources: the labels D1 to D5 (documentation read on 2026-12-30 with
 chrome-devtools) and E1 to E5 (observations of the same day) refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
 to #43). The terms subagent definition and pinned agent type are defined in
@@ -389,7 +389,9 @@ alike:
 
 No other fan-out script reads `~/.aitools/subagents/`. `setup-user-agents`,
 `setup-user-cursor` and `setup-user-antigravity` are unchanged, so nothing is
-written under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/`.
+written under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/`. The
+Cursor / Grok Build editor is documented to read `~/.claude/agents/` itself
+(D5); RFC 0006 amendment, A.2.7 and RFI e2e0-1, covers that.
 
 After each write the script validates the file: it is not empty, it starts
 with a `---` frontmatter block, and the block has `name`, `description`,
@@ -401,6 +403,16 @@ definition in `~/.claude/agents/` is available in every project (D1).
 What deployment does not do: it does not make a running session load the
 definitions. A session that started before they were deployed is restarted
 before it relies on them (E4; RFC 0006 amendment, A.2.4).
+
+A new artifact kind changes the documents that list the kinds and their
+paths. The implementing mission updates, in the same change:
+`.claude/rules/managed-file-deployment.md` and its `.cursor/rules/` twin (the
+deployment types table), `.claude/rules/aitools-workspace.md` (the
+`~/.aitools/` table), `.claude/rules/deploy-paths.md` and its twin (the run
+order and what `deploy-harness` embeds), `reference/harness.md`,
+`reference/aitools.md`, `reference/artifact-manifests.md`,
+`reference/managed-file-deployment.md` and `CLAUDE.md` ("How the harness is
+organized").
 
 ### A.3 Verification
 
