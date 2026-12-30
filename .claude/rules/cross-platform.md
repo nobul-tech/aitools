@@ -1,9 +1,31 @@
 ## Cross-Platform Awareness (this repo)
 
-This repo is explicitly cross-platform — it provides tooling for every supported
-platform and environment (below).
+### Intent
+
+#### Purpose
+
+Govern platform targeting, OS guards, environment branching, cross-language
+exceptions, PowerShell encoding, and hook portability across every supported
+platform and environment in the aitools repo.
+
+#### Scope
+
+Supported platforms and environments pointer, Windows managed Git Bash, equal
+platform visibility, one-script-per-tool (D-ENV0), environment branches, OS
+guard patterns and exemptions table, cross-language exceptions, PowerShell 7
+baseline, UTF-8 no-BOM enforcement, Windows platform gotchas, pre-validation
+commands, hook portability, and rule loading across harnesses.
+
+#### Audience
+
+Every agent and maintainer authoring, reviewing, or auditing scripts, hooks,
+tests, or docs in the aitools repo, plus `tests/os-guards/classify-guards.pl`
+reading the OS guard exemptions table.
 
 ### Supported platforms and environments
+
+This repo is explicitly cross-platform — it provides tooling for every supported
+platform and environment.
 
 Decided 2026-10-26 (commander): macOS, Windows 11, Linux (Ubuntu 24.04 and
 22.04); environments `local` (Claude Code, Antigravity, Cursor / Grok Build),
@@ -13,6 +35,7 @@ unsupported. The authoritative list, API values and per-item detail:
 Do not restate the list elsewhere; point to that section.
 
 When writing scripts or paths **in this repo**:
+
 - Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
   `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
   Windows `%USERPROFILE%\.gemini\config` is marked `# UNVERIFIED` until
@@ -20,7 +43,8 @@ When writing scripts or paths **in this repo**:
 - Use forward slashes in paths when possible (works on both platforms)
 - Repos live under `~/repos/` (macOS, Linux) / `%USERPROFILE%\repos\` (Windows)
 - Use `$HOME` or `~` for user directory references, not hardcoded paths
-- After creating `.sh` files on Windows, always run `git update-index --chmod=+x <file>`
+- After creating `.sh` files on Windows, always run
+  `git update-index --chmod=+x <file>`
 
 ### Windows: managed bash (first-class for all agents)
 
@@ -112,7 +136,11 @@ Guards MUST use structured logging. Source `init-logging` before the guard.
 A script that runs with no aitools-lib beside it (`bootstrap.sh`, run from
 curl; `hh.sh`, installed alone as `~/.local/bin/hh`) cannot: its guard prints
 the structured line itself, to stderr:
-`printf '[%s] [<name>] [error] This script is for macOS/Linux. ...\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2`.
+
+```bash
+printf '[%s] [<name>] [error] This script is for macOS/Linux. ...\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2
+```
+
 So does a file sourced into another script (`relay-outbound-prompt.sh/.ps1`):
 loading init-logging there would re-initialize the caller's log. A sourced
 `.sh` guard returns 1 instead of exiting
@@ -127,16 +155,17 @@ is listed in the exemptions table below as cross-platform. A suite that tests a
 and Linux, the `.ps1` runs the `.ps1` scripts on Windows with native pwsh
 (helpers: `@tests/lib/platform-lib.ps1`). The harnesses ported in 2026-11
 (PR #166) have the same shared cases, plus platform-only cases on each side
-(e.g. the Windows locked-file and ACL cases); the script-suite ports also compare against
-the same golden files, while the check-suite ports (check-pre-push,
-check-post-push, check-pre-commit) write the same expectations in each
-harness (golden files are a follow-up). The older twins (managed-files,
-adopt-push, logging, menus, setup-user-shell, relay-outbound) do not yet
-share cases (known gaps, different case counts, no golden files). Test harnesses have no logging library: the guard prints to stderr,
-first thing after `set` / `param` and, in a `.ps1`, its `-Help` handler (help
-is printed on every platform; anything else refuses). The bash guard adds a second case on
-`BASH_VERSINFO[5]`, bash's compiled-in machine type, which neither a `uname`
-shim on PATH nor an exported `OSTYPE` can change:
+(e.g. the Windows locked-file and ACL cases); the script-suite ports also
+compare against the same golden files, while the check-suite ports
+(check-pre-push, check-post-push, check-pre-commit) write the same
+expectations in each harness (golden files are a follow-up). The older twins
+(managed-files, adopt-push, logging, menus, setup-user-shell, relay-outbound)
+do not yet share cases (known gaps, different case counts, no golden files).
+Test harnesses have no logging library: the guard prints to stderr, first
+thing after `set` / `param` and, in a `.ps1`, its `-Help` handler (help is
+printed on every platform; anything else refuses). The bash guard adds a
+second case on `BASH_VERSINFO[5]`, bash's compiled-in machine type, which
+neither a `uname` shim on PATH nor an exported `OSTYPE` can change:
 
 ```bash
 case "$(uname -s)" in
@@ -202,7 +231,8 @@ After the guard, branch on capability (`command -v pwsh`) not identity
 ### OS guard + dispatch rule
 
 - Never call `.sh` setup scripts without a `uname -s` dispatch
-- On Windows, call `.ps1` via `pwsh -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$path")"`
+- On Windows, call `.ps1` via:
+  `pwsh -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$path")"`
 - When adding a command to `@scripts/aitools`, add the equivalent to `@scripts/aitools.ps1`
 
 ### Cross-language script calls require explicit approval
@@ -216,6 +246,8 @@ ask the user, get approval, document the exception.
 |--------|-----|----------|------------|
 | `build-deploy.sh` | Platform-independent output, result committed | 2026-02-17 | `& $bashExe "$path/build-deploy.sh"` |
 | Shared check helpers called from `check-*.ps1`: python `scripts/check-path-refs.py`, `check-skill-levels.py`, `check-hook-parity.py`; perl `scripts/check-menu-parity.pl` and the perl one-liners of the check steps | One implementation per check for both twins (no regex or sort-order drift between bash and PowerShell); perl and python are managed tools on every platform. A check step whose interpreter is missing reports SKIP or FAIL, never PASS | 2026-11-14 (commander, RFI fa81-16) | `& $python <script> ...` / `& perl <script> ...` |
+| `scripts/check-markdown.py`, called from `scripts/check-pre-commit.sh` and `scripts/check-pre-commit.ps1` step 22 | Pure Python 3.10+ stdlib Markdown linter, link/anchor verifier, intent-shape checker, and dupe detector; one implementation across both twins and 3-OS CI with zero Node/`npx`/`bunx` dependency | 2026-11-14 (commander, RFI fa81-16) | `"$PYTHON20" "$REPO_ROOT/scripts/check-markdown.py" ...` / `& $python20 $mdScript ...` |
+| `scripts/check-rule-metadata.py`, called from `scripts/check-pre-push.sh`, `scripts/check-pre-push.ps1` step 11, and `scripts/build-deploy.sh` preflight | Pure Python 3.10+ stdlib rule delivery metadata validator (`shared/rules/*.md`); one implementation across pre-push twins, MDM build preflight, and CI with no regex or YAML-parsing drift | 2026-11-14 (commander, RFI fa81-16) | `"$PYTHON11" "$REPO_ROOT/scripts/check-rule-metadata.py" ...` / `& $python11 $rmetaScript ...` |
 | `scripts/register-hooks.py` (deployed to `~/.aitools/bin/register-hooks.py`), called from `scripts/setup-user-hooks.sh` and `scripts/setup-user-hooks.ps1` | One cross-platform Python 3.10+ stdlib registration engine for manifest v2.0 across Tier-1 harnesses (Claude Code, Antigravity, Cursor) and opt-in Tier-2 harnesses; avoids duplicating multi-harness JSON merge/validation across bash and PowerShell while keeping `aitools-lib` logging, menus, and summary rendering centralized in `setup-user-hooks.sh/.ps1`. Validates an absolute non-shim Python 3.10+ path (rejects `WindowsApps`/`System32`/`Sysnative` shims) | 2026-12-10 (commander, Q-HAK-2) | `"$PYTHON_EXE" "$REGISTER_SCRIPT" ...` / `& $pythonExe @regArgs` |
 
 #### Unrecorded (in the code, approval pending)
@@ -259,10 +291,18 @@ Brief rules — full details and code examples in
 ### Pre-validation convention
 
 Before committing scripts, validate syntax on the current platform:
-- PS1: `pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'` (and verify no UTF-8 BOM via `check-pre-commit` Step `4b`)
+
+- PS1 (and verify no UTF-8 BOM via `check-pre-commit` Step `4b`):
+
+  ```powershell
+  pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("path", [ref]$null, [ref]$e); if ($e) { $e }'
+  ```
+
 - Bash: `bash -n path/to/script.sh`
-- Python: `python3 -m py_compile path/to/script.py` (`check-pre-commit` Step 18 and CI on all 3 OSes)
-- Note untested platform in commit message: `(tested: Windows)` or `(tested: macOS)`
+- Python: `python3 -m py_compile path/to/script.py` (`check-pre-commit` Step 18
+  and CI on all 3 OSes)
+- Note untested platform in commit message: `(tested: Windows)` or
+  `(tested: macOS)`
 
 ### Hook portability (Python engine + legacy bash subset)
 

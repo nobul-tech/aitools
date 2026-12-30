@@ -178,6 +178,51 @@ while IFS= read -r _hook_rel; do
 done <<< "$_manifest_targets"
 log "Preflight OK: $_hook_count manifest v2.0 hook target(s) verified from hooks-manifest.json"
 
+# Rule delivery metadata preflight: verify shared/rules/*.md before generating MDM deploy/.
+RULE_META_CHECK="$SCRIPTS_DIR/check-rule-metadata.py"
+if [ ! -f "$RULE_META_CHECK" ]; then
+    write_error "build-deploy" "required check script not found" "missing $RULE_META_CHECK"
+    exit 1
+fi
+_py_meta=""
+for _py_cand in python3 python; do
+    # 2>/dev/null: command-existence probe with explicit fallback
+    _py_paths=$(type -ap "$_py_cand" 2>/dev/null || true)
+    [ -n "$_py_paths" ] || continue
+    while IFS= read -r _py_path; do
+        [ -n "$_py_path" ] || continue
+        # Skip Windows Store / system shims (case-insensitive check, bash 3.2 safe)
+        _py_lower=$(printf '%s' "$_py_path" | tr '[:upper:]' '[:lower:]')
+        case "$_py_lower" in
+            */windowsapps/*|*/system32/*|*/sysnative/*) continue ;;
+        esac
+        _py_rc=0
+        _py_real=""
+        # 2>/dev/null: version probe failure checked immediately via $_py_rc
+        _py_real=$("$_py_path" -c 'import os, sys; sys.exit(1) if sys.version_info < (3, 10) else print(os.path.realpath(sys.executable))' 2>/dev/null) || _py_rc=$?
+        if [ "$_py_rc" -eq 0 ] && [ -n "$_py_real" ]; then
+            _py_real_lower=$(printf '%s' "$_py_real" | tr '[:upper:]' '[:lower:]')
+            case "$_py_real_lower" in
+                */windowsapps/*|*/system32/*|*/sysnative/*|*\\windowsapps\\*|*\\system32\\*|*\\sysnative\\*) continue ;;
+            esac
+            _py_meta="$_py_path"
+            break 2
+        fi
+    done <<< "$_py_paths"
+done
+if [ -z "$_py_meta" ]; then
+    write_warn "build-deploy" "python 3.10+ not found -- skipping rule delivery metadata preflight"
+else
+    _rm_rc=0
+    _rm_out=$("$_py_meta" "$RULE_META_CHECK" --root "$REPO_ROOT" 2>&1) || _rm_rc=$?
+    _rm_out=$(printf '%s' "$_rm_out" | tr -d '\r')
+    if [ "$_rm_rc" -ne 0 ]; then
+        write_error "build-deploy" "rule delivery metadata preflight failed" "$(error_reason "$_rm_out" "$_rm_rc")"
+        exit 1
+    fi
+    log "Preflight OK: $_rm_out"
+fi
+
 # Cursor AGENTS mirror (repo runtime — requires .aitools/channel/relay.md; not in deploy/)
 if [ ! -f "$SCRIPTS_DIR/sync-relay-to-cursor-agents.py" ]; then
     log_error "Required script not found: $SCRIPTS_DIR/sync-relay-to-cursor-agents.py"

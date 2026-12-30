@@ -437,8 +437,13 @@ if ($stagedFiles.Count -eq 0) {
 } else {
     $python18 = $null
     foreach ($candidate in @("python", "python3")) {
-        $cmd18 = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($cmd18) { $python18 = $cmd18.Source; break }
+        foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+            if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+                $python18 = $cmd.Source
+                break
+            }
+        }
+        if ($python18) { break }
     }
     if (-not $python18) {
         StepSkip "18" "Script syntax (.py)" "python not found"
@@ -477,8 +482,13 @@ Write-Host ""
 Write-Host "--- Step 20: Path references ---" -ForegroundColor White
 $python20 = $null
 foreach ($candidate in @("python", "python3")) {
-    $cmd20 = Get-Command $candidate -ErrorAction SilentlyContinue
-    if ($cmd20) { $python20 = $cmd20.Source; break }
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python20 = $cmd.Source
+            break
+        }
+    }
+    if ($python20) { break }
 }
 if (-not $python20) {
     StepFail "20" "Path references" "python not found (required to run scripts/check-path-refs.py)"
@@ -533,6 +543,44 @@ if (-not $python20) {
     } else {
         $skillOut | ForEach-Object { Write-Host "  $_" }
         StepFail "21" "Skill levels" "check-skill-levels.py error (exit $skillRc)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 22. Markdown lint & intent check: staged .md files via pure-Python
+#     scripts/check-markdown.py (no Node/npx/bunx dependency).
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "--- Step 22: Markdown lint ---" -ForegroundColor White
+$stagedMd = @($stagedFiles | Where-Object { $_ -match '\.md$' })
+if ($stagedMd.Count -eq 0) {
+    StepSkip "22" "Markdown lint" "no .md staged"
+} elseif (-not $python20) {
+    StepFail "22" "Markdown lint" "python not found (required to run scripts/check-markdown.py)"
+} else {
+    $mdScript = Join-Path $script:RepoRoot "scripts/check-markdown.py"
+    # The helper exits 0 when clean (warnings allowed), 1 on errors, 2 on usage/env errors; native stderr must not throw.
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $mdOut = @(& $python20 $mdScript --root $script:RepoRoot --staged --check-intent 2>&1)
+        $mdRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($mdRc -eq 0) {
+        if ($mdOut | Where-Object { "$_" -match '^\[WARN\]' }) {
+            $mdOut | ForEach-Object { Write-Host "  $_" }
+            StepWarn "22" "Markdown lint" "staged .md files passed with warnings (review output above)"
+        } else {
+            StepPass "22" "Markdown lint" "staged .md files clean"
+        }
+    } elseif ($mdRc -eq 1) {
+        $mdOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "22" "Markdown lint" "markdown lint or intent errors in staged .md files"
+    } else {
+        $mdOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "22" "Markdown lint" "check-markdown.py error (exit $mdRc)"
     }
 }
 

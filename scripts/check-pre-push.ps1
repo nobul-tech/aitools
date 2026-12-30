@@ -34,7 +34,7 @@ $commitCount = $commits.Count
 
 if ($commitCount -eq 0) {
     Write-Host "No unpushed commits found."
-    StepSkip "1-10" "All steps" "nothing to push"
+    StepSkip "1-11" "All steps" "nothing to push"
     PrintSummary
     exit 0
 }
@@ -313,6 +313,43 @@ if ($script:UserRepoPath -and (Test-Path $script:UserRepoPath)) {
     }
 } else {
     StepSkip "10" "User repo push" "userRepoPath not configured"
+}
+
+# ---------------------------------------------------------------------------
+# 11. Rule delivery metadata audit (shared/rules/*.md)
+# ---------------------------------------------------------------------------
+$python11 = $null
+foreach ($candidate in @("python", "python3")) {
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python11 = $cmd.Source
+            break
+        }
+    }
+    if ($python11) { break }
+}
+if (-not $python11) {
+    StepFail "11" "Rule delivery metadata" "python not found (required to run scripts/check-rule-metadata.py)"
+} else {
+    $rmetaScript = Join-Path $script:RepoRoot "scripts/check-rule-metadata.py"
+    # The helper exits 0 when clean, 1 on metadata conflicts/errors, 2 on usage/env errors; native stderr must not throw.
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $rmetaOut = @(& $python11 $rmetaScript --root $script:RepoRoot 2>&1)
+        $rmetaRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($rmetaRc -eq 0) {
+        StepPass "11" "Rule delivery metadata" "shared/rules delivery metadata clean"
+    } elseif ($rmetaRc -eq 1) {
+        $rmetaOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "11" "Rule delivery metadata" "conflicting or invalid rule delivery metadata in shared/rules/"
+    } else {
+        $rmetaOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmetaRc)"
+    }
 }
 
 # ---------------------------------------------------------------------------

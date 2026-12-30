@@ -547,6 +547,37 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 22. Markdown lint & intent check: staged .md files via pure-Python
+#     scripts/check-markdown.py (no Node/npx/bunx dependency).
+# ---------------------------------------------------------------------------
+echo ""
+echo "${BOLD}--- Step 22: Markdown lint ---${RESET}"
+staged_md=$(echo "$STAGED_FILES" | grep -i '\.md$' || true)
+if [ -z "$staged_md" ]; then
+    step_skip "22" "Markdown lint" "no .md staged"
+elif [ -z "$PYTHON20" ]; then
+    step_fail "22" "Markdown lint" "python3 not found (required to run scripts/check-markdown.py)"
+else
+    # The helper exits 0 when clean (warnings allowed), 1 on errors, 2 on usage/env errors.
+    md_rc=0
+    md_out=$("$PYTHON20" "$REPO_ROOT/scripts/check-markdown.py" --root "$REPO_ROOT" --staged --check-intent 2>&1) || md_rc=$?
+    if [ "$md_rc" -eq 0 ]; then
+        if echo "$md_out" | grep '^\[WARN\]' >/dev/null; then
+            echo "$md_out"
+            step_warn "22" "Markdown lint" "staged .md files passed with warnings (review output above)"
+        else
+            step_pass "22" "Markdown lint" "staged .md files clean"
+        fi
+    elif [ "$md_rc" -eq 1 ]; then
+        echo "$md_out"
+        step_fail "22" "Markdown lint" "markdown lint or intent errors in staged .md files"
+    else
+        echo "$md_out"
+        step_fail "22" "Markdown lint" "check-markdown.py error (exit $md_rc)"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Summary + exit
 # ---------------------------------------------------------------------------
 print_summary
