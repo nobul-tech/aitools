@@ -42,6 +42,7 @@ import difflib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import textwrap
@@ -95,13 +96,14 @@ KNOWN_SURFACES: dict[str, tuple[str, ...]] = {
     "gemini-cli": ("cli",),
 }
 
-GOVERNED_JSON_RE = re.compile(r"(?:^|/)registries/[A-Za-z0-9._-]+\.json$", re.IGNORECASE)
+GOVERNED_JSON_RE = re.compile(r"(?:^|[\\/])registries[\\/][A-Za-z0-9._-]+\.json$", re.IGNORECASE)
+GOVERNED_JSON_INLINE_RE = re.compile(r"registries[\\/][A-Za-z0-9._-]+\.json", re.IGNORECASE)
+HARNESS_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$", re.ASCII)
 BAD_PATH_CHARS = frozenset("<>{}*?$| \t\r\n")
 
 
 @dataclass(frozen=True)
 class EmpiricalStatus:
-    code: str
     summary: str
     note: str
 
@@ -135,7 +137,7 @@ def _ensure_utf8_stream(stream: Any) -> None:
 
 def _sanitize_governed_paths(text: str) -> str:
     """Replace any accidental raw registries/*.json paths with governed skill reference."""
-    return re.sub(r"registries/[A-Za-z0-9._-]+\.json", "`/tool-ops`", text)
+    return GOVERNED_JSON_INLINE_RE.sub("`/tool-ops`", text)
 
 
 def _escape_cell(text: str) -> str:
@@ -145,10 +147,17 @@ def _escape_cell(text: str) -> str:
 
 
 def _code_cell(text: str) -> str:
-    """Format a non-empty string as an inline code span safe inside a Markdown table."""
+    """Format a non-empty string as a CommonMark-safe inline code span inside a Markdown table."""
     if not text:
         return EM_DASH
-    return f"`{_escape_cell(text)}`"
+    escaped = _escape_cell(text)
+    runs = re.findall(r"`+", escaped)
+    fence = "`" * (max((len(r) for r in runs), default=0) + 1)
+    if escaped.startswith("`") or escaped.endswith("`") or (
+        len(fence) > 1 and (escaped.startswith(" ") or escaped.endswith(" "))
+    ):
+        return f"{fence} {escaped} {fence}"
+    return f"{fence}{escaped}{fence}"
 
 
 def _wrap_paragraph(text: str, width: int = LINE_WIDTH) -> str:
@@ -230,15 +239,20 @@ def _validate_tool_ops(tool_ops: Mapping[str, Any]) -> None:
 
 def _load_adapter_event_map(root: Path, harness_id: str) -> tuple[bool, dict[str, str]]:
     """Read _CANONICAL_TO_NATIVE_EVENT from an adapter module via AST (no import side effects)."""
+    if not HARNESS_ID_RE.fullmatch(harness_id):
+        raise ValueError(f"invalid harness id slug: {harness_id!r}")
     slug = harness_id.replace("-", "_")
     adapter_path = root / "shared" / "hooks" / "ait_hooks" / "adapters" / f"{slug}.py"
     if not adapter_path.is_file():
         return False, {}
     try:
         source = adapter_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read adapter module ({adapter_path}): {exc}") from exc
+    try:
         tree = ast.parse(source, filename=str(adapter_path))
-    except (OSError, UnicodeDecodeError, SyntaxError):
-        return True, {}
+    except SyntaxError as exc:
+        raise ValueError(f"syntax error in adapter module ({adapter_path}): {exc}") from exc
 
     for node in tree.body:
         target_name = ""
@@ -255,14 +269,19 @@ def _load_adapter_event_map(root: Path, harness_id: str) -> tuple[bool, dict[str
         if target_name == "_CANONICAL_TO_NATIVE_EVENT" and value_node is not None:
             try:
                 raw_val = ast.literal_eval(value_node)
-            except (ValueError, SyntaxError):
-                return True, {}
-            if isinstance(raw_val, dict):
-                cleaned: dict[str, str] = {}
-                for k, v in raw_val.items():
-                    if isinstance(k, str) and isinstance(v, str) and k and v:
-                        cleaned[k] = v
-                return True, cleaned
+            except (ValueError, SyntaxError) as exc:
+                raise ValueError(
+                    f"non-literal _CANONICAL_TO_NATIVE_EVENT in adapter module ({adapter_path}): {exc}"
+                ) from exc
+            if not isinstance(raw_val, dict):
+                raise ValueError(
+                    f"_CANONICAL_TO_NATIVE_EVENT must be a dict literal in adapter module ({adapter_path})"
+                )
+            cleaned: dict[str, str] = {}
+            for k, v in raw_val.items():
+                if isinstance(k, str) and isinstance(v, str) and k and v:
+                    cleaned[k] = v
+            return True, cleaned
     return True, {}
 
 
@@ -396,15 +415,30 @@ def _resolve_ops_reference(
     if tool_key:
         candidates.append(f"reference/tool-ops-{tool_key}.md")
 
+    resolved_root = root.resolve()
     for raw in candidates:
-        norm = raw.replace("\\", "/").lstrip("./")
+        norm = raw.replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
         if not norm or any(ch in BAD_PATH_CHARS for ch in norm):
             continue
-        if norm.startswith(("/", "~")) or ".." in Path(norm).parts:
+        if (
+            norm.startswith(("/", "~"))
+            or (len(norm) >= 2 and norm[1] == ":")
+            or Path(norm).is_absolute()
+            or ".." in Path(norm).parts
+        ):
             continue
         if GOVERNED_JSON_RE.search(norm) or norm.lower().endswith(".json"):
             continue
-        if (root / norm).is_file():
+        cand = root / norm
+        try:
+            resolved_cand = cand.resolve()
+        except OSError:
+            continue
+        if not resolved_cand.is_relative_to(resolved_root):
+            continue
+        if cand.is_file():
             return norm
     return None
 
@@ -477,26 +511,23 @@ def _derive_empirical_status(
     """Derive honest T/D/U empirical verification status from manifest override or tool-ops data."""
     override = harness_cfg.get("empiricalStatus")
     if isinstance(override, str) and override.strip():
-        code = override.strip().upper()
         summary = _sanitize_governed_paths(override.strip())
         extra = harness_cfg.get("empiricalNotes")
         if isinstance(extra, str) and extra.strip():
             note = f"Empirical status: {summary}. {_sanitize_governed_paths(extra.strip())}"
         else:
             note = f"Empirical status: {summary} (declared in manifest)."
-        return EmpiricalStatus(code=code, summary=summary, note=note)
+        return EmpiricalStatus(summary=summary, note=note)
 
     if isinstance(override, Mapping):
         summary_raw = override.get("summary") or override.get("overall") or override.get("code")
         summary = _sanitize_governed_paths(str(summary_raw).strip()) if summary_raw else "U"
-        code_raw = override.get("code") or summary[:1]
-        code = str(code_raw).strip().upper()
         extra = override.get("notes")
         if isinstance(extra, str) and extra.strip():
             note = f"Empirical status: {summary}. {_sanitize_governed_paths(extra.strip())}"
         else:
             note = f"Empirical status: {summary} (declared in manifest)."
-        return EmpiricalStatus(code=code, summary=summary, note=note)
+        return EmpiricalStatus(summary=summary, note=note)
 
     adapter_phrase = "native adapter present" if has_adapter else "no adapter module yet"
     session_end_phrase = "" if supports_session_end else "; no SessionEnd event"
@@ -512,7 +543,7 @@ def _derive_empirical_status(
                 f"Empirical status: U. No `/tool-ops` entry yet; "
                 f"{adapter_phrase}{session_end_phrase}."
             )
-        return EmpiricalStatus(code="U", summary="U", note=note)
+        return EmpiricalStatus(summary="U", note=note)
 
     if is_cursor_ide:
         note = (
@@ -520,7 +551,7 @@ def _derive_empirical_status(
             f"`{tool_key}` (preserved Cursor IDE records); {adapter_phrase} "
             f"(unit-tested), live hooks canary pending{session_end_phrase}."
         )
-        return EmpiricalStatus(code="D", summary="D", note=note)
+        return EmpiricalStatus(summary="D", note=note)
 
     verified_on_parts: list[str] = []
     version_deps = tool_ops_entry.get("versionDeps")
@@ -570,18 +601,34 @@ def _derive_empirical_status(
     )
 
     if compat_tested_native_pending:
-        summary = (
-            "T (macOS compat) / D (native) / U (Win, Linux)"
-            if win_linux_untested
-            else "T (compat) / D (native)"
-        )
+        if win_linux_untested:
+            summary = (
+                "T (macOS compat) / D (native) / U (Win, Linux)"
+                if has_runtime_verified
+                else "T (compat) / D (native) / U (Win, Linux)"
+            )
+            compat_clause = (
+                "macOS Claude-compat hooks verified"
+                if has_runtime_verified
+                else "Claude-compat hooks verified"
+            )
+            clauses = [
+                compat_clause,
+                "native registration pending",
+                "Windows and Linux untested",
+            ]
+        else:
+            summary = "T (compat) / D (native)"
+            clauses = [
+                "Claude-compat hooks verified",
+                "native registration pending",
+            ]
         note = (
             f"Empirical status: {summary}. Joined to `/tool-ops` key "
-            f"`{tool_key}`; macOS Claude-compat hooks verified, native "
-            f"registration pending, Windows and Linux untested; "
+            f"`{tool_key}`; {', '.join(clauses)}; "
             f"{adapter_phrase}{session_end_phrase}."
         )
-        return EmpiricalStatus(code="D", summary=summary, note=note)
+        return EmpiricalStatus(summary=summary, note=note)
 
     if hooks_pending:
         if has_runtime_verified and win_linux_untested:
@@ -598,7 +645,7 @@ def _derive_empirical_status(
                 f"Empirical status: D. Joined to `/tool-ops` key `{tool_key}`; "
                 f"live hooks canary pending; {adapter_phrase}{session_end_phrase}."
             )
-        return EmpiricalStatus(code="D", summary=summary, note=note)
+        return EmpiricalStatus(summary=summary, note=note)
 
     if tool_ops_entry.get("hooks") and mock_probe_count > 0:
         summary = "T (macOS) / U (Win, Linux)" if win_linux_untested else "T"
@@ -607,20 +654,20 @@ def _derive_empirical_status(
             f"`{tool_key}` with {mock_probe_count} mock-pipe verification "
             f"target(s) and live hook coverage; {adapter_phrase}{session_end_phrase}."
         )
-        return EmpiricalStatus(code="T", summary=summary, note=note)
+        return EmpiricalStatus(summary=summary, note=note)
 
     if tool_ops_entry.get("docAccess") or tool_ops_entry.get("contextInjection"):
         note = (
             f"Empirical status: D. Joined to `/tool-ops` key `{tool_key}` "
             f"(documented operational metadata); {adapter_phrase}{session_end_phrase}."
         )
-        return EmpiricalStatus(code="D", summary="D", note=note)
+        return EmpiricalStatus(summary="D", note=note)
 
     note = (
         f"Empirical status: U. Joined to `/tool-ops` key `{tool_key}` with no "
         f"verification record yet; {adapter_phrase}{session_end_phrase}."
     )
-    return EmpiricalStatus(code="U", summary="U", note=note)
+    return EmpiricalStatus(summary="U", note=note)
 
 
 def _derive_hook_mode(entry: Mapping[str, Any], harness_id: str) -> str:
@@ -802,9 +849,9 @@ def render_matrix(
     sections.append("### Scope")
     sections.append(
         _wrap_paragraph(
-            "Harness overview, empirical status definitions, lifecycle event "
-            "mapping, tool capability matchers, per-hook rollout modes, and "
-            "regeneration commands derived from "
+            "Harness overview, empirical status definitions and verification "
+            "notes, lifecycle event mapping, tool capability matchers, "
+            "per-hook rollout modes, and regeneration commands derived from "
             f"{_format_existing_path(root, DEFAULT_MANIFEST_REL)}, `/tool-ops` "
             "metadata, and harness adapter event maps. Excludes runtime hook "
             "engine internals, manual setup playbooks, and raw registry "
@@ -1032,12 +1079,13 @@ def render_matrix(
             "Structured per-harness operational metadata: `/tool-ops` skill"
         ),
     ]
-    for rule_rel, label in (
+    for doc_rel, label in (
         (".claude/rules/hook-lifecycle.md", "Hook lifecycle and deployment rules"),
         (".claude/rules/hook-rollout.md", "Hook rollout and observe-to-enforce checklist"),
+        ("reference/hook-spec-template.md", "Hook authoring spec template and wire contracts"),
     ):
-        if (root / rule_rel).is_file():
-            xref_items.append(_wrap_bullet(f"{label}: `{rule_rel}`"))
+        if (root / doc_rel).is_file():
+            xref_items.append(_wrap_bullet(f"{label}: `{doc_rel}`"))
 
     seen_ops_refs: set[str] = set()
     ops_refs_ordered: list[str] = []
@@ -1051,19 +1099,59 @@ def render_matrix(
 
     sections.append("\n".join(xref_items))
 
-    return "\n\n".join(sections) + "\n"
+    rendered = "\n\n".join(sections) + "\n"
+    if GOVERNED_JSON_INLINE_RE.search(rendered):
+        raise ValueError("rendered matrix leaked a raw governed registry JSON path")
+    return rendered
 
 
-def _write_atomic(output_path: Path, payload: bytes) -> bool:
-    """Atomically write payload to output_path if changed. Returns True if written."""
+def _check_output_symlinks(output_path: Path, root: Path | None = None) -> None:
+    """Refuse symlink leaf or intermediate symlink components strictly inside root."""
     if output_path.is_symlink():
-        raise ValueError(f"refusing to write through symlink output path: {output_path}")
+        raise ValueError(f"refusing symlink output path: {output_path}")
+    if root is None:
+        return
+    base_candidates: list[Path] = [root, Path(os.path.abspath(root))]
+    try:
+        base_candidates.append(root.resolve())
+    except OSError:
+        pass
+    rel_parts: tuple[str, ...] | None = None
+    walk_base: Path | None = None
+    for candidate_base in base_candidates:
+        try:
+            rel = output_path.relative_to(candidate_base)
+            rel_parts = rel.parts
+            walk_base = candidate_base
+            break
+        except ValueError:
+            continue
+    if rel_parts is None or walk_base is None:
+        return
+    current = walk_base
+    for part in rel_parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(
+                f"refusing intermediate symlink component in output path: {current}"
+            )
+
+
+def _write_atomic(output_path: Path, payload: bytes, *, root: Path | None = None) -> bool:
+    """Atomically write payload to output_path if changed. Returns True if written."""
+    _check_output_symlinks(output_path, root=root)
     if output_path.exists() and output_path.is_dir():
         raise ValueError(f"output path is a directory: {output_path}")
 
+    target_mode = 0o644
+    existing_mode: int | None = None
     if output_path.is_file():
+        if os.name != "nt":
+            existing_mode = stat.S_IMODE(output_path.stat().st_mode)
+            if (existing_mode & 0o044) != 0:
+                target_mode = existing_mode
         existing = output_path.read_bytes()
-        if existing == payload:
+        if existing == payload and (existing_mode is None or (existing_mode & 0o044) != 0):
             return False
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1080,6 +1168,8 @@ def _write_atomic(output_path: Path, payload: bytes) -> bool:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
+        if os.name != "nt":
+            os.chmod(tmp_path, target_mode)
         os.replace(tmp_path, output_path)
         tmp_path = None
         return True
@@ -1127,13 +1217,13 @@ def _check_output(
     expected_bytes: bytes,
     *,
     quiet: bool,
+    root: Path | None = None,
 ) -> int:
     """Verify output_path matches expected_bytes byte-for-byte."""
-    if output_path.is_symlink():
-        print(
-            f"generate-harness-matrix: refusing symlink output path: {output_path}",
-            file=sys.stderr,
-        )
+    try:
+        _check_output_symlinks(output_path, root=root)
+    except ValueError as exc:
+        print(f"generate-harness-matrix: {exc}", file=sys.stderr)
         return 2
     if output_path.exists() and output_path.is_dir():
         print(
@@ -1274,21 +1364,21 @@ def main(argv: list[str] | None = None) -> int:
         _validate_manifest(manifest)
         tool_ops = _load_json_object(tool_ops_path, "tool-ops metadata")
         _validate_tool_ops(tool_ops)
+        rendered = render_matrix(root, manifest, tool_ops)
     except (FileNotFoundError, ValueError, OSError) as exc:
         print(f"generate-harness-matrix: {exc}", file=sys.stderr)
         return 2
 
-    rendered = render_matrix(root, manifest, tool_ops)
     if not rendered.strip():
         print("generate-harness-matrix: rendered output is empty", file=sys.stderr)
         return 2
     expected_bytes = rendered.encode("utf-8")
 
     if args.check:
-        return _check_output(output_path, display_out, expected_bytes, quiet=args.quiet)
+        return _check_output(output_path, display_out, expected_bytes, quiet=args.quiet, root=root)
 
     try:
-        changed = _write_atomic(output_path, expected_bytes)
+        changed = _write_atomic(output_path, expected_bytes, root=root)
     except (ValueError, OSError) as exc:
         print(f"generate-harness-matrix: {exc}", file=sys.stderr)
         return 2

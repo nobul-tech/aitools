@@ -47,8 +47,8 @@ or framework background in `aitools`.
 | `framework-tool-lifecycle.md` | Tool lifecycle: phases, gates, health flags |
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
-| `harness-matrix.md` | Generated cross-harness capability, event, transport, and qualification matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
-| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (`json-config` command and OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
+| `harness-matrix.md` | Generated cross-harness capability, event, transport, and empirical status matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command and planned Wave 4 OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |

@@ -5,21 +5,23 @@
 ### Purpose
 
 Equip maintainers and agents with a lean, `aitools`-native hook specification
-template and contract reference covering trigger capabilities, command JSON and
-TypeScript `plugin-ts` daemon wire contracts, fail-open and fail-closed rules,
+template and contract reference covering trigger capabilities, shipped
+`json-config` command wire contracts, the planned Wave 4 OpenCode V2
+`plugin-ts` target contract, fail-open and fail-closed rules,
 observe-to-enforce graduation criteria, privacy logging boundaries, and
 negative-control test cases.
 
 ### Scope
 
 The copyable 8-section hook specification template, canonical engine contracts
-(`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`), dual transport wire
-contracts (`json-config` and OpenCode V2 `plugin-ts`), 5-step pre-emission
-validation, failure and concurrency rules, rollout graduation, privacy and
-latency bounds, test tiers, dual-platform verification commands, common
-mistakes, and red flags. Operational rollout and lifecycle governance stay in
-`.claude/rules/hook-rollout.md` and `.claude/rules/hook-lifecycle.md`; current
-cross-harness capability status lives in `reference/harness-matrix.md`.
+(`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`), shipped `json-config`
+wire contracts, the planned Wave 4 OpenCode V2 `plugin-ts` target contract,
+5-step pre-emission validation, failure and concurrency rules, rollout
+graduation, privacy and latency bounds, test tiers, dual-platform verification
+commands, common mistakes, and red flags. Operational rollout and lifecycle
+governance stay in `.claude/rules/hook-rollout.md` and
+`.claude/rules/hook-lifecycle.md`; current cross-harness capability status
+lives in `reference/harness-matrix.md`.
 
 ### Audience
 
@@ -170,13 +172,13 @@ Replace this 7-bit ASCII diagram with the hook's exact decision branches
 
 | Harness | Transport | Surface(s) | Native event & matcher | Enforce / observe wire behavior | Exceptions & gaps |
 | --- | --- | --- | --- | --- | --- |
-| `claude-code` | `json-config` | CLI / IDE / Web | (required) | (required) | (required) |
-| `antigravity` | `json-config` | IDE / Agents UI | (required) | exit `0` strict protojson; `.pending-context.jsonl` -> `PreInvocation` | (required) |
-| `cursor` | `json-config` | IDE / Cloud | (required) | exit `0` `permission: deny`; `postToolUse` observe drain | (required) |
-| `grok-tui` | `json-config` | CLI | (required) | (required) | (required) |
-| `codex` | `json-config` | CLI vs Desktop | (required) | `12,288` B wire cap; separate CLI and Desktop qualification | (required) |
-| `gemini-cli` | `json-config` | CLI | (required) | ms timeout unit; strict JSON stdout | (required) |
-| `opencode` | `plugin-ts` | CLI/TUI vs Desktop | (required) | async `spawn` via `~/.config/opencode/plugins/aitools/`; `throw new Error` / `session.context` | (required) |
+| `claude-code` | `json-config` | cli, desktop, web | (required) | (required) | (required) |
+| `antigravity` | `json-config` | app, ide, cli | (required) | exit `0` strict protojson; `.pending-context.jsonl` -> `PreInvocation` | (required) |
+| `cursor` | `json-config` | ide, cloud | (required) | exit `0` `permission: deny`; `postToolUse` observe drain | (required) |
+| `grok-tui` | `json-config` | cli (tui) | (required) | exit `0` `decision: deny` / `hookSpecificOutput.additionalContext` | (required) |
+| `codex` | `json-config` | cli (Desktop: Wave 4 qualification) | (required) | exit `2` + stderr (or `permissionDecision: "deny"`); `12,288` B wire cap | (required; qualify CLI vs Desktop separately in Wave 4) |
+| `gemini-cli` | `json-config` | cli | (required) | ms timeout unit; strict JSON stdout (`decision: deny` / `additionalContext`) | (required) |
+| `opencode` (Wave 4 planned) | `plugin-ts` (target contract) | cli / tui vs desktop | (required) | Target contract (not yet shipped): async `spawn` via `~/.config/opencode/plugins/aitools/`; `throw new Error` / `session.context` | (required) |
 
 ## 5. Failure behavior, recovery, and concurrency
 
@@ -248,10 +250,11 @@ consuming `CanonicalEvent` and returning `HookVerdict` from
   `file_write`, `file_search`, `subagent`, `workflow`, `mcp`, and `other`.
 - **Key `CanonicalEvent` fields:** `harness`, `event`, `session_id`, `cwd`,
   `transcript_path`, `capability`, `native_tool`, `command`, `file_path`,
-  `prompt`, `subagent_type`, `session_source`, `invocation_num`,
-  `continuation_active`, `fully_idle`, `tool_use_id`, `tool_error`,
-  `tool_response`, `read_range`, `last_assistant_message`, `stop_reason`,
-  `subagent_context_type`, `compact_trigger`, and `raw`.
+  `prompt`, `subagent_type`, `workflow_script`, `workflow_script_path`,
+  `session_source`, `invocation_num`, `continuation_active`, `fully_idle`,
+  `tool_use_id`, `tool_error`, `tool_response`, `read_range`,
+  `last_assistant_message`, `stop_reason`, `subagent_context_type`,
+  `compact_trigger`, and `raw`.
 - **Key `HookVerdict` fields:** `hook_id`, `action` (`allow`, `deny`, `ask`,
   `continue`), `mode` (`enforce`, `observe`), `reason`, `context`,
   `updated_input`, `telemetry`, `log_lines`, and `metadata`.
@@ -286,52 +289,59 @@ names inside hook policy modules.
 
 ## Harness wire contracts
 
-### Transport models: json-config vs plugin-ts
+### Transport models: json-config (shipped) vs plugin-ts (Wave 4 target)
 
-`aitools` supports two harness registration and wire transport models while
-keeping Python modules under `shared/hooks/ait_hooks/hooks/` as the single
-source of truth for policy logic:
+`aitools` currently ships six `json-config` harnesses (listed in
+`reference/harness-matrix.md`) and defines a Wave 4 target `plugin-ts` contract
+for OpenCode V2 onboarding (planned; not yet registered in
+`scripts/register-hooks.py`, `shared/hooks/hooks-manifest.json`, or
+`shared/hooks/ait_hooks/adapters/`). Both models keep Python modules under
+`shared/hooks/ait_hooks/hooks/` as the single source of truth for policy logic:
 
-| Dimension | `json-config` command hooks | `plugin-ts` async daemon hooks (OpenCode V2) |
+| Dimension | `json-config` command hooks (shipped) | `plugin-ts` async daemon hooks (OpenCode V2 — Wave 4 target contract, planned) |
 | --- | --- | --- |
-| Harnesses | Claude Code, Antigravity, Cursor, Grok TUI, Codex, Gemini CLI | OpenCode V2 (`opencode-cli serve --service`) |
-| Registration (`scripts/register-hooks.py`) | Read-then-merge native JSON config with atomic write, backup (`keep 20`), and absolute non-shim Python 3.10+ path | Deploy one thin generated ESM TypeScript plugin shim into `~/.config/opencode/plugins/aitools/` (auto-discovered; leaves user `opencode.json(c)` `plugins` array untouched) |
+| Harnesses | Claude Code, Antigravity, Cursor, Grok TUI, Codex, Gemini CLI | OpenCode V2 (`opencode-cli serve --service`, planned for Wave 4) |
+| Registration (`scripts/register-hooks.py`) | Shipped: read-then-merge native JSON config with atomic write, backup (`keep 20`), and absolute non-shim Python 3.10+ path | Planned target: deploy one thin generated ESM TypeScript plugin shim into `~/.config/opencode/plugins/aitools/` (auto-discovered; leaves user `opencode.json(c)` `plugins` array untouched) |
 | Process model | Short-lived child process per event invoking `shared/hooks/dispatch.py` | In-process plugin loaded once in a persistent server shared across CLI/TUI and Desktop sessions |
-| Invocation bridge | Harness pipes native stdin JSON and reads native stdout JSON / exit code | TS shim pre-filters by V2 tool name (`0 ms` on unmatched tools) and calls non-blocking async `child_process.spawn` on `dispatch.py --harness opencode` |
+| Invocation bridge | Harness pipes native stdin JSON and reads native stdout JSON / exit code | Planned target: TS shim pre-filters by V2 tool name (`0 ms` on unmatched tools) and calls non-blocking async `child_process.spawn` on `dispatch.py --harness opencode` |
 | Concurrency hazard | Isolated OS process per event; timeouts bound a single call | Calling synchronous `spawnSync` blocks the Node/Bun event loop for every active session and UI client |
-| Observe context delivery | Inline stdout JSON (Claude Code) or deferred drain (Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse`) | In-memory per-`sessionID` queue (or `ctx.session.instructions.entry.put()`) drained into `event.system` inside `ctx.session.hook("context")` |
+| Observe context delivery | Inline stdout JSON (Claude Code, Grok TUI, Codex, Gemini CLI) or deferred drain (Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse`) | Planned target: in-memory per-`sessionID` queue (or `ctx.session.instructions.entry.put()`) drained into `event.system` inside `ctx.session.hook("context")` |
 
 ### Command-harness contracts (json-config)
 
-| Harness | Native config (POSIX / Windows) | Enforce block wire contract | Observe context channel | Wire quirks and surface notes |
+| Harness | Native config (POSIX / Windows) | Enforce block wire contract (`pre_tool_use`) | Observe context channel (`pre_tool_use`) | Wire quirks and surface notes |
 | --- | --- | --- | --- | --- |
-| `claude-code` | `~/.claude/settings.json` / `%USERPROFILE%\.claude\settings.json` | Exit `2` + stderr reason (or exit `0` + `hookSpecificOutput.permissionDecision: "deny"`) | Exit `0` + `hookSpecificOutput.additionalContext` | Full 11-event support; Git Bash runner on Windows |
-| `antigravity` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` (Windows unverified) | Exit `0` + strict camelCase protojson `{"decision":"deny","reason":"..."}` (non-zero fails open; zero foreign keys) | Queue to `.pending-context.jsonl`; drain once on `PreInvocation` `injectSteps` | No `SessionEnd` (pair `SessionStart` catch-up with `Stop` `fullyIdle` checkpoint); CWD is `~/.gemini/config/`; global config only |
+| `claude-code` | `~/.claude/settings.json` / `%USERPROFILE%\.claude\settings.json` | Exit `2` + stderr reason (or exit `0` + `hookSpecificOutput.permissionDecision: "deny"`) | Exit `0` + `hookSpecificOutput.additionalContext` | 9 of 11 canonical events (no `pre_model` or `post_model`); `PostToolUse` restricted to `Write\|Edit`; Git Bash runner on Windows |
+| `antigravity` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` (Windows unverified) | Exit `0` + strict camelCase protojson `{"decision":"deny","reason":"..."}` (non-zero fails open; zero foreign keys) | Queue to `.pending-context.jsonl`; drain once on `PreInvocation` `injectSteps` | No `SessionEnd` (pair `SessionStart` catch-up with `Stop` `fullyIdle` checkpoint); CWD is the `hooks.json` dir; `aitools` registers in global `~/.gemini/config/hooks.json` only |
 | `cursor` | `~/.cursor/hooks.json` / `%USERPROFILE%\.cursor\hooks.json` | Exit `0` + `{"permission":"deny","user_message":"...","agent_message":"..."}` | Drain on `postToolUse` | Compat dedup via `shared/hooks/ait_hooks/dedup.py` (`.deployed-harnesses.json`); PowerShell runner on Windows |
-| `grok-tui` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | Adapter-formatted JSON verdict | Inline / `post_tool_use` adapter output | Tier-2 opt-in; compat dedup via `dedup.py` |
-| `codex` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | Adapter-formatted JSON verdict within `12,288` B wire cap | `additionalContext` (bounded to wire cap) | Tier-2 opt-in; `apply_patch` multi-file writes, `spawn_agent` subagents, `SessionStart` `session_source` gating; qualify CLI and Desktop separately |
-| `gemini-cli` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | Strict JSON stdout ("Golden Rule of Silence") | Adapter-formatted JSON stdout | Tier-2 opt-in; `timeoutUnit` is `milliseconds` |
+| `grok-tui` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | Exit `0` + `{"decision":"deny","reason":"..."}` | Exit `0` + `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"..."}}` | Tier-2 opt-in; `PostToolUse` multiplexed under `matcher: ""` when empty-matcher hooks exist; compat dedup via `dedup.py` |
+| `codex` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | Exit `2` + stderr reason (or exit `0` + `hookSpecificOutput.permissionDecision: "deny"`); `12,288` B wire cap | Exit `0` + `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"..."}}` (bounded to `12,288` B wire cap) | Tier-2 opt-in; shipped: POSIX `command` + Windows `commandWindows`, `SessionEnd` timeout clamped `<= 3` s, `SessionStart` `session_source` matcher; Wave 4 onboarding: multi-file `apply_patch` extraction, `apply_patch` / `spawn_agent` manifest matchers, separate CLI vs Desktop qualification |
+| `gemini-cli` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | Exit `0` + `{"decision":"deny","reason":"..."}` ("Golden Rule of Silence": single-line JSON stdout, empty stderr; allow emits `{}`) | Exit `0` + `{"hookSpecificOutput":{"hookEventName":"BeforeTool","additionalContext":"..."}}` | Tier-2 opt-in; `timeoutUnit` is `milliseconds` |
 
 Check `reference/harness-matrix.md` (generated by
 `scripts/generate-harness-matrix.py`) and `/tool-ops` for live per-harness
 `registrationMode`, `surfaces`, capabilities, and empirical status (`T`/`D`/`U`)
 rather than duplicating status tables inside individual hook specs.
 
-### OpenCode V2 async daemon contract (plugin-ts)
+### OpenCode V2 async daemon target contract (plugin-ts, planned)
 
+This section defines the **Wave 4 target contract** for OpenCode V2 onboarding;
+`opencode` is **not yet shipped** in `scripts/register-hooks.py`,
+`shared/hooks/hooks-manifest.json`, or `shared/hooks/ait_hooks/adapters/`
+(consult `reference/harness-matrix.md` for currently registered harnesses).
 OpenCode V2 replaces V1 `@opencode-ai/plugin` string-key hook maps and has zero
-stdin/stdout JSON command-hook runner. Specs targeting `opencode` follow the V2
-`Plugin.define` contract and target V2 built-in tool names (`shell`, `read`,
-`edit`, `write`, `patch`, `glob`, `grep`, `subagent`, `skill`, `execute`, and
-MCP `<server>_<tool>`):
+stdin/stdout JSON command-hook runner. Wave 4 specs targeting `opencode` follow
+the V2 `Plugin.define` contract and target V2 built-in tool names (`shell`,
+`read`, `edit`, `write`, `patch`, `glob`, `grep`, `subagent`, `skill`,
+`execute`, and MCP `<server>_<tool>`):
 
 - **Entrypoint and cleanup:** default-export
   `Plugin.define({ id, async setup(ctx) { ... return cleanup } })` from
   `@opencode/plugin` in `~/.config/opencode/plugins/aitools/`. Return a cleanup
   callback from `setup(ctx)` so server shutdown or hot-reload releases
   resources cleanly.
-- **Non-blocking Python bridge:** pre-filter matched V2 tool names inside the
-  TypeScript shim so unmatched calls incur `0 ms`, then spawn
+- **Planned non-blocking Python bridge:** pre-filter matched V2 tool names
+  inside the TypeScript shim so unmatched calls incur `0 ms`, then spawn
   `shared/hooks/dispatch.py --harness opencode` asynchronously via
   `child_process.spawn` (keeping all hook evaluators single-source in Python).
   The shim pipes event JSON on stdin and parses strict exit-`0` verdict JSON
@@ -453,8 +463,9 @@ Every `pre_tool_use` guard and every newly onboarded harness starts in
    target harness (plus `shared/hooks/ait_hooks/dedup.py` verification on
    Cursor and Grok TUI).
 6. **Promotion via PR:** flip only the verified harness key to `"enforce"` in
-   `shared/hooks/hooks-manifest.json`, update `.claude/rules/hook-rollout.md`,
-   regenerate `reference/harness-matrix.md` via
+   `shared/hooks/hooks-manifest.json`, update `.claude/rules/hook-rollout.md`
+   and `.cursor/rules/hook-rollout.mdc`, regenerate
+   `reference/harness-matrix.md` via
    `scripts/generate-harness-matrix.py --write`, and record old -> new under
    "Review after".
 
@@ -488,10 +499,11 @@ automatic sanitization and 5 MB x 5 file rotation (UTC `Z` timestamps):
 Every string written by these three APIs passes through `sanitize_for_log()`,
 which replaces user home directories (`/Users/<user>`, `/home/<user>`,
 `C:\Users\<user>`, `/c/Users/<user>`) with `~`, redacts email addresses with
-`[REDACTED_EMAIL]`, redacts bearer/basic/URL credentials, JWTs, PEM keys,
-provider API prefixes, and credential key-value pairs with `[REDACTED]`, strips
-NUL, C0/C1/DEL control chars, lone surrogates, and all 24 Unicode bidi and
-invisible code points, and caps strings at `512` characters with `[truncated]`.
+`[REDACTED_EMAIL]`, redacts PEM private keys with `[REDACTED_PRIVATE_KEY]`,
+redacts bearer/basic/URL credentials, JWTs, provider API prefixes, and
+credential key-value pairs with `[REDACTED]`, strips NUL, C0/C1/DEL control
+chars, lone surrogates, and all 24 Unicode bidi and invisible code points, and
+caps strings at `512` characters with `[truncated]`.
 
 Emit compact rule identifiers, tool names, and verdict codes in log lines
 rather than raw file contents, full prompt bodies, or unredacted shell
@@ -509,13 +521,19 @@ and `stop` hooks.
 | Deterministic positive | Each trigger pattern produces the expected `HookVerdict`, mode downgrade, and 4-part message | `tests/hooks/test-ait-hooks-guards.py` / `test-ait-hooks-lifecycle.py` |
 | Negative controls & exemptions | Benign inputs and every documented exemption allow silently; near-miss write or bypass variants still trigger | `tests/hooks/test-ait-hooks-guards.py` |
 | Path-walk & adversarial | Parent symlinks before `..`, dangling symlinks, loops, `> 40` hops, NUL/bidi chars, bad/empty stdin, non-UTF-8 bytes, and byte-cap truncation behave safely | `tests/hooks/test-ait-hooks-core.py` / `test-ait-hooks-pre-emit.py` |
-| Spawned-CLI & concurrency | Real subprocess invocation of `shared/hooks/dispatch.py` matches every target harness wire contract (including Antigravity exit `0` protojson) and `merge_verdicts()` stays order-independent | `tests/hooks/test-ait-hooks-adapters.py` / `test-ait-hooks-core.py` |
-| Registration, parity & matrix | `scripts/register-hooks.py` writes valid configs under isolated `HOME`, `scripts/check-hook-parity.py` passes, and `reference/harness-matrix.md` matches `scripts/generate-harness-matrix.py --check` | `tests/hooks/test-register-hooks.py` |
+| Spawned-CLI & concurrency | Real subprocess invocation of `shared/hooks/dispatch.py` matches every target harness wire contract (including Antigravity exit `0` protojson) and `merge_verdicts()` stays order-independent | `tests/hooks/test-ait-hooks-adapters.py` / `test-ait-hooks-tier2.py` / `test-ait-hooks-core.py` |
+| Registration, parity & matrix | `scripts/register-hooks.py` writes valid configs under isolated `HOME`, `scripts/check-hook-parity.py` passes, and `reference/harness-matrix.md` matches `scripts/generate-harness-matrix.py --check` | `tests/hooks/test-register-hooks.py` / `tests/hooks/test-generate-harness-matrix.py` |
 
 ### Verification commands
 
 Run all applicable checks under an isolated temporary `HOME` before shipping a
-hook change.
+hook change. For the clean smoke probes below, `claude-code` exits `0` with
+empty stdout/stderr and `antigravity` exits `0` with `{"decision":"allow"}`.
+For the violation smoke probes (`git status && git log`), `claude-code`
+(`standing-order-guard` in `"enforce"` mode) exits `2` with the standing-order
+reason on stderr, while `antigravity` (`"observe"` mode) exits `0` with
+`{"decision":"allow"}` and queues an observe notice in
+`.pending-context.jsonl`.
 
 macOS / Linux (bash):
 
@@ -523,15 +541,19 @@ macOS / Linux (bash):
 python3 -m py_compile shared/hooks/dispatch.py shared/hooks/ait_hooks/hooks/<hook_module>.py
 python3 tests/hooks/test-ait-hooks-core.py
 python3 tests/hooks/test-ait-hooks-adapters.py
+python3 tests/hooks/test-ait-hooks-tier2.py
 python3 tests/hooks/test-ait-hooks-guards.py
 python3 tests/hooks/test-ait-hooks-lifecycle.py
 python3 tests/hooks/test-ait-hooks-pre-emit.py
 python3 tests/hooks/test-register-hooks.py
+python3 tests/hooks/test-generate-harness-matrix.py
 python3 scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh
 python3 scripts/generate-harness-matrix.py --write
 python3 scripts/generate-harness-matrix.py --check
 printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}' | env HOME=/tmp/ait-hook-verify python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --group shell
 printf '%s' '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status"}},"hookEventName":"PreToolUse","cwd":"/tmp"}' | env HOME=/tmp/ait-hook-verify python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group shell
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":"git status && git log"},"cwd":"/tmp"}' | env HOME=/tmp/ait-hook-verify python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --group shell
+printf '%s' '{"toolCall":{"id":"t2","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse","cwd":"/tmp"}' | env HOME=/tmp/ait-hook-verify python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group shell
 ```
 
 Windows (PowerShell):
@@ -540,17 +562,25 @@ Windows (PowerShell):
 python -m py_compile shared\hooks\dispatch.py shared\hooks\ait_hooks\hooks\<hook_module>.py
 python tests\hooks\test-ait-hooks-core.py
 python tests\hooks\test-ait-hooks-adapters.py
+python tests\hooks\test-ait-hooks-tier2.py
 python tests\hooks\test-ait-hooks-guards.py
 python tests\hooks\test-ait-hooks-lifecycle.py
 python tests\hooks\test-ait-hooks-pre-emit.py
 python tests\hooks\test-register-hooks.py
+python tests\hooks\test-generate-harness-matrix.py
 python scripts\check-hook-parity.py shared\hooks\hooks-manifest.json scripts\setup-user-hooks.sh scripts\setup-user-hooks.ps1 scripts\build-deploy.sh
 python scripts\generate-harness-matrix.py --write
 python scripts\generate-harness-matrix.py --check
-$origHome = $env:USERPROFILE; $env:USERPROFILE = "$env:TEMP\ait-hook-verify"
-'{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness claude-code --event PreToolUse --group shell
-'{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status"}},"hookEventName":"PreToolUse","cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness antigravity --event PreToolUse --group shell
-$env:USERPROFILE = $origHome
+$origHome = $env:USERPROFILE
+try {
+    $env:USERPROFILE = "$env:TEMP\ait-hook-verify"
+    '{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness claude-code --event PreToolUse --group shell
+    '{"toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"git status"}},"hookEventName":"PreToolUse","cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness antigravity --event PreToolUse --group shell
+    '{"tool_name":"Bash","tool_input":{"command":"git status && git log"},"cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness claude-code --event PreToolUse --group shell
+    '{"toolCall":{"id":"t2","name":"run_command","args":{"CommandLine":"git status && git log"}},"hookEventName":"PreToolUse","cwd":"C:\\Temp"}' | python shared\hooks\dispatch.py --harness antigravity --event PreToolUse --group shell
+} finally {
+    $env:USERPROFILE = $origHome
+}
 ```
 
 ## Common mistakes

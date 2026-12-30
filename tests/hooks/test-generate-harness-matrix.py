@@ -28,12 +28,14 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "generate-harness-matrix.py"
@@ -134,6 +136,24 @@ def _make_minimal_repo(
     tool_ops_p = _write_json(root / "registries" / "tool-ops.json", tool_ops)
     output_p = root / "reference" / "harness-matrix.md"
     return manifest_p, tool_ops_p, output_p
+
+
+def _symlink_or_skip(
+    testcase: unittest.TestCase,
+    target: Path | str,
+    link_path: Path,
+    *,
+    target_is_directory: bool = False,
+) -> None:
+    """Create symlink; skipTest ONLY on Windows privilege errors, re-raise all other OSErrors."""
+    try:
+        os.symlink(target, link_path, target_is_directory=target_is_directory)
+    except OSError as exc:
+        if os.name == "nt" and (
+            getattr(exc, "winerror", None) == 1314 or isinstance(exc, PermissionError)
+        ):
+            testcase.skipTest(f"Windows host lacks symlink creation privilege: {exc}")
+        raise
 
 
 def _extract_table_rows(markdown_text: str, heading: str) -> list[list[str]]:
@@ -260,6 +280,110 @@ class TestCliContract(unittest.TestCase):
             proc = _run_generator(["--root", str(root), "--check"])
             self.assertEqual(proc.returncode, 2, _combined(proc))
             self.assertTrue(proc.stderr.strip())
+
+    def test_adapter_syntax_error_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "broken-h": {
+                        "tier": 2,
+                        "configPath": {"posix": "~/.b/hooks.json", "windows": "%USERPROFILE%\\.b\\hooks.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                    }
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+            adapter = root / "shared" / "hooks" / "ait_hooks" / "adapters" / "broken_h.py"
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            adapter.write_text("def broken(:\n", encoding="utf-8")
+
+            proc_w = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(proc_w.returncode, 2, _combined(proc_w))
+            self.assertTrue(proc_w.stderr.strip(), "expected stderr error for adapter syntax error")
+
+            proc_c = _run_generator(["--root", str(root), "--check"])
+            self.assertEqual(proc_c.returncode, 2, _combined(proc_c))
+            self.assertTrue(proc_c.stderr.strip())
+
+    def test_adapter_non_literal_event_map_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "dyn-h": {
+                        "tier": 2,
+                        "configPath": {"posix": "~/.d/hooks.json", "windows": "%USERPROFILE%\\.d\\hooks.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                    }
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+            adapter = root / "shared" / "hooks" / "ait_hooks" / "adapters" / "dyn_h.py"
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            adapter.write_text(
+                "_CANONICAL_TO_NATIVE_EVENT = dict(pre_tool_use='PreToolUse')\n",
+                encoding="utf-8",
+            )
+
+            proc = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(proc.returncode, 2, _combined(proc))
+            self.assertTrue(proc.stderr.strip(), "expected stderr error for non-literal event map")
+
+    def test_adapter_invalid_utf8_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "bad-utf8": {
+                        "tier": 2,
+                        "configPath": {"posix": "~/.u/hooks.json", "windows": "%USERPROFILE%\\.u\\hooks.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                    }
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+            adapter = root / "shared" / "hooks" / "ait_hooks" / "adapters" / "bad_utf8.py"
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            adapter.write_bytes(b"\xff\xfe\x00invalid-utf8\n")
+
+            proc = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(proc.returncode, 2, _combined(proc))
+            self.assertTrue(proc.stderr.strip(), "expected stderr error for unreadable adapter UTF-8")
+
+    def test_invalid_harness_id_slug_exits_2(self) -> None:
+        for bad_id in ("../escape", "bad/slug", "bad slug", "a.b"):
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                manifest = {
+                    "meta": {"schemaVersion": "2.0"},
+                    "harnesses": {
+                        bad_id: {
+                            "tier": 2,
+                            "configPath": {"posix": "~/.x/hooks.json", "windows": "%USERPROFILE%\\.x\\hooks.json"},
+                            "timeoutUnit": "seconds",
+                            "supportsSessionEnd": True,
+                        }
+                    },
+                    "capabilities": {},
+                    "hooks": [],
+                }
+                _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+                proc = _run_generator(["--root", str(root), "--write"])
+                self.assertEqual(proc.returncode, 2, f"bad_id={bad_id!r}: {_combined(proc)}")
+                self.assertTrue(proc.stderr.strip(), f"expected stderr for bad_id={bad_id!r}")
 
 
 class TestRealRepoMatrix(unittest.TestCase):
@@ -424,6 +548,16 @@ class TestRealRepoMatrix(unittest.TestCase):
                     dead_paths.append(tok)
             self.assertEqual(dead_paths, [], f"dead repo paths in generated matrix: {dead_paths}")
 
+    def test_scope_and_cross_references_cover_notes_and_hook_spec_template(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _, text, _ = self._generate_to_temp(td)
+            scope_sec = _extract_section(text, r"^### Scope$", r"^### Audience$")
+            self.assertIsNotNone(scope_sec, "### Scope section missing")
+            assert scope_sec is not None
+            self.assertIn("verification notes", scope_sec.lower())
+            xref_sec = text.split("## Cross-References", 1)[1]
+            self.assertIn("`reference/hook-spec-template.md`", xref_sec)
+
 
 class TestWriteSemantics(unittest.TestCase):
     """Verify determinism, idempotency, atomic writes, and symlink safety."""
@@ -467,10 +601,7 @@ class TestWriteSemantics(unittest.TestCase):
             target = Path(td) / "sentinel.txt"
             target.write_bytes(b"DO NOT TOUCH\n")
             link = Path(td) / "harness-matrix.md"
-            try:
-                os.symlink(target, link)
-            except (OSError, NotImplementedError) as exc:
-                self.skipTest(f"symlinks unavailable on this platform: {exc}")
+            _symlink_or_skip(self, target, link)
 
             proc = _run_generator(["--root", str(REPO_ROOT), "--output", str(link), "--write"])
             self.assertEqual(proc.returncode, 2, _combined(proc))
@@ -482,10 +613,7 @@ class TestWriteSemantics(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             missing_target = Path(td) / "never-created.txt"
             link = Path(td) / "harness-matrix.md"
-            try:
-                os.symlink(missing_target, link)
-            except (OSError, NotImplementedError) as exc:
-                self.skipTest(f"symlinks unavailable on this platform: {exc}")
+            _symlink_or_skip(self, missing_target, link)
 
             proc = _run_generator(["--root", str(REPO_ROOT), "--output", str(link), "--write"])
             self.assertEqual(proc.returncode, 2, _combined(proc))
@@ -497,6 +625,29 @@ class TestWriteSemantics(unittest.TestCase):
             dir_out.mkdir()
             proc = _run_generator(["--root", str(REPO_ROOT), "--output", str(dir_out), "--write"])
             self.assertEqual(proc.returncode, 2, _combined(proc))
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits are POSIX-only")
+    def test_write_sets_posix_0644_repairs_0600_and_preserves_readable_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_path = Path(td) / "harness-matrix.md"
+            p1 = _run_generator(["--root", str(REPO_ROOT), "--output", str(out_path), "--write"])
+            self.assertEqual(p1.returncode, 0, _combined(p1))
+            self.assertEqual(stat.S_IMODE(out_path.stat().st_mode), 0o644)
+
+            # Restricted 0600 file on disk must be repaired to 0644 even when bytes match.
+            os.chmod(out_path, 0o600)
+            self.assertEqual(stat.S_IMODE(out_path.stat().st_mode), 0o600)
+            p2 = _run_generator(["--root", str(REPO_ROOT), "--output", str(out_path), "--write"])
+            self.assertEqual(p2.returncode, 0, _combined(p2))
+            self.assertEqual(stat.S_IMODE(out_path.stat().st_mode), 0o644)
+
+            # Existing readable mode (e.g. 0664) is preserved across overwrite.
+            os.chmod(out_path, 0o664)
+            out_path.write_bytes(b"stale\n")
+            os.chmod(out_path, 0o664)
+            p3 = _run_generator(["--root", str(REPO_ROOT), "--output", str(out_path), "--write"])
+            self.assertEqual(p3.returncode, 0, _combined(p3))
+            self.assertEqual(stat.S_IMODE(out_path.stat().st_mode), 0o664)
 
 
 class TestCheckMode(unittest.TestCase):
@@ -570,10 +721,7 @@ class TestCheckMode(unittest.TestCase):
             w = _run_generator(["--root", str(REPO_ROOT), "--output", str(target), "--write"])
             self.assertEqual(w.returncode, 0, _combined(w))
             link = Path(td) / "link.md"
-            try:
-                os.symlink(target, link)
-            except (OSError, NotImplementedError) as exc:
-                self.skipTest(f"symlinks unavailable on this platform: {exc}")
+            _symlink_or_skip(self, target, link)
 
             c = _run_generator(["--root", str(REPO_ROOT), "--output", str(link), "--check"])
             self.assertEqual(c.returncode, 2, _combined(c))
@@ -835,6 +983,178 @@ class TestFutureHarnesses(unittest.TestCase):
             )
             self.assertEqual(c.returncode, 0, _combined(c))
 
+    def test_ops_reference_rejects_slash_dotdot_escape_symlink_and_preserves_dot_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            root = base / "repo"
+            outside = base / "outside"
+            outside.mkdir()
+            outside_doc = outside / "outside.md"
+            outside_doc.write_text("# Outside\n", encoding="utf-8")
+
+            real_ops = root / "reference" / "ops.md"
+            real_ops.parent.mkdir(parents=True)
+            real_ops.write_text("# Ops\n", encoding="utf-8")
+
+            dot_doc = root / ".claude" / "rules" / "demo-ops.md"
+            dot_doc.parent.mkdir(parents=True)
+            dot_doc.write_text("# Dot Ops\n", encoding="utf-8")
+
+            escape_link = root / "reference" / "escape.md"
+            _symlink_or_skip(self, outside_doc, escape_link)
+
+            def _hcfg(name: str) -> dict[str, Any]:
+                return {
+                    "tier": 2,
+                    "configPath": {"posix": f"~/.{name}/h.json", "windows": f"%USERPROFILE%\\.{name}\\h.json"},
+                    "timeoutUnit": "seconds",
+                    "supportsSessionEnd": True,
+                }
+
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "h-slash": _hcfg("s"),
+                    "h-dotdot": _hcfg("dd"),
+                    "h-escape": _hcfg("esc"),
+                    "h-dotdir": _hcfg("dot"),
+                    "h-relprefix": _hcfg("rel"),
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            tool_ops = {
+                "meta": {},
+                "tools": {
+                    "h-slash": {"reference": "/reference/ops.md"},
+                    "h-dotdot": {"reference": "../reference/ops.md"},
+                    "h-escape": {"reference": "reference/escape.md"},
+                    "h-dotdir": {"reference": ".claude/rules/demo-ops.md"},
+                    "h-relprefix": {"reference": "././reference/ops.md"},
+                },
+            }
+            _, _, out_path = _make_minimal_repo(root, manifest, tool_ops)
+            w = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(w.returncode, 0, _combined(w))
+            text = out_path.read_text(encoding="utf-8")
+
+            header = _extract_table_header(text, "Harness Overview")
+            rows = {r[0].strip("`"): r for r in _extract_table_rows(text, "Harness Overview")}
+            ref_idx = header.index("Ops Reference")
+            self.assertEqual(rows["h-slash"][ref_idx], "\u2014", "leading '/' must be rejected")
+            self.assertEqual(rows["h-dotdot"][ref_idx], "\u2014", "leading '../' must be rejected")
+            self.assertEqual(rows["h-escape"][ref_idx], "\u2014", "symlink escaping root must be rejected")
+            self.assertEqual(rows["h-dotdir"][ref_idx], "`.claude/rules/demo-ops.md`")
+            self.assertEqual(rows["h-relprefix"][ref_idx], "`reference/ops.md`")
+
+    def test_compat_tested_native_pending_note_matches_summary_when_win_linux_tested(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "compat-all": {
+                        "tier": 2,
+                        "configPath": {"posix": "~/.c/h.json", "windows": "%USERPROFILE%\\.c\\h.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                    }
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            tool_ops = {
+                "meta": {},
+                "tools": {
+                    "compat-all": {
+                        "displayName": "Compat All",
+                        "hooksStatus": "compat hooks verified; native registration pending",
+                        "versionDeps": {"verifiedOn": "macOS, Windows, Linux"},
+                    }
+                },
+            }
+            _, _, out_path = _make_minimal_repo(root, manifest, tool_ops)
+            w = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(w.returncode, 0, _combined(w))
+            text = out_path.read_text(encoding="utf-8")
+
+            header = _extract_table_header(text, "Harness Overview")
+            rows = {r[0].strip("`"): r for r in _extract_table_rows(text, "Harness Overview")}
+            self.assertEqual(rows["compat-all"][header.index("Empirical Status")], "T (compat) / D (native)")
+            notes_sec = text.split("## Empirical Verification Notes", 1)[1].split("## Cross-References", 1)[0]
+            notes_norm = " ".join(notes_sec.split())
+            self.assertNotIn("Windows and Linux untested", notes_norm)
+            self.assertNotIn("macOS Claude-compat", notes_norm)
+            self.assertIn("Claude-compat hooks verified, native registration pending", notes_norm)
+
+        # Also verify dead EmpiricalStatus.code field is removed from generator source.
+        gen_tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"))
+        emp_cls = next(
+            (n for n in gen_tree.body if isinstance(n, ast.ClassDef) and n.name == "EmpiricalStatus"),
+            None,
+        )
+        self.assertIsNotNone(emp_cls)
+        assert emp_cls is not None
+        field_names = [
+            stmt.target.id
+            for stmt in emp_cls.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        ]
+        self.assertNotIn("code", field_names, "dead EmpiricalStatus.code field must be removed")
+
+    def test_backtick_fencing_windows_path_sanitization_and_post_render_leakage_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "bt-h": {
+                        "tier": 2,
+                        "configPath": {"posix": "~/.bt/hooks.json", "windows": "%USERPROFILE%\\.bt\\hooks.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                        "empiricalStatus": "D",
+                        "empiricalNotes": "Mirrors REGISTRIES\\tool-ops.json metadata.",
+                    }
+                },
+                "capabilities": {
+                    "shell": {"bt-h": "foo`bar"},
+                    "file_read": {"bt-h": "`edge`"},
+                },
+                "hooks": [],
+            }
+            _, _, out_path = _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+            w = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(w.returncode, 0, _combined(w))
+            text = out_path.read_text(encoding="utf-8")
+
+            self.assertIn("``foo`bar``", text)
+            self.assertIn("`` `edge` ``", text)
+            self.assertIsNone(re.search(r"registries[\\/][A-Za-z0-9._-]+\.json", text, re.IGNORECASE))
+            self.assertIn("`/tool-ops`", text)
+
+        # Post-render leakage guard refuses any raw registries/*.json leaking via unsanitized fields.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            manifest_leak = {
+                "meta": {"schemaVersion": "2.0"},
+                "harnesses": {
+                    "leak-h": {
+                        "tier": 2,
+                        "displayName": "Leaks registries/tool-ops.json",
+                        "configPath": {"posix": "~/.l/h.json", "windows": "%USERPROFILE%\\.l\\h.json"},
+                        "timeoutUnit": "seconds",
+                        "supportsSessionEnd": True,
+                    }
+                },
+                "capabilities": {},
+                "hooks": [],
+            }
+            _make_minimal_repo(root, manifest_leak, {"meta": {}, "tools": {}})
+            proc = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(proc.returncode, 2, _combined(proc))
+            self.assertTrue(proc.stderr.strip(), "expected stderr error on raw governed JSON path leak")
+
 
 _REQUIRED_CI_JOBS = ("macos", "linux", "windows")
 _ALLOWED_ALWAYS_IF = "${{ !cancelled() }}"
@@ -909,7 +1229,13 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
             m_job = re.match(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$", line)
             if m_job:
                 current_job = m_job.group(1)
-                jobs[current_job] = {"if": None, "if_line": None, "steps": []}
+                jobs[current_job] = {
+                    "if": None,
+                    "if_line": None,
+                    "continue_on_error": None,
+                    "continue_on_error_line": None,
+                    "steps": [],
+                }
                 in_steps = False
                 current_step = None
             continue
@@ -928,6 +1254,12 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
                 if m_jif:
                     jobs[current_job]["if"] = _strip_yaml_comment(m_jif.group(1)).strip()
                     jobs[current_job]["if_line"] = line_no
+                m_jcoe = re.match(r"^    continue-on-error:\s*(.+)$", line)
+                if m_jcoe:
+                    jobs[current_job]["continue_on_error"] = _strip_yaml_comment(
+                        m_jcoe.group(1)
+                    ).strip()
+                    jobs[current_job]["continue_on_error_line"] = line_no
             continue
 
         if not in_steps:
@@ -939,6 +1271,8 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
                 "name": "",
                 "if": None,
                 "if_line": None,
+                "continue_on_error": None,
+                "continue_on_error_line": None,
                 "run_single": None,
                 "run_body": [],
             }
@@ -952,6 +1286,9 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
                 elif key == "if":
                     current_step["if"] = val
                     current_step["if_line"] = line_no
+                elif key == "continue-on-error":
+                    current_step["continue_on_error"] = val
+                    current_step["continue_on_error_line"] = line_no
                 elif key == "run":
                     if val in ("|", "|-", "|+", ">", ">-", ">+"):
                         block_key = "run"
@@ -969,6 +1306,9 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
                 elif key == "if":
                     current_step["if"] = val
                     current_step["if_line"] = line_no
+                elif key == "continue-on-error":
+                    current_step["continue_on_error"] = val
+                    current_step["continue_on_error_line"] = line_no
                 elif key == "run":
                     if val in ("|", "|-", "|+", ">", ">-", ">+"):
                         block_key = "run"
@@ -977,6 +1317,18 @@ def _parse_workflow_jobs(workflow_text: str) -> dict[str, dict[str, Any]]:
                         current_step["run_single"] = val
 
     return jobs
+
+
+def _is_forbidden_continue_on_error(val: str | None) -> bool:
+    """Return True iff continue-on-error is present and not explicitly false."""
+    if val is None:
+        return False
+    return val.strip().strip("'\"").lower() != "false"
+
+
+def _has_shell_chaining(run_cmd: str) -> bool:
+    """Return True if a single-line run command contains shell exit-suppression operators."""
+    return re.search(r"(?:\|\||&&|;)", run_cmd) is not None
 
 
 def _is_allowed_step_if(if_expr: str | None, step: dict[str, Any]) -> bool:
@@ -993,7 +1345,9 @@ def _is_allowed_step_if(if_expr: str | None, step: dict[str, Any]) -> bool:
 
 
 def _single_line_runs_python_suite(run_cmd: str, suite_rel: str) -> bool:
-    """Return True iff a single-line CI `run:` runs `suite_rel` via `python` or `python3`."""
+    """Return True iff a single-line CI `run:` runs `suite_rel` directly without shell chaining."""
+    if _has_shell_chaining(run_cmd):
+        return False
     path_pat = r"[\\/]".join(re.escape(part) for part in suite_rel.split("/"))
     pattern = rf"""(?:^|\s)python3?\s+["']?{path_pat}["']?(?:\s|$)"""
     return re.search(pattern, run_cmd) is not None
@@ -1005,7 +1359,7 @@ def _audit_ci_workflow(
     *,
     require_matrix_check: bool = True,
 ) -> list[str]:
-    """Audit `.github/workflows/check.yml` for platform-skip `if:` guards, 3-OS Python coverage, and matrix check."""
+    """Audit `.github/workflows/check.yml` for platform-skip `if:` guards, continue-on-error, 3-OS Python coverage, and matrix check."""
     jobs = _parse_workflow_jobs(workflow_text)
     errors: list[str] = []
 
@@ -1018,11 +1372,21 @@ def _audit_ci_workflow(
             errors.append(
                 f"job '{job_name}' (line {job['if_line']}) has forbidden job-level if: {job['if']!r}"
             )
+        if _is_forbidden_continue_on_error(job["continue_on_error"]):
+            errors.append(
+                f"job '{job_name}' (line {job['continue_on_error_line']}) "
+                f"has forbidden job-level continue-on-error: {job['continue_on_error']!r}"
+            )
         for step in job["steps"]:
             if not _is_allowed_step_if(step["if"], step):
                 errors.append(
                     f"job '{job_name}' step {step['name']!r} (line {step['if_line']}) "
                     f"uses forbidden if: {step['if']!r}"
+                )
+            if _is_forbidden_continue_on_error(step["continue_on_error"]):
+                errors.append(
+                    f"job '{job_name}' step {step['name']!r} (line {step['continue_on_error_line']}) "
+                    f"uses forbidden continue-on-error: {step['continue_on_error']!r}"
                 )
 
     for suite in required_py_suites:
@@ -1034,6 +1398,10 @@ def _audit_ci_workflow(
             for step in job["steps"]:
                 run_single = step.get("run_single")
                 if not run_single:
+                    continue
+                if _is_forbidden_continue_on_error(step["continue_on_error"]):
+                    continue
+                if not _is_allowed_step_if(step["if"], step):
                     continue
                 if _single_line_runs_python_suite(run_single, suite):
                     matched = True
@@ -1050,7 +1418,9 @@ def _audit_ci_workflow(
             for step in linux_job["steps"]:
                 run_single = step.get("run_single") or ""
                 if (
-                    "scripts/generate-harness-matrix.py" in run_single
+                    not _has_shell_chaining(run_single)
+                    and not _is_forbidden_continue_on_error(step["continue_on_error"])
+                    and "scripts/generate-harness-matrix.py" in run_single
                     and "--check" in run_single
                     and _is_allowed_step_if(step["if"], step)
                 ):
@@ -1121,17 +1491,40 @@ def _stmt_is_skip_test_call(stmt: ast.stmt) -> bool:
     return False
 
 
-def _branch_silently_skips(stmts: list[ast.stmt]) -> tuple[bool, int | None, str]:
-    """Check if an `if`/`else` branch silently skips via bare `return` or bare `pass`."""
+def _branch_silently_skips(
+    stmts: list[ast.stmt],
+    *,
+    check_bare_pass: bool = True,
+) -> tuple[bool, int | None, str]:
+    """Check if an `if`/`else` branch silently skips via bare `return` or bare `pass`, recursing into try/if/with."""
     if not stmts:
         return False, None, ""
-    if all(isinstance(s, ast.Pass) for s in stmts):
+    if check_bare_pass and all(isinstance(s, ast.Pass) for s in stmts):
         return True, stmts[0].lineno, "bare pass"
     for s in stmts:
         if _stmt_is_skip_test_call(s):
             return False, None, ""
         if isinstance(s, ast.Return) and s.value is None:
             return True, s.lineno, "bare return"
+        if isinstance(s, ast.If):
+            for sub_branch in (s.body, s.orelse):
+                bad, line, kind = _branch_silently_skips(sub_branch, check_bare_pass=False)
+                if bad:
+                    return True, line, kind
+        elif isinstance(s, (ast.With, ast.AsyncWith)):
+            bad, line, kind = _branch_silently_skips(
+                s.body,
+                check_bare_pass=check_bare_pass and len(stmts) == 1,
+            )
+            if bad:
+                return True, line, kind
+        elif isinstance(s, ast.Try):
+            sub_branches: list[list[ast.stmt]] = [s.body, s.orelse, s.finalbody]
+            sub_branches.extend(h.body for h in s.handlers)
+            for sub_branch in sub_branches:
+                bad, line, kind = _branch_silently_skips(sub_branch, check_bare_pass=False)
+                if bad:
+                    return True, line, kind
     return False, None, ""
 
 
@@ -1152,13 +1545,13 @@ def _iter_function_ifs(stmts: list[ast.stmt]) -> list[ast.If]:
 
 
 def _find_silent_platform_skips(source: str, filename: str = "<string>") -> list[str]:
-    """AST-scan `def test_*` functions for silent `if` platform-skip `return`/`pass`."""
+    """AST-scan `def test_*`, `setUp`, and `setUpClass` for silent `if` platform-skip `return`/`pass`."""
     tree = ast.parse(source, filename=filename)
     findings: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        if not node.name.startswith("test_"):
+        if not (node.name.startswith("test_") or node.name in ("setUp", "setUpClass")):
             continue
         for if_node in _iter_function_ifs(node.body):
             if not _expr_references_platform(if_node.test):
@@ -1294,6 +1687,71 @@ class TestCiPlatformSkipGuards(unittest.TestCase):
         errs_missing = _audit_ci_workflow(bad_missing, ["tests/hooks/test-a.py"], require_matrix_check=True)
         self.assertTrue(any("CI job 'windows'" in e for e in errs_missing), errs_missing)
         self.assertTrue(any("generate-harness-matrix.py --check" in e for e in errs_missing), errs_missing)
+
+    def test_workflow_auditor_catches_continue_on_error_and_shell_exit_suppression(self) -> None:
+        valid_yml = (
+            "name: CI\n"
+            "jobs:\n"
+            "  macos:\n"
+            "    runs-on: macos-15\n"
+            "    steps:\n"
+            "      - name: Suite A\n"
+            "        if: ${{ !cancelled() }}\n"
+            "        run: python3 tests/hooks/test-a.py\n"
+            "  linux:\n"
+            "    runs-on: ubuntu-24.04\n"
+            "    steps:\n"
+            "      - name: Matrix freshness\n"
+            "        if: ${{ !cancelled() }}\n"
+            "        run: python3 scripts/generate-harness-matrix.py --check\n"
+            "      - name: Suite A\n"
+            "        if: ${{ !cancelled() }}\n"
+            "        run: python3 tests/hooks/test-a.py\n"
+            "  windows:\n"
+            "    runs-on: windows-2022\n"
+            "    steps:\n"
+            "      - name: Suite A\n"
+            "        if: ${{ !cancelled() }}\n"
+            "        run: python tests/hooks/test-a.py\n"
+        )
+        self.assertEqual(_audit_ci_workflow(valid_yml, ["tests/hooks/test-a.py"]), [])
+
+        # 1. Job-level continue-on-error: true
+        bad_job_coe = valid_yml.replace(
+            "  windows:\n    runs-on: windows-2022\n",
+            "  windows:\n    runs-on: windows-2022\n    continue-on-error: true\n",
+        )
+        errs_job_coe = _audit_ci_workflow(bad_job_coe, ["tests/hooks/test-a.py"])
+        self.assertTrue(any("continue-on-error" in e for e in errs_job_coe), errs_job_coe)
+
+        # 2. Step-level continue-on-error: true
+        bad_step_coe = valid_yml.replace(
+            "      - name: Suite A\n        if: ${{ !cancelled() }}\n        run: python tests/hooks/test-a.py\n",
+            "      - name: Suite A\n        if: ${{ !cancelled() }}\n        continue-on-error: true\n        run: python tests/hooks/test-a.py\n",
+        )
+        errs_step_coe = _audit_ci_workflow(bad_step_coe, ["tests/hooks/test-a.py"])
+        self.assertTrue(any("continue-on-error" in e for e in errs_step_coe), errs_step_coe)
+
+        # 3. Shell exit suppression on Python suite via ||, ;, &&
+        for bad_run in (
+            "python tests/hooks/test-a.py || true",
+            "python tests/hooks/test-a.py; true",
+            "false && python tests/hooks/test-a.py",
+        ):
+            bad_cmd_yml = valid_yml.replace("run: python tests/hooks/test-a.py", f"run: {bad_run}")
+            errs_cmd = _audit_ci_workflow(bad_cmd_yml, ["tests/hooks/test-a.py"])
+            self.assertTrue(
+                any("CI job 'windows'" in e for e in errs_cmd),
+                f"expected shell suppression rejected for {bad_run!r}, got {errs_cmd}",
+            )
+
+        # 4. Shell exit suppression on matrix freshness check
+        bad_mat_yml = valid_yml.replace(
+            "run: python3 scripts/generate-harness-matrix.py --check",
+            "run: python3 scripts/generate-harness-matrix.py --check || true",
+        )
+        errs_mat = _audit_ci_workflow(bad_mat_yml, ["tests/hooks/test-a.py"])
+        self.assertTrue(any("generate-harness-matrix.py --check" in e for e in errs_mat), errs_mat)
 
     def test_pre_push_step12_and_cross_platform_rule_wiring(self) -> None:
         sh_text = PRE_PUSH_SH_PATH.read_text(encoding="utf-8")
@@ -1465,6 +1923,8 @@ class TestCiPlatformSkipGuards(unittest.TestCase):
             base = Path(td)
             repo = base / "repo"
             _, _, out_path = _make_minimal_repo(repo, manifest, tool_ops)
+            (repo / "scripts").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(SCRIPT_PATH, repo / "scripts" / "generate-harness-matrix.py")
 
             # 1. Missing matrix -> FAIL 12 with remediation command
             proc_miss, recs_miss = self._run_step12_isolated(repo, base / "case-miss")
@@ -1493,6 +1953,15 @@ class TestCiPlatformSkipGuards(unittest.TestCase):
             self.assertIn("generate-harness-matrix.py --write", recs_drift[0])
             self.assertIn("manual drift", _combined(proc_drift))
 
+            # 4. Corrupt manifest -> generator exits 2 -> FAIL 12 error (exit 2)
+            (repo / "shared" / "hooks" / "hooks-manifest.json").write_bytes(b"{corrupt json\n")
+            proc_err, recs_err = self._run_step12_isolated(repo, base / "case-corrupt")
+            self.assertEqual(proc_err.returncode, 0, _combined(proc_err))
+            self.assertEqual(
+                recs_err,
+                ["FAIL 12 Harness matrix freshness|generate-harness-matrix.py error (exit 2)"],
+            )
+
     @unittest.skipUnless(sys.platform == "win32", "Windows-only WindowsApps Python shim test")
     def test_pre_push_step12_windows_skips_windowsapps_shim(self) -> None:
         manifest = {
@@ -1512,6 +1981,8 @@ class TestCiPlatformSkipGuards(unittest.TestCase):
             base = Path(td)
             repo = base / "repo"
             _make_minimal_repo(repo, manifest, {"meta": {}, "tools": {}})
+            (repo / "scripts").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(SCRIPT_PATH, repo / "scripts" / "generate-harness-matrix.py")
             gen = _run_generator(["--root", str(repo), "--write"])
             self.assertEqual(gen.returncode, 0, _combined(gen))
 
@@ -1590,24 +2061,40 @@ class TestCiPlatformSkipGuards(unittest.TestCase):
         )
         self.assertEqual(_find_silent_platform_skips(good_src, "synthetic_good.py"), [])
 
+    def test_ast_scanner_catches_nested_blocks_and_setup_methods(self) -> None:
+        nested_src = (
+            "import os, sys, unittest\n"
+            "class NestedBadTests(unittest.TestCase):\n"
+            "    def setUp(self):\n"
+            "        if os.name == 'nt':\n"
+            "            return\n"
+            "    @classmethod\n"
+            "    def setUpClass(cls):\n"
+            "        if sys.platform == 'win32':\n"
+            "            pass\n"
+            '    def test_nested_try(self):\n'
+            "        if os.name == 'nt':\n"
+            '            try:\n'
+            '                do_work()\n'
+            '            except OSError:\n'
+            '                return\n'
+            "    def test_nested_with(self):\n"
+            "        if os.name == 'nt':\n"
+            "            with open('/dev/null'):\n"
+            "                return\n"
+            "    def test_nested_if(self):\n"
+            "        if os.name == 'nt':\n"
+            "            if True:\n"
+            "                return\n"
+        )
+        hits = _find_silent_platform_skips(nested_src, "synthetic_nested.py")
+        joined = "\n".join(hits)
+        for fn in ("setUp", "setUpClass", "test_nested_try", "test_nested_with", "test_nested_if"):
+            self.assertIn(fn, joined, f"expected AST scanner to catch {fn!r}, got: {hits}")
+
 
 class TestCrossOsSymlinkMatrix(unittest.TestCase):
     """Cross-OS symlink matrix tests for ait_hooks.lib.path_walk and generate-harness-matrix.py."""
-
-    def _symlink_or_skip(
-        self,
-        link_path: Path,
-        target: Path | str,
-        *,
-        target_is_directory: bool = False,
-    ) -> None:
-        """Create symlink; explicitly skipTest ONLY on Windows OSError, re-raise on POSIX."""
-        try:
-            link_path.symlink_to(target, target_is_directory=target_is_directory)
-        except OSError:
-            if os.name == "nt":
-                self.skipTest("Windows host lacks symlink creation privilege (OSError)")
-            raise
 
     def test_path_walk_parent_symlink_dotdot_expands_before_dotdot(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1622,7 +2109,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             decoy_target.write_text("decoy\n", encoding="utf-8")
 
             link_src = root / "linkSrc"
-            self._symlink_or_skip(link_src, real_leaf_dir, target_is_directory=True)
+            _symlink_or_skip(self, real_leaf_dir, link_src, target_is_directory=True)
 
             resolved = resolve_safe_path("linkSrc/../target.txt", str(root), must_exist=True)
             self.assertEqual(resolved, real_target)
@@ -1654,11 +2141,11 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             real_dir = root / "real_dir"
             real_dir.mkdir()
             prefix_link = root / "prefix_link"
-            self._symlink_or_skip(prefix_link, real_dir, target_is_directory=True)
+            _symlink_or_skip(self, real_dir, prefix_link, target_is_directory=True)
 
             missing_target = real_dir / "nonexistent-leaf.txt"
             dangling = real_dir / "dangling-leaf.txt"
-            self._symlink_or_skip(dangling, missing_target)
+            _symlink_or_skip(self, missing_target, dangling)
 
             res_synthetic = resolve_safe_path("prefix_link/dangling-leaf.txt", str(root), must_exist=False)
             self.assertEqual(res_synthetic, missing_target)
@@ -1672,15 +2159,15 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
 
             # 1. Direct self-loop
             self_loop = root / "self-loop"
-            self._symlink_or_skip(self_loop, self_loop)
+            _symlink_or_skip(self, self_loop, self_loop)
             self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=False))
             self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=True))
 
             # 2. 2-node mutual loop
             loop_a = root / "loop-a"
             loop_b = root / "loop-b"
-            self._symlink_or_skip(loop_a, loop_b)
-            self._symlink_or_skip(loop_b, loop_a)
+            _symlink_or_skip(self, loop_b, loop_a)
+            _symlink_or_skip(self, loop_a, loop_b)
             self.assertIsNone(resolve_safe_path(str(loop_a), must_exist=False))
             self.assertIsNone(resolve_safe_path(str(loop_b), must_exist=True))
 
@@ -1689,8 +2176,8 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             dir_b = root / "dir_b"
             dir_a.mkdir()
             dir_b.mkdir()
-            self._symlink_or_skip(dir_a / "cyc", dir_b / "cyc" / "inner", target_is_directory=True)
-            self._symlink_or_skip(dir_b / "cyc", dir_a / "cyc" / "inner", target_is_directory=True)
+            _symlink_or_skip(self, dir_b / "cyc" / "inner", dir_a / "cyc", target_is_directory=True)
+            _symlink_or_skip(self, dir_a / "cyc" / "inner", dir_b / "cyc", target_is_directory=True)
             self.assertIsNone(resolve_safe_path("dir_a/cyc/file.txt", str(root), must_exist=False))
             self.assertIsNone(resolve_safe_path("dir_a/cyc/file.txt", str(root), must_exist=True))
 
@@ -1705,7 +2192,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             links: list[Path] = [leaf]
             for idx in range(1, DEFAULT_MAX_HOPS + 2):
                 link = root / f"hop_{idx:02d}"
-                self._symlink_or_skip(link, prev)
+                _symlink_or_skip(self, prev, link)
                 links.append(link)
                 prev = link
 
@@ -1744,7 +2231,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             sentinel = root / "external-sentinel.txt"
             sentinel.write_bytes(b"SENTINEL_UNTOUCHED\n")
             sym_out_existing = root / "out-link-existing.md"
-            self._symlink_or_skip(sym_out_existing, sentinel)
+            _symlink_or_skip(self, sentinel, sym_out_existing)
 
             w_exist = _run_generator(
                 [
@@ -1782,7 +2269,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             # 2. Dangling symlinked --output refused; target never created
             missing_ext = root / "never-created-target.md"
             sym_out_dangling = root / "out-link-dangling.md"
-            self._symlink_or_skip(sym_out_dangling, missing_ext)
+            _symlink_or_skip(self, missing_ext, sym_out_dangling)
             w_dang = _run_generator(
                 [
                     "--root",
@@ -1802,7 +2289,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
 
             # 3. Valid symlinked --manifest resolves cleanly for both --write and --check
             sym_manifest = root / "manifest-link.json"
-            self._symlink_or_skip(sym_manifest, real_manifest)
+            _symlink_or_skip(self, real_manifest, sym_manifest)
             out_regular = root / "matrix-from-symlink.md"
             w_sym_man = _run_generator(
                 [
@@ -1837,7 +2324,7 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
 
             # 4. Dangling symlinked --manifest exits 2 cleanly with stderr diagnostic
             dangling_manifest = root / "dangling-manifest.json"
-            self._symlink_or_skip(dangling_manifest, root / "no-such-manifest.json")
+            _symlink_or_skip(self, root / "no-such-manifest.json", dangling_manifest)
             c_dang_man = _run_generator(
                 [
                     "--root",
@@ -1853,6 +2340,85 @@ class TestCrossOsSymlinkMatrix(unittest.TestCase):
             )
             self.assertEqual(c_dang_man.returncode, 2, _combined(c_dang_man))
             self.assertTrue(c_dang_man.stderr.strip())
+
+    def test_intermediate_symlink_inside_root_refused_for_write_and_check(self) -> None:
+        manifest = {
+            "meta": {"schemaVersion": "2.0"},
+            "harnesses": {
+                "sym-h": {
+                    "tier": 2,
+                    "configPath": {"posix": "~/.sym/hooks.json", "windows": "%USERPROFILE%\\.sym\\hooks.json"},
+                    "timeoutUnit": "seconds",
+                    "supportsSessionEnd": True,
+                }
+            },
+            "capabilities": {},
+            "hooks": [],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            root = base / "repo"
+            outside = base / "outside"
+            outside.mkdir()
+            _make_minimal_repo(root, manifest, {"meta": {}, "tools": {}})
+
+            sym_dir = root / "reference"
+            _symlink_or_skip(self, outside, sym_dir, target_is_directory=True)
+            out_via_sym_dir = sym_dir / "harness-matrix.md"
+
+            w = _run_generator(["--root", str(root), "--output", str(out_via_sym_dir), "--write"])
+            self.assertEqual(w.returncode, 2, _combined(w))
+            self.assertIn("symlink", w.stderr.lower())
+            self.assertFalse((outside / "harness-matrix.md").exists())
+
+            (outside / "harness-matrix.md").write_text("dummy\n", encoding="utf-8")
+            c = _run_generator(["--root", str(root), "--output", str(out_via_sym_dir), "--check"])
+            self.assertEqual(c.returncode, 2, _combined(c))
+            self.assertIn("symlink", c.stderr.lower())
+
+    def test_symlink_helper_is_module_level_and_reraises_non_privilege_errors(self) -> None:
+        helper = globals().get("_symlink_or_skip")
+        self.assertTrue(callable(helper), "_symlink_or_skip must be hoisted to module level")
+        assert callable(helper)
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            target = base / "target.txt"
+            target.write_text("ok\n", encoding="utf-8")
+            existing = base / "existing.txt"
+            existing.write_text("already-here\n", encoding="utf-8")
+            # Existing destination raises FileExistsError (OSError); must NOT skip on POSIX or Windows!
+            with self.assertRaises(FileExistsError):
+                helper(self, target, existing)
+
+        # Simulate Windows non-privilege OSError -> must re-raise, NOT skip.
+        non_priv_err = OSError(2, "No such file or directory")
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "symlink", side_effect=non_priv_err):
+            with self.assertRaises(OSError):
+                helper(self, Path("a"), Path("b"))
+
+        # Simulate Windows privilege error (winerror=1314) -> must skipTest.
+        priv_err = OSError("privilege not held")
+        priv_err.winerror = 1314  # type: ignore[attr-defined]
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(os, "symlink", side_effect=priv_err):
+            with self.assertRaises(unittest.SkipTest):
+                helper(self, Path("a"), Path("b"))
+
+        # Verify no test method contains an inline except handler calling skipTest directly.
+        suite_tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        inline_skips: list[str] = []
+        for node in ast.walk(suite_tree):
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.ExceptHandler):
+                        for stmt in ast.walk(sub):
+                            if (
+                                isinstance(stmt, ast.Call)
+                                and isinstance(stmt.func, ast.Attribute)
+                                and stmt.func.attr == "skipTest"
+                            ):
+                                inline_skips.append(f"{node.name}:{sub.lineno}")
+        self.assertEqual(inline_skips, [], f"use module-level _symlink_or_skip instead: {inline_skips}")
 
 
 if __name__ == "__main__":

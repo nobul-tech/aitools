@@ -13,11 +13,12 @@ capabilities, per-hook rollout modes, and empirical verification status.
 
 ### Scope
 
-Harness overview, empirical status definitions, lifecycle event mapping, tool
-capability matchers, per-hook rollout modes, and regeneration commands derived
-from `shared/hooks/hooks-manifest.json`, `/tool-ops` metadata, and harness
-adapter event maps. Excludes runtime hook engine internals, manual setup
-playbooks, and raw registry schemas (consult `/tool-ops` and `/tool-registry`).
+Harness overview, empirical status definitions and verification notes, lifecycle
+event mapping, tool capability matchers, per-hook rollout modes, and
+regeneration commands derived from `shared/hooks/hooks-manifest.json`,
+`/tool-ops` metadata, and harness adapter event maps. Excludes runtime hook
+engine internals, manual setup playbooks, and raw registry schemas (consult
+`/tool-ops` and `/tool-registry`).
 
 ### Audience
 
@@ -162,5 +163,7 @@ registration state.
 - Structured per-harness operational metadata: `/tool-ops` skill
 - Hook lifecycle and deployment rules: `.claude/rules/hook-lifecycle.md`
 - Hook rollout and observe-to-enforce checklist: `.claude/rules/hook-rollout.md`
+- Hook authoring spec template and wire contracts:
+  `reference/hook-spec-template.md`
 - Per-harness operational references: `reference/tool-ops-claude-code.md`,
   `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`

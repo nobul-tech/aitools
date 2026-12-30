@@ -3494,6 +3494,30 @@ class DelegationDutyGuardTests(unittest.TestCase):
             )
             self.assertEqual(actual, expected, f"path={path}")
 
+        # 1b. Unresolved alias path vs resolved home (reproduces Windows 8.3 RUNNER~1 vs runneradmin mismatch)
+        alias_home = self.repo.parent / "home-alias"
+        try:
+            os.symlink(self.home, alias_home, target_is_directory=True)
+        except OSError as exc:
+            if os.name != "nt":
+                raise
+            if getattr(exc, "winerror", None) != 1314 and not isinstance(exc, PermissionError):
+                raise
+            alias_home = None
+        if alias_home is not None:
+            alias_gem = alias_home / ".gemini" / "GEMINI.md"
+            self.assertEqual(
+                delegation_duty_guard._duplicate_auto_loaded_label(
+                    alias_gem,
+                    harness="antigravity",
+                    subagent_type="self",
+                    project_root=resolved_repo,
+                    home=resolved_home,
+                ),
+                "~/.gemini/GEMINI.md",
+                "alias path vs resolved home must still resolve relative to home",
+            )
+
         # 2. End-to-end audit_mission_brief flags all 5 Option AGY-Direct paths and skips non-always_on & retired bootstrap
         brief = self.repo / ".scratch" / "M15-agy-direct-brief.md"
         brief.parent.mkdir(parents=True, exist_ok=True)

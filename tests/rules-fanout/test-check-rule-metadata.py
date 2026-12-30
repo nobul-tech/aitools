@@ -823,9 +823,7 @@ class TestPrePushStep11Wiring(unittest.TestCase):
             "scripts/check-pre-push.ps1 contains bare LF line endings",
         )
 
-        # Zero-commits skip range covers at least 1-11 (updated to 1-12) in both twins.
-        self.assertIn('step_skip "1-12"', sh_text)
-        self.assertIn('StepSkip "1-12"', ps1_text)
+        # Zero-commits skip range covers at least 1-11 and stays in parity across both twins.
         sh_range_m = re.search(r'step_skip "1-(\d+)"', sh_text)
         ps1_range_m = re.search(r'StepSkip "1-(\d+)"', ps1_text)
         self.assertIsNotNone(sh_range_m)
