@@ -16,6 +16,7 @@
 #   fresh-install                   absent -> install.sh (CODEX_NON_INTERACTIVE=1) -> OK|0.180.0
 #   fresh-install-curl              AITOOLS_CODEX_INSTALL_SCRIPT unset -> stubbed curl download -> OK|0.180.0
 #   fresh-install-curl-fail         stubbed curl fails -> exit 1, ERROR, no OK
+#   curl-install-sigterm-cleanup    SIGTERM during downloaded installer -> EXIT/TERM trap cleans temp files
 #   fresh-install-not-on-path       ~/.local/bin absent from PATH -> exit 1, ERROR + ACTION
 #   upgrade-outdated                standalone 0.177.4 -> codex update (CODEX_NON_INTERACTIVE=1) -> OK|0.180.0
 #   uptodate                        standalone 0.180.0 -> codex update idempotent -> OK|0.180.0, 0 WARN/ERROR
@@ -32,7 +33,8 @@
 #   migrate-blocked-keeps-old       npm present, standalone yields 0.38.0 -> npm uninstall NOT called, npm kept
 #   unknown-source-shadow           unknown binary earlier on PATH -> NOT deleted, exit 1, shadowed ERROR + ACTION
 #   auth-logged-in-stderr           codex login status exit 0 + stderr text (empty stdout) -> OK, 0 WARN, logged
-#   auth-not-logged-in-stderr       codex login status exit 1 + stderr text (empty stdout) -> exit 0, OK + WARN + ACTION
+#   auth-not-logged-in-stderr       codex login status exit 1 + DISPLAY=:0 -> exit 0, OK + WARN + ACTION codex login
+#   auth-not-logged-in-headless     codex login status exit 1 without GUI capability -> recommends --device-auth
 #   auth-not-logged-in-cloud        Linux claude-code-web auth exit 1 -> recommends codex login --device-auth
 #   dryrun-fresh                    --dry-run absent -> exit 0, dry-run: would install, zero mutations
 #   dryrun-existing-env             AITOOLS_DRY_RUN=1 standalone -> exit 0, dry-run: would upgrade, zero mutations
@@ -408,6 +410,7 @@ EXTRA_DRY_ENV=""
 EXTRA_INSTALL_SCRIPT=""
 EXTRA_AITOOLS_ENV=""
 EXTRA_BUN_INSTALL=""
+EXTRA_DISPLAY=""
 INCLUDE_LOCAL_BIN="true"
 
 # run_case <name> <extra_path_prefix> [script_args...]
@@ -450,13 +453,32 @@ run_case() {
     if [ -n "$EXTRA_BUN_INSTALL" ]; then
         env_args+=(BUN_INSTALL="$EXTRA_BUN_INSTALL")
     fi
+    if [ -n "$EXTRA_DISPLAY" ]; then
+        env_args+=(DISPLAY="$EXTRA_DISPLAY")
+    fi
     env -i "${env_args[@]}" "$TB" "$SCRIPT" "$@" < /dev/null > "$C/out" 2>&1
     echo $? > "$C/rc"
 }
 
-# --- 0. Script presence, exec bit, syntax ------------------------------------
+# --- 0. Script presence, exec bit, syntax, version_meets_min -----------------
 check "setup-codex.sh exists, is executable, passes syntax check" \
     "[ -f '$SCRIPT' ] && [ -x '$SCRIPT' ] && '$TB' -n '$SCRIPT'"
+
+perl -ne '$in=1 if /^version_meets_min\(\)/; print if $in; $in=0 if $in && /^\}$/' "$SCRIPT" > "$TMP_ROOT/test-vmm.sh"
+cat >> "$TMP_ROOT/test-vmm.sh" <<'EOF'
+! version_meets_min "1.0" "0.39.0" || exit 11
+! version_meets_min "99.0" "0.39.0" || exit 12
+! version_meets_min "1.0.0.1" "0.39.0" || exit 13
+! version_meets_min "1..0" "0.39.0" || exit 14
+! version_meets_min "" "0.39.0" || exit 15
+! version_meets_min "0.38.0" "0.39.0" || exit 16
+! version_meets_min "0.39.0-alpha.1" "0.39.0" || exit 17
+version_meets_min "0.39.0" "0.39.0" || exit 18
+version_meets_min "0.180.0" "0.39.0" || exit 19
+version_meets_min "1.0.0-rc.1" "0.39.0" || exit 20
+EOF
+check "version_meets_min: rejects 2-part, 4-part, empty-segment, and < minVersion; accepts >= minVersion" \
+    "\"$TB\" '$TMP_ROOT/test-vmm.sh'"
 
 # --- 1. Fresh install via AITOOLS_CODEX_INSTALL_SCRIPT -----------------------
 C="$TMP_ROOT/fresh-install"
@@ -491,6 +513,43 @@ check "fresh-install-curl-fail: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
 check "fresh-install-curl-fail: ERROR download failed recorded" \
     "has_row_prefix 'ERROR|codex|Codex CLI download failed'"
 check "fresh-install-curl-fail: no OK row emitted" "! grep -E '^OK\|codex\|' '$C/summary' >/dev/null 2>&1"
+
+# --- 3b. SIGTERM during downloaded installer cleans up temp files ------------
+C="$TMP_ROOT/curl-install-sigterm-cleanup"
+mkdir -p "$C/home/.local/bin" "$C/home/.codex" "$C/logs" "$C/tmp" "$C/tools/bin"
+: > "$C/summary"
+cat > "$C/payload-sigterm.sh" <<'EOF'
+#!/usr/bin/env sh
+printf '%s\n' "$0" > "$STUB_DL_PATH_FILE"
+printf 'sigterm-payload-ran\n' >> "${STUB_INSTALL_LOG:-/dev/null}"
+target_pid=$(cat "$STUB_SETUP_PID_FILE")
+kill -TERM "$target_pid"
+exit 0
+EOF
+chmod +x "$C/payload-sigterm.sh"
+make_curl_stub "$C/tools/bin" "$C/payload-sigterm.sh" 0
+env -i \
+    HOME="$C/home" \
+    CODEX_HOME="$C/home/.codex" \
+    TMPDIR="$C/tmp" \
+    PATH="$C/tools/bin:$C/home/.local/bin:$SYSBIN" \
+    AITOOLS_LOG_DIR="$C/logs" \
+    AITOOLS_SUMMARY_FILE="$C/summary" \
+    STUB_CURL_LOG="$C/curl.calls" \
+    STUB_INSTALL_LOG="$C/install.calls" \
+    STUB_ORDER_LOG="$C/order.log" \
+    STUB_SETUP_PID_FILE="$C/setup.pid" \
+    STUB_DL_PATH_FILE="$C/dl.path" \
+    "$TB" -c 'printf "%s\n" "$$" > "$1"; exec "$2" "$3"' _ "$C/setup.pid" "$TB" "$SCRIPT" \
+    < /dev/null > "$C/out" 2>&1
+echo $? > "$C/rc"
+DL_PATH=""
+if [ -f "$C/dl.path" ]; then DL_PATH=$(cat "$C/dl.path"); fi
+check "curl-install-sigterm-cleanup: downloaded payload ran and setup exited non-zero" \
+    "[ \"\$(cat '$C/rc')\" != 0 ] && grep -Fx 'sigterm-payload-ran' '$C/install.calls' >/dev/null 2>&1 && [ -n '$DL_PATH' ]"
+check "curl-install-sigterm-cleanup: temp installer removed on SIGTERM" \
+    "[ -n '$DL_PATH' ] && [ ! -e '$DL_PATH' ] && [ -z \"\$(ls -A '$C/tmp')\" ]"
+if [ -n "$DL_PATH" ] && [ -e "$DL_PATH" ]; then rm -f "$DL_PATH"; fi
 
 # --- 4. Fresh install not on PATH -> ERROR + ACTION --------------------------
 C="$TMP_ROOT/fresh-install-not-on-path"
@@ -713,30 +772,42 @@ check "auth-logged-in-stderr: stderr text captured in deploy.log" \
 check "auth-logged-in-stderr: OK|codex|0.180.0 and zero WARN/ERROR" \
     "has_row 'OK|codex|0.180.0' && ! grep -E '^(WARN|ERROR|ACTION)\|' '$C/summary' >/dev/null 2>&1"
 
-# --- 20. Auth check: not logged in (stderr output, empty stdout, exit 1) -----
+# --- 20. Auth check: not logged in with GUI capability (DISPLAY=:0) ----------
 C="$TMP_ROOT/auth-not-logged-in-stderr"
 make_standalone_installed "$C" "0.180.0" "uptodate" "0.180.0" 1
+EXTRA_DISPLAY=":0"
 run_case auth-not-logged-in-stderr ""
+EXTRA_DISPLAY=""
 check "auth-not-logged-in-stderr: exit 0 (warning only)" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "auth-not-logged-in-stderr: OK|codex|0.180.0 emitted" "has_row 'OK|codex|0.180.0'"
-check "auth-not-logged-in-stderr: WARN not authenticated emitted" \
-    "has_row_prefix 'WARN|codex|not authenticated -- run: codex login'"
+check "auth-not-logged-in-stderr: WARN not authenticated (codex login) emitted" \
+    "has_row 'WARN|codex|not authenticated -- run: codex login'"
 check "auth-not-logged-in-stderr: ACTION codex login emitted" \
-    "has_row_prefix 'ACTION||codex login'"
+    "has_row 'ACTION||codex login -- authenticate Codex CLI'"
 check "auth-not-logged-in-stderr: stderr text captured in deploy.log" \
     "grep -F 'Not logged in' '$C/logs/deploy.log' >/dev/null 2>&1"
 check "auth-not-logged-in-stderr: no ERROR rows" "! grep -E '^ERROR\|' '$C/summary' >/dev/null 2>&1"
+
+# --- 20b. Auth check: not logged in headless (no DISPLAY/WAYLAND/open) -------
+C="$TMP_ROOT/auth-not-logged-in-headless"
+make_standalone_installed "$C" "0.180.0" "uptodate" "0.180.0" 1
+run_case auth-not-logged-in-headless ""
+check "auth-not-logged-in-headless: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "auth-not-logged-in-headless: recommends codex login --device-auth" \
+    "has_row 'WARN|codex|not authenticated -- run: codex login --device-auth' && has_row 'ACTION||codex login --device-auth -- authenticate Codex CLI (headless)'"
 
 # --- 21. Auth check: Linux cloud environment recommends --device-auth --------
 if [ "$PLATFORM" = "linux" ]; then
     C="$TMP_ROOT/auth-not-logged-in-cloud"
     make_standalone_installed "$C" "0.180.0" "uptodate" "0.180.0" 1
     EXTRA_AITOOLS_ENV="claude-code-web"
+    EXTRA_DISPLAY=":0"
     run_case auth-not-logged-in-cloud ""
+    EXTRA_DISPLAY=""
     EXTRA_AITOOLS_ENV=""
     check "auth-not-logged-in-cloud: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
     check "auth-not-logged-in-cloud: recommends codex login --device-auth" \
-        "has_row_prefix 'WARN|codex|not authenticated -- run: codex login --device-auth' && has_row_prefix 'ACTION||codex login --device-auth'"
+        "has_row 'WARN|codex|not authenticated -- run: codex login --device-auth' && has_row 'ACTION||codex login --device-auth -- authenticate Codex CLI (headless)'"
 else
     printf 'SKIP auth-not-logged-in-cloud (aitools-lib.sh forces local on %s)\n' "$PLATFORM"
     SKIP=$((SKIP + 1))

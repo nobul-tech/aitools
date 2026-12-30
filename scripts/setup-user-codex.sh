@@ -143,9 +143,20 @@ CX_RETIRED_LC=""
 CX_LISTED_NAMES=""
 CX_RULES_NEED_REBUILD=false
 CX_MANIFEST_FAILED=false
+CX_RULES_DIR_READABLE=false
+CX_RULES_DIR_FAILED=false
 CX_RULES_REBUILD_HINT="Run aitools to rebuild ~/.aitools/rules and its manifest"
 
 if [ -d "$HARNESS_RULES_DIR" ]; then
+    if [ ! -r "$HARNESS_RULES_DIR" ] || [ ! -x "$HARNESS_RULES_DIR" ]; then
+        write_error "codex agents" "cannot read harness rules" "$(display_path "$HARNESS_RULES_DIR"): permission denied"
+        CX_RULES_DIR_FAILED=true
+    else
+        CX_RULES_DIR_READABLE=true
+    fi
+fi
+
+if [ "$CX_RULES_DIR_READABLE" = "true" ]; then
     if [ ! -e "$CODEX_RULES_MANIFEST" ] && [ ! -L "$CODEX_RULES_MANIFEST" ]; then
         log "No rules manifest at $(display_path "$CODEX_RULES_MANIFEST") -- every rule inlined"
     else
@@ -186,7 +197,7 @@ fi
 CX_RULE_SOURCES=""
 CX_RULE_BROKEN=""
 CX_FOUND_LC=""
-if [ -d "$HARNESS_RULES_DIR" ]; then
+if [ "$CX_RULES_DIR_READABLE" = "true" ]; then
     for _cx_rsrc in "$HARNESS_RULES_DIR"/*; do
         if [ ! -e "$_cx_rsrc" ] && [ ! -L "$_cx_rsrc" ]; then
             continue
@@ -254,7 +265,7 @@ fi
 
 if [ "$CX_HAS_USER_MD" != "true" ] && [ -z "$CX_RULE_SOURCES" ] && [ -z "$CX_RULE_BROKEN" ]; then
     log "No staged user instructions or harness rules -- skipping AGENTS.md"
-    if [ "$CX_MANIFEST_FAILED" != "true" ]; then
+    if [ "$CX_MANIFEST_FAILED" != "true" ] && [ "$CX_RULES_DIR_FAILED" != "true" ]; then
         write_summary OK "codex agents" "n/a (no staged instructions)"
     fi
 else
@@ -262,6 +273,10 @@ else
     _cx_a_errs_before=$ERRORS
     _cx_src_err=false
 
+    if [ "$CX_RULES_DIR_FAILED" = "true" ]; then
+        deploy_tracker_record "failed" "codex agents" "rules"
+        _cx_src_err=true
+    fi
     if [ "$CX_MANIFEST_FAILED" = "true" ]; then
         deploy_tracker_record "failed" "codex agents" ".aitools-rules-manifest"
     fi

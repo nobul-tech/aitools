@@ -1310,6 +1310,234 @@ class CompactionHandoffTests(unittest.TestCase):
         self.assertEqual(parsed_aged["hookSpecificOutput"]["hookEventName"], "SessionStart")
         self.assertIn("time and trigger not recorded", parsed_aged["hookSpecificOutput"]["additionalContext"])
 
+    def test_compaction_handoff_codex_reverse_order_session_start_then_post_compact_dedup(self) -> None:
+        """Codex symmetric dedup: reverse order SessionStart(compact) -> PostCompact
+        delivers once, marks delivered_by='SessionStart+PostCompact', works with or without
+        PreCompact, allows a subsequent 2nd compaction, and expires after 60s."""
+        codex_home = self.tmp_path / "codex_rev_home"
+        agents_skill = codex_home / ".agents" / "skills" / "handoff" / "SKILL.md"
+        agents_skill.parent.mkdir(parents=True)
+        agents_skill.write_text("---\nname: handoff\n---\n", encoding="utf-8", newline="\n")
+
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "compaction-handoff-stop",
+                    "event": "stop",
+                    "group": "stop",
+                    "harnesses": ["codex"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.compaction_handoff",
+                    "config": {"tmp_root": str(self.state_tmp)},
+                },
+                {
+                    "id": "compaction-handoff-compact",
+                    "event": ["pre_compact", "post_compact"],
+                    "group": "compaction",
+                    "harnesses": ["codex"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.compaction_handoff",
+                    "config": {"tmp_root": str(self.state_tmp)},
+                },
+                {
+                    "id": "compaction-handoff-session-start",
+                    "event": "session_start",
+                    "session_source": "compact",
+                    "group": "compaction",
+                    "harnesses": ["codex"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.compaction_handoff",
+                    "config": {"tmp_root": str(self.state_tmp)},
+                },
+            ],
+        )
+
+        sd = self._state_dir()
+
+        # 1. Reverse order WITH PreCompact: Stop -> PreCompact -> SessionStart(compact) -> PostCompact
+        rc_s, out_s, err_s = _run_dispatch(
+            harness="codex",
+            native_event="Stop",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "last_assistant_message": "codex reverse reply 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="stop",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual((rc_s, out_s, err_s), (0, "", ""))
+
+        rc_pre, out_pre, err_pre = _run_dispatch(
+            harness="codex",
+            native_event="PreCompact",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "trigger": "auto",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual(rc_pre, 0)
+        self.assertEqual(err_pre, "")
+        self.assertIn("cx-rev-1.precompact-reply.txt", json.loads(out_pre)["hookSpecificOutput"]["additionalContext"])
+
+        rc_ss, out_ss, err_ss = _run_dispatch(
+            harness="codex",
+            native_event="SessionStart",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "compact",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual(rc_ss, 0)
+        self.assertEqual(err_ss, "")
+        parsed_ss = json.loads(out_ss)
+        self.assertEqual(parsed_ss["hookSpecificOutput"]["hookEventName"], "SessionStart")
+        self.assertIn("(auto compaction)", parsed_ss["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("cx-rev-1.precompact-reply.txt", parsed_ss["hookSpecificOutput"]["additionalContext"])
+        rec_after_ss = json.loads((sd / "cx-rev-1.json").read_text(encoding="utf-8"))
+        self.assertIs(rec_after_ss["delivered"], True)
+        self.assertEqual(rec_after_ss.get("delivered_by"), "SessionStart")
+
+        # Immediate PostCompact MUST NOT double-deliver and MUST mark "SessionStart+PostCompact"
+        rc_post, out_post, err_post = _run_dispatch(
+            harness="codex",
+            native_event="PostCompact",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "auto",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual((rc_post, out_post, err_post), (0, "", ""))
+        rec_after_pc = json.loads((sd / "cx-rev-1.json").read_text(encoding="utf-8"))
+        self.assertIs(rec_after_pc["delivered"], True)
+        self.assertEqual(rec_after_pc.get("delivered_by"), "SessionStart+PostCompact")
+
+        # 2. Immediate 2nd compaction (Stop2 -> PostCompact2) after SessionStart+PostCompact still delivers fresh snapshot
+        _run_dispatch(
+            harness="codex",
+            native_event="Stop",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "last_assistant_message": "codex reverse reply 2",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="stop",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        rc_post2, out_post2, err_post2 = _run_dispatch(
+            harness="codex",
+            native_event="PostCompact",
+            payload={
+                "session_id": "cx-rev-1",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "manual",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual(rc_post2, 0)
+        self.assertEqual(err_post2, "")
+        self.assertIn("(manual compaction)", json.loads(out_post2)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual((sd / "cx-rev-1.precompact-reply.txt").read_text(encoding="utf-8"), "codex reverse reply 2")
+
+        # 3. Reverse order WITHOUT PreCompact: SessionStart(compact) -> PostCompact still delivers once
+        rc_ss_no_pre, out_ss_no_pre, err_ss_no_pre = _run_dispatch(
+            harness="codex",
+            native_event="SessionStart",
+            payload={
+                "session_id": "cx-rev-nopre",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "compact",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual(rc_ss_no_pre, 0)
+        self.assertEqual(err_ss_no_pre, "")
+        self.assertIn("[compaction-handoff]", json.loads(out_ss_no_pre)["hookSpecificOutput"]["additionalContext"])
+
+        rc_pc_no_pre, out_pc_no_pre, err_pc_no_pre = _run_dispatch(
+            harness="codex",
+            native_event="PostCompact",
+            payload={
+                "session_id": "cx-rev-nopre",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "compact",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual((rc_pc_no_pre, out_pc_no_pre, err_pc_no_pre), (0, "", ""))
+        rec_nopre = json.loads((sd / "cx-rev-nopre.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec_nopre.get("delivered_by"), "SessionStart+PostCompact")
+
+        # 4. Aged (>60s) SessionStart(compact) delivery does not suppress a later PostCompact
+        _run_dispatch(
+            harness="codex",
+            native_event="SessionStart",
+            payload={
+                "session_id": "cx-rev-aged",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "compact",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        aged_ts = time.time() - 90
+        os.utime(sd / "cx-rev-aged.json", (aged_ts, aged_ts))
+        rc_aged_pc, out_aged_pc, err_aged_pc = _run_dispatch(
+            harness="codex",
+            native_event="PostCompact",
+            payload={
+                "session_id": "cx-rev-aged",
+                "cwd": str(self.repo),
+                "transcript_path": str(self.tx_file),
+                "source": "auto",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=codex_home,
+            group="compaction",
+            extra_env={"TMPDIR": str(self.state_tmp)},
+        )
+        self.assertEqual(rc_aged_pc, 0)
+        self.assertEqual(err_aged_pc, "")
+        self.assertIn("(auto compaction)", json.loads(out_aged_pc)["hookSpecificOutput"]["additionalContext"])
+
 
 class SessionCatchupTests(unittest.TestCase):
     """Tests for session_catchup.py (Review Focus #1 / #196)."""

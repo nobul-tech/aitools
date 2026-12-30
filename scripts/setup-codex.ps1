@@ -31,6 +31,9 @@
 #   AITOOLS_CODEX_INSTALL_URL     Override installer URL.
 #   AITOOLS_PERSISTENT_PATH       Semicolon-separated PATH override for persistent PATH
 #                                 verification (default: User + Machine Path env vars).
+#                                 Use ";" on Windows to simulate an explicit empty
+#                                 persistent PATH (Win32 SetEnvironmentVariable(k, "")
+#                                 deletes the variable).
 #   AITOOLS_SKIP_REFRESH_PATH     Set to "1" in isolated tests to skip host Refresh-Path.
 
 param(
@@ -101,7 +104,11 @@ function Invoke-NativeCapture {
     $savedEnv = @{}
     foreach ($k in $EnvVars.Keys) {
         $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k)
-        [Environment]::SetEnvironmentVariable($k, $EnvVars[$k])
+        if ($null -eq $EnvVars[$k]) {
+            [Environment]::SetEnvironmentVariable($k, [NullString]::Value)
+        } else {
+            [Environment]::SetEnvironmentVariable($k, [string]$EnvVars[$k])
+        }
     }
     $ErrorActionPreference = "Continue"
     if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $false }
@@ -111,11 +118,18 @@ function Invoke-NativeCapture {
         $global:LASTEXITCODE = 0
         $out = & $Command @Arguments 2>&1 | Out-String
         $rc = $LASTEXITCODE
+    } catch {
+        $out = $_.Exception.Message
+        $rc = 1
     } finally {
         $ErrorActionPreference = $prevEap
         if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $prevNativeEap }
         foreach ($k in $savedEnv.Keys) {
-            [Environment]::SetEnvironmentVariable($k, $savedEnv[$k])
+            if ($null -eq $savedEnv[$k]) {
+                [Environment]::SetEnvironmentVariable($k, [NullString]::Value)
+            } else {
+                [Environment]::SetEnvironmentVariable($k, [string]$savedEnv[$k])
+            }
         }
         $global:LASTEXITCODE = 0
     }
@@ -137,6 +151,8 @@ function Get-NormalizedDir([string]$PathText) {
 }
 
 # Check whether a directory is present in persistent Windows PATH (case-insensitive).
+# When AITOOLS_PERSISTENT_PATH is set, it overrides registry lookup (use ";" for an
+# explicit empty persistent PATH because Win32 SetEnvironmentVariable(k, "") deletes vars).
 function Test-InPersistentPath([string]$TargetDir) {
     $persistentRaw = if (Test-Path Env:\AITOOLS_PERSISTENT_PATH) {
         $env:AITOOLS_PERSISTENT_PATH
@@ -255,7 +271,10 @@ function Test-StandaloneCodexBinary([string]$BinPath) {
     }
     # UNVERIFIED on live Windows 11: %USERPROFILE%\.codex\packages\standalone\current\bin
     $standaloneRootNorm = Get-NormalizedDir (Join-Path $CodexHomeDir "packages\standalone")
-    if ($standaloneRootNorm -and $binDirNorm -and $binDirNorm.StartsWith($standaloneRootNorm, [StringComparison]::OrdinalIgnoreCase)) {
+    if ($standaloneRootNorm -and $binDirNorm -and (
+        ($binDirNorm -ieq $standaloneRootNorm) -or
+        $binDirNorm.StartsWith("$standaloneRootNorm\", [StringComparison]::OrdinalIgnoreCase)
+    )) {
         return $true
     }
     return $false
@@ -327,7 +346,7 @@ function Remove-NonPreferredChannels {
         # Get-Command exempt: command-existence check with if/else fallback
         if (Get-Command winget -ErrorAction SilentlyContinue) {
             Log "Removing non-preferred WinGet package OpenAI.Codex..."
-            $uRes = Invoke-NativeCapture -Command "winget" -Arguments @("uninstall", "--exact", "--id", "OpenAI.Codex", "--accept-source-agreements")
+            $uRes = Invoke-NativeCapture -Command "winget" -Arguments @("uninstall", "--exact", "--id", "OpenAI.Codex", "--accept-source-agreements", "--disable-interactivity")
             if ($uRes.ExitCode -ne 0) {
                 Write-AitWarn "codex" ("winget uninstall OpenAI.Codex failed: " + (Get-AitErrorReason -Output $uRes.Output -ExitCode $uRes.ExitCode))
             } else {
@@ -499,13 +518,13 @@ if ($DryRun) {
     } else {
         "CODEX_NON_INTERACTIVE=1 irm $CodexInstallUrl | iex"
     }
-    if ($standaloneFound -and $nonPrefList) {
+    if ($standaloneFound -and -not $hasLegacyFlatBin -and $nonPrefList) {
         $curVer = Get-CodexVersion $standaloneFound
         $shown = if ($curVer) { $curVer } else { "unknown" }
         Log "[DRY RUN] Would run: CODEX_NON_INTERACTIVE=1 codex update (current: $shown)"
         Log "[DRY RUN] Would remove non-preferred channel(s): $nonPrefList (preserving ChatGPT Desktop and app-server-daemon)"
         Write-Summary "OK" "codex" "dry-run: would migrate"
-    } elseif ($standaloneFound) {
+    } elseif ($standaloneFound -and -not $hasLegacyFlatBin) {
         $curVer = Get-CodexVersion $standaloneFound
         $shown = if ($curVer) { $curVer } else { "unknown" }
         Log "[DRY RUN] Would run: CODEX_NON_INTERACTIVE=1 codex update (current: $shown)"
@@ -514,14 +533,14 @@ if ($DryRun) {
         Log "[DRY RUN] Would install standalone Codex CLI ($installDesc) and then uninstall non-preferred channel(s): $nonPrefList (install-first; preserving ChatGPT Desktop and app-server-daemon)"
         Write-Summary "OK" "codex" "dry-run: would migrate"
     } else {
-        if ($pathCodex) {
+        if ($pathCodex -and -not $hasLegacyFlatBin) {
             Log "[DRY RUN] Non-standalone binary at $pathCodex (will not delete); would run: $installDesc"
         } else {
             Log "[DRY RUN] Would run: $installDesc"
         }
         Write-Summary "OK" "codex" "dry-run: would install"
     }
-} elseif ($standaloneFound) {
+} elseif ($standaloneFound -and -not $hasLegacyFlatBin) {
     # 3A. Standalone already installed -> rerun upgrade via `codex update`
     $prevVer = Get-CodexVersion $standaloneFound
     $shownPrev = if ($prevVer) { $prevVer } else { "unknown" }

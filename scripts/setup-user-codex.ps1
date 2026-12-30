@@ -149,6 +149,7 @@ $rulesRebuildHint = "Run aitools to rebuild ~/.aitools/rules and its manifest"
 
 $entries = @()
 $rulesDirReadable = $false
+$rulesDirFailed = $false
 if (Test-Path -LiteralPath $harnessRulesDir -PathType Container) {
     try {
         $entries = @(Get-ChildItem -LiteralPath $harnessRulesDir -Force -ErrorAction Stop)
@@ -156,7 +157,7 @@ if (Test-Path -LiteralPath $harnessRulesDir -PathType Container) {
         $rulesDirReadable = $true
     } catch {
         Write-AitError "codex agents" "cannot read harness rules" (Get-AitErrorReason -ErrorRecord $_)
-        $manifestFailed = $true
+        $rulesDirFailed = $true
     }
 }
 
@@ -229,7 +230,7 @@ $hasUserMd = Test-Path -LiteralPath $userMdSrc -PathType Leaf
 
 if (-not $hasUserMd -and $ruleSources.Count -eq 0 -and $ruleBroken.Count -eq 0) {
     Log "No staged user instructions or harness rules -- skipping AGENTS.md"
-    if (-not $manifestFailed) {
+    if (-not $manifestFailed -and -not $rulesDirFailed) {
         Write-Summary "OK" "codex agents" "n/a (no staged instructions)"
     }
 } else {
@@ -237,6 +238,10 @@ if (-not $hasUserMd -and $ruleSources.Count -eq 0 -and $ruleBroken.Count -eq 0) 
     $aErrsBefore = $script:errors
     $srcErr = $false
 
+    if ($rulesDirFailed) {
+        Record-DeployOutcome -Outcome "failed" -ToolName "codex agents" -ItemName "rules"
+        $srcErr = $true
+    }
     if ($manifestFailed) {
         Record-DeployOutcome -Outcome "failed" -ToolName "codex agents" -ItemName ".aitools-rules-manifest"
     }
@@ -332,7 +337,7 @@ if (-not $hasUserMd -and $ruleSources.Count -eq 0 -and $ruleBroken.Count -eq 0) 
             if (-not $DryRun -and $aRes -in @("created", "updated", "verified")) {
                 $postBytes = -1
                 try {
-                    $postBytes = ([IO.FileInfo]::new($agentsDest)).Length
+                    $postBytes = ([IO.File]::ReadAllBytes($agentsDest)).Length
                 } catch {
                     LogDetail "AGENTS.md post-write size check failed: $_"
                 }

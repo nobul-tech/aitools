@@ -50,7 +50,7 @@ case "$TB" in
 esac
 
 TMP_ROOT="$(mktemp -d)"
-cleanup() { cd / && rm -rf "$TMP_ROOT"; }
+cleanup() { chmod -R u+rwx "$TMP_ROOT" 2>/dev/null || true; cd / && rm -rf "$TMP_ROOT"; }
 trap cleanup EXIT
 SUITE_START=$(date +%s)
 
@@ -492,6 +492,36 @@ make_codex_bin "$C/bin/codex"
 run_script "AITOOLS_DRY_RUN=1" --
 check "dry-run (AITOOLS_DRY_RUN=1, bin only): exit 0, does NOT create ~/.codex" \
     "[ '$CASE_RC' = 0 ] && [ ! -e '$H/.codex' ] && grep -qxF 'OK|codex agents|dry run (no files written)' '$C/summary' && grep -qxF 'OK|codex config|dry-run: would create' '$C/summary'"
+
+# =========================================================================
+# 10. Unreadable ~/.aitools/rules directory (chmod 000) & symlinked AGENTS.md
+# =========================================================================
+setup_case unreadable-rules-dir
+stage_user_and_rules "$H"
+mkdir -p "$H/.codex"
+printf 'existing prior agents\n' > "$H/.codex/AGENTS.md"
+chmod 000 "$H/.aitools/rules"
+if [ -r "$H/.aitools/rules" ]; then
+    chmod 755 "$H/.aitools/rules"
+    printf 'SKIP unreadable-rules-dir (chmod 000 does not block reads in this environment)\n'
+else
+    run_script --
+    chmod 755 "$H/.aitools/rules"
+    check "unreadable harness rules dir: exit 1, ERROR cannot read harness rules, existing AGENTS.md preserved" \
+        "[ '$CASE_RC' = 1 ] && grep -E '^ERROR\|codex agents\|cannot read harness rules\|' '$C/summary' >/dev/null && grep -qxF 'existing prior agents' '$H/.codex/AGENTS.md'"
+fi
+
+setup_case agents-symlink
+stage_user_and_rules "$H"
+mkdir -p "$H/.codex"
+printf '# prior symlink target\n' > "$C/real-agents.md"
+ln -s "$C/real-agents.md" "$H/.codex/AGENTS.md"
+run_script --
+check "agents-symlink: exit 0, OK 1 updated, symlink preserved, target updated" \
+    "[ '$CASE_RC' = 0 ] && grep -qxF 'OK|codex agents|1 updated' '$C/summary' && ! grep -E '^ERROR\|' '$C/summary' >/dev/null && [ -L '$H/.codex/AGENTS.md' ] && grep -F 'Prefer simple, minimal solutions.' '$C/real-agents.md' >/dev/null && grep -F '<!-- rule: delegation.md -->' '$C/real-agents.md' >/dev/null"
+run_script --
+check "agents-symlink rerun: exit 0, OK 1 verified, zero ERROR" \
+    "[ '$CASE_RC' = 0 ] && grep -qxF 'OK|codex agents|1 verified' '$C/summary' && ! grep -E '^ERROR\|' '$C/summary' >/dev/null"
 
 printf '\n%d passed, %d failed (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"

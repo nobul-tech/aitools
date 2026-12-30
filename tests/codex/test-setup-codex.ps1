@@ -28,10 +28,12 @@
 #   migrate-install-fail-keeps-old  npm present, standalone fails -> npm uninstall NOT called, npm kept
 #   unknown-source-shadow           unknown binary earlier on PATH -> NOT deleted, exit 1, shadowed ERROR + ACTION
 #   legacy-flat-bin-migrate         non-ReparsePoint flat bin dir -> renamed to bin.bak.<UTC> before install.ps1 -> OK|0.180.0
+#   legacy-flat-bin-standalone-path non-ReparsePoint flat bin dir + standalone on PATH -> routes to backup+install (never crashes codex update)
 #   legacy-flat-bin-dryrun          -DryRun with flat bin dir -> preview only, dir untouched, zero mutations
 #   auth-not-logged-in-stderr       codex login status exit 1 + stderr (empty stdout) -> exit 0, OK + WARN + ACTION
 #   persistent-path-missing         standalone bin dir absent from persistent PATH -> exit 1, ERROR + ACTION
-#   persistent-path-empty           explicit empty AITOOLS_PERSISTENT_PATH -> exit 1, no host registry fallback
+#   persistent-path-empty           explicit empty AITOOLS_PERSISTENT_PATH=";" -> exit 1, verified zero host-registry fallback
+#   unit-helpers-hardening          Invoke-NativeCapture catch + NullString restore; Test-StandaloneCodexBinary prefix boundary
 #   strict-native-eap               in-process under strict native EAP with auth exit 1 -> exit 0, caller EAP restored
 #   strict-native-eap-upgfail       in-process under strict native EAP with failing update on 0.179.0 -> exit 0, WARN + OK
 #   dryrun-fresh                    -DryRun absent -> exit 0, dry-run: would install, zero mutations
@@ -60,9 +62,9 @@ if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
 $ErrorActionPreference = "Stop"
 $suiteStart = Get-Date
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $root "tests\lib\platform-lib.ps1")
 $setup = Join-Path $root "scripts\setup-codex.ps1"
-$tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("codex-test-" + [guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Path $tmpRoot | Out-Null
+$tmpRoot = New-TestTempRoot "codex-test"
 $pwshExe = (Get-Process -Id $PID).Path
 $utf8NoBom = [Text.UTF8Encoding]::new($false)
 
@@ -360,6 +362,7 @@ function Run-CodexCase {
         [string]$BunVer = "",
         [string]$ShadowVer = "",
         [bool]$LegacyFlatBin = $false,
+        [bool]$StandaloneOnPath = $false,
         [bool]$SeedAppServerDaemon = $false,
         [string]$PersistentPathMode = "match",
         [bool]$StrictNativeEap = $false,
@@ -386,6 +389,17 @@ function Run-CodexCase {
     if ($LegacyFlatBin) {
         New-Item -ItemType Directory -Path $standaloneBinDir -Force | Out-Null
         Write-NoBom (Join-Path $standaloneBinDir "legacy-marker.txt") "legacy-flat-dir"
+    }
+    $standaloneCurrentBin = ""
+    if ($StandaloneOnPath) {
+        $relRoot = Join-Path $codexHome "packages\standalone\releases\0.177.4"
+        $relBin = Join-Path $relRoot "bin"
+        New-Item -ItemType Directory -Path $relBin -Force | Out-Null
+        Make-CodexStub $relBin "0.177.4" "fail" "0.180.0" $AuthRc
+        $curLink = Join-Path $codexHome "packages\standalone\current"
+        if (Test-Path -LiteralPath $curLink) { Remove-Item -LiteralPath $curLink -Force }
+        New-Item -ItemType Junction -Path $curLink -Target $relRoot | Out-Null
+        $standaloneCurrentBin = Join-Path $curLink "bin"
     }
     if ($SeedAppServerDaemon) {
         $daemonBin = Join-Path $codexHome "packages\app-server-daemon\current\bin"
@@ -415,6 +429,9 @@ function Run-CodexCase {
         Make-BunCodex $toolsDir $bunHome $BunVer
         $pathParts += (Join-Path $bunHome "bin")
     }
+    if ($standaloneCurrentBin) {
+        $pathParts += $standaloneCurrentBin
+    }
     $pathParts += $standaloneBinDir
     $pathParts += $toolsDir
     $pathParts += "$env:SystemRoot\System32"
@@ -431,11 +448,12 @@ function Run-CodexCase {
         Write-NoBom $lf ""
     }
 
+    $matchPersist = if ($standaloneCurrentBin) { "$standaloneCurrentBin;$standaloneBinDir" } else { $standaloneBinDir }
     $persistPath = switch ($PersistentPathMode) {
-        "match"   { $standaloneBinDir }
+        "match"   { $matchPersist }
         "missing" { Join-Path $c "unrelated-dir" }
-        "empty"   { "" }
-        default   { $standaloneBinDir }
+        "empty"   { ";" }
+        default   { $matchPersist }
     }
 
     $vars = @{
@@ -464,7 +482,7 @@ function Run-CodexCase {
     $saved = @{}
     foreach ($k in $vars.Keys) {
         $saved[$k] = [Environment]::GetEnvironmentVariable($k)
-        [Environment]::SetEnvironmentVariable($k, $vars[$k])
+        Set-TestEnvVar $k $vars[$k]
     }
     try {
         if ($StrictNativeEap) {
@@ -489,7 +507,7 @@ exit $childRc
         }
         Write-NoBom (Join-Path $c "rc") "$LASTEXITCODE"
     } finally {
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        foreach ($k in $saved.Keys) { Set-TestEnvVar $k $saved[$k] }
     }
     return $c
 }
@@ -558,6 +576,7 @@ try {
     }
     Check "migrate-winget: exit 0" ((Rc $c) -eq "0")
     Check "migrate-winget: install.ps1 ran BEFORE winget uninstall" ($instIdx -ge 0 -and $uninstIdx -gt $instIdx)
+    Check "migrate-winget: passes --disable-interactivity to winget uninstall" ((FileText (Join-Path $c "winget.calls")) -match 'uninstall .*--disable-interactivity')
     Check "migrate-winget: app-server-daemon preserved" (Test-Path -LiteralPath (Join-Path $c "home\.codex\packages\app-server-daemon\current\bin\codex.exe"))
     Check "migrate-winget: WARN + OK|codex|0.180.0 + no ERROR" ((RowLike $c '^WARN\|codex\|') -and (HasRow $c "OK|codex|0.180.0") -and (-not (RowLike $c '^ERROR\|')))
 
@@ -612,6 +631,17 @@ try {
     Check "legacy-flat-bin-migrate: new bin is a ReparsePoint junction" ($null -ne $binItem -and [bool]($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint))
     Check "legacy-flat-bin-migrate: WARN + OK|codex|0.180.0 + no ERROR" ((RowLike $c '^WARN\|codex\|') -and (HasRow $c "OK|codex|0.180.0") -and (-not (RowLike $c '^ERROR\|')))
 
+    # --- 13b. Legacy flat bin dir + standalone binary on PATH -> backup + install
+    $c = Run-CodexCase -Name "legacy-flat-bin-standalone-path" -LegacyFlatBin $true -StandaloneOnPath $true
+    $codexParent = Join-Path $c "localappdata\Programs\OpenAI\Codex"
+    $bakDirs = @(Get-ChildItem -LiteralPath $codexParent -Directory -Filter "bin.bak.*")
+    $binItem = Get-Item -LiteralPath (Join-Path $codexParent "bin") -Force -ErrorAction SilentlyContinue
+    Check "legacy-flat-bin-standalone-path: exit 0" ((Rc $c) -eq "0")
+    Check "legacy-flat-bin-standalone-path: legacy flat dir backed up to bin.bak.<UTC>" ($bakDirs.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $bakDirs[0].FullName "legacy-marker.txt")))
+    Check "legacy-flat-bin-standalone-path: routed to install.ps1 instead of codex update" (((FileText (Join-Path $c "install.calls")) -match 'install\.ps1 CODEX_NON_INTERACTIVE=1') -and ((FileText (Join-Path $c "codex.calls")) -notmatch '(?m)^update$'))
+    Check "legacy-flat-bin-standalone-path: new bin is a ReparsePoint junction" ($null -ne $binItem -and [bool]($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint))
+    Check "legacy-flat-bin-standalone-path: WARN + OK|codex|0.180.0 + no ERROR" ((RowLike $c '^WARN\|codex\|') -and (HasRow $c "OK|codex|0.180.0") -and (-not (RowLike $c '^ERROR\|')))
+
     # --- 14. Legacy flat bin dir in -DryRun -> untouched ---------------------
     $c = Run-CodexCase -Name "legacy-flat-bin-dryrun" -LegacyFlatBin $true -InstallRc 1 -ScriptArgs @("-DryRun")
     $codexParent = Join-Path $c "localappdata\Programs\OpenAI\Codex"
@@ -636,11 +666,66 @@ try {
     Check "persistent-path-missing: ERROR installed but not on PATH" (RowLike $c '^ERROR\|codex\|installed but not on PATH\|')
     Check "persistent-path-missing: ACTION emitted" (RowLike $c '^ACTION\|\|')
 
-    # --- 17. Explicit empty AITOOLS_PERSISTENT_PATH -> no host fallback ------
+    # --- 17. Explicit empty AITOOLS_PERSISTENT_PATH=";" -> no host fallback --
     $c = Run-CodexCase -Name "persistent-path-empty" -PersistentPathMode "empty"
     Check "persistent-path-empty: exit 1" ((Rc $c) -eq "1")
     Check "persistent-path-empty: ERROR installed but not on PATH" (RowLike $c '^ERROR\|codex\|installed but not on PATH\|')
     Check "persistent-path-empty: no OK emitted" (-not (RowLike $c '^OK\|codex\|'))
+
+    # --- 17b. Helper unit assertions (AST-extracted from scripts/setup-codex.ps1)
+    $unitDir = Join-Path $tmpRoot "unit-helpers-hardening"
+    New-Item -ItemType Directory -Path $unitDir -Force | Out-Null
+    $script:C = $unitDir
+    $unitScript = Join-Path $unitDir "run-unit.ps1"
+    $unitOut = Join-Path $unitDir "out"
+    $unitBody = @'
+param([string]$SetupPath, [string]$WorkDir)
+$ErrorActionPreference = 'Stop'
+function LogDetail([string]$m) {}
+$parseErrs = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($SetupPath, [ref]$null, [ref]$parseErrs)
+if ($parseErrs) { throw "parse error in $SetupPath" }
+foreach ($fnName in @('Invoke-NativeCapture', 'Get-NormalizedDir', 'Test-InPersistentPath', 'Test-ProtectedDesktopCodex', 'Test-StandaloneCodexBinary')) {
+    $fnAst = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true)
+    if (-not $fnAst) { throw "missing function $fnName" }
+    . ([scriptblock]::Create($fnAst.Extent.Text))
+}
+
+# 1. Explicit empty AITOOLS_PERSISTENT_PATH=";" MUST NOT fall back to host User/Machine PATH
+$hostRaw = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+$hostEntry = @($hostRaw -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) | Select-Object -First 1
+if (-not $hostEntry) { throw "expected at least one host persistent PATH entry" }
+[Environment]::SetEnvironmentVariable("AITOOLS_PERSISTENT_PATH", [NullString]::Value)
+$unsetMatch = Test-InPersistentPath $hostEntry
+[Environment]::SetEnvironmentVariable("AITOOLS_PERSISTENT_PATH", ";")
+$semiMatch = Test-InPersistentPath $hostEntry
+[Environment]::SetEnvironmentVariable("AITOOLS_PERSISTENT_PATH", [NullString]::Value)
+Write-Output "PERSIST_UNSET=$unsetMatch PERSIST_SEMI=$semiMatch"
+
+# 2. Invoke-NativeCapture catches native launch exceptions and restores $null env vars via [NullString]::Value
+[Environment]::SetEnvironmentVariable("AITOOLS_TEST_CAP_TEMP", [NullString]::Value)
+$capRes = Invoke-NativeCapture -Command (Join-Path $WorkDir "nonexistent-binary-12345.exe") -EnvVars @{ AITOOLS_TEST_CAP_TEMP = "1" }
+$capVarStillPresent = Test-Path Env:\AITOOLS_TEST_CAP_TEMP
+$capEapRestored = ($ErrorActionPreference -eq 'Stop')
+Write-Output "CAP_RC=$($capRes.ExitCode) CAP_HAS_MSG=$(-not [string]::IsNullOrWhiteSpace($capRes.Output)) CAP_VAR_REMOVED=$(-not $capVarStillPresent) CAP_EAP=$capEapRestored"
+
+# 3. Test-StandaloneCodexBinary requires exact root or trailing backslash boundary
+$CodexHomeDir = Join-Path $WorkDir "codex-home"
+$StandaloneBinDir = Join-Path $WorkDir "local-bin"
+$goodBin = Join-Path $CodexHomeDir "packages\standalone\current\bin\codex.exe"
+$evilBin = Join-Path $CodexHomeDir "packages\standalone-evil\bin\codex.exe"
+$goodOk = Test-StandaloneCodexBinary $goodBin
+$evilOk = Test-StandaloneCodexBinary $evilBin
+Write-Output "BOUNDARY_GOOD=$goodOk BOUNDARY_EVIL=$evilOk"
+'@
+    Write-NoBom $unitScript $unitBody
+    $null | & $pwshExe -NoProfile -NonInteractive -File $unitScript -SetupPath $setup -WorkDir $unitDir *> $unitOut
+    $unitRc = $LASTEXITCODE
+    Write-NoBom (Join-Path $unitDir "rc") "$unitRc"
+    $unitTxt = FileText $unitOut
+    Check "persistent-path-empty: semicolon sentinel blocks host-registry PATH fallback" (($unitRc -eq 0) -and ($unitTxt -match 'PERSIST_UNSET=True PERSIST_SEMI=False'))
+    Check "Invoke-NativeCapture: catches launch exception, returns rc=1 + message, restores EAP & NullString env" (($unitRc -eq 0) -and ($unitTxt -match 'CAP_RC=1 CAP_HAS_MSG=True CAP_VAR_REMOVED=True CAP_EAP=True'))
+    Check "Test-StandaloneCodexBinary: rejects sibling prefix packages\standalone-evil while accepting packages\standalone\..." (($unitRc -eq 0) -and ($unitTxt -match 'BOUNDARY_GOOD=True BOUNDARY_EVIL=False'))
 
     # --- 18. Strict native EAP with non-zero codex login status --------------
     $c = Run-CodexCase -Name "strict-native-eap" -ExistingVer "0.180.0" -AuthRc 1 -StrictNativeEap $true
@@ -684,8 +769,7 @@ try {
     $hasBareLf = [regex]::IsMatch($rawText, '(?<!\r)\n')
     Check "crlf: scripts/setup-codex.ps1 uses CRLF line endings" (-not $hasBareLf)
 } finally {
-    Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $tmpRoot) { Write-Output "warning: could not remove $tmpRoot" }
+    Remove-TestTempRoot $tmpRoot
 }
 
 $secs = [int]((Get-Date) - $suiteStart).TotalSeconds

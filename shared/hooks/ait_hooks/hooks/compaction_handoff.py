@@ -35,6 +35,7 @@ from ait_hooks.ir import CanonicalEvent, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 from ait_hooks.state import (
     claim_exclusive_marker,
+    dir_is_safe,
     ensure_state_dir,
     prune_old_files,
     sanitize_token,
@@ -228,8 +229,12 @@ def _read_record(
     return parsed
 
 
-def _read_recent_post_compact_delivery(state_dir: Path, safe_id: str) -> dict[str, Any] | None:
-    """Return `<id>.json` iff `PostCompact` just delivered it within `POST_COMPACT_DEDUP_SECONDS`."""
+def _read_recent_delivery(
+    state_dir: Path,
+    safe_id: str,
+    expected_by: str,
+) -> dict[str, Any] | None:
+    """Return `<id>.json` iff `expected_by` just delivered it within `POST_COMPACT_DEDUP_SECONDS`."""
     rec_path = state_dir / f"{safe_id}.json"
     try:
         st = os.lstat(rec_path)
@@ -250,7 +255,7 @@ def _read_recent_post_compact_delivery(state_dir: Path, safe_id: str) -> dict[st
         return None
     if _str_field(parsed, "session_id") != safe_id:
         return None
-    if parsed.get("delivered") is True and parsed.get("delivered_by") == "PostCompact":
+    if parsed.get("delivered") is True and parsed.get("delivered_by") == expected_by:
         return parsed
     return None
 
@@ -529,6 +534,20 @@ def _handle_post_compact(
         state_dir: Path | None = None
         try:
             state_dir = ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
+            recent_ss = _read_recent_delivery(state_dir, safe_id, "SessionStart")
+            if recent_ss is not None:
+                mark_err = _mark_delivered(
+                    state_dir, safe_id, recent_ss, delivered_by="SessionStart+PostCompact"
+                )
+                if mark_err is not None:
+                    warnings.append(mark_err)
+                return HookVerdict(
+                    hook_id=HOOK_ID,
+                    action="allow",
+                    mode="enforce",
+                    context="",
+                    log_lines=warnings,
+                )
             record = _read_record(state_dir, safe_id, fresh_only=True)
             if record is None:
                 record, prune_warns = _write_record(
@@ -627,7 +646,7 @@ def _handle_session_start(
             )
 
     if safe and event.harness == "codex":
-        recent_pc = _read_recent_post_compact_delivery(state_dir, safe_id)
+        recent_pc = _read_recent_delivery(state_dir, safe_id, "PostCompact")
         if recent_pc is not None:
             mark_err = _mark_delivered(
                 state_dir, safe_id, recent_pc, delivered_by="PostCompact+SessionStart"
@@ -663,6 +682,36 @@ def _handle_session_start(
             )
             if mark_err is not None:
                 warnings.append(mark_err)
+
+    if event.harness == "codex" and record is None:
+        can_write_marker = safe or (
+            not _lstat_exists(state_dir)
+            and (not _lstat_exists(state_dir.parent) or dir_is_safe(state_dir.parent))
+        )
+        if can_write_marker:
+            try:
+                target_dir = state_dir if safe else ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
+                marker_rec = {
+                    "session_id": safe_id,
+                    "harness": harness_label,
+                    "time": _utc_now(),
+                    "trigger": event.compact_trigger or event.session_source,
+                    "transcript_path": event.transcript_path,
+                    "cwd": event.cwd,
+                    "snapshot": "",
+                    "reply_saved_at": "",
+                    "written_by": "SessionStart",
+                }
+                mark_err = _mark_delivered(
+                    target_dir,
+                    safe_id,
+                    marker_rec,
+                    delivered_by="SessionStart",
+                )
+                if mark_err is not None:
+                    warnings.append(mark_err)
+            except (PermissionError, OSError) as exc:
+                warnings.append(f"compaction-handoff: SessionStart: {exc}")
 
     return HookVerdict(
         hook_id=HOOK_ID,

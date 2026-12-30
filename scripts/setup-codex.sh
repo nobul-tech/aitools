@@ -133,6 +133,17 @@ version_meets_min() { # version, min_version
     fi
     m_base="${min_ver%%-*}"
 
+    case "$base" in
+        *.*.*.*) return 1 ;;
+        *.*.*) ;;
+        *) return 1 ;;
+    esac
+    case "$m_base" in
+        *.*.*.*) return 1 ;;
+        *.*.*) ;;
+        *) return 1 ;;
+    esac
+
     maj="${base%%.*}"
     rest="${base#*.}"
     min="${rest%%.*}"
@@ -143,6 +154,9 @@ version_meets_min() { # version, min_version
     mmin="${rest%%.*}"
     mpat="${rest#*.}"
 
+    if [ -z "$maj" ] || [ -z "$min" ] || [ -z "$pat" ] || [ -z "$mmaj" ] || [ -z "$mmin" ] || [ -z "$mpat" ]; then
+        return 1
+    fi
     case "$maj$min$pat$mmaj$mmin$mpat" in
         ''|*[!0-9]*) return 1 ;;
     esac
@@ -268,6 +282,17 @@ is_standalone_codex() { # bin_path
     return 1
 }
 
+# True when a GUI browser opener is available (X11/Wayland display or macOS Aqua `open`).
+has_gui_browser_capability() {
+    if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        return 0
+    fi
+    if command -v open >/dev/null 2>&1 && [ -d /System/Library/CoreServices ]; then
+        return 0
+    fi
+    return 1
+}
+
 # Read-only post-install authentication check.
 # NOTE: `codex login status` writes human status text strictly to STDERR
 # (stdout is empty!), exiting 0 when logged in and 1 when not logged in.
@@ -278,7 +303,7 @@ check_codex_auth() { # codex_bin
     if [ "$auth_rc" -eq 0 ]; then
         return 0
     fi
-    if ! is_local_environment || { $IS_LINUX && [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }; then
+    if ! is_local_environment || ! has_gui_browser_capability; then
         write_action "codex" "not authenticated -- run: codex login --device-auth" \
             "codex login --device-auth -- authenticate Codex CLI (headless)"
     else
@@ -288,6 +313,27 @@ check_codex_auth() { # codex_bin
     return 0
 }
 
+# Cleanup any temp installer files on exit or interrupt.
+_CODEX_DL_TMP=""
+_CODEX_CURL_ERR_TMP=""
+_setup_codex_cleanup() {
+    if [ -n "${_CODEX_DL_TMP:-}" ] && [ -e "$_CODEX_DL_TMP" ]; then
+        if ! rm -f "$_CODEX_DL_TMP"; then log_detail "setup-codex: could not remove $_CODEX_DL_TMP"; fi
+    fi
+    if [ -n "${_CODEX_CURL_ERR_TMP:-}" ] && [ "$_CODEX_CURL_ERR_TMP" != "/dev/null" ] && [ -e "$_CODEX_CURL_ERR_TMP" ]; then
+        if ! rm -f "$_CODEX_CURL_ERR_TMP"; then log_detail "setup-codex: could not remove $_CODEX_CURL_ERR_TMP"; fi
+    fi
+}
+_setup_codex_on_signal() {
+    local sig="$1"
+    _setup_codex_cleanup
+    trap - "$sig"
+    kill -s "$sig" "$$"
+}
+trap _setup_codex_cleanup EXIT
+trap '_setup_codex_on_signal INT' INT
+trap '_setup_codex_on_signal TERM' TERM
+
 # Run standalone installer (offline test override or official curl download)
 # with CODEX_NON_INTERACTIVE=1. Sets INSTALL_RUN_OUT and INSTALL_RUN_RC.
 INSTALL_RUN_OUT=""
@@ -295,7 +341,9 @@ INSTALL_RUN_RC=0
 run_standalone_installer() {
     INSTALL_RUN_OUT=""
     INSTALL_RUN_RC=0
-    local script_path="" dl_tmp="" curl_err_tmp="" curl_rc=0 curl_out=""
+    local script_path="" dl_tmp="" curl_err_tmp="" curl_rc=0 curl_out="" tmp_dir=""
+    tmp_dir="${TMPDIR:-/tmp}"
+    tmp_dir="${tmp_dir%/}"
 
     if [ -n "${AITOOLS_CODEX_INSTALL_SCRIPT:-}" ]; then
         if [ ! -f "$AITOOLS_CODEX_INSTALL_SCRIPT" ]; then
@@ -312,14 +360,17 @@ run_standalone_installer() {
             write_summary ACTION "" "Install curl and re-run aitools install"
             return 1
         fi
-        if ! dl_tmp=$(mktemp 2>&1); then
+        if ! dl_tmp=$(mktemp "${tmp_dir}/codex-install.XXXXXX" 2>&1); then
             INSTALL_RUN_RC=1
             write_error "codex" "Codex CLI install failed" "mktemp failed for installer download: $dl_tmp"
             return 1
         fi
-        if ! curl_err_tmp=$(mktemp 2>&1); then
+        _CODEX_DL_TMP="$dl_tmp"
+        if ! curl_err_tmp=$(mktemp "${tmp_dir}/codex-curl-err.XXXXXX" 2>&1); then
             log_detail "setup-codex: mktemp failed for curl stderr ($curl_err_tmp)"
             curl_err_tmp="/dev/null"
+        else
+            _CODEX_CURL_ERR_TMP="$curl_err_tmp"
         fi
         log "Downloading Codex CLI standalone installer from $CODEX_INSTALL_URL..."
         curl_rc=0
@@ -330,7 +381,9 @@ run_standalone_installer() {
                 curl_out=$(cat "$curl_err_tmp" 2>/dev/null) || curl_out=""
             fi
             if [ -n "$dl_tmp" ] && ! rm -f "$dl_tmp"; then log_detail "setup-codex: could not remove $dl_tmp"; fi
+            _CODEX_DL_TMP=""
             if [ -n "$curl_err_tmp" ] && [ "$curl_err_tmp" != "/dev/null" ] && ! rm -f "$curl_err_tmp"; then log_detail "setup-codex: could not remove $curl_err_tmp"; fi
+            _CODEX_CURL_ERR_TMP=""
             INSTALL_RUN_RC="$curl_rc"
             write_error "codex" "Codex CLI download failed (exit $curl_rc)" "$(error_reason "$curl_out" "$curl_rc")"
             return 1
@@ -338,6 +391,7 @@ run_standalone_installer() {
         if [ -n "$curl_err_tmp" ] && [ "$curl_err_tmp" != "/dev/null" ] && ! rm -f "$curl_err_tmp"; then
             log_detail "setup-codex: could not remove $curl_err_tmp"
         fi
+        _CODEX_CURL_ERR_TMP=""
         script_path="$dl_tmp"
         log "Running Codex CLI standalone installer (CODEX_NON_INTERACTIVE=1)..."
     fi
@@ -346,6 +400,7 @@ run_standalone_installer() {
     if [ -n "$dl_tmp" ] && ! rm -f "$dl_tmp"; then
         log_detail "setup-codex: could not remove $dl_tmp"
     fi
+    _CODEX_DL_TMP=""
     if [ "$INSTALL_RUN_RC" -ne 0 ]; then
         write_error "codex" "Codex CLI install script failed (exit $INSTALL_RUN_RC)" "$(error_reason "$INSTALL_RUN_OUT" "$INSTALL_RUN_RC")"
         return 1

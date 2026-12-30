@@ -587,6 +587,39 @@ command = "echo"
     }
 
     # =========================================================================
+    # 9b. Symlinked AGENTS.md post-write byte length validation (Critical #1)
+    # =========================================================================
+    Setup-Case "agents-symlink"
+    Stage-UserAndRules $script:H
+    MkDirs @((Join-Path $script:H ".codex"))
+    $realAgents = Join-Path $script:C "real-agents.md"
+    Write-Utf8 $realAgents "# prior symlink target`n"
+    $linkAgents = Join-Path $script:H ".codex\AGENTS.md"
+    $linkOk = $true
+    $linkWhy = ""
+    try { [IO.File]::CreateSymbolicLink($linkAgents, $realAgents) | Out-Null } catch { $linkOk = $false; $linkWhy = $_.Exception.Message }
+    if (-not $linkOk) {
+        Write-Host "SKIP agents-symlink: cannot create symbolic link ($linkWhy)"
+    } else {
+        Run-CodexScript
+        $targetText = [IO.File]::ReadAllText($realAgents, $Utf8)
+        Check "agents-symlink: exit 0, OK 1 updated, symlink preserved, target updated" {
+            ($script:CaseRc -eq 0) -and
+            (Summary-HasLine "OK|codex agents|1 updated") -and
+            (-not (Summary-Match '^ERROR\|')) -and
+            ($null -ne ([IO.FileInfo]::new($linkAgents)).LinkTarget) -and
+            $targetText.Contains("Prefer simple, minimal solutions.") -and
+            $targetText.Contains("<!-- rule: delegation.md -->")
+        }
+        Run-CodexScript
+        Check "agents-symlink rerun: exit 0, OK 1 verified, zero ERROR" {
+            ($script:CaseRc -eq 0) -and
+            (Summary-HasLine "OK|codex agents|1 verified") -and
+            (-not (Summary-Match '^ERROR\|'))
+        }
+    }
+
+    # =========================================================================
     # 10. Encoding check: zero UTF-8 BOM and CRLF on setup-user-codex.ps1
     # =========================================================================
     $script:C = $null
