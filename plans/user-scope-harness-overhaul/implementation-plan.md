@@ -71,13 +71,14 @@ Commander Jose's 2026-12-29 rulings.
 *Updated automatically by Session Commander `7fa57ea1-3` on every mission
 launch, PR creation, blocker, review verdict, and wave transition.*
 
-- **Plan Version:** `v1.16` | **Last Updated:** `2026-12-30T03:05:00Z`
-- **Active Phase:** **WAVE 0 + WAVE 1 100% MERGED (`6/6` PRs on `main` @
-  `5a27c94d`: `#272`, `#273`, `#274`, `#276`, `#277`, `#278`)!** Live macOS
-  `skills.json` `"exclude"` canary **PASSED (`T`)** and cleaned up. **4
-  parallel tracks actively executing across Waves 2–4:** **Wave 2A
-  (`Me7bd-013`)**, **Wave 2B (`Me7bd-014`)**, **Wave 3A (`Me7bd-016`)**, and
-  **Wave 4C (`Me7bd-020`)**!
+- **Plan Version:** `v1.22` | **Last Updated:** `2026-12-30T14:50:00Z`
+- **Active Phase:** **10 OF 10 COMPLETED PRs MERGED ONTO `main` (`c01ec34a`:
+  `#272`, `#273`, `#274`, `#276`, `#277`, `#278`, `#279`, `#280`, `#281`,
+  `#282`) — FINAL 4 MISSIONS LAUNCHED IN PARALLEL!** Running now off
+  `c01ec34a`: **Wave 2C (`Me7bd-015` deployed ASCII fan-out reference)**,
+  **Wave 3B (`Me7bd-017` generated harness matrix + `FIG-0017-04` template)**,
+  **Wave 4A (`Me7bd-018` `/tool-adopt codex`)**, and **Wave 4B (`Me7bd-019`
+  `/tool-adopt opencode`)**!
 - **Mirror Path (Git Carry-Forward):**
   `plans/user-scope-harness-overhaul/implementation-plan.md` (committed direct
   to `main` per `CLAUDE.md` Channel exception once `md-lint` + `doc-reviewer`
@@ -92,14 +93,14 @@ launch, PR creation, blocker, review verdict, and wave transition.*
 | **W1** | `Me7bd-010` | User-scope rules trim (`#261` Opt 3) + retire `aitool-continue` + relocate `tool-adopt` + wide path audit | `[x]` Merged | `feature/Me7bd-010-trim-user-rules-scrub-skills` (PR `#278`) | **8/8 GREEN** | Merged (`5287ab09`); `69.5 KB -> 25.2 KB`; `0` leaks (`39` files) |
 | **W1** | `Me7bd-011` | Hooks `#269`+`#270`+`#271` (`delegation_scorer`, `partial_read_guard`, dedup, symlink walker) | `[x]` Merged | `feat/Me7bd-011-hooks-delegation-partial-read` (PR `#277`) | **8/8 GREEN** (`284/284` steps) | Merged (`82a12c37` -> `5a27c94d`); 0-conflict rebase, 1st-try CI |
 | **W1** | `Me7bd-012` | Parallel `/tool-eval` (Phase 1–2) for `codex`, `opencode`, `markdownlint-cli2` | `[x]` Merged | `docs/Me7bd-012-eval-codex-opencode-mdlint` (PR `#274`) | **8/8 GREEN** | Merged (`3b9dbabf`); Phase 2 RFIs `24`–`26` APPROVED |
-| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out + P-2 `cursor-cloud` | `[/]` Running | `feature/Me7bd-013-retire-relay-bootstrap-fanout` | running | Launched w/ verified (`T`) `"/.agents/skills/<skill>"` `exclude` |
-| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[/]` Running | `docs/Me7bd-014-delegate-planning-270-259` | running | Launched (`c5c0b2c9`); consumes `Me7bd-010` carry-forward |
-| **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[ ]` Briefed (Wait W2A spec lock) | `docs/Me7bd-015-deploy-harness-fanout-ref` | pending | Auto-deploys to `~/.aitools/reference/` |
-| **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[/]` Running | `feature/Me7bd-016-rfc17-pre-emission-logging` | running | Launched off `5a27c94d` (`Me7bd-011` merged) |
-| **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[ ]` Briefed (Wait W2A) | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` | pending | Folded from RFI 10(a) Issue B |
-| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[ ]` Phase 2 APPROVED (Wait W2A) | `feature/Me7bd-018-adopt-codex` | pending | Standalone installer + `codex update` |
-| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[ ]` Phase 2 APPROVED (Wait `#277` + W2A) | `feature/Me7bd-019-adopt-opencode` | pending | `@opencode/plugin` V2, NEVER `spawnSync` |
-| **W4** | `Me7bd-020` | `/tool-adopt markdownlint-cli2` + `.markdownlint-cli2.jsonc` (`--engine auto`) | `[/]` Running | `feature/Me7bd-020-adopt-markdownlint-cli2` | running | Launched (`25e204db`); Brew macOS + npm Win/Linux |
+| **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out + P-2 `cursor-cloud` | `[x]` Merged | `feature/Me7bd-013-retire-relay-bootstrap-fanout` (PR `#282`) | **8/8 GREEN** | Merged (`2dd2ac23` -> `c01ec34a`); `99/99` FO-0; 1st-try rebase CI |
+| **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[x]` Merged | `docs/Me7bd-014-delegate-planning-270-259` (PR `#279`) | **8/8 GREEN** | Merged (`02857f27`); `18.5 KB`/`18.7 KB`; `.claude/skills/delegate-dev/` |
+| **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[/]` Running | `docs/Me7bd-015-deploy-harness-fanout-ref` | running | Launched off `c01ec34a`; 3 ASCII diagrams + `writing-skills` TDD |
+| **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[x]` Merged | `feature/Me7bd-016-rfc17-pre-emission-logging` (PR `#281`) | **8/8 GREEN** | Merged (`4464183d`); R5 review PASS; `0.048 ms` p50 (~42x under cap) |
+| **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[/]` Running | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` | running | Launched off `c01ec34a` + `delegation_duty_guard` AGY-Direct update |
+| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[/]` Running | `feature/Me7bd-018-adopt-codex` | running | Launched off `c01ec34a`; standalone installer + `codex update` |
+| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[/]` Running | `feature/Me7bd-019-adopt-opencode` | running | Launched off `c01ec34a`; `@opencode/plugin` V2, ZERO `spawnSync` |
+| **W4** | `Me7bd-020` | `/tool-adopt markdownlint-cli2` + `.markdownlint-cli2.jsonc` (`--engine auto`) | `[x]` Merged | `feature/Me7bd-020-adopt-markdownlint-cli2` (PR `#280`) | **8/8 GREEN** | Merged (`d68976d3` -> `0d8b254b`); `125` sh + Win ps1 + `64` py tests |
 
 ---
 
@@ -615,12 +616,13 @@ safely under its 20k budget, and on RFIs `e7bd-14`..`e7bd-18`.*
     plugin); write RED tests for `setup-user-agents`, updated
     `setup-user-antigravity`, Cursor compat defaults, and zombie
     `~/.cursor/AGENTS.md` strip.
-  - [ ] Implement script updates, relay/bootstrap deletions, allowlist entries,
+  - [x] Implement script updates, relay/bootstrap deletions, allowlist entries,
     and FO-0 CI wiring; verify isolated `build-deploy.sh`, `tests/os-guards/`,
     `tests/install-order/`, `tests/antigravity/`, `check-path-refs.py`,
     `check-pre-commit`, `check-pre-push`.
-  - [ ] Pass independent `code-reviewer` + `doc-reviewer`, push PR, watch 3-OS
-    CI green.
+  - [x] Pass independent `code-reviewer` + `doc-reviewer` (both `Ready to
+    merge? Yes`, `0` open findings), push PR `#282`, watch 8/8 3-OS CI +
+    CodeQL green on first push.
 
 #### Mission `Me7bd-014` (Track 2B): `/delegate`, `/planning` & `tool-ops` Docs
 
@@ -645,12 +647,13 @@ safely under its 20k budget, and on RFIs `e7bd-14`..`e7bd-18`.*
     post-squash worktree cleanup) and `/planning` (RFI-to-brief 1:1 fidelity +
     `subagent-first` anti-rationalization table).
 - **Steps:**
-  - [ ] Apply Superpowers `writing-skills` discipline (baseline failure ->
+  - [x] Apply Superpowers `writing-skills` discipline (baseline failure ->
     positive recipes / structural slots) across `/delegate` and `/planning`,
     ensuring `SKILL.md < 20,000 B` and zero hardcoded repo dirs.
-  - [ ] Run `check-markdown.py --check-intent --dupes`, `check-path-refs.py`,
+  - [x] Run `check-markdown.py --check-intent --dupes`, `check-path-refs.py`,
     `test-skill-size.sh`, `check-pre-commit`, `check-pre-push`; pass
-    independent `doc-reviewer`, push PR, watch CI green.
+    independent `doc-reviewer`, push PR `#279`, watch 8/8 3-OS CI + CodeQL
+    green.
 
 #### Mission `Me7bd-015` (Track 2C): Deployed ASCII `deploy-harness-fanout.md`
 
@@ -699,12 +702,12 @@ run in parallel with disjoint file ownership.*
     PII/home-path redaction, fail-open fallback) + `durationMs` compliance
     logging across all adapters.
 - **Steps:**
-  - [ ] Write failing RED unit tests covering all 5 validation steps,
+  - [x] Write failing RED unit tests covering all 5 validation steps,
     bidi-stripping, PII redaction, byte-cap truncation, fail-open fallback, and
     `durationMs` telemetry.
-  - [ ] Implement `pre_emit.py` and wire into `dispatch.py` / `runtime.py`; run
-    all hook suites + 3-OS CI wiring; pass independent `code-reviewer`, push
-    PR, watch CI green.
+  - [x] Implement `pre_emit.py` and wire into `dispatch.py` / `runtime.py`; run
+    all hook suites + 3-OS CI wiring; pass independent `code-reviewer` (Round 5
+    PASS), push PR `#281`, watch 8/8 3-OS CI + CodeQL green.
 
 #### Mission `Me7bd-017` (Track 3B): Generated Matrix & Hook Spec Template
 
@@ -815,12 +818,13 @@ integration code. Sequentially coordinate shared files (`aitools-install`,
     `shared/claude-shared.md`, `/tool-registry` update (via skill ONLY),
     `scripts/check-post-push.{sh,ps1}`, `.github/workflows/check.yml`.
 - **Steps:**
-  - [ ] Confirm Phase 2 approval for `markdownlint-cli2`; write RED tests for
+  - [x] Confirm Phase 2 approval for `markdownlint-cli2`; write RED tests for
     fresh install + rerun upgrade + `--dry-run` + `check-markdown.py --engine
     auto` detection.
-  - [ ] Implement + verify isolated `build-deploy.sh`, `check-pre-commit`,
+  - [x] Implement + verify isolated `build-deploy.sh`, `check-pre-commit`,
     `check-pre-push`, `check-markdown.py --engine auto`; pass independent
-    `code-reviewer`, push PR, watch 3-OS CI green.
+    `code-reviewer` (`VERDICT: PASS`), push PR `#280`, watch 8/8 3-OS CI +
+    CodeQL green.
 
 #### Post-Wave 4 Finalization (Commander-Assisted Live `HOME` & Dotprofile Sync)
 
