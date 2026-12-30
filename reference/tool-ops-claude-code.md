@@ -34,8 +34,18 @@ item #1):
 
 Registry of version-dependent workarounds, behaviors, and assumptions in this repo.
 
-- **Current version**: 2.1.325 (observed `claude --version`, Windows 11, 2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27 (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same day). Every other item keeps its own "Last verified" (items #1-#24 at or before 2.1.81: open item 2 of `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1 delegate's launches run in the foreground).
-- **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds were written
+- **Current version**: 2.1.325 (observed `claude --version`, Windows 11,
+  2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27
+  (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same
+  day). Every other item keeps its own "Last verified" (items #1-#24 at or
+  before 2.1.81: open item 2 of
+  `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous
+  observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS
+  (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop
+  (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1
+  delegate's launches run in the foreground).
+- **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds
+  were written
 
 ### How to use
 
@@ -162,17 +172,25 @@ Notable changes in CC releases that may affect this registry.
 #### 2.1.289 (observed 2026-10-05)
 
 - **Sub-agent Markdown file-name block** in the Write tool. See item #26.
-- **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`** in effect (set to 1 by the Claude Code web environment). See item #27.
-- Items #1-#25 were not re-verified against this version (see "Current version" above).
+- **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`** in effect (set to 1 by the Claude
+  Code web environment). See item #27.
+- Items #1-#25 were not re-verified against this version (see "Current
+  version" above).
 
 #### 2.1.219
 
-- **Default sub-agent nesting depth raised from 1 to 3** (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), per the changelog as reported on 2026-10-05. See item #27.
+- **Default sub-agent nesting depth raised from 1 to 3**
+  (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), per the changelog as reported on
+  2026-10-05. See item #27.
 
 #### 2.1.63 (2026-02-28)
 
-- **HTTP hooks added**: Hooks can now POST JSON to a URL instead of running a shell command. May affect item #8 (hook execution context) -- hooks are no longer bash-only.
-- **Project configs shared across git worktrees**: `CLAUDE.md` and auto-memory now shared across worktrees of the same repo. Affects item #6 (hierarchy behavior).
+- **HTTP hooks added**: Hooks can now POST JSON to a URL instead of running a
+  shell command. May affect item #8 (hook execution context) -- hooks are no
+  longer bash-only.
+- **Project configs shared across git worktrees**: `CLAUDE.md` and auto-memory
+  now shared across worktrees of the same repo. Affects item #6 (hierarchy
+  behavior).
 - **`/simplify` and `/batch` bundled slash commands**: New built-in commands.
 - No changes to Windows shell configuration (#1) or subagent context loading (#5).
 
@@ -207,12 +225,18 @@ Notable changes in CC releases that may affect this registry.
 
 #### 2.1.70 (2026-03-06)
 
-- **VS Code integration enhancements**: Spark icon session listing, markdown plan view with comments, native MCP dialog (`/mcp`).
-- **Performance**: ~74% fewer prompt input re-renders, ~426KB less startup memory, Remote Control poll reduced from 1-2s to 10min.
-- **Windows/WSL clipboard fix**: Non-ASCII text (CJK, emoji) no longer corrupted; uses PowerShell `Set-Clipboard`.
-- **Effort parameter fix**: Fixed "model does not support effort parameter" with custom Bedrock profiles.
-- **Model notification fix**: No more repeated "Model updated to Opus 4.6" with legacy Opus strings.
-- **23 bug fixes total** including API gateway compatibility, SSH newline insertion, `/color` enhancements, prompt cache busting on MCP connect.
+- **VS Code integration enhancements**: Spark icon session listing, markdown
+  plan view with comments, native MCP dialog (`/mcp`).
+- **Performance**: ~74% fewer prompt input re-renders, ~426KB less startup
+  memory, Remote Control poll reduced from 1-2s to 10min.
+- **Windows/WSL clipboard fix**: Non-ASCII text (CJK, emoji) no longer
+  corrupted; uses PowerShell `Set-Clipboard`.
+- **Effort parameter fix**: Fixed "model does not support effort parameter" with
+  custom Bedrock profiles.
+- **Model notification fix**: No more repeated "Model updated to Opus 4.6" with
+  legacy Opus strings.
+- **23 bug fixes total** including API gateway compatibility, SSH newline
+  insertion, `/color` enhancements, prompt cache busting on MCP connect.
 - No changes to Windows shell configuration (#1) or subagent context loading (#5).
 
 #### 2.1.69 (2026-03-05)
@@ -237,11 +261,17 @@ Baseline: Claude Code 2.1.51 (2026-02-16)
 
 ### Session Sync Across Devices
 
-- Claude Code CLI sessions are **local to each machine** and do **not sync** across devices.
+- Claude Code CLI sessions are **local to each machine** and do **not sync**
+  across devices.
 - Claude Code web (claude.ai) sessions are separate from CLI sessions entirely.
-- Sessions are also **tied to the directory** they were started in — you can only resume from the same directory.
-- Syncing raw session files (JSONL) via git is **not recommended** — they contain absolute paths, aren't portable across OS, and there's no `--resume <file>` mechanism.
-- **Best practice:** Use `CLAUDE.md` and auto-memory as the cross-device "session transfer" layer. Put valuable decisions and context there, let sessions be ephemeral.
+- Sessions are also **tied to the directory** they were started in — you can
+  only resume from the same directory.
+- Syncing raw session files (JSONL) via git is **not recommended** — they
+  contain absolute paths, aren't portable across OS, and there's no `--resume
+  <file>` mechanism.
+- **Best practice:** Use `CLAUDE.md` and auto-memory as the cross-device
+  "session transfer" layer. Put valuable decisions and context there, let
+  sessions be ephemeral.
 
 ### Session Archive & Catch-up (harness)
 
@@ -279,16 +309,27 @@ the levels consistent (item #6; the earlier "more specific wins" was wrong).
   - Windows: `%USERPROFILE%\.claude\CLAUDE.md`
   - Mac: `~/.claude/CLAUDE.md`
 - **Template source** (priority order):
-  1. `<userRepoPath>/claude/CLAUDE.md` -- personal copy in the user's dotfile repo (syncs across machines via git). Contains `{{PLACEHOLDER}}` tokens.
+  1. `<userRepoPath>/claude/CLAUDE.md` -- personal copy in the user's dotfile
+     repo (syncs across machines via git). Contains `{{PLACEHOLDER}}` tokens.
   2. `shared/claude-shared.md` -- fallback template in the aitools repo.
 - **Deploy flow** (`scripts/setup-user-claude.sh/.ps1`):
-  1. Read the template from the dotprofile (fallback: `shared/claude-shared.md`); a resolver error deploys nothing.
-  2. Get this machine's values from the one resolver (`resolve_machine_profile` / `Resolve-MachineProfile`).
-  3. Interpolate `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`, `{{IDENTITY_GIT_NAME}}`, `{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}` (one literal pass; empty values leave the token).
-  4. Append `## Machine-Specific` (`- Machine: <OS> <arch> (<hostname>; profile <alias>)`, `- Shell: <shell>`; PS1: no arch yet).
-  5. Deploy through `deploy_managed_file` with the dotprofile template as adopt target and `claude_md_adopt_filter`.
-- **MDM deploy** (`<userRepoPath>/deploy/setup-user-claude.sh/.ps1`): embeds the resolver, the build-time template and a `profile.json` snapshot (no rules: `.claude/rules/deploy-paths.md`); uses the live dotprofile when the machine has it, the embedded copies otherwise.
-- **Scaffolding**: `aitools user init` copies `shared/claude-shared.md` to `<userRepoPath>/claude/CLAUDE.md` if missing.
+  1. Read the template from the dotprofile (fallback:
+     `shared/claude-shared.md`); a resolver error deploys nothing.
+  2. Get this machine's values from the one resolver (`resolve_machine_profile`
+     / `Resolve-MachineProfile`).
+  3. Interpolate `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`,
+     `{{IDENTITY_GIT_NAME}}`, `{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}`
+     (one literal pass; empty values leave the token).
+  4. Append `## Machine-Specific` (`- Machine: <OS> <arch> (<hostname>; profile
+     <alias>)`, `- Shell: <shell>`; PS1: no arch yet).
+  5. Deploy through `deploy_managed_file` with the dotprofile template as adopt
+     target and `claude_md_adopt_filter`.
+- **MDM deploy** (`<userRepoPath>/deploy/setup-user-claude.sh/.ps1`): embeds the
+  resolver, the build-time template and a `profile.json` snapshot (no rules:
+  `.claude/rules/deploy-paths.md`); uses the live dotprofile when the machine
+  has it, the embedded copies otherwise.
+- **Scaffolding**: `aitools user init` copies `shared/claude-shared.md` to
+  `<userRepoPath>/claude/CLAUDE.md` if missing.
 
 ### Session Management Commands
 
@@ -577,7 +618,8 @@ hand-back is refused, and whether the main session can TaskStop a delegate
 (below, "output_file", "Hand-backs" and "TaskStop"). Evidence: five
 throwaway level-3 probes (af14-01 `aa4adfc1b796d71f2`, af14-02
 `a261644da4ec634ca`, af14-03 `a4a3c9e096e872b30`, af14-06
-`a2720a4f422358e45`, af14-07 `a09a2aff2ee7c9b2f`), a poller that logged every agent `output_file`'s link
+`a2720a4f422358e45`, af14-07 `a09a2aff2ee7c9b2f`), a poller that logged every
+agent `output_file`'s link
 count every 2 s (23:20:37Z onwards), and the main session transcript.
 
 #### Where a delegate's files live
@@ -798,11 +840,17 @@ its background tasks and finish, then wait for its notification.
 
 - **Who has it**: delegates at levels 1-3, as a deferred tool (load it with
   ToolSearch `select:SendMessage`; observed at level 1 in M6-Polish's
-  transcript at 18:14:29Z, at levels 2 and 3 by 38dc-08 and 2b10-01). `ListAgents`, which its description
+  transcript at 18:14:29Z, at levels 2 and 3 by 38dc-08 and 2b10-01).
+  `ListAgents`, which its description
   mentions, is not available to delegates at levels 2 and 3 (ToolSearch
   `select:ListAgents`: "No matching deferred tools found").
 - **To a running delegate**: queued, delivered at its next tool round:
-  `{"success":true,"message":"Message queued for delivery to ab61a67f59bce2b10 at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.","pin":{"id":"ab61a67f59bce2b10","name":"ab61a67f59bce2b10","ref":"ced660"}}`.
+  `{"success":true,"message":"Message queued for delivery to ab61a67f59bce2b10
+  at its next tool round. Sending this moved nothing it is running to the
+  background just now, so the message waits for that round unless something
+  moves sooner. If it finishes first, it is resumed with the message and
+  notifies again, so wait for that notification before
+  resending.","pin":{"id":"ab61a67f59bce2b10","name":"ab61a67f59bce2b10","ref":"ced660"}}`.
   The receiver sees a system reminder: `Another Claude session sent a
   message while you were working:` followed by `<agent-message
   from="<sender agentId>">` and the text, with a note that the sender is an
@@ -872,7 +920,8 @@ af14-09).
   M6-R4, M6-A, M6-DE, one each); 15 of the 17 came right after
   `[handback-send-enforce]` (counts by the reviewer 2b10-03 from the
   transcripts; its own re-check hand-back after a SendMessage resume was
-  delivered too). Once, a resumed 2b10-01 was refused (18:40:47Z): `Nothing was sent: an earlier
+  delivered too). Once, a resumed 2b10-01 was refused (18:40:47Z): `Nothing was
+  sent: an earlier
   report of yours was already delivered (SubagentHandback delivers one
   report), so this one did not reach your caller. Use SendMessage to send
   anything further, then stop.` Its caller's notification added: `This agent
@@ -918,6 +967,7 @@ af14-09).
   Practice: stop your background shells before you hand back. If a
   SubagentHandback is refused, send the content by SendMessage (it reached
   the caller every time: 2b10-01, af14-01, af14-03).
+
 - **A delegate's background work outlives its hand-back.** 2b10-01 handed
   back with a 90 s background shell running (`b2pmsszp4`). The shell kept
   running and finished normally (`start`, `done`, `[exited with code 0]`);
@@ -1156,11 +1206,15 @@ Identity, Transcripts and Control" above.
 
 #### Path Sanitization
 
-The project directory name is the CWD with `/` replaced by `-`. This is **lossy** for project names containing hyphens — you cannot split on `-` to recover the project name.
+The project directory name is the CWD with `/` replaced by `-`. This is
+**lossy** for project names containing hyphens — you cannot split on `-` to
+recover the project name.
 
-Example: `/Users/pepe/repos/ai-tooling` becomes `-Users-pepe-repos-ai-tooling`. Naive split yields `tooling`, not `ai-tooling`.
+Example: `/Users/pepe/repos/ai-tooling` becomes `-Users-pepe-repos-ai-tooling`.
+Naive split yields `tooling`, not `ai-tooling`.
 
-**Correct approach:** Read the `cwd` field from the JSONL transcript, then derive the project name from the real path.
+**Correct approach:** Read the `cwd` field from the JSONL transcript, then
+derive the project name from the real path.
 
 #### JSONL Transcript Structure
 
@@ -1172,14 +1226,22 @@ Each line is a JSON object. Fields available in most entries:
 
 ### Best Practices for CLAUDE.md Content
 
-**Include:** build/test/lint commands, code style rules, project architecture, gotchas, tool preferences.
-**Exclude:** things Claude can infer from code, standard conventions, long tutorials, frequently-changing info.
-**Size:** Target under 200 lines per CLAUDE.md file (memory docs: "target under 200 lines per CLAUDE.md file. Longer files consume more context and reduce adherence"; a file over 4 MiB is skipped). The 200-line load limit is auto memory's: "The first 200 lines of `MEMORY.md`, or the first 25KB, whichever comes first, are loaded" (read 2026-11-14 by af14-08). Use `@path` imports for more detail.
+**Include:** build/test/lint commands, code style rules, project architecture,
+gotchas, tool preferences.
+**Exclude:** things Claude can infer from code, standard conventions, long
+tutorials, frequently-changing info.
+**Size:** Target under 200 lines per CLAUDE.md file (memory docs: "target under
+200 lines per CLAUDE.md file. Longer files consume more context and reduce
+adherence"; a file over 4 MiB is skipped). The 200-line load limit is auto
+memory's: "The first 200 lines of `MEMORY.md`, or the first 25KB, whichever
+comes first, are loaded" (read 2026-11-14 by af14-08). Use `@path` imports for
+more detail.
 
 ### Auto-Creating CLAUDE.md in New Projects
 
 - No built-in auto-create. Use `claude /init` to scaffold per project.
-- Use the `cc` shell alias (see `shared/shell/`) that checks for CLAUDE.md before launching.
+- Use the `cc` shell alias (see `shared/shell/`) that checks for CLAUDE.md
+  before launching.
 
 ### Machines
 
@@ -1197,10 +1259,13 @@ Antigravity (`reference/tool-ops-antigravity.md`) and Grok Build / agent CLI
 
 - [x] Create `~/.claude/CLAUDE.md` on Windows workstation (via `scripts/setup-user-claude.ps1`)
 - [x] Create `~/.claude/CLAUDE.md` on Mac laptop (via `scripts/setup-user-claude.sh`)
-- [x] Shared rules in repo (`shared/claude-shared.md`), embedded into deploy scripts by `build-deploy.sh`
+- [x] Shared rules in repo (`shared/claude-shared.md`), embedded into deploy
+  scripts by `build-deploy.sh`
 - [x] Shell alias (`cc`) for auto-CLAUDE.md check (see `shared/shell/`)
 - [x] "Home base" directory for general conversations: this repo (`aitools/`)
-- [x] Self-contained deploy scripts in the dotprofile `deploy/` (generated by `build-deploy.sh`; the shared `aitools/deploy/` is frozen) — MDM-ready, no repo or Drive dependency
+- [x] Self-contained deploy scripts in the dotprofile `deploy/` (generated by
+  `build-deploy.sh`; the shared `aitools/deploy/` is frozen) — MDM-ready, no
+  repo or Drive dependency
 
 ---
 
@@ -1217,9 +1282,13 @@ Antigravity (`reference/tool-ops-antigravity.md`) and Grok Build / agent CLI
 > `reference/evaluations/claude-code-macos-2026-10-21.md`.
 > `CLAUDE_CODE_SHELL` was not re-tested.
 
-Claude Code's Bash tool is **hardcoded to Git Bash on Windows** (still true at 2.1.325). The `CLAUDE_CODE_SHELL` environment variable exists but was **broken on Windows** at 2.1.62 -- it was silently ignored regardless of how it was set (not re-tested since).
+Claude Code's Bash tool is **hardcoded to Git Bash on Windows** (still true at
+2.1.325). The `CLAUDE_CODE_SHELL` environment variable exists but was **broken
+on Windows** at 2.1.62 -- it was silently ignored regardless of how it was set
+(not re-tested since).
 
-Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11; `CLAUDE_CODE_SHELL` not re-tested since 2.1.62, 2026-02-27)
+Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11;
+`CLAUDE_CODE_SHELL` not re-tested since 2.1.62, 2026-02-27)
 
 ### Upstream Issues
 
@@ -1245,7 +1314,8 @@ Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11; `
 pwsh -NoProfile -Command 'Your-Command Here'
 ```
 
-Single-quote the `-Command` argument so bash doesn't expand `$` variables meant for PowerShell.
+Single-quote the `-Command` argument so bash doesn't expand `$` variables meant
+for PowerShell.
 
 #### Run a .ps1 script from the Bash tool
 
@@ -1253,7 +1323,9 @@ Single-quote the `-Command` argument so bash doesn't expand `$` variables meant 
 pwsh -NoProfile -ExecutionPolicy Bypass -File "path/to/script.ps1"
 ```
 
-This is the pattern `scripts/aitools` uses on Windows: run in Git Bash, it hands every command to `aitools.ps1` this way before its library loads (`aitools_win_forward`).
+This is the pattern `scripts/aitools` uses on Windows: run in Git Bash, it hands
+every command to `aitools.ps1` this way before its library loads
+(`aitools_win_forward`).
 
 #### Multi-line PowerShell from the Bash tool
 
@@ -1275,13 +1347,17 @@ pwsh -NoProfile -Command '
 | `pwsh -Command 'Write-Host "hello world"'` | Yes | Inner double quotes are fine inside outer single quotes |
 | `pwsh -Command "Write-Host 'hello world'"` | Risky | Bash may expand special chars in the outer double quotes |
 
-**Rule of thumb:** Always single-quote the outer `-Command` string. Use double quotes inside for PowerShell string interpolation.
+**Rule of thumb:** Always single-quote the outer `-Command` string. Use double
+quotes inside for PowerShell string interpolation.
 
 ### Recommended Pattern: Write-then-Execute
 
-For anything beyond a trivial one-liner, **do not use inline `-Command`**. The quoting rules above become unmanageable for multi-statement scripts with variables, loops, or string interpolation.
+For anything beyond a trivial one-liner, **do not use inline `-Command`**. The
+quoting rules above become unmanageable for multi-statement scripts with
+variables, loops, or string interpolation.
 
-**Default pattern**: Write the PowerShell code to a temp `.ps1` file using the Write tool, then execute with `-File`:
+**Default pattern**: Write the PowerShell code to a temp `.ps1` file using the
+Write tool, then execute with `-File`:
 
 ```bash
 # Step 1: Use the Write tool to create a temp .ps1 file with full PS syntax
@@ -1297,13 +1373,19 @@ Benefits:
 - Same pattern works for validation scripts
 - Tools like pandoc, git, etc. resolve correctly in the script's PATH context
 
-**Only use inline `-Command`** for trivial one-liners where a temp file would be overkill (e.g., `pwsh -Command '$PSVersionTable.PSVersion'`).
+**Only use inline `-Command`** for trivial one-liners where a temp file would be
+overkill (e.g., `pwsh -Command '$PSVersionTable.PSVersion'`).
 
 ### Impact on This Repo
 
-This repo provides both `.ps1` and `.sh` variants of all scripts. On Windows, Claude Code runs `.sh` scripts in the Bash tool (Git Bash) and `.ps1` scripts either with the PowerShell tool (2.1.325: `pwsh -NoProfile -File <script>.ps1`) or from the Bash tool with the `pwsh -File` pattern above. PS 7 (`pwsh`) is the project baseline -- all dispatch uses `pwsh`, not `powershell.exe`.
+This repo provides both `.ps1` and `.sh` variants of all scripts. On Windows,
+Claude Code runs `.sh` scripts in the Bash tool (Git Bash) and `.ps1` scripts
+either with the PowerShell tool (2.1.325: `pwsh -NoProfile -File <script>.ps1`)
+or from the Bash tool with the `pwsh -File` pattern above. PS 7 (`pwsh`) is the
+project baseline -- all dispatch uses `pwsh`, not `powershell.exe`.
 
-Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bash was the only way; that is history now (item #1).
+Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from
+Bash was the only way; that is history now (item #1).
 
 ---
 
@@ -1313,7 +1395,8 @@ Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bas
 - Antigravity operational reference: `reference/tool-ops-antigravity.md`
 - Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
-- Handoff process (item #36): `/handoff` skill; harness and accepting-agent detail: `reference/handoff-reference.md`
+- Handoff process (item #36): `/handoff` skill; harness and accepting-agent
+  detail: `reference/handoff-reference.md`
 - Tool registry: `/tool-registry` skill
 - Incident registry: `/incident` skill
 - User repo spec: `reference/user-repo.md`
