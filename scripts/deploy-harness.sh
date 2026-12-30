@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-harness.sh -- populate ~/.aitools, the deployed harness, from the repos (macOS/Linux)
 #
-# Creates ~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}, deploys every
+# Creates ~/.aitools/{reference,registries,hooks,rules,skills,bin}, deploys every
 # source file into it through deploy_managed_file (summary tool "harness files",
 # adopt target = the repo file), and generates ~/.aitools/config.json from
 # profile.json by calling the only config writer, setup-user-config.sh.
@@ -19,7 +19,6 @@
 #   ~/.aitools/hooks/**            <- <aitools>/shared/hooks only (recursive tree)
 #   ~/.aitools/skills/<name>/**    <- <aitools>/shared/skills only (one directory per skill)
 #   ~/.aitools/rules/<file>.md     <- <aitools>/shared/rules only (one flat directory)
-#   ~/.aitools/antigravity/**      <- <aitools>/shared/antigravity/** (local Antigravity plugin)
 #     (commander, 2026-11-06: aitools .claude/rules and .claude/skills are project
 #     scope, loaded by Claude Code inside the aitools repo; they and the dotprofile
 #     claude/rules and claude/skills are not harness sources)
@@ -52,7 +51,7 @@
 # Preserved: every other file under ~/.aitools (logs, backups, files with no
 #   source -- each logged, never deleted; backups and the manifests are not listed).
 # Overwrites: reference/, registries/, hooks/hooks-manifest.json,
-#   antigravity/plugin.json, and instructions/USER.md only -- read-only copies,
+#   and instructions/USER.md only -- read-only copies,
 #   internal schema manifests, and rendered instructions (never edited there):
 #   a file that differs from its source is overwritten (backup kept), with no
 #   review menu and no adopt. Any other deployed file that differs from its
@@ -174,9 +173,9 @@ fi
 
 # --- END source setup (replaced by build-deploy) ---
 # =========================================================================
-# 3. The seven directories
+# 3. The six directories
 # =========================================================================
-KINDS="reference registries hooks rules skills antigravity bin"
+KINDS="reference registries hooks rules skills bin"
 for kind in $KINDS; do
     d="$HARNESS_DIR/$kind"
     if [ -d "$d" ]; then continue; fi
@@ -219,7 +218,7 @@ seen_winner() {
 }
 
 # add_source KIND LABEL SRC_DIR DEST_DIR LAYOUT
-#   LAYOUT tree   : every file, relative paths kept (reference, registries, hooks, antigravity)
+#   LAYOUT tree   : every file, relative paths kept (reference, registries, hooks)
 #          flat   : top-level files only; unit = file name
 #          flat-md: top-level *.md files only (extension any case); unit = file name (rules)
 #          units  : files inside top-level directories; unit = directory name (skills)
@@ -341,7 +340,6 @@ add_source registries "registries"       "$REPO_DIR/registries"      "$HARNESS_D
 add_source hooks      "shared/hooks"     "$REPO_DIR/shared/hooks"    "$HARNESS_DIR/hooks"      tree
 add_source skills      "shared/skills"      "$REPO_DIR/shared/skills"      "$HARNESS_DIR/skills"      units
 add_source rules       "shared/rules"       "$REPO_DIR/shared/rules"       "$HARNESS_DIR/rules"       flat-md
-add_source antigravity "shared/antigravity" "$REPO_DIR/shared/antigravity" "$HARNESS_DIR/antigravity" tree
 # bin: the harness Python CLIs (the list aitools-install's ~/.aitools/bin step deploys)
 for cli in harness-db.py read-session.py read-session-full.py ait-harvest.py register-hooks.py; do
     if [ -f "$SCRIPT_DIR/$cli" ]; then
@@ -457,11 +455,11 @@ deploy_one() {
         fi
     fi
     # reference/, registries/, hooks/hooks-manifest.json,
-    # antigravity/plugin.json, and instructions/USER.md are read-only copies,
+    # and instructions/USER.md are read-only copies,
     # internal manifests, or rendered instructions: the source wins, no menu
     # (header "Overwrites")
     local no_review=false
-    case "$item" in reference/*|registries/*|hooks/hooks-manifest.json|antigravity/plugin.json|instructions/USER.md) no_review=true ;; esac
+    case "$item" in reference/*|registries/*|hooks/hooks-manifest.json|instructions/USER.md) no_review=true ;; esac
     MANAGED_NO_REVIEW="$no_review" deploy_managed_file "$content" "$dest" "$TOOL" "$item" "$src"
     case "$MANAGED_FILE_RESULT" in
         created)
@@ -871,7 +869,56 @@ write_harness_manifest skills
 write_harness_manifest hooks
 
 # =========================================================================
-# 6. Preserved: files under the seven directories with no source (logged, kept)
+# 5c. Legacy ~/.aitools/antigravity/ cleanup (Option AGY-Direct retirement)
+# =========================================================================
+LEGACY_AGY_DIR="$HARNESS_DIR/antigravity"
+if [ -L "$LEGACY_AGY_DIR" ]; then
+    write_warn "$TOOL" "legacy $(display_path "$LEGACY_AGY_DIR") is a symlink -- left alone"
+elif [ -d "$LEGACY_AGY_DIR" ]; then
+    if $DRY_RUN; then
+        N_WOULD_RETIRE=$((N_WOULD_RETIRE + 1))
+        log "[DRY RUN] Would back up and remove $(display_path "$LEGACY_AGY_DIR") (retired Antigravity staging)"
+    else
+        _la_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+        _la_bak="$HARNESS_DIR/antigravity.bak.$_la_ts"
+        _la_n=1
+        while [ -e "$_la_bak" ] || [ -L "$_la_bak" ]; do
+            _la_n=$((_la_n + 1))
+            _la_bak="$HARNESS_DIR/antigravity.bak.${_la_ts}-${_la_n}"
+        done
+        _la_rc=0
+        cp -R "$LEGACY_AGY_DIR" "$_la_bak" > "$WORK/agy-bak.err" 2>&1 || _la_rc=$?
+        if [ "$_la_rc" -ne 0 ]; then
+            write_error "$TOOL" "retire failed: antigravity" "backup failed: $(error_reason "$(cat "$WORK/agy-bak.err")" "$_la_rc") -- $(display_path "$LEGACY_AGY_DIR") not removed"
+            if [ -e "$_la_bak" ]; then
+                # 2>/dev/null: best-effort cleanup of partial backup copy; source left intact
+                chmod -R u+w "$_la_bak" 2>/dev/null || true
+                rm -rf "$_la_bak" 2>/dev/null || true
+            fi
+        elif ! diff -r -q "$LEGACY_AGY_DIR" "$_la_bak" > "$WORK/agy-bak.diff" 2>&1; then
+            while IFS= read -r _la_dl; do log_detail "backup diff: $_la_dl"; done < "$WORK/agy-bak.diff"
+            write_error "$TOOL" "retire failed: antigravity" "backup $(display_path "$_la_bak") differs from $(display_path "$LEGACY_AGY_DIR") -- not removed"
+            # 2>/dev/null: best-effort cleanup of unverified backup copy; source left intact
+            chmod -R u+w "$_la_bak" 2>/dev/null || true
+            rm -rf "$_la_bak" 2>/dev/null || true
+        else
+            _la_rc=0
+            _la_rm_out=$(rm -rf "$LEGACY_AGY_DIR" 2>&1) || _la_rc=$?
+            if [ "$_la_rc" -ne 0 ] || [ -e "$LEGACY_AGY_DIR" ]; then
+                write_error "$TOOL" "retire failed: antigravity" "$(error_reason "${_la_rm_out:-$(display_path "$LEGACY_AGY_DIR") still exists after rm}" "${_la_rc:-1}")"
+            else
+                N_RETIRED=$((N_RETIRED + 1))
+                log "Removed $(display_path "$LEGACY_AGY_DIR") (retired Antigravity staging; backup $(display_path "$_la_bak"))"
+                write_summary DETAIL "$TOOL" "$(short "retired: antigravity")"
+            fi
+        fi
+    fi
+elif [ -e "$LEGACY_AGY_DIR" ]; then
+    write_warn "$TOOL" "legacy $(display_path "$LEGACY_AGY_DIR") is not a directory -- left alone"
+fi
+
+# =========================================================================
+# 6. Preserved: files under the six directories (+ instructions) with no source (logged, kept)
 # =========================================================================
 N_PRESERVED=0
 cut -f3 "$PLAN" > "$WORK/dests.txt"

@@ -1,6 +1,6 @@
 # deploy-harness.ps1 -- populate %USERPROFILE%\.aitools, the deployed harness, from the repos (Windows)
 #
-# Creates %USERPROFILE%\.aitools\{reference,registries,hooks,rules,skills,antigravity,bin},
+# Creates %USERPROFILE%\.aitools\{reference,registries,hooks,rules,skills,bin},
 # deploys every source file into it through Deploy-ManagedFile (summary tool
 # "harness files", adopt target = the repo file), and generates
 # %USERPROFILE%\.aitools\config.json from profile.json by calling the only
@@ -20,7 +20,6 @@
 #   .aitools\hooks\**            <- <aitools>\shared\hooks only (recursive tree)
 #   .aitools\skills\<name>\**    <- <aitools>\shared\skills only (one directory per skill)
 #   .aitools\rules\<file>.md     <- <aitools>\shared\rules only (one flat directory)
-#   .aitools\antigravity\**      <- <aitools>\shared\antigravity\** (local Antigravity plugin)
 #     (commander, 2026-11-06: aitools .claude\rules and .claude\skills are project
 #     scope, loaded by Claude Code inside the aitools repo; they and the dotprofile
 #     claude\rules and claude\skills are not harness sources)
@@ -53,7 +52,7 @@
 # Preserved: every other file under .aitools (logs, backups, files with no
 #   source -- each logged, never deleted; backups and the manifests are not listed).
 # Overwrites: reference\, registries\, hooks\hooks-manifest.json,
-#   antigravity\plugin.json, and instructions\USER.md only -- read-only copies,
+#   and instructions\USER.md only -- read-only copies,
 #   internal schema manifests, and rendered instructions (never edited there):
 #   a file that differs from its source is overwritten (backup kept), with no
 #   review menu and no adopt. Any other deployed file that differs from its
@@ -162,9 +161,9 @@ if ($configSkip) {
 
 # --- END source setup (replaced by build-deploy) ---
 # =========================================================================
-# 3. The seven directories
+# 3. The six directories
 # =========================================================================
-$kinds = @("reference", "registries", "hooks", "rules", "skills", "antigravity", "bin")
+$kinds = @("reference", "registries", "hooks", "rules", "skills", "bin")
 foreach ($kind in $kinds) {
     $d = Join-Path $harnessDir $kind
     if (Test-Path -LiteralPath $d -PathType Container) { continue }
@@ -190,7 +189,7 @@ $listed = @{}        # "<kind>|<source label>" per source listed this run (secti
 $duplicates = 0
 
 # Add-Source KIND LABEL SRC_DIR DEST_DIR LAYOUT
-#   LAYOUT tree   : every file, relative paths kept (reference, registries, hooks, antigravity)
+#   LAYOUT tree   : every file, relative paths kept (reference, registries, hooks)
 #          flat   : top-level files only; unit = file name
 #          flat-md: top-level *.md files only (extension any case); unit = file name (rules)
 #          units  : files inside top-level directories; unit = directory name (skills)
@@ -305,7 +304,6 @@ Add-Source -Kind "registries" -Label "registries"     -SrcDir (Join-Path $repoDi
 Add-Source -Kind "hooks"      -Label "shared/hooks"   -SrcDir (Join-Path (Join-Path $repoDir "shared") "hooks")   -DestDir (Join-Path $harnessDir "hooks")      -Layout "tree"
 Add-Source -Kind "skills"      -Label "shared/skills"      -SrcDir (Join-Path (Join-Path $repoDir "shared") "skills")      -DestDir (Join-Path $harnessDir "skills")      -Layout "units"
 Add-Source -Kind "rules"       -Label "shared/rules"       -SrcDir (Join-Path (Join-Path $repoDir "shared") "rules")       -DestDir (Join-Path $harnessDir "rules")       -Layout "flat-md"
-Add-Source -Kind "antigravity" -Label "shared/antigravity" -SrcDir (Join-Path (Join-Path $repoDir "shared") "antigravity") -DestDir (Join-Path $harnessDir "antigravity") -Layout "tree"
 # bin: the harness Python CLIs (the list aitools-install's ~/.aitools/bin step deploys)
 foreach ($cli in @("harness-db.py", "read-session.py", "read-session-full.py", "ait-harvest.py", "register-hooks.py")) {
     $cliSrc = Join-Path $scriptDir $cli
@@ -404,12 +402,12 @@ foreach ($p in $plan) {
         }
     }
     # reference\, registries\, hooks/hooks-manifest.json,
-    # antigravity/plugin.json, and instructions/USER.md are read-only copies,
+    # and instructions/USER.md are read-only copies,
     # internal manifests, or rendered instructions: the source wins, no menu
     # (header "Overwrites"). [x]abort at a menu exits 2 from the library (the
     # entry points run this script through the lib relay, a pipeline: the exit
     # still ends it with code 2).
-    $readOnlyCopy = ($p.Kind -in @("reference", "registries", "instructions")) -or ($p.Item -in @("hooks/hooks-manifest.json", "antigravity/plugin.json"))
+    $readOnlyCopy = ($p.Kind -in @("reference", "registries", "instructions")) -or ($p.Item -eq "hooks/hooks-manifest.json")
     $result = Deploy-ManagedFile -NoReview:$readOnlyCopy -Content $content -DestPath $p.Dest -ToolName $tool -ItemName $p.Item -AdoptPath $p.Src
     if ($result -is [array]) { $result = $result[-1] }   # the result is the last output
     switch ($result) {
@@ -885,7 +883,76 @@ Write-HarnessManifest "skills"
 Write-HarnessManifest "hooks"
 
 # =========================================================================
-# 6. Preserved: files under the seven directories with no source (logged, kept)
+# 5c. Legacy .aitools\antigravity\ cleanup (Option AGY-Direct retirement)
+# =========================================================================
+$legacyAgyDir = Join-Path $harnessDir "antigravity"
+$legacyItem = $null
+try {
+    $legacyItem = Get-Item -LiteralPath $legacyAgyDir -Force -ErrorAction Stop
+} catch [System.Management.Automation.ItemNotFoundException] {
+    $legacyItem = $null
+} catch {
+    Write-AitWarn $tool "legacy ${legacyAgyDir}: cannot inspect ($_) -- left alone"
+}
+if ($null -ne $legacyItem) {
+    if ($legacyItem.LinkType) {
+        Write-AitWarn $tool "legacy $legacyAgyDir is a symlink -- left alone"
+    } elseif ($legacyItem.PSIsContainer) {
+        if ($DryRun) {
+            $script:nWouldRetire++
+            Log "[DRY RUN] Would back up and remove $legacyAgyDir (retired Antigravity staging)"
+        } else {
+            $laTs = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
+            $laBak = Join-Path $harnessDir "antigravity.bak.$laTs"
+            $laN = 1
+            while (Test-Path -LiteralPath $laBak) {
+                $laN++
+                $laBak = Join-Path $harnessDir "antigravity.bak.${laTs}-${laN}"
+            }
+            $laCopyOk = $true
+            try {
+                Copy-SkillTree $legacyAgyDir $laBak
+            } catch {
+                Write-AitError $tool "retire failed: antigravity" "backup failed: $(Get-AitErrorReason -ErrorRecord $_) -- $legacyAgyDir not removed"
+                $laCopyOk = $false
+                if (Test-Path -LiteralPath $laBak) {
+                    try { Remove-SkillTree $laBak } catch { LogDetail "legacy antigravity: partial backup cleanup failed: $_" }
+                }
+            }
+            if ($laCopyOk) {
+                try {
+                    $laDiff = Get-TreeDifference $legacyAgyDir $laBak
+                } catch {
+                    $laDiff = "comparison failed: $_"
+                }
+                if ($laDiff) {
+                    Write-AitError $tool "retire failed: antigravity" "backup $laBak differs from ${legacyAgyDir}: $laDiff -- not removed"
+                    try { Remove-SkillTree $laBak } catch { LogDetail "legacy antigravity: unverified backup cleanup failed: $_" }
+                } else {
+                    $laRmErr = $null
+                    try {
+                        Remove-SkillTree $legacyAgyDir
+                    } catch {
+                        $laRmErr = $_
+                    }
+                    if (Test-Path -LiteralPath $legacyAgyDir) {
+                        $laWhy = if ($laRmErr) { Get-AitErrorReason -ErrorRecord $laRmErr } else { "$legacyAgyDir still exists after removal" }
+                        Write-AitError $tool "retire failed: antigravity" $laWhy
+                    } else {
+                        $script:nRetired++
+                        Log "Removed $legacyAgyDir (retired Antigravity staging; backup $laBak)"
+                        Write-Summary "DETAIL" $tool (Get-ShortDetail "retired: antigravity")
+                    }
+                }
+            }
+        }
+    } else {
+        Write-AitWarn $tool "legacy $legacyAgyDir is not a directory -- left alone"
+    }
+}
+
+# =========================================================================
+# 6. Preserved: files under the six directories (+ instructions) with no source (logged, kept)
 # =========================================================================
 $nPreserved = 0
 $planned = @{}

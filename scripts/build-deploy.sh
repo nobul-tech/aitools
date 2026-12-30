@@ -1502,12 +1502,43 @@ log "Generating deploy/setup-user-mcp.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
-# deploy/setup-user-antigravity.sh and .ps1 (pure extract; reads ~/.aitools/antigravity and ~/.aitools/skills)
+# deploy/setup-user-agents.sh and .ps1 (pure extract; fans ~/.aitools/skills -> ~/.agents/skills)
+# ============================================================
+log "Generating deploy/setup-user-agents.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-agents.sh -- Fan out shared skills to ~/.agents/skills/ (macOS/Linux)'
+    echo '# Usage: setup-user-agents.sh [--dry-run] [--force] [--help]'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.sh" \
+        '^# --- BEGIN agents body' '^# --- END agents body'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash > "$DEPLOY_DIR/setup-user-agents.sh"
+chmod +x "$DEPLOY_DIR/setup-user-agents.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-agents.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-agents.ps1 -- Fan out shared skills to %USERPROFILE%\.agents\skills\ (Windows)'
+    echo '# Usage: setup-user-agents.ps1 [-DryRun] [-Force] [-Help]'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.ps1" \
+        '^# --- BEGIN agents body' '^# --- END agents body' --crlf
+    extract_between "$SCRIPTS_DIR/setup-user-agents.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+} | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-agents.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-user-antigravity.sh and .ps1 (pure extract; Option AGY-Direct native fan-out + skills.json exclude)
 # ============================================================
 log "Generating deploy/setup-user-antigravity.sh"
 {
     echo '#!/usr/bin/env bash'
     echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-antigravity.sh -- Native Antigravity AGENTS.md, rules, and skills.json exclude guard (macOS/Linux)'
+    echo '# Usage: setup-user-antigravity.sh [--dry-run] [--force] [--help]'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
         '^# --- BEGIN antigravity body' '^# --- END antigravity body'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
@@ -1519,6 +1550,8 @@ GENERATED=$((GENERATED + 1))
 log "Generating deploy/setup-user-antigravity.ps1"
 {
     echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-antigravity.ps1 -- Native Antigravity AGENTS.md, rules, and skills.json exclude guard (Windows)'
+    echo '# Usage: setup-user-antigravity.ps1 [-DryRun] [-Force] [-Help]'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
         '^# --- BEGIN antigravity body' '^# --- END antigravity body' --crlf
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \

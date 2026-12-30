@@ -383,26 +383,22 @@ try {
         Check "read-only copies on a terminal: no menu, source wins, nothing adopted" ($rc -eq 0 -and (No-Menu) -and (Same "$R\reference\harness.md" "$(A)\reference\harness.md") -and (Same "$R\registries\r.json" "$(A)\registries\r.json") -and -not (GrepQ "$R\reference\harness.md" 'local edit'))
 
         # Incident #185 regression: hooks-manifest.json v1.0 -> v2.0 upgrade (removed "deploy" key)
-        # and antigravity/plugin.json update run with -NoReview (zero prompts, backup kept,
-        # stale keys removed) while rules/aitools-bootstrap.md keeps interactive review.
+        # runs with -NoReview (zero prompts, backup kept, stale keys removed)
+        # while live rule files (shared\rules\scratch.md) keep interactive review.
         Setup-Case hooks-manifest-v1-to-v2
-        New-Dirs @("$R\shared\antigravity\rules")
-        W "$R\shared\antigravity\plugin.json" ('{"name":"aitools","version":"0.100.0"}' + "`n")
-        W "$R\shared\antigravity\rules\aitools-bootstrap.md" "---`ntrigger: always_on`n---`nbootstrap`n"
         W "$R\shared\hooks\hooks-manifest.json" ('{"meta":{"schemaVersion":"2.0"},"harnesses":{"claude-code":{}},"capabilities":{},"hooks":[],"retired":[],"migrated_legacy":[]}' + "`n")
-        Gitc @("-C", $R, "add", "shared/antigravity", "shared/hooks/hooks-manifest.json"); Gitc @("-C", $R, "commit", "-q", "-m", "manifest-v2")
+        Gitc @("-C", $R, "add", "shared/hooks/hooks-manifest.json"); Gitc @("-C", $R, "commit", "-q", "-m", "manifest-v2")
         Run-DH
         W "$(A)\hooks\hooks-manifest.json" ('{"meta":{"schemaVersion":"1.0"},"hooks":[{"script":"old.sh"}],"deploy":["intelligence-stop.py","ait-harvest.py"]}' + "`n")
-        W "$(A)\antigravity\plugin.json" ('{"name":"aitools","version":"0.99.0","deprecated":true}' + "`n")
         Fresh-Log
-        Run-DH 'a\na\n'
-        Check "manifest v1->v2 & plugin.json on a terminal: exit 0, zero menus, source wins verbatim" ($rc -eq 0 -and (No-Menu) -and (Same "$R\shared\hooks\hooks-manifest.json" "$(A)\hooks\hooks-manifest.json") -and -not (GrepQ "$(A)\hooks\hooks-manifest.json" '"deploy"') -and (Same "$R\shared\antigravity\plugin.json" "$(A)\antigravity\plugin.json") -and -not (GrepQ "$(A)\antigravity\plugin.json" '"deprecated"'))
-        Check "manifest v1->v2 & plugin.json: backups kept, read-only logged, zero warnings" ((HasPrefix "$(A)\hooks" "hooks-manifest.json.bak.") -and (HasPrefix "$(A)\antigravity" "plugin.json.bak.") -and (GrepC $LOG 'read-only copy: source wins, backup kept') -eq 2 -and -not (GrepQ $LOG '\[warn\]'))
+        Run-DH 'a\n'
+        Check "manifest v1->v2 on a terminal: exit 0, zero menus, source wins verbatim" ($rc -eq 0 -and (No-Menu) -and (Same "$R\shared\hooks\hooks-manifest.json" "$(A)\hooks\hooks-manifest.json") -and -not (GrepQ "$(A)\hooks\hooks-manifest.json" '"deploy"'))
+        Check "manifest v1->v2: backup kept, read-only logged, zero warnings" ((HasPrefix "$(A)\hooks" "hooks-manifest.json.bak.") -and (GrepC $LOG 'read-only copy: source wins, backup kept') -eq 1 -and -not (GrepQ $LOG '\[warn\]'))
         Run-DH
-        Check "manifest v1->v2 & plugin.json: rerun verifies cleanly" ($rc -eq 0 -and (Row 'OK|harness files|19 verified'))
-        W "$(A)\antigravity\rules\aitools-bootstrap.md" "---`ntrigger: always_on`n---`nlocal bootstrap edit`n"
+        Check "manifest v1->v2: rerun verifies cleanly" ($rc -eq 0 -and (Row 'OK|harness files|17 verified'))
+        W "$(A)\rules\scratch.md" "local scratch edit`n"
         Run-DH 's\n'
-        Check "antigravity bootstrap rule still gets interactive review menu" ($rc -eq 0 -and -not (No-Menu) -and (GrepX "$(A)\antigravity\rules\aitools-bootstrap.md" 'local bootstrap edit'))
+        Check "shared rule still gets interactive review menu" ($rc -eq 0 -and -not (No-Menu) -and (GrepX "$(A)\rules\scratch.md" 'local scratch edit'))
 
         Setup-Case skip
         Run-DH
@@ -1101,6 +1097,26 @@ foreach ($x in $r.Invalid) { [void]$out.Append("invalid`t$x`n") }
     Fresh-Log
     Run-DH
     Check "retire stale skills: aitool-continue and tool-adopt backed up, removed, marked retired, DETAIL rows emitted" ($rc -eq 0 -and -not (Exists "$(A)\skills\aitool-continue") -and -not (Exists "$(A)\skills\tool-adopt") -and (N-Bak "aitool-continue") -ge 1 -and (N-Bak "tool-adopt") -ge 1 -and (GrepX "$(A)\skills\.aitools-skills-manifest" "aitool-continue${T}retired") -and (GrepX "$(A)\skills\.aitools-skills-manifest" "tool-adopt${T}retired") -and (Row 'DETAIL|harness files|retired: skills/aitool-cont...') -and (Row 'DETAIL|harness files|retired: skills/tool-adopt'))
+
+    # ---------------------------------------------------------------------------
+    # Safe legacy cleanup of retired .aitools\antigravity\ (Option AGY-Direct)
+    # ---------------------------------------------------------------------------
+    Setup-Case retire-legacy-antigravity
+    Run-DH
+    New-Dirs @("$(A)\antigravity\rules")
+    W "$(A)\antigravity\plugin.json" ('{"name":"aitools","version":"0.100.0"}' + "`n")
+    W "$(A)\antigravity\rules\aitools-bootstrap.md" "---`ntrigger: always_on`n---`nold bootstrap`n"
+    Fresh-Log
+    Run-DH "" @('-DryRun')
+    $agyBakDry = @([IO.Directory]::GetDirectories((A), "antigravity.bak.*"))
+    Check "legacy antigravity dry-run: exit 0, directory untouched, no backup created, dry-run logged" ($rc -eq 0 -and (IsFile "$(A)\antigravity\plugin.json") -and $agyBakDry.Count -eq 0 -and (GrepQ $LOG 'DRY RUN.*Would back up and remove.*antigravity'))
+    Fresh-Log
+    Run-DH
+    $agyBaks = @([IO.Directory]::GetDirectories((A), "antigravity.bak.*") | Where-Object { (Test-Path -LiteralPath (Join-Path $_ "plugin.json") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $_ "rules\aitools-bootstrap.md") -PathType Leaf) })
+    Check "legacy antigravity live: backed up to .aitools\antigravity.bak.<UTC>\, removed, DETAIL emitted" ($rc -eq 0 -and -not (Exists "$(A)\antigravity") -and $agyBaks.Count -ge 1 -and (Row 'DETAIL|harness files|retired: antigravity'))
+    Fresh-Log
+    Run-DH
+    Check "legacy antigravity rerun: idempotent, exit 0, no antigravity dir recreated" ($rc -eq 0 -and -not (Exists "$(A)\antigravity") -and -not (GrepQ "$C\summary" '^WARN\|') -and -not (GrepQ "$C\summary" '^ERROR\|'))
 
     # ---------------------------------------------------------------------------
     # Arguments
