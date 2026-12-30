@@ -1,8 +1,44 @@
 # Cursor Practices & Setup Notes
 
-Reference notes for Cursor IDE configuration. For project instructions, see the root `CLAUDE.md`.
+## Intent
 
-v1.1 (2026-12-11, mission `1d6c-32-w4-1-antigravity-plugin-refs`): co-fixes S-7 skill-source drift under Skills (`shared/skills/` only; 7 vendored `chrome-devtools-mcp` `v1.16.0` skills + `chrome-devtools-aitools` companion), updates Rule Correspondence for current `shared/rules/` + `shared/antigravity/` separation, and cross-references `@reference/tool-ops-grok-build.md` and `@reference/tool-ops-antigravity.md`.
+### Purpose
+
+Document Cursor IDE configuration, rule and skill loading behavior, project
+rule correspondence, and cross-harness interop boundaries for aitools
+workspaces.
+
+### Scope
+
+Cursor IDE `.mdc` rules, MCP setup, pre-switch Cursor CLI (`agent`) notes,
+`CLAUDE.md` interop behavior (`3.36.4`), project rule correspondence,
+`~/.agents/skills/` and `~/.cursor/skills/` skill discovery, and machine MCP
+locations. Excludes Grok Build (`agent` CLI) operational details
+(`reference/tool-ops-grok-build.md`) and Antigravity operational details
+(`reference/tool-ops-antigravity.md`).
+
+### Audience
+
+Agents and maintainers configuring Cursor IDE rules, MCP servers, or skills
+across aitools and user workspaces.
+
+Reference notes for Cursor IDE configuration. For project instructions, see the
+root `CLAUDE.md`.
+
+v1.2 (2026-12-30, mission `M69a8-004-author-tool-ops`): adds heading-shape
+Intent and wraps prose to 80 columns; corrects falsified `CLAUDE.md` interop
+(Cursor IDE `3.36.4` never reads `~/.claude/CLAUDE.md` or `~/.cursor/AGENTS.md`
+and reads `~/.grok/skills/` under third-party imports); documents always-on
+native `~/.agents/skills/` alongside `~/.cursor/skills/` (Hosted Cloud Agent
+sync root); and updates Rule Correspondence for native Antigravity user rules
+post-bootstrap retirement.
+v1.1 (2026-12-11, mission `1d6c-32-w4-1-antigravity-plugin-refs`): co-fixes S-7
+skill-source drift under Skills (`shared/skills/` only; 7 vendored
+`chrome-devtools-mcp` `v1.16.0` skills plus `chrome-devtools-aitools`
+companion), updates Rule Correspondence for `shared/rules/` and
+`shared/antigravity/` <!-- path-ref: ignore -->
+separation, and cross-references `@reference/tool-ops-grok-build.md` and
+`@reference/tool-ops-antigravity.md`.
 
 ---
 
@@ -61,7 +97,8 @@ Cursor has its own MCP configuration, **separate from Claude Code**.
 bash scripts/setup-cursor-ide-mcp.sh
 ```
 
-After running, restart Cursor and go to **Cursor Settings > Tools & MCP** to verify servers appear and authenticate Vercel + Webflow.
+Restart Cursor after running the setup script, then open **Cursor Settings >
+Tools & MCP** to verify the servers load and finish Vercel and Webflow OAuth.
 
 ## Cursor CLI (`agent` command)
 
@@ -76,7 +113,8 @@ Cursor has a standalone CLI, separate from the IDE. The command is `agent` (not 
 
 ### Prerequisites
 
-- **ripgrep (`rg`)** — required at runtime. The CLI shells out to `rg` for code search and will fail with "Could not find ripgrep (rg) binary" if it's missing.
+- **ripgrep (`rg`)** — required at runtime. The CLI shells out to `rg` for code
+  search and fails with "Could not find ripgrep (rg) binary" when missing.
   - Windows: `winget install BurntSushi.ripgrep.MSVC`
   - macOS: `brew install ripgrep`
   - The `setup-user-cursor` scripts install this automatically.
@@ -165,21 +203,48 @@ UI "User Rules" (Customize → Rules) are stored on the Cursor account
 (`@reference/tool-ops-grok-build.md`). The harness does not write them; it writes
 file-based user rules to `~/.cursor/rules/*.mdc` instead (`setup-user-cursor`).
 
-The automated clipboard-copy workflow (via `setup-user-cursor`) has been removed as of v3.11. Cursor project rules (`.cursor/rules/*.mdc`) are auto-loaded and cover the same ground. If manual User Rules are still needed, copy from `shared/cursor-rules/user-rules.md` directly.
+The automated clipboard-copy workflow (via `setup-user-cursor`) was removed in
+v3.11. Cursor project rules (`.cursor/rules/*.mdc`) are auto-loaded and cover
+the same ground. If manual User Rules are still needed, copy from
+`shared/cursor-rules/user-rules.md` directly.
 
 ### CLAUDE.md Interop
 
-When **"Include third party skills, subagents and other configs"** is enabled in Cursor Settings, the **Cursor IDE** reads `~/.claude/CLAUDE.md` at the user level (same as Claude Code).
+Shipped **Cursor IDE `3.36.4`** JS bundles prove Cursor IDE **never reads
+`~/.claude/CLAUDE.md`** or **`~/.cursor/AGENTS.md`**, even when **"Include
+third party skills, subagents and other configs"** is enabled (`Me7bd-005`).
+Instead, at user scope Cursor IDE loads:
 
-**Important:** The **Cursor Agent CLI** (`agent`) as it was before it became Grok Build (Node bundle 2026.05.21) does NOT read `~/.claude/CLAUDE.md`. It uses the rules loader described in `@reference/tool-ops-grok-build.md` "Loading behaviour" (`.cursor/rules/**/*.mdc`, `AGENTS.md`, and `CLAUDE.md` only with third-party extensibility, for the workspace and every ancestor). See "Rule Sources" above. Grok Build, the agent CLI since 2026-12-10, does read `~/.claude/CLAUDE.md` and `~/.claude/rules` (`plans/grok-build-context-management.md` F-2, F-10).
+- Account **UI User Rules** (**Customize -> Rules**, stored on the account)
+- Ancestor-walk `~/AGENTS.md`, and `~/CLAUDE.md` / `~/CLAUDE.local.md` (with
+  third-party extensibility on), for workspaces under `~`
+- `~/.cursor/rules/**/*.mdc` (recursive ancestor walk for workspaces under `~`;
+  plain `.md` ignored; never reads `~/.claude/rules/` or `~/.agents/rules/`)
+- Under third-party imports (enabled by default): `~/.claude/skills/`,
+  `~/.codex/skills/`, and undocumentedly `~/.grok/skills/` (plus
+  `~/.claude/settings.json` hooks and `~/.claude/plugins/`, while ignoring
+  `~/.claude.json` MCP)
 
-Cursor does **not** resolve `@import` / `@"path"` directives — it reads the file as-is. Content must be inlined for Cursor to see it.
+**Important:** The **Cursor Agent CLI** (`agent`) before it became Grok Build
+(Node bundle `2026.05.21`) likewise never read `~/.claude/CLAUDE.md`; it used
+the rules loader in `@reference/tool-ops-grok-build.md` "Loading behaviour"
+(`.cursor/rules/**/*.mdc`, `AGENTS.md`, and `CLAUDE.md` with third-party
+extensibility for the workspace and ancestors). Grok Build, the agent CLI since
+`2026-12-10`, **does** read `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`
+(`plans/grok-build-context-management.md` F-2, F-10).
 
-The generated `<userRepoPath>/deploy/setup-user-claude.sh/.ps1` embed the build-time template as a fallback and use the live dotprofile when present. Re-run `scripts/build-deploy.sh` after editing the template (an agent: isolated HOME only).
+Cursor does **not** resolve `@import` / `@"path"` directives — it reads the
+file as-is. Content must be inlined for Cursor to see it.
+
+The generated `<userRepoPath>/deploy/setup-user-claude.sh/.ps1` scripts embed
+the build-time template as a fallback and use the live dotprofile when present.
+Re-run `scripts/build-deploy.sh` after editing the template (an agent runs it
+under an isolated `HOME` only).
 
 ## Rule Correspondence
 
-Cursor project rules mirror Claude Code rules for consistency. When changing rules, update both sets.
+Cursor project rules mirror Claude Code rules for consistency. Update both sets
+when changing rules.
 
 | Claude Code | Cursor | Notes |
 |------------|--------|-------|
@@ -201,7 +266,7 @@ Cursor project rules mirror Claude Code rules for consistency. When changing rul
 | `shared/rules/prompt-turn.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/prompt-turn.mdc` through the setup-user-cursor rules fan-out |
 | `shared/rules/delegation.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/delegation.mdc` through the setup-user-cursor rules fan-out |
 | `shared/rules/subagent-first.md`, `shared/rules/tool-ops.md` | — | No project `.mdc` twin; shared user rules fanned out to `~/.cursor/rules/*.mdc` by `setup-user-cursor` |
-| `shared/antigravity/rules/aitools-bootstrap.md` | — | Antigravity-only `<2 KB` bootstrap plugin rule (`R-9`); kept outside `shared/rules/` so it never fans into `~/.cursor/rules/*.mdc` |
+| (Antigravity user rules: `~/.gemini/config/AGENTS.md`, `~/.gemini/config/rules/*.md`) | — | Native Antigravity user-scope auto-load (`trigger: always_on` added on fan-out, retiring the `aitools-bootstrap.md` plugin rule under Option AGY-Direct); kept separate from `~/.cursor/rules/*.mdc` |
 | (CLAUDE.md Code Conventions) | `.cursor/rules/general.mdc` | Python style, multi-harness hub overview, and governed-data-access alignment |
 | (none) | `.cursor/rules/cursor-rule-parity.mdc` | Cursor-only: keeps the twins in step |
 | `aitools-workspace`, `frameworks`, `glossary`, `governed-data-access`, `incident-governance` | — | No project `.mdc` twin today: reason not recorded (commander's call: add twins, or record "Claude Code skill triggers only") |
@@ -211,34 +276,45 @@ Cursor project rules mirror Claude Code rules for consistency. When changing rul
 When adding or modifying a rule in either `.claude/rules/` or `.cursor/rules/`:
 
 1. Make the change in the primary file
-2. Mirror or update the corresponding file in the other rules directory (including Antigravity updates to lockstep pairs such as `documentation-standards` and `general.mdc`)
+2. Mirror or update the corresponding file in the other rules directory
+   (including Antigravity updates to lockstep pairs such as
+   `documentation-standards` and `general.mdc`)
 3. Update the table above if the correspondence changes
 
 ## Skills
 
 Cursor supports a Skills system for reusable AI capabilities:
 
-- Skills live in `.cursor/skills/` directories
+- Project skills live in `.cursor/skills/` (and `.agents/skills/`) directories
 - Each skill has a `SKILL.md` file describing what it does
 - Skills can include example code, patterns, and instructions
-- Useful for encoding project-specific workflows (e.g., "how to add a new API endpoint")
+- Useful for encoding project-specific workflows (e.g., "how to add a new API
+  endpoint")
+
+In Cursor IDE `3.36.4`, two user-level skill directories load natively as
+always-on (`thirdParty: false`): **`~/.agents/skills/`** (universal native root
+shared with Antigravity App/CLI, Grok Build, Codex, and OpenCode V2) and
+**`~/.cursor/skills/`** (the **Hosted Cloud Agent sync root** — the only user
+skill directory synced to Hosted Cursor Cloud Agents). When third-party imports
+are enabled (default on), Cursor IDE also loads `~/.claude/skills/`,
+`~/.codex/skills/`, and undocumentedly `~/.grok/skills/`.
 
 Every shared harness skill (`shared/skills/` only since S-7; project
-`.claude/skills/` and dotprofile `claude/skills/` are not deployed) is fanned
-out from `~/.aitools/skills` to `~/.claude/skills/`, `~/.cursor/skills/`, and
-(collision-guarded) `~/.gemini/config/plugins/aitools/skills/`
-(`@reference/skills.md`). The 7 upstream `chrome-devtools-mcp` `v1.16.0` MCP
-skills are vendored verbatim in `shared/skills/` via
-`scripts/sync-vendored-skills.sh` alongside the non-colliding
-`chrome-devtools-aitools` companion skill.
+`.claude/skills/` and dotprofile `claude/skills/` are not deployed) fans out
+from `~/.aitools/skills` (`@reference/skills.md`). The 7 upstream
+`chrome-devtools-mcp` `v1.16.0` MCP skills are vendored verbatim in
+`shared/skills/` via `scripts/sync-vendored-skills.sh` alongside the
+non-colliding `chrome-devtools-aitools` companion skill.
 
-| Tool | Skills location |
-|------|----------------|
-| Claude Code | `~/.claude/skills/` |
-| Cursor Agent CLI (before the switch); Cursor IDE | `~/.cursor/skills/` (Grok Build reads it and `~/.claude/skills`, F-3, F-10) |
-| Antigravity | `~/.gemini/config/plugins/aitools/skills/` (collision-guarded against other enabled plugins; `@reference/tool-ops-antigravity.md`) |
+| Tool | User skills location |
+|------|----------------------|
+| Claude Code | `~/.claude/skills/` (refuses `~/.agents/skills/`) |
+| Cursor IDE (`3.36.4`) | `~/.agents/skills/` (always-on native, `thirdParty: false`) and `~/.cursor/skills/` (always-on native; Hosted Cloud Agent sync root); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
+| Grok Build (`2.0.31`) | `~/.agents/skills/` (always-on native, no compat switch), plus `~/.claude/skills/` via compat (`compat.cursor.skills = false` recommended to avoid double-scanning `~/.cursor/skills/`) |
+| Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (native rank 4 below `~/.gemini/config/skills/`, with `~/.gemini/config/skills.json` `"exclude"` collision guard against enabled plugins; replaces retired plugin skills; `@reference/tool-ops-antigravity.md`) |
 
-Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by us).
+Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by
+us).
 
 ## Machines
 
@@ -247,12 +323,16 @@ Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by 
 | Windows workstation | `~/.cursor/mcp.json` |
 | Mac laptop | `~/.cursor/mcp.json` |
 
-Both machines need their own MCP setup (run `scripts/setup-cursor-ide-mcp.sh` / `.ps1` (dev path) or `<userRepoPath>/deploy/setup-cursor-ide-mcp.*` (MDM) on each).
+Both machines need their own MCP setup (run
+`scripts/setup-cursor-ide-mcp.sh` / `.ps1` on the dev path, or
+`<userRepoPath>/deploy/setup-cursor-ide-mcp.*` on MDM, on each machine).
 
 ## Cross-References
 
-- Grok Build (`agent` CLI) and Cursor IDE operational behavior: `@reference/tool-ops-grok-build.md`
-- Antigravity operational behavior and plugin delivery: `@reference/tool-ops-antigravity.md`
+- Grok Build (`agent` CLI) and Cursor IDE operational behavior:
+  `@reference/tool-ops-grok-build.md`
+- Antigravity operational behavior and native user-scope delivery:
+  `@reference/tool-ops-antigravity.md`
 - Rules scopes, loading, and fan-out: `@reference/rules.md`
 - Skills scopes, loading, vendoring, and fan-out: `@reference/skills.md`
 - Managed user context files: `@reference/managed-context.md`

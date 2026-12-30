@@ -1,22 +1,31 @@
 # Skills
 
-**Intent**: **Purpose**: The single reference for harness skills: what a
-skill is (the governed process, loaded on demand, the only access to
-governed data), the rule / skill / reference / registry layering as it
-applies to skills, the anatomy of a skill directory, scopes and how Claude
-Code, Cursor / Grok Build, and Antigravity load skills, their deployment
-(deploy-harness copies aitools `shared/skills` only → `~/.aitools/skills` →
-`setup-user-claude` / `setup-user-cursor` / collision-guarded
-`setup-user-antigravity` fan-out), and the commander's decisions on which skills
-reach user scope (S-7: only `shared/skills`; aitools `.claude/skills` stays
-project scope and the dotprofile `claude/skills` is not deployed), with the
-superseded S-1 decision and its measured cost kept as record. **Scope**: Consolidate and cite what the repo,
-the plan and the tools' documentation say; mark what is still open and what
-is unknown. NOT the rules counterpart (`@reference/rules.md`). NOT the
-managed-file state machine (`@reference/managed-file-deployment.md`). NOT
-the content of any one skill. NOT changing code. **Audience**: Every agent
-writing, changing or deploying a skill, in any repo, and the reviewers of
-fan-out PRs.
+## Intent
+
+### Purpose
+
+Serve as the single reference for harness skills: what a skill is (the
+governed process, loaded on demand, and the sole access gate to governed
+data), the rule / skill / reference / registry layering as it applies to
+skills, skill directory anatomy, deployment scopes and loading across Claude
+Code, Cursor / Grok Build, and Antigravity, the fan-out pipeline, and the
+commander's decisions on which skills reach user scope (S-7: only
+`shared/skills` deploys; `aitools` `.claude/skills` stays project scope and
+dotprofile `claude/skills` is not deployed, with superseded S-1 preserved as
+historical record).
+
+### Scope
+
+Consolidate and cite what the repository, plans, and harness documentation
+say about skill anatomy, loading, placement, deployment, and cost; mark what
+is open or unknown. Excludes the rules counterpart (`@reference/rules.md`),
+the managed-file state machine (`@reference/managed-file-deployment.md`),
+the internal content of individual skills, and code changes.
+
+### Audience
+
+Every agent writing, changing, or deploying a skill in any repository, and
+reviewers of fan-out pull requests.
 
 Version 1.0, 2026-10-27. Written by S3-FanoutImpl-Docs (FO-7 of
 `@plans/skills-and-rules-fanout.md`) for Session Commander 10cf255a-c, from
@@ -58,10 +67,17 @@ counts (26 total: 21 shared, 5 project), moves `tool-adopt` to project scope
 (RFI `e7bd-19`), records `aitool-continue` retirement (RFI `e7bd-20`) with zero
 grandfathered size exceptions, and updates sections 4, 4.3, 5, 5.4, and 7.3.
 
+v1.6 (2026-12-30, mission `M69a8-002` / `Me7bd-014`): relocates
+`aitools`-repo delegation guidance into project skill `delegate-dev`
+(`.claude/skills/delegate-dev/SKILL.md`, `RFI e7bd-19`), updates skill counts
+(27 total: 21 shared, 6 project) and `/delegate` progressive-disclosure
+references, migrates `## Intent` to heading shape, and fixes Markdown lint
+(`MD013`, `MD040`, pure ASCII diagrams).
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
-124, 123 and 125); section 6.2 names the PR that built each step. Where nothing says, this file says
-"unknown".
+124, 123 and 125); section 6.2 names the PR that built each step. Where
+nothing says, this file says "unknown".
 
 ## 1. Decisions
 
@@ -113,8 +129,8 @@ What a skill is not:
 | Reference | Detail, rationale | When read | `@.claude/rules/documentation-standards.md` |
 | Registry | Structured data (governed) | Through its skill only | `@.claude/rules/frameworks.md` "Three-layer registry pattern" |
 
-"A rule without a trigger directive for its skill is a governance gap. A
-skill without a corresponding rule trigger is ungoverned process"
+Rules lacking a skill trigger directive leave a governance gap, and skills
+lacking a corresponding rule trigger remain ungoverned process
 (`@reference/framework-three-layer-governance.md` "Rule-skill governance").
 A skill created for a framework comes with its trigger directive and a
 detection hook spec (`@reference/framework-adoption.md` step 7). Naming
@@ -127,21 +143,22 @@ Built from the 22 skills on `origin/main` (20 in `shared/skills/`, 2 in
 `.claude/skills/`; `git ls-tree origin/main shared/skills/ .claude/skills/`,
 `40777f8`; the skill set is the same as at `add7a09`). After 3cebd24: 21
 skills (17 in `shared/skills/`, 4 in `.claude/skills/`; `audit` deleted).
-Current: **26 skills** — **21** in `shared/skills/` (13 aitools-authored, 1
+Current: **27 skills** — **21** in `shared/skills/` (13 aitools-authored, 1
 companion `chrome-devtools-aitools`, and 7 vendored upstream
-`chrome-devtools-mcp` `v1.16.0` skills) and **5** in `.claude/skills/`
-(`frameworks`, `glossary`, `governed-data`, `incident`, `tool-adopt`),
-following the 2026-12-29 retirement of `aitool-continue` (RFI `e7bd-20`) and
-relocation of `tool-adopt` to project scope (RFI `e7bd-19`; post-PR-#222
-`main` had 27 skills: 23 shared, 4 project).
+`chrome-devtools-mcp` `v1.16.0` skills) and **6** in `.claude/skills/`
+(`delegate-dev`, `frameworks`, `glossary`, `governed-data`, `incident`,
+`tool-adopt`), following the 2026-12-29 retirement of `aitool-continue` (RFI
+`e7bd-20`), relocation of `tool-adopt` to project scope (RFI `e7bd-19`), and
+creation of `delegate-dev` from retired `/delegate` `references/aitools-repo.md`
+(RFI `e7bd-19`; post-PR-#222 `main` had 27 skills: 23 shared, 4 project).
 
 ### 4.1 Directory
 
-```
+```text
 <name>/
-├── SKILL.md                    required (<20,000 bytes; progressive disclosure)
-├── references/                 optional: harness-specific or deep detail (e.g. delegate/references/*.md)
-└── tests/                      optional: expected-behaviors.md
+|-- SKILL.md                    required (<20,000 bytes; progressive disclosure)
+|-- references/                 optional: harness-specific or deep detail (e.g. delegate/references/*.md)
++-- tests/                      optional: expected-behaviors.md
 ```
 
 - The directory name is the skill name. Every harness skill today has a
@@ -167,7 +184,7 @@ relocation of `tool-adopt` to project scope (RFI `e7bd-19`; post-PR-#222
 
 ### 4.2 Frontmatter
 
-```
+```yaml
 ---
 name: <name>
 description: <when to use it, starting with "Use when"; triggers only>
@@ -214,8 +231,10 @@ section 4).
 truncation and Antigravity's 46,080-byte / 800-line `read_file` partial-read
 cap. Heavy or harness-specific material splits into `references/*.md` beside
 `SKILL.md`: `shared/skills/delegate/SKILL.md` (`v3.0`, PR #216) dropped from
-51.6 KB to **19,460 bytes** with 5 progressive-disclosure references
-(`shared/skills/delegate/references/{aitools-repo,antigravity,claude-code,grok-build,prompt-skeleton}.md`).
+51.6 KB to **19,460 bytes** with 5 user-scope progressive-disclosure references
+(`shared/skills/delegate/references/{antigravity,claude-code,grok-build,prompt-skeleton,shipping}.md`;
+`aitools`-repo guidance relocated to project skill
+`.claude/skills/delegate-dev/SKILL.md` under `RFI e7bd-19`).
 `aitool-continue` was retired (2026-12-29, RFI `e7bd-20`); every
 `shared/skills/*/SKILL.md` enforces `< 20,000 B` in
 `tests/skills/test-skill-size.sh` with zero grandfathered exceptions.
@@ -234,8 +253,8 @@ prefixes keep skills portable across every harness and platform.
 
 Six skills carry one: `incident` (project) and `tool-ops`, `delegate`,
 `investigate`, `optimize-plan`, `planning` (shared). A shared skill's tests
-are deployed with it (S-5). Its format and who runs it: unknown (no rule or reference governs
-it; see section 10).
+are deployed with it (S-5). Its format and who runs it: unknown (no rule or
+reference governs it; see section 10).
 
 ### 4.5 Reference-card pattern (retired)
 
@@ -277,7 +296,7 @@ Scope modifiers compose with the base artifact `skill` (`/glossary` skill;
 | Scope | Where | What belongs there | Reaches the tools how |
 |-------|-------|--------------------|-----------------------|
 | shared skill | aitools `shared/skills/<name>/` | Harness process for every agent in every repo | deploy-harness → `~/.aitools/skills` → fan-out (section 6) |
-| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `frameworks`, `glossary`, `governed-data`, `incident`, `tool-adopt`) | Loaded by Claude Code from the repo; read via `read_file` in Antigravity; not deployed (S-7) |
+| project skill | `.claude/skills/<name>/` in a repo | What is meaningful only inside that repo (aitools: `delegate-dev`, `frameworks`, `glossary`, `governed-data`, `incident`, `tool-adopt`) | Loaded by Claude Code from the repo; read via `read_file` in Antigravity; not deployed (S-7) |
 | dotprofile skill | `<userRepoPath>/claude/skills/<name>/` | The user's own skills | Not deployed by the harness (S-7) |
 | user skill | `~/.claude/skills/<name>/`, `~/.cursor/skills/<name>/`, `~/.gemini/config/plugins/aitools/skills/<name>/` | Deployed copies (collision-guarded in Antigravity), plus the user's own and third-party skills | -- (the target) |
 
@@ -326,9 +345,10 @@ Claude Code 2.1.309; recorded as `@reference/tool-ops-claude-code.md` item
 
 From cursor.com/docs/skills (read with chrome-devtools, 2026-10-27):
 
-- **Locations**: project `.agents/skills/`, `.cursor/skills/`; user <!-- path-ref: ignore (a Cursor skills location, not a repo path) -->
-  `~/.agents/skills/`, `~/.cursor/skills/`. "For compatibility, Cursor also
-  loads skills from Claude and Codex directories: .claude/skills/,
+- **Locations**: project `.agents/skills/`,
+  `.cursor/skills/`; <!-- path-ref: ignore (Cursor skills dir) -->
+  user `~/.agents/skills/`, `~/.cursor/skills/`. "For compatibility, Cursor
+  also loads skills from Claude and Codex directories: .claude/skills/,
   .codex/skills/, ~/.claude/skills/, and ~/.codex/skills/." The page does
   not say whether this covers the agent CLI as well as the IDE;
   `@reference/cursor-practices.md` "Rule Sources (Agent CLI)" said the
@@ -405,18 +425,18 @@ is). Shared: factual, project-agnostic, works in any repo (`tool-eval`,
 `tool-ops`, `tool-registry` and `harvest` among them since PR 128). Project:
 only what is meaningful solely inside the aitools working tree; loaded only
 in aitools sessions, never deployed (`frameworks`, `glossary`, `incident`
-since S-8, `governed-data`, and `tool-adopt` since 2026-12-29 [RFI
-`e7bd-19`]). Dotprofile `claude/skills`: not a harness source. Names unique
-across the sources (pre-commit step 21).
+since S-8, `governed-data`, and `tool-adopt` plus `delegate-dev` since
+2026-12-29/30 [RFI `e7bd-19`]). Dotprofile `claude/skills`: not a harness
+source. Names unique across the sources (pre-commit step 21).
 
 ## 6. Deployment
 
 ### 6.1 The pipeline
 
-```
-aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/<name>/** ─┬─ setup-user-claude ──────▶ ~/.claude/skills/<name>/**
-                                  (S-7: only source) + .aitools-skills-manifest  ├─ setup-user-cursor ──────▶ ~/.cursor/skills/<name>/**
-                                                                                 └─ setup-user-antigravity ─▶ ~/.gemini/config/plugins/aitools/skills/<name>/**
+```text
+aitools shared/skills/<name>/ --- deploy-harness -> ~/.aitools/skills/<name>/** -+- setup-user-claude ------> ~/.claude/skills/<name>/**
+                                  (S-7: only source) + .aitools-skills-manifest  |- setup-user-cursor ------> ~/.cursor/skills/<name>/**
+                                                                                 +- setup-user-antigravity -> ~/.gemini/config/plugins/aitools/skills/<name>/**
                                                                                                               (collision-guarded, S-9)
                                   (fallback without ~/.aitools/skills: setup-user-skills, SKILL.md only -> Claude/Cursor)
 ```
@@ -436,7 +456,9 @@ aitools shared/skills/<name>/ ─── deploy-harness ─▶ ~/.aitools/skills/
 | setup-user-skills | when `~/.aitools/skills` exists: `OK skills n/a (fanned out)`, no `claude skills` / `cursor skills` rows; reverse discovery kept, every name in `~/.aitools/skills` or its manifest (and every `*.bak.*` or hidden name) not user-created; otherwise the old behaviour (fallback). the retired `aitool-ops` / `aitool-eval` names are never offered for adoption (44cdcb2, section 10). MDM: the generated `deploy/setup-user-skills.*` carry the check | PR 125 (FO-6, main `40777f8`) |
 | CI | every `tests/<dir>/test-*.sh` in CI, checked by a CI step; `tests/fanout-lib`, `tests/skills-fanout`, `tests/skills-legacy`, `tests/antigravity/test-antigravity-plugin.sh/.ps1`, `tests/skills/test-skill-size.sh` | PR 117 (FO-0), PR 118, PR 124, PR 125, PR #222 (all on main) |
 
-### 6.3 Rules for deploying skills (`fanout_harness_skills`; contract `@plans/skills-and-rules-fanout.md` 3.4 as shipped in #124)
+### 6.3 Rules for deploying skills (`fanout_harness_skills`)
+
+Contract: `@plans/skills-and-rules-fanout.md` section 3.4 as shipped in #124.
 
 - Each regular file under `~/.aitools/skills/<name>/` (recursive, `*.bak.*`
   names skipped) goes through `deploy_managed_file` / `Deploy-ManagedFile` to
@@ -524,9 +546,9 @@ From PR 128 (S-6) to 3cebd24 the aitools `.claude/skills` held two skills,
 that used to be project skills (`frameworks`, `glossary`, `harvest`,
 `incident`, `tool-eval`, `tool-ops`, `tool-registry`) were in
 `shared/skills/` and reached user scope as shared skills (S-8 moved
-`frameworks`, `glossary` and `incident` back). With S-1 the two project skills also reached
-`~/.claude/skills/` and `~/.cursor/skills/` and are listed in every repo on
-the machine.
+`frameworks`, `glossary` and `incident` back). With S-1 the two project
+skills also reached `~/.claude/skills/` and `~/.cursor/skills/` and are
+listed in every repo on the machine.
 
 Inside aitools each of the two exists twice (project `.claude/skills/` and
 user `~/.claude/skills/`) until the commander removes the project copies.
@@ -538,12 +560,12 @@ unknown (the page names which one runs, not the listing).
 
 ### 7.2 Measured cost
 
-Measured on `origin/main` `40777f8` (2026-10-29; the same skill set as `add7a09`) with `skill-cost.pl` from
-S3-FanoutImpl-DocsScan (bytes of the frontmatter `name` + `description`
-values; Claude Code puts the description, capped at 1,536 characters, in
-context per skill; tokens estimated at 4 bytes per token). This PR's
-`aitool-continue` edit changes only its body (the whole-file column: 25,683
-bytes here against 25,236 on main).
+Measured on `origin/main` `40777f8` (2026-10-29; the same skill set as
+`add7a09`) with `skill-cost.pl` from S3-FanoutImpl-DocsScan (bytes of the
+frontmatter `name` + `description` values; Claude Code puts the description,
+capped at 1,536 characters, in context per skill; tokens estimated at 4 bytes
+per token). This PR's `aitool-continue` edit changes only its body (the
+whole-file column: 25,683 bytes here against 25,236 on main).
 
 | Set | Skills | name + description | ~tokens | whole SKILL.md (loaded only when invoked) |
 |-----|--------|--------------------|---------|-------------------------------------------|
@@ -583,6 +605,7 @@ column is today's):
 | tool-eval, tool-ops, tool-registry | shared (PR 128) | 4-9 (with the row above) | the registries, `reference/tool-ops-*.md`, `reference/evaluations/` | works: "Where the files live" resolves the paths in the clone named by `repoPath` (reads from `origin/main`), else the read-only `~/.aitools/registries/` copy |
 | harvest | shared (PR 128) | 6 | harvesting governance (`reference/artifact-harvesting.md`), `scripts/check-*.sh` | partly (the harvesting folder is per repo; "Where the files live") |
 | tool-adopt | .claude (RFI `e7bd-19`) | 19 | `.claude/rules/tool-lifecycle.md`, `reference/evaluations/` | not loaded (project skill, S-7) |
+| delegate-dev | .claude (RFI `e7bd-19`) | -- | `.claude/rules/`, `scripts/check-*.sh/.ps1`, `reference/*.md` | not loaded (project skill, S-7) |
 | handoff | shared | 6 | `plans/*/handoff-prompt.md`, `.aitools/channel/handoffs/`, `reference/handoff-reference.md` | relative to the current repo (by design) |
 | intent-audit | shared | 9 | glossary and incidents registries | partly |
 | delegate | shared | 8 | `.claude/rules/*.md`, `scripts/check-pre-commit.sh` | mostly prose pointers |
@@ -625,7 +648,7 @@ so they run only inside aitools and read the checkout.
    (`@reference/framework-three-layer-governance.md` "Rule-skill
    governance"); a skill for a framework also needs its detection hook spec
    (`@reference/framework-adoption.md` step 7).
-7. Optional: `tests/expected-behaviors.md`. <!-- path-ref: ignore (a path inside a skill directory) -->
+7. Optional: `tests/expected-behaviors.md`. <!-- path-ref: ignore -->
 8. Write the change as a version and commit it; list each changed intent
    statement old -> new under "Review after" in the commit or PR body. The
    commander reviews after (D-DEL5, user rule `delegation.md`).
@@ -691,8 +714,8 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
   in the main session (F-3, F-10; section 5.2).
 - Cursor duplicate resolution for one skill name seen in `~/.cursor/skills/`,
   `~/.claude/skills/` and `.claude/skills/`: unknown.
-- `tests/expected-behaviors.md` in 6 skills has no governing spec (who runs <!-- path-ref: ignore (a path inside a skill directory) -->
-  it, when, format).
+- `tests/expected-behaviors.md` <!-- path-ref: ignore --> in 6 skills has no
+  governing spec (who runs it, when, format).
 - `backup_dir` / `Backup-Dir` skip a directory without a top-level `*.md`,
   so no directory backup is ever taken of `~/.claude/skills`,
   `~/.cursor/skills` or `~/.cursor/rules` (per-file backups still happen;
@@ -709,14 +732,23 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
 - Rules counterpart: `@reference/rules.md`
 - Layering and length: `@.claude/rules/documentation-standards.md`
 - Rule-skill governance: `@reference/framework-three-layer-governance.md`
-- Skill-as-capability: `@reference/framework-governed-data-access.md`, `@.claude/rules/governed-data-access.md`
+- Skill-as-capability: `@reference/framework-governed-data-access.md`,
+  `@.claude/rules/governed-data-access.md`
 - Intent: `/intent-writing` skill
-- Deployed harness and manifests: `@reference/harness.md`; `scripts/deploy-harness.sh` / `.ps1`
-- Managed files: `@.claude/rules/managed-file-deployment.md`, `@reference/managed-file-deployment.md`
+- Deployed harness and manifests: `@reference/harness.md`;
+  `scripts/deploy-harness.sh` / `.ps1`
+- Managed files: `@.claude/rules/managed-file-deployment.md`,
+  `@reference/managed-file-deployment.md`
 - Deployment paths: `@.claude/rules/deploy-paths.md`
 - Plan: `@plans/skills-and-rules-fanout.md`
 - Claude Code skill loading: `@reference/tool-ops-claude-code.md` item #29
-- Cursor: `@reference/cursor-practices.md`, `@reference/tool-ops-grok-build.md` (Grok Build, the agent CLI, and the Cursor IDE sections)
-- Antigravity: `@reference/tool-ops-antigravity.md`, `scripts/setup-user-antigravity.sh` / `.ps1`
-- Vendored upstream sync and size budget: `scripts/sync-vendored-skills.sh`, `scripts/vendored-skills.json`, `shared/skills/chrome-devtools-aitools/SKILL.md`, `tests/skills/test-skill-size.sh`
+- Cursor: `@reference/cursor-practices.md`,
+  `@reference/tool-ops-grok-build.md` (Grok Build, the agent CLI, and the
+  Cursor IDE sections)
+- Antigravity: `@reference/tool-ops-antigravity.md`,
+  `scripts/setup-user-antigravity.sh` / `.ps1`
+- Vendored upstream sync and size budget: `scripts/sync-vendored-skills.sh`,
+  `scripts/vendored-skills.json`,
+  `shared/skills/chrome-devtools-aitools/SKILL.md`,
+  `tests/skills/test-skill-size.sh`
 - Vocabulary: `/glossary` skill
