@@ -109,6 +109,7 @@ my @expected_steps = (
     'Step 19: Typst',
     'Step 20: Modal CLI',
     'Step 21: Datadog CLI',
+    'Step 21b: markdownlint-cli2',
     'Step 22: Google Chrome',
     'Step 23: Deployed harness',
     'Step 24: Deploy configurations',
@@ -143,6 +144,13 @@ check "order: scripts/aitools-install.sh matches exact Phases A-E step sequence"
 
 check "order: scripts/aitools-install.ps1 matches exact Phases A-E step sequence" \
     "perl '$ORDER_CHECK_PL' '$ROOT/scripts/aitools-install.ps1' ps1"
+
+check "order: install_tool and Get-InstallTool map setup-markdownlint-cli2 -> markdownlint-cli2" "perl -e '
+    sub readf { local \$/; open my \$f, \"<\", \$_[0] or die \$!; my \$s = <\$f>; \$s =~ s/\\r//g; return \$s; }
+    my \$sh = readf(\$ARGV[0]);
+    my \$ps = readf(\$ARGV[1]);
+    exit((\$sh =~ /setup-markdownlint-cli2\\)\\s*printf\\s+\\x27markdownlint-cli2\\x27/ && \$ps =~ /\"setup-markdownlint-cli2\"\\s*\\{\\s*return\\s+\"markdownlint-cli2\"\\s*\\}/) ? 0 : 1);
+' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
 
 check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script order" "perl -e '
     sub readf { local \$/; open my \$f, \"<\", \$_[0] or die \$!; my \$s = <\$f>; \$s =~ s/\\r//g; return \$s; }
@@ -286,7 +294,7 @@ build_install_fixture() {
         setup-brew setup-uv setup-python setup-pywinpty setup-perl setup-bash \
         setup-rust setup-go setup-gh-cli setup-user-config setup-user-shell \
         setup-antigravity setup-vercelcli setup-pandoc setup-typst setup-modal \
-        setup-datadog setup-google-chrome deploy-harness \
+        setup-datadog setup-markdownlint-cli2 setup-google-chrome deploy-harness \
         setup-user-claude setup-user-cursor setup-user-antigravity \
         setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
         setup-user-settings setup-user-hooks; do
@@ -353,6 +361,7 @@ setup-pandoc
 setup-typst
 setup-modal
 setup-datadog
+setup-markdownlint-cli2
 setup-google-chrome
 deploy-harness
 setup-user-claude

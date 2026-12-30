@@ -1449,6 +1449,25 @@ log "Copying deploy/setup-brew.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
+# deploy/setup-markdownlint-cli2.sh and .ps1 (copy as-is)
+# ============================================================
+log "Copying deploy/setup-markdownlint-cli2.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    tail -n +2 "$SCRIPTS_DIR/setup-markdownlint-cli2.sh" | inline_lib_bash
+} > "$DEPLOY_DIR/setup-markdownlint-cli2.sh"
+chmod +x "$DEPLOY_DIR/setup-markdownlint-cli2.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Copying deploy/setup-markdownlint-cli2.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    cat "$SCRIPTS_DIR/setup-markdownlint-cli2.ps1" | inline_lib_ps1
+} > "$DEPLOY_DIR/setup-markdownlint-cli2.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
 # deploy/setup-user-shell.sh and .ps1 (copy as-is) -- login-profile PATH block
 # ============================================================
 log "Copying deploy/setup-user-shell.sh"

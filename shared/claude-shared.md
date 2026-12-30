@@ -129,6 +129,7 @@ use `npx`, `bunx`, or other package runners.
 | Bash (Git Bash on Windows) | `bash` |
 | Node.js | `node` |
 | Homebrew | `brew` (macOS only) |
+| markdownlint-cli2 | `markdownlint-cli2` |
 
 ### Per-Platform Tools
 

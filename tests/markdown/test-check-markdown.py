@@ -101,6 +101,54 @@ def _init_git_repo(repo: Path) -> None:
     _git(repo, "config", "core.autocrlf", "false")
 
 
+def _strip_jsonc_comments(text: str) -> str:
+    """Strip // and /* */ comments outside double-quoted JSON strings."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_string = False
+    while i < n:
+        ch = text[i]
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            if i + 1 >= n:
+                raise ValueError("Unterminated /* block comment in JSONC")
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _parse_jsonc(text: str) -> object:
+    """Parse JSONC text by stripping comments outside string literals."""
+    return json.loads(_strip_jsonc_comments(text))
+
+
 def _create_fake_cli2(
     bin_dir: Path,
     exit_code: int,
@@ -117,6 +165,43 @@ def _create_fake_cli2(
         helper_py,
         (
             "import json, pathlib, sys\n"
+            "def _strip_jsonc(text):\n"
+            "    out, i, n, in_str = [], 0, len(text), False\n"
+            "    while i < n:\n"
+            "        ch = text[i]\n"
+            "        if in_str:\n"
+            "            out.append(ch)\n"
+            "            if ch == '\\\\' and i + 1 < n:\n"
+            "                out.append(text[i + 1])\n"
+            "                i += 2\n"
+            "                continue\n"
+            "            if ch == '\"':\n"
+            "                in_str = False\n"
+            "            i += 1\n"
+            "            continue\n"
+            "        if ch == '\"':\n"
+            "            in_str = True\n"
+            "            out.append(ch)\n"
+            "            i += 1\n"
+            "            continue\n"
+            "        if ch == '/' and i + 1 < n and text[i + 1] == '/':\n"
+            "            i += 2\n"
+            "            while i < n and text[i] != '\\n':\n"
+            "                i += 1\n"
+            "            continue\n"
+            "        if ch == '/' and i + 1 < n and text[i + 1] == '*':\n"
+            "            i += 2\n"
+            "            while i + 1 < n and not (text[i] == '*' and text[i + 1] == '/'):\n"
+            "                if text[i] == '\\n':\n"
+            "                    out.append('\\n')\n"
+            "                i += 1\n"
+            "            if i + 1 >= n:\n"
+            "                raise ValueError('Unterminated block comment in JSONC')\n"
+            "            i += 2\n"
+            "            continue\n"
+            "        out.append(ch)\n"
+            "        i += 1\n"
+            "    return ''.join(out)\n"
             "marker = sys.argv[1:]\n"
             f"cap_path = {cap_str!r}\n"
             "if cap_path:\n"
@@ -125,7 +210,7 @@ def _create_fake_cli2(
             "        if arg == '--config' and idx + 1 < len(marker):\n"
             "            p = pathlib.Path(marker[idx + 1])\n"
             "            if p.is_file():\n"
-            "                cfg_data = json.loads(p.read_text(encoding='utf-8'))\n"
+            "                cfg_data = json.loads(_strip_jsonc(p.read_text(encoding='utf-8')))\n"
             "    pathlib.Path(cap_path).write_text(\n"
             "        json.dumps({'argv': marker, 'config': cfg_data}), encoding='utf-8'\n"
             "    )\n"
@@ -1717,6 +1802,254 @@ class TestPreCommitStep22Wiring(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, _combined(proc))
             self.assertNotIn("SHIM_HIJACK", _combined(proc))
             self.assertEqual(recs, ["PASS 22 Markdown lint|staged .md files clean"])
+
+
+class TestRepoMarkdownlintConfigAndAutoEngine(unittest.TestCase):
+    """Verify repo-root .markdownlint-cli2.jsonc and --engine auto routing against it."""
+
+    REPO_CONFIG = REPO_ROOT / ".markdownlint-cli2.jsonc"
+
+    def _load_repo_config(self) -> dict[str, object]:
+        self.assertTrue(
+            self.REPO_CONFIG.is_file(),
+            f"Missing repo-root config: {self.REPO_CONFIG}",
+        )
+        parsed = _parse_jsonc(self.REPO_CONFIG.read_text(encoding="utf-8"))
+        self.assertIsInstance(parsed, dict)
+        assert isinstance(parsed, dict)
+        return parsed
+
+    def test_repo_config_exists_lf_no_bom_and_parses_as_jsonc(self) -> None:
+        # Confirm our JSONC stripper preserves URLs inside strings while ignoring comments.
+        sample = (
+            "// top comment\n"
+            "{\n"
+            '  "url": "https://example.com//keep/*ok*/", // trailing comment\n'
+            '  "escaped": "quote \\" // still string"\n'
+            "}\n"
+        )
+        self.assertEqual(
+            _parse_jsonc(sample),
+            {
+                "url": "https://example.com//keep/*ok*/",
+                "escaped": 'quote " // still string',
+            },
+        )
+
+        self.assertTrue(
+            self.REPO_CONFIG.is_file(),
+            f"Missing repo-root config: {self.REPO_CONFIG}",
+        )
+        raw = self.REPO_CONFIG.read_bytes()
+        self.assertFalse(
+            raw.startswith(b"\xef\xbb\xbf"),
+            ".markdownlint-cli2.jsonc must not have a UTF-8 BOM",
+        )
+        self.assertNotIn(
+            b"\r",
+            raw,
+            ".markdownlint-cli2.jsonc must use LF line endings",
+        )
+        self.assertTrue(
+            raw.endswith(b"\n") and not raw.endswith(b"\n\n"),
+            ".markdownlint-cli2.jsonc must end with a single LF newline",
+        )
+        parsed = _parse_jsonc(raw.decode("utf-8"))
+        self.assertIsInstance(parsed, dict)
+
+    def test_repo_config_enforces_required_rules_and_md060_disabled(self) -> None:
+        data = self._load_repo_config()
+        cfg = data.get("config")
+        self.assertIsInstance(cfg, dict)
+        assert isinstance(cfg, dict)
+
+        self.assertIs(cfg.get("default"), True)
+        self.assertEqual(
+            cfg.get("MD013"),
+            {
+                "line_length": 80,
+                "tables": False,
+                "code_blocks": False,
+                "strict": False,
+                "stern": False,
+            },
+        )
+        self.assertEqual(cfg.get("MD024"), {"siblings_only": True})
+        self.assertIs(cfg.get("MD060"), False)
+
+    def test_repo_config_md041_override_for_claude_and_rules(self) -> None:
+        data = self._load_repo_config()
+        overrides = data.get("overrides")
+        self.assertIsInstance(overrides, list)
+        assert isinstance(overrides, list)
+
+        matching = [
+            entry
+            for entry in overrides
+            if isinstance(entry, dict)
+            and entry.get("config") == {"MD041": False}
+            and entry.get("combine") == "merge"
+        ]
+        self.assertTrue(
+            matching,
+            f"Expected MD041:false merge override in overrides, got: {overrides}",
+        )
+        filters: set[str] = set()
+        for entry in matching:
+            filt = entry.get("filter")
+            if isinstance(filt, list):
+                filters.update(item for item in filt if isinstance(item, str))
+
+        for required_glob in (
+            "**/CLAUDE.md",
+            "shared/rules/*.md",
+            ".claude/rules/*.md",
+            ".cursor/rules/*.mdc",
+        ):
+            self.assertIn(
+                required_glob,
+                filters,
+                f"Missing MD041 override filter glob '{required_glob}'",
+            )
+
+    def test_repo_config_ignores_required_globs_and_vendored_skills(self) -> None:
+        data = self._load_repo_config()
+        ignores = data.get("ignores")
+        self.assertIsInstance(ignores, list)
+        assert isinstance(ignores, list)
+
+        for required_ignore in (
+            "**/.git/**",
+            "**/.scratch/**",
+            "**/.aitools/**",
+            "deploy/**",
+            "harvesting/**",
+            "**/._*",
+            "**/.DS_Store",
+        ):
+            self.assertIn(
+                required_ignore,
+                ignores,
+                f"Missing required ignore glob '{required_ignore}'",
+            )
+
+        vendored_manifest = REPO_ROOT / "scripts" / "vendored-skills.json"
+        if vendored_manifest.is_file():
+            manifest_data = json.loads(vendored_manifest.read_text(encoding="utf-8"))
+            for src in manifest_data.get("sources", []):
+                for skill_name in src.get("skills", []):
+                    expected_glob = f"shared/skills/{skill_name}/**"
+                    self.assertIn(
+                        expected_glob,
+                        ignores,
+                        f"Vendored skill '{skill_name}' from scripts/vendored-skills.json "
+                        f"missing ignore glob '{expected_glob}' in .markdownlint-cli2.jsonc",
+                    )
+
+    def test_engine_auto_detects_global_cli2_and_passes_repo_root_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            fake_bin = base / "bin"
+            cap_file = base / "cli2-auto-capture.json"
+            target_rel = "shared/skills/intent-writing/references/shape.md"
+            target = REPO_ROOT / target_rel
+            self.assertTrue(target.is_file(), f"Missing target fixture: {target}")
+
+            env = dict(os.environ)
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+
+            # 1. Mocked global markdownlint-cli2 reports an MD013 diagnostic -> parsed and returned.
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=1,
+                stdout_msg=(
+                    "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\n"
+                    f"Finding: :{target_rel}\n"
+                    "Linting: 1 file\n"
+                    "Summary: 1 issue in 1 file"
+                ),
+                stderr_msg=(
+                    f"{target_rel}:12:81 error MD013/line-length "
+                    "Line length [Expected: 80; Actual: 92]"
+                ),
+                capture_file=cap_file,
+            )
+            proc = _run_checker(
+                ["--engine", "auto", "--root", str(REPO_ROOT), str(target)],
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 1, _combined(proc))
+            self.assertIn(
+                f"[ERROR] {target_rel}:12 MD013: Line length [Expected: 80; Actual: 92]",
+                proc.stdout,
+            )
+            captured = json.loads(cap_file.read_text(encoding="utf-8"))
+            self.assertIn("--config", captured["argv"])
+            cfg_idx = captured["argv"].index("--config")
+            self.assertEqual(
+                Path(captured["argv"][cfg_idx + 1]).resolve(),
+                self.REPO_CONFIG.resolve(),
+                "Expected --engine auto to pass repo-root .markdownlint-cli2.jsonc, not a temp file",
+            )
+            self.assertIn(f":{target_rel}", captured["argv"])
+            self.assertIsNotNone(captured["config"])
+            self.assertIs(captured["config"]["config"].get("MD060"), False)
+            self.assertEqual(
+                captured["config"]["config"].get("MD024"),
+                {"siblings_only": True},
+            )
+
+            # 2. Mocked global markdownlint-cli2 reports clean -> exit 0 with repo-root config.
+            _create_fake_cli2(
+                fake_bin,
+                exit_code=0,
+                stdout_msg=(
+                    "markdownlint-cli2 v0.24.2 (markdownlint v0.42.2)\n"
+                    "Summary: 0 issues"
+                ),
+                capture_file=cap_file,
+            )
+            proc_ok = _run_checker(
+                ["--engine", "auto", "--root", str(REPO_ROOT), "--check-intent", str(target)],
+                env=env,
+            )
+            self.assertEqual(proc_ok.returncode, 0, _combined(proc_ok))
+            self.assertIn("0 error(s)", proc_ok.stdout)
+            captured_ok = json.loads(cap_file.read_text(encoding="utf-8"))
+            cfg_idx_ok = captured_ok["argv"].index("--config")
+            self.assertEqual(
+                Path(captured_ok["argv"][cfg_idx_ok + 1]).resolve(),
+                self.REPO_CONFIG.resolve(),
+            )
+
+    def test_engine_auto_falls_back_to_python_when_cli2_absent_from_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            empty_bin = base / "empty-bin"
+            empty_bin.mkdir()
+            env = dict(os.environ)
+            env["PATH"] = str(empty_bin)
+
+            long_line = "word " * 22 + "end."
+            bad_doc = _write_lf(base / "bad.md", f"## Not H1\n\n{long_line}\n")
+            proc_bad = _run_checker(
+                ["--engine", "auto", "--root", str(REPO_ROOT), str(bad_doc)],
+                cwd=base,
+                env=env,
+            )
+            self.assertEqual(proc_bad.returncode, 1, _combined(proc_bad))
+            self.assertIn("MD041", proc_bad.stdout)
+            self.assertIn("MD013", proc_bad.stdout)
+            self.assertIn("2 error(s)", proc_bad.stdout)
+
+            clean_doc = _write_lf(base / "clean.md", _clean_doc())
+            proc_ok = _run_checker(
+                ["--engine", "auto", "--root", str(REPO_ROOT), "--check-intent", str(clean_doc)],
+                cwd=base,
+                env=env,
+            )
+            self.assertEqual(proc_ok.returncode, 0, _combined(proc_ok))
+            self.assertIn("0 error(s)", proc_ok.stdout)
 
 
 if __name__ == "__main__":

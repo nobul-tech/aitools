@@ -243,6 +243,7 @@ install_tool() {
         setup-modal)           printf 'modal cli' ;;
         setup-go)              printf 'go' ;;
         setup-datadog)         printf 'datadog cli' ;;
+        setup-markdownlint-cli2) printf 'markdownlint-cli2' ;;
         setup-perl)            printf 'perl' ;;
         setup-bash)            printf 'bash' ;;
         setup-google-chrome)   printf 'google chrome' ;;
@@ -956,6 +957,18 @@ if [ -f "$datadog_script" ]; then
     validate_and_run "Step 21" "$datadog_script"
 else
     write_warn "datadog cli" "setup-datadog.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# 21b. markdownlint-cli2
+# ============================================================
+log "Step 21b: markdownlint-cli2"
+
+mdlint_script="$SCRIPT_DIR/setup-markdownlint-cli2.sh"
+if [ -f "$mdlint_script" ]; then
+    validate_and_run "Step 21b" "$mdlint_script"
+else
+    write_warn "markdownlint-cli2" "setup-markdownlint-cli2.sh not found -- skipped (MDM deploy)"
 fi
 
 # ============================================================

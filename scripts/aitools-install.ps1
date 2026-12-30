@@ -176,6 +176,7 @@ function Get-InstallTool([string]$Script) {
         "setup-modal"          { return "modal cli" }
         "setup-go"             { return "go" }
         "setup-datadog"        { return "datadog cli" }
+        "setup-markdownlint-cli2" { return "markdownlint-cli2" }
         "setup-perl"           { return "perl" }
         "setup-bash"           { return "bash" }
         "setup-google-chrome"  { return "google chrome" }
@@ -807,6 +808,18 @@ if (Test-Path $datadogScript) {
     Invoke-ValidatedScript "Step 21" $datadogScript
 } else {
     Write-AitWarn "datadog cli" "setup-datadog.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
+# 21b. markdownlint-cli2
+# ============================================================
+Log "Step 21b: markdownlint-cli2"
+
+$mdlintScript = Join-Path $PSScriptRoot "setup-markdownlint-cli2.ps1"
+if (Test-Path $mdlintScript) {
+    Invoke-ValidatedScript "Step 21b" $mdlintScript
+} else {
+    Write-AitWarn "markdownlint-cli2" "setup-markdownlint-cli2.ps1 not found -- skipped (MDM deploy)"
 }
 
 # ============================================================
