@@ -23,6 +23,12 @@ Agents running in or delegating to OpenAI Codex CLI across macOS, Windows 11,
 and Linux, plus maintainers updating `setup-codex`, `setup-user-codex`,
 `CodexAdapter`, or hook rollout policy.
 
+v1.1 (2026-12-30, mission `Mb5bf-008-remediate-doc-review`): fixes RFC-0017
+`cli (macOS arm64)` stage qualification (`Overall state: implemented`,
+`generation: verified`, live-session stages `implemented`), corrects Windows
+PowerShell flag to `setup-user-hooks.ps1 -Harness codex`, syncs post-`1d1a515d`
+test counts and symmetric compaction dedup, and re-wraps prose to `<= 80`
+chars.
 v1.0 (2026-12-30, mission `Mb5bf-004-codex-docs-and-registries`): initial
 operational reference grounded in the `0.180.0` isolated-`HOME` evaluation
 (`reference/evaluations/codex-multiplatform-2026-12-29.md`), `setup-codex`,
@@ -57,7 +63,7 @@ and `~/.aitools/logs/hook-dispatch.log`.
 
 | Surface | Overall state | `generation` | `discovery` | `loading` | `receipt` | `behaviour` | `transitions` | `negative` | Evidence and gaps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cli (macOS arm64)` | `verified` | `verified` | `implemented` | `implemented` | `verified` | `verified` | `verified` | `verified` | Isolated-`HOME` `0.180.0` 6-row install/upgrade matrix (`2026-12-29`), 253/253 hook unit tests, 11/11 isolated `dispatch.py --harness codex` probes, 101 `test-setup-codex.sh`, 32 `test-setup-user-codex.sh`. Live real-`HOME` CLI session and `/hooks` SHA-256 trust remain pending (not `operational`). |
+| `cli (macOS arm64)` | `implemented` | `verified` | `implemented` | `implemented` | `implemented` | `implemented` | `implemented` | `implemented` | Isolated-`HOME` `0.180.0` 6-row install/upgrade matrix (`2026-12-29`), 254/254 Python hook unit tests, 11/11 synthetic isolated-`HOME` `dispatch.py --harness codex` probes, 106 `test-setup-codex.sh`, 35 `test-setup-user-codex.sh`, and `check-pre-push` Step 7 MDM dry-run (`setup-user-codex.sh`). Live real-`HOME` Codex CLI session (`discovery`, `/hooks` SHA-256 `loading`, and live hook/rule/compaction probes) remains pending; `Overall state` stays `implemented` (not `verified`/`operational`) until real-binary stages pass. |
 | `cli (Windows 11)` | `implemented` | `implemented` | `pending` | `pending` | `pending` | `pending` | `pending` | `pending` | `# UNVERIFIED` on live Windows 11. `scripts/setup-codex.ps1`, `scripts/setup-user-codex.ps1`, dual `commandWindows`, and `.ps1` suites authored; live NTFS junction, persistent `PATH`, and hook execution pending 3-OS CI and host trial. |
 | `cli (Linux / cloud)` | `implemented` | `implemented` | `pending` | `pending` | `pending` | `pending` | `pending` | `pending` | `# UNVERIFIED` on live Ubuntu 22.04/24.04, `claude-code-web`, and `cursor-cloud`. POSIX `.sh` scripts and musl tarball provenance audited statically; `bwrap`, `CODEX_CA_CERTIFICATE`, and `--device-auth` untested. |
 | `desktop (ChatGPT.app macOS)` | `pending` | `pending` | `pending` | `pending` | `pending` | `pending` | `pending` | `pending` | Consolidated successor to discontinued `Codex.app`; bundles internal alpha CLI off `PATH`. Inherits **zero credit** from `cli`. Out of scope for CLI cleanup scripts; `Settings > Hooks` trust and desktop runtime untested. |
@@ -86,7 +92,9 @@ User-scope Codex configuration is deployed by `scripts/setup-user-codex.sh`
 (macOS/Linux) and `scripts/setup-user-codex.ps1` (Windows 11 `# UNVERIFIED`),
 wired after `setup-user-antigravity` in `scripts/aitools`,
 `scripts/aitools.ps1`, `scripts/aitools-install.sh`,
-`scripts/aitools-install.ps1`, and `scripts/build-deploy.sh`.
+`scripts/aitools-install.ps1`, and `scripts/build-deploy.sh` (verified by
+`scripts/check-pre-push.sh` and `scripts/check-pre-push.ps1` Step 7 MDM
+dry-run smoke tests).
 
 - **Presence guard (`codex_is_installed` / `Test-CodexInstalled`)**: Checks
   whether `$CODEX_HOME` (default `~/.codex`, or `%USERPROFILE%\.codex` on
@@ -146,7 +154,8 @@ Codex hooks run through the cross-harness Python 3.10+ stdlib engine
 - **Tier-2 opt-in registration (`~/.codex/hooks.json`)**: `hooks-manifest.json`
   declares `codex` as `tier: 2` (`supportsSessionEnd: true`,
   `timeoutUnit: "seconds"`). `scripts/register-hooks.py` (invoked via
-  `setup-user-hooks` with `--harnesses codex`) read-then-merges
+  `setup-user-hooks.sh --harnesses codex` on POSIX or
+  `setup-user-hooks.ps1 -Harness codex` on Windows) read-then-merges
   `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`;
   `%USERPROFILE%\.codex\hooks.json` on Windows `# UNVERIFIED`), setting
   `description` when absent and managing `dispatch.py` entries under
@@ -184,10 +193,10 @@ Codex hooks run through the cross-harness Python 3.10+ stdlib engine
 | Native event | Matcher | Harness hooks (`hooks-manifest.json` v2.0) | Mode / wire contract |
 | --- | --- | --- | --- |
 | `SessionStart` | `""` | `session-start-init`, `session-catchup`, `dashboard-serve` | Exit `0`, optional `hookSpecificOutput.additionalContext` |
-| `SessionStart` | `compact` | `compaction-handoff-session-start` (`compaction_handoff.py`) | Deduped with `PostCompact` (`60s` window) for single delivery |
+| `SessionStart` | `compact` | `compaction-handoff-session-start` (`compaction_handoff.py`) | Symmetrically deduplicated with `PostCompact` (`60s` window) for single delivery regardless of event order |
 | `SubagentStart` | `""` | `subagent-skills-list` (`subagent_skills_list.py`) | Child-scoped dynamic `[skills-list]` discovering `~/.agents/skills/` (`<= 9,000` chars) |
 | `PreCompact` | `""` | `compaction-handoff-compact` (`compaction_handoff.py`) | Snapshots last assistant reply and transcript path before compaction |
-| `PostCompact` | `""` | `compaction-handoff-compact` (`compaction_handoff.py`) | Delivers handoff note once; deduplicated against `SessionStart(compact)` |
+| `PostCompact` | `""` | `compaction-handoff-compact` (`compaction_handoff.py`) | Delivers handoff note once; symmetrically deduplicated with `SessionStart(compact)` (`60s` window) |
 | `PreToolUse` | `Bash` | `standing-order-guard` (`standing_order_guard.py`) | **`observe`** (`HAK-11`); Codex-safe capability gating skips the 6 file-op checks (`cat`, `head`, `tail`, `sed`, `awk`, `echo-redirect`) because `capabilities.file_read.codex` is `""`, while checking the 9 universal shell/package-runner rules |
 | `PreToolUse` | `spawn_agent\|Agent\|Task` | `delegation-duty-guard` (`delegation_duty_guard.py`) | **`observe`** (`HAK-11`); scores `prompt`/`message`/`task` against `/delegate` elements |
 | `PostToolUse` | `apply_patch\|Edit\|Write` | `sh-file-fixup` (`sh_file_fixup.py`) | Extracts all unique paths from multi-file `apply_patch` payloads (`Update File`, `Add File`, `Move to`, unified `+++ b/`; ignores `Delete File`) into `CanonicalEvent.file_paths`, resolves each via `event.cwd`-anchored symlink walker `resolve_safe_path()`, strips CRLF, sets `+x`, updates git index |
@@ -215,12 +224,13 @@ registered for `codex` because Codex exposes no dedicated `file_read` tool
   `0.39.0`) and `CVE-2025-61260` (`GHSA-xrxf-jgv3-qmrm`, untrusted repository
   `.env` and `.codex/config.toml` MCP execution `<= 0.23.0`).
 - **Plaintext credential default vs OS keyring**: By default Codex writes
-  credentials to plaintext `~/.codex/auth.json` (`%USERPROFILE%\.codex\auth.json`
-  on Windows `# UNVERIFIED`, relocated by `CODEX_HOME`). Users can set
-  `cli_auth_credentials_store = "keyring"` or `"auto"` (or `"ephemeral"`) in
-  `~/.codex/config.toml` to keep auth credentials in the OS keyring. ChatGPT
-  OAuth (`codex login`) uses ChatGPT subscription allowances; `OPENAI_API_KEY`
-  (`codex login --with-api-key`) bills OpenAI Platform separately. Avoid
+  credentials to plaintext `~/.codex/auth.json`
+  (`%USERPROFILE%\.codex\auth.json` on Windows `# UNVERIFIED`, relocated by
+  `CODEX_HOME`). Users can set `cli_auth_credentials_store = "keyring"` or
+  `"auto"` (or `"ephemeral"`) in `~/.codex/config.toml` to keep auth
+  credentials in the OS keyring. ChatGPT OAuth (`codex login`) uses ChatGPT
+  subscription allowances; `OPENAI_API_KEY` (`codex login --with-api-key`)
+  bills OpenAI Platform separately. Avoid
   `--dangerously-bypass-approvals-and-sandbox` (`--yolo`) outside externally
   sandboxed containers.
 - **Windows pre-junction flat `bin` directory guard (`# UNVERIFIED`)**:
@@ -355,7 +365,7 @@ bash scripts/setup-user-hooks.sh --harnesses codex --dry-run
 Windows 11 (PowerShell — `# UNVERIFIED` on live Windows 11):
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-user-hooks.ps1 -Harnesses codex -DryRun
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-user-hooks.ps1 -Harness codex -DryRun
 ```
 
 ## Cross-References

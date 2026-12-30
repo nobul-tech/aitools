@@ -720,7 +720,7 @@
         "versionDeps": "audit",
         "verifications": "audit"
       },
-      "hooksStatus": "OpenAI Codex CLI hooks run via shared/hooks/dispatch.py --harness codex (shared/hooks/hooks-manifest.json v2.0, Tier-2 opt-in, shared/hooks/ait_hooks/adapters/codex.py) registered in $CODEX_HOME/hooks.json (default ~/.codex/hooks.json; Windows %USERPROFILE%\\.codex\\hooks.json # UNVERIFIED) by scripts/register-hooks.py (invoked via setup-user-hooks.{sh,ps1} --harnesses codex). CodexAdapter emits both POSIX command and Windows commandWindows on every handler, clamps SessionEnd timeout <= 3s, and never inlines [hooks] in config.toml. Codex requires explicit user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop), stored in config.toml [hooks.state] (preserved by setup-user-codex). pre_emit.py enforces strict _validate_codex_schema within a 12,288 B wire cap. All PreToolUse hooks default to observe mode (HAK-11), and standing-order-guard runs Codex-safe (skipping file-op checks because capabilities.file_read.codex is empty). Isolated-HOME dispatch probes (11/11) and 253/253 hook unit tests pass on macOS; live real-HOME Codex CLI /hooks canary is PENDING commander run",
+      "hooksStatus": "OpenAI Codex CLI hooks run via shared/hooks/dispatch.py --harness codex (shared/hooks/hooks-manifest.json v2.0, Tier-2 opt-in, shared/hooks/ait_hooks/adapters/codex.py) registered in $CODEX_HOME/hooks.json (default ~/.codex/hooks.json; Windows %USERPROFILE%\\.codex\\hooks.json # UNVERIFIED) by scripts/register-hooks.py (invoked via setup-user-hooks.sh --harnesses codex or setup-user-hooks.ps1 -Harness codex). CodexAdapter emits both POSIX command and Windows commandWindows on every handler, clamps SessionEnd timeout <= 3s, and never inlines [hooks] in config.toml. Codex requires explicit user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop), stored in config.toml [hooks.state] (preserved by setup-user-codex). pre_emit.py enforces strict _validate_codex_schema within a 12,288 B wire cap. All PreToolUse hooks default to observe mode (HAK-11), and standing-order-guard runs Codex-safe (skipping file-op checks because capabilities.file_read.codex is empty). Isolated-HOME dispatch probes (11/11) and 254/254 Python hook unit tests pass on macOS; live real-HOME Codex CLI /hooks canary is PENDING commander run",
       "hooks": [
         {
           "event": "SessionStart",
@@ -744,7 +744,7 @@
           "event": "SessionStart",
           "matcher": "compact",
           "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
-          "purpose": "Deliver compaction handoff note on SessionStart(source=compact), deduplicated against PostCompact within 60s so each compaction delivers once"
+          "purpose": "Deliver compaction handoff note on SessionStart(source=compact), symmetrically deduplicated with PostCompact within 60s so each compaction delivers once regardless of event order"
         },
         {
           "event": "SubagentStart",
@@ -762,7 +762,7 @@
           "event": "PostCompact",
           "matcher": "",
           "script": "shared/hooks/dispatch.py --harness codex --event PostCompact --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
-          "purpose": "Deliver post-compaction handoff note via hookSpecificOutput.additionalContext, deduplicated against SessionStart(source=compact) for single delivery"
+          "purpose": "Deliver post-compaction handoff note via hookSpecificOutput.additionalContext, symmetrically deduplicated with SessionStart(source=compact) within 60s so each compaction delivers once regardless of event order"
         },
         {
           "event": "PreToolUse",
@@ -827,7 +827,7 @@
         "skills": "Universal ~/.agents/skills/ fanned out by scripts/setup-user-agents.{sh,ps1}. NEVER create or deploy to ~/.codex/skills/ (path-only dedup bug and .system/ collision). Subagents receive dynamic [skills-list] via SubagentStart (subagent_skills_list.py)",
         "rulesDirectoryWarning": "~/.codex/rules/*.rules is Codex's Starlark execpolicy engine (prefix_rule(...)), NOT a Markdown rules directory. NEVER write Markdown rules into ~/.codex/rules/",
         "hooksConfig": "$CODEX_HOME/hooks.json (default ~/.codex/hooks.json; dual command and commandWindows; never inline [hooks] in config.toml); requires user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop) stored in config.toml [hooks.state]; pre_emit.py wire cap 12,288 B; SessionEnd timeout clamped <= 3s",
-        "surfaceQualification": "RFC-0017 per-surface qualification: cli (macOS arm64) = verified (isolated HOME 0.180.0 + hook unit/dispatch probes; live real-HOME session pending, NOT operational), cli (Windows 11) = implemented (# UNVERIFIED), cli (Linux / cloud) = implemented (# UNVERIFIED), desktop (ChatGPT.app macOS) = pending (inherits zero credit from cli)",
+        "surfaceQualification": "RFC-0017 per-surface qualification: cli (macOS arm64) = implemented (generation = verified via isolated-HOME 0.180.0 6-row install/upgrade matrix, 254/254 Python hook unit tests, 11/11 synthetic dispatch.py probes, 106 test-setup-codex.sh, 35 test-setup-user-codex.sh, and check-pre-push Step 7 MDM dry-run; live-session stages discovery/loading/receipt/behaviour/transitions/negative = implemented pending real Codex CLI session + /hooks SHA-256 trust), cli (Windows 11) = implemented (# UNVERIFIED), cli (Linux / cloud) = implemented (# UNVERIFIED), desktop (ChatGPT.app macOS) = pending (inherits zero credit from cli)",
         "quickRef": "Codex reads ~/.codex/AGENTS.md (<= 65,536 B; AGENTS.override.md shadows it), ~/.codex/config.toml (project_doc_max_bytes = 65536, [features] multi_agent = true, preserve [hooks.state]), and universal ~/.agents/skills/. NEVER create ~/.codex/skills/ or write Markdown into ~/.codex/rules/ (Starlark execpolicy only). Hooks live in ~/.codex/hooks.json (Tier-2 opt-in, /hooks SHA-256 trust required, observe mode HAK-11, file_read empty so standing-order-guard skips file-op checks, SessionEnd <= 3s, pre_emit 12,288 B cap). Full ops reference: reference/tool-ops-codex.md"
       },
       "kpis": [
@@ -910,10 +910,10 @@
           "target": "Live real-HOME Codex CLI /hooks SHA-256 trust and Desktop ChatGPT.app surface qualification (PENDING commander run)",
           "cases": [
             {
-              "input": "Register ~/.codex/hooks.json via setup-user-hooks.{sh,ps1} --harnesses codex, approve SHA-256 trust via /hooks in Codex CLI (persisted under [hooks.state] in config.toml), and trigger Bash, apply_patch, spawn_agent, SubagentStart, and compaction in a live session",
+              "input": "Register ~/.codex/hooks.json via setup-user-hooks.sh --harnesses codex (POSIX) or setup-user-hooks.ps1 -Harness codex (Windows), approve SHA-256 trust via /hooks in Codex CLI (persisted under [hooks.state] in config.toml), and trigger Bash, apply_patch, spawn_agent, SubagentStart, and compaction in a live session",
               "expectExit": 0,
               "expectStdout": null,
-              "expectContext": "PENDING commander real-HOME verification; cli (macOS arm64) stays verified (not operational) until live session telemetry confirms all 7 RFC-0017 stages; desktop (ChatGPT.app) stays pending with zero credit inherited from cli"
+              "expectContext": "PENDING commander real-HOME verification; cli (macOS arm64) stays implemented (generation verified only; live-session stages discovery/loading/receipt/behaviour/transitions/negative remain implemented, not verified/operational) until a real Codex CLI session passes /hooks SHA-256 trust and all 7 RFC-0017 stages; desktop (ChatGPT.app) stays pending with zero credit inherited from cli"
             }
           ]
         }

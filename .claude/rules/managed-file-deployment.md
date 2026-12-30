@@ -93,7 +93,7 @@ Deployed content originates from two repos:
   (converted to `.mdc`, no adopt) plus `~/.cursor/rules/user-preferences.mdc`
   (`alwaysApply: true`, from `~/.aitools/instructions/USER.md`, RFI `e7bd-16`,
   and stripping zombie `## Agent relay channel` from `~/.cursor/AGENTS.md`),
-  and `setup-user-antigravity` (presence-guarded on `~/.gemini/config`) into
+  `setup-user-antigravity` (presence-guarded on `~/.gemini/config`) into
   `~/.gemini/config/rules/*.md` via `antigravity_rule_from_md` /
   `ConvertTo-AntigravityRule` (`trigger: always_on` added on fan-out only, no
   adopt, `< 24,000 B`/file, `60,000 B` advisory aggregate warning, retired rule
@@ -153,8 +153,9 @@ Deployed content originates from two repos:
   `deploy-harness` to `~/.aitools/hooks/` + `.aitools-hooks-manifest`, then
   registered into `~/.claude/settings.json`, `~/.gemini/config/hooks.json`
   (single global target, RFI `1d6c-19`), `~/.cursor/hooks.json`, and Tier-2
-  opt-in `~/.codex/hooks.json` (`--harnesses codex`; requiring `/hooks` SHA-256
-  trust approval in Codex CLI) by `setup-user-hooks` ->
+  opt-in `~/.codex/hooks.json` (`setup-user-hooks.sh --harnesses codex` /
+  `setup-user-hooks.ps1 -Harness codex`; requiring `/hooks` SHA-256 trust
+  approval in Codex CLI) by `setup-user-hooks` ->
   `~/.aitools/bin/register-hooks.py` (`Q-HAK-2`,
   `Q-HAK-4` fail-fast exit 1 if `deploy-harness` has not run; writes
   `.deployed-harnesses.json`; cleans manifest `retired[]` /

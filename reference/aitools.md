@@ -223,7 +223,7 @@ aitools/
 |
 |-- shared/                SOURCE of everything deployed to user scope
 |   |-- skills/            user-level skills, one directory each (incl. vendored Chrome DevTools)
-|   |-- rules/             user-level rules (fanned to Claude, Cursor, Antigravity)
+|   |-- rules/             user-level rules (fanned to Claude, Cursor, Antigravity, Codex ~/.codex/AGENTS.md)
 |   |-- hooks/             harness hooks (dispatch.py, ait_hooks/) + hooks-manifest.json
 |   |-- claude-shared.md   fallback template for USER.md / ~/.claude/CLAUDE.md
 |   |-- shell/             aliases.sh, aliases.ps1

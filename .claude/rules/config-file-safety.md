@@ -242,9 +242,10 @@ Call site: `ValidateJsonConfig -File $file -RequiredKeys @("key1", "key2")`
 Use atomic temp+replace write with post-write validation (see
 `_atomic_write_json()` in `@scripts/register-hooks.py`): write UTF-8 LF JSON
 to a sibling `.tmp.<pid>` file, `os.replace`, re-read and verify non-empty
-JSON object + required keys (`["hooks"]` for Claude Code, `["version", "hooks"]`
-for Cursor, `["description", "hooks"]` for Codex, generated `aitools-*` keys
-for Antigravity), restoring the backup on validation failure.
+JSON object + required keys (`["hooks"]` for Claude Code and Codex — Codex
+populates `description` when absent during merge but does not enforce it in
+`required_keys` — `["version", "hooks"]` for Cursor, and generated `aitools-*`
+keys for Antigravity), restoring the backup on validation failure.
 
 #### Markdown configs (`CLAUDE.md`, `AGENTS.md`, rules)
 
@@ -293,7 +294,7 @@ violation-free -- always verify copied code against these rules.
 - Multi-harness hook merge (Python atomic write + validation):
   `@scripts/register-hooks.py`, invoked by `@scripts/setup-user-hooks.sh` /
   `.ps1` (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`,
-  `~/.cursor/hooks.json`)
+  `~/.cursor/hooks.json`, and Tier-2 opt-in `~/.codex/hooks.json`)
 - Antigravity Option AGY-Direct (presence-guarded, no-touch `config.json`):
   `@scripts/setup-user-antigravity.sh` / `.ps1` (legacy plugin cleanup,
   `AGENTS.md`, `rules/*.md` with `trigger: always_on`, read-then-merge
