@@ -182,12 +182,13 @@ if $POSIX_MODES; then
 
     E="$REPOD/e"$'\033'"x.sh"
     printf 'echo e\r\n' > "$E"
-    # RFC 8259 JSON-escaped ESC (\u001b), as real JSON serializers send control characters
+    # RFC 8259 JSON-escaped ESC (\u001b), as real JSON serializers send control characters;
+    # dispatch.py pre-emission Step 2 strips C0 ESC (U+001B) from emitted stdout/stderr (RFC-0017).
     printf '{"cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/e\\u001bx.sh"}}' "$NOGIT_NATIVE" "$REPOD" > "$WORK/p.json"
     run_fixup "$WORK/p.json"
     check "ESC: exit 0" [ "$RC" -eq 0 ]
     check "ESC: file found and CRLF fixed" has_cr "$E"
-    check "ESC: stdout has \\u001b" contains "$OUT" '\u001b'
+    check "ESC: stdout strips C0 ESC (no \\u001b)" eval '! contains "$OUT" '\''\u001b'\'''
     check "ESC: stdout has no raw ESC" eval '! contains "$OUT" "$(printf "\033")"'
     check "ESC: additionalContext (decoded) equals stderr" ctx_is PostToolUse "$ERR"
 

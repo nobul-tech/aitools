@@ -74,7 +74,7 @@ SNAP="$WORK/snap"            # payloads and listings; not part of the listing
 FXREPO="$WORK/fx/repo"
 SESS="$FXREPO/.scratch/session-$SID"
 mkdir -p "$SNAP" "$SESS" "$FXREPO/.aitools/sessions" \
-    "$TEST_HOME/.aitools/registries" "$TEST_HOME/.aitools/bin"
+    "$TEST_HOME/.aitools/registries" "$TEST_HOME/.aitools/bin" "$TEST_HOME/.aitools/logs"
 git init -q "$FXREPO"
 printf '%s\n' "$(native_path "$SESS")" > "$FXREPO/.scratch/.current-session"
 
@@ -168,7 +168,8 @@ PYEOF
 }
 
 # listing <file>: every path under $WORK with its size and md5, except the
-# runner's own files (out.txt, err.txt, ctx.txt, snap/)
+# runner's own files (out.txt, err.txt, ctx.txt, snap/) and dispatch.py's
+# centralized RFC-0017 compliance log (hook-compliance.jsonl).
 listing() {
     perl -MFile::Find -MDigest::MD5 -e '
         my $root = shift;
@@ -177,6 +178,7 @@ listing() {
             my $p = $File::Find::name;
             (my $r = $p) =~ s{^\Q$root\E}{};
             return if $r =~ m{^/(?:out\.txt|err\.txt|ctx\.txt|snap)(?:/|$)};
+            return if $r eq "/home/.aitools/logs/hook-compliance.jsonl";
             if (-f $p) {
                 open(my $fh, "<", $p) or die "cannot read $p: $!\n";
                 binmode $fh;
