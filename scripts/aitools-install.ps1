@@ -180,8 +180,9 @@ function Get-InstallTool([string]$Script) {
         "setup-bash"           { return "bash" }
         "setup-google-chrome"  { return "google chrome" }
         "setup-user-claude"      { return "claude.md" }
+        "setup-user-agents"      { return "agents skills" }
         "setup-user-cursor"      { return "cursor cli" }
-        "setup-user-antigravity" { return "antigravity plugin" }
+        "setup-user-antigravity" { return "antigravity" }
         "setup-user-mcp"         { return "claude mcp" }
         "setup-user-skills"    { return "skills" }
         "setup-cursor-ide-mcp" { return "cursor ide mcp" }
@@ -865,6 +866,7 @@ Log "Step 24: Deploy configurations"
 
 $deployScripts = @(
     "setup-user-claude.ps1",
+    "setup-user-agents.ps1",
     "setup-user-cursor.ps1",
     "setup-user-antigravity.ps1",
     "setup-user-mcp.ps1",

@@ -123,9 +123,11 @@ rows > "$TMP_ROOT/skills-rc3.rows"
 check "skills rc3 parity: summary rows match golden (sh and ps1 share it)" "golden_match skills-rc3.rows '$TMP_ROOT/skills-rc3.rows'"
 
 # --- A-23: setup-user-cursor on a resolver error (rc 3) -----------------------
-# The dry run keeps steps 1-2 to version checks; the rc 3 branch comes first.
+# The dry run keeps steps 1-2 to version checks; ~/.grok exists so Step 6 runs
+# the dotprofile resolver and hits rc 3. ~/.cursor stays absent (presence guard).
 # Step 6 logs the consequence against config.toml and writes no grok row.
 setup_case "cursor-rc3-$lang"
+mkdir -p "$H/.grok"
 CASE_ENV="$(nowhere)"
 run_script setup-user-cursor --dry-run
 check "cursor $lang rc3: exit 1" "[ \"\$(rc)\" = 1 ]"
@@ -136,28 +138,31 @@ check "cursor $lang rc3: no ERROR row cursor cli" "! grep -q '^ERROR|cursor cli|
 check "cursor $lang rc3: no 'skipped' detail" "! grep -qi 'skipped' '$C/summary'"
 check "cursor $lang rc3: consumer line logged at info" "perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -E '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config\.toml not merged$' >/dev/null"
 check "cursor $lang rc3: error counted once (lib)" "in_log 'FAILED with 1 error(s)'"
-check "cursor $lang rc3: no cli-config written" "[ ! -e '$H/.cursor/cli-config.json' ]"
+check "cursor $lang rc3: no ~/.cursor created (presence guard)" "[ ! -e '$H/.cursor' ]"
+check "cursor $lang rc3: cursor rules and skills n/a (not installed)" "has_row 'OK|cursor rules|n/a (not installed)' && has_row 'OK|cursor skills|n/a (not installed)'"
 rows > "$TMP_ROOT/cursor-rc3.rows"
 check "cursor rc3 parity: summary rows match golden" "golden_match cursor-rc3.rows '$TMP_ROOT/cursor-rc3.rows'"
 
 # --- A-26 (cursor part): step 2 writes the cursor cli OK row -------------------
 # Step 3 no longer writes cursor cli rows (GB-19). With the stub agent on PATH
-# every run's OK row is the stub version. No dotprofile: grok config is
-# n/a (no dotprofile). First a dry run, then a real run, then a dry run again.
+# every run's OK row is the stub version. Neither ~/.cursor nor ~/.grok exists:
+# presence guards emit n/a (not installed) without creating either directory.
 setup_case "cursor-dry-$lang"
 run_script setup-user-cursor --dry-run
 check "cursor $lang dry (missing config): exit 0" "[ \"\$(rc)\" = 0 ]"
 check "cursor $lang dry (missing config): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
-check "cursor $lang dry (missing config): nothing written" "[ ! -e '$H/.cursor/cli-config.json' ]"
+check "cursor $lang dry (missing config): presence guards emit n/a (not installed)" "has_row 'OK|cursor rules|n/a (not installed)' && has_row 'OK|cursor skills|n/a (not installed)' && has_row 'OK|grok config|n/a (not installed)'"
+check "cursor $lang dry (missing config): nothing written" "[ ! -e '$H/.cursor' ] && [ ! -e '$H/.grok' ]"
 rows > "$TMP_ROOT/cursor-dry1.rows"
 check "cursor dry parity (missing config): rows match golden" "golden_match cursor-dry1.rows '$TMP_ROOT/cursor-dry1.rows'"
 : > "$C/summary"
 run_script setup-user-cursor
-check "cursor $lang real run: OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
+check "cursor $lang real run: OK row is the agent version, dirs still absent" "has_row 'OK|cursor cli|2026.05.21-stub' && [ ! -e '$H/.cursor' ] && [ ! -e '$H/.grok' ]"
 : > "$C/summary"
 run_script setup-user-cursor --dry-run
 check "cursor $lang dry (up to date): exit 0" "[ \"\$(rc)\" = 0 ]"
 check "cursor $lang dry (up to date): OK row is the agent version" "has_row 'OK|cursor cli|2026.05.21-stub'"
+check "cursor $lang dry (up to date): presence guards emit n/a (not installed)" "has_row 'OK|cursor rules|n/a (not installed)' && has_row 'OK|cursor skills|n/a (not installed)' && has_row 'OK|grok config|n/a (not installed)'"
 rows > "$TMP_ROOT/cursor-dry2.rows"
 check "cursor dry parity (up to date): rows match golden" "golden_match cursor-dry2.rows '$TMP_ROOT/cursor-dry2.rows'"
 

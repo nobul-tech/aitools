@@ -1,3 +1,4 @@
 OK|cursor cli|2026.05.21-stub
-OK|cursor rules|n/a (no harness rules)
-OK|grok config|n/a (no dotprofile)
+OK|cursor rules|n/a (not installed)
+OK|cursor skills|n/a (not installed)
+OK|grok config|n/a (not installed)

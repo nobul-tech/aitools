@@ -454,7 +454,7 @@ try {
     Check "fanout: one item per file in DETAIL rows" ((Row 'DETAIL|claude skills|added: s1/SKILL.md') -and (Row 'DETAIL|claude skills|added: s1/scripts/run.sh') -and (Row 'DETAIL|claude skills|added: s1/tests/expected-behaviors.md'))
     Check "adopt map ${L}: shared -> aitools shared/skills" ((Logged 'claude skills: s1/SKILL.md source=shared adopt=') -and (Logged '/shared/skills/s1/SKILL.md'))
     Check "adopt map ${L}: aitools -> aitools .claude/skills" ((Logged 'claude skills: p1/SKILL.md source=aitools adopt=') -and (Logged '/.claude/skills/p1/SKILL.md'))
-    Check "adopt map ${L}: dotprofile -> dotprofile claude/skills" (Logged "claude skills: d1/SKILL.md source=dotprofile adopt=$DPN/claude/skills/d1/SKILL.md")
+    Check "adopt map ${L}: dotprofile -> none (dead dotprofile branch removed)" (Logged 'claude skills: d1/SKILL.md source=dotprofile adopt=none')
     Check "adopt map ${L}: same name in shared and .claude, manifest shared -> shared" (LoggedRe 'claude skills: dup/SKILL\.md source=shared adopt=.*/aitools/shared/skills/dup/SKILL\.md$')
     Check "adopt map ${L}: no repo file -> none" (Logged 'claude skills: s1/tests/expected-behaviors.md source=shared adopt=none')
     Parity fanout
@@ -576,15 +576,12 @@ try {
     if ($havePty) {
         $script:C = Join-Path $tmpRoot "fanout"
         $script:H = Join-Path $script:C $L
-        WriteText (PJ (S) d1 SKILL.md) "## dot d1`nmy edit $L`n"
+        WriteText (PJ (S) s1 SKILL.md) "## shared s1`nmy edit $L`n"
         WriteText (PJ (S) p1 SKILL.md) "## project p1`nmy edit $L`n"
         Run-Pty 'a\na\n'
-        $lastFiles = @((& git -C $DP log -1 --name-only --format= 2>&1 | Out-String) -split "`n" | ForEach-Object { $_ -replace "`r$", "" })
-        & git -C $DP diff --quiet -- claude/skills/d1/SKILL.md 2>&1 | Out-Null
-        $dpClean = ($LASTEXITCODE -eq 0)
-        Check "adopt ${L}: dotprofile skill written to the dotprofile and committed" ((HasLine (PJ $DP claude skills d1 SKILL.md) "my edit $L") -and ($lastFiles -ccontains 'claude/skills/d1/SKILL.md') -and $dpClean)
+        Check "adopt ${L}: shared skill written to the aitools working tree" (HasLine (PJ $A shared skills s1 SKILL.md) "my edit $L")
         Check "adopt ${L}: aitools skill written to the aitools working tree" (HasLine (PJ $A .claude skills p1 SKILL.md) "my edit $L")
-        Check "adopt ${L}: DETAIL rows" ((Row 'DETAIL|claude skills|accept & adopt: d1/SKILL.md') -and (Row 'DETAIL|claude skills|accept & adopt: p1/SKILL.md'))
+        Check "adopt ${L}: DETAIL rows" ((Row 'DETAIL|claude skills|accept & adopt: s1/SKILL.md') -and (Row 'DETAIL|claude skills|accept & adopt: p1/SKILL.md'))
         # abort: exit 2 from the library, no claude skills row, the local file kept
         WriteText (PJ (S) s1 SKILL.md) "## shared s1`nlocal $L`n"
         Run-Pty 'x\n'
@@ -595,6 +592,7 @@ try {
     } else {
         Skip "adopt and abort on a pty ($noPtyWhy)"
     }
+    WriteText (PJ $A shared skills s1 SKILL.md) "## shared s1`n"
     WriteText (PJ $A .claude skills p1 SKILL.md) "## project p1`n"
 
     $seedPayload = {
@@ -604,7 +602,7 @@ try {
     $REPO = $PAYLOAD
     Case-Run payload $seedPayload
     $REPO = $A
-    Check "payload ${L}: no adopt into a checkout without .git" ((Logged 'claude skills: s1/SKILL.md source=shared adopt=none') -and (Logged 'claude skills: p1/SKILL.md source=aitools adopt=none') -and (Logged "claude skills: d1/SKILL.md source=dotprofile adopt=$DPN/claude/skills/d1/SKILL.md"))
+    Check "payload ${L}: no adopt into a checkout without .git" ((Logged 'claude skills: s1/SKILL.md source=shared adopt=none') -and (Logged 'claude skills: p1/SKILL.md source=aitools adopt=none') -and (Logged 'claude skills: d1/SKILL.md source=dotprofile adopt=none'))
     Parity payload
 
     # -----------------------------------------------------------------------------
@@ -753,11 +751,22 @@ try {
     Run-One
     Check "real harness rerun: verified" ((NonDetail) -cmatch '^OK\|claude skills\|[0-9]+ verified$')
 
+    # Verify mirror/prune removes stale deployed aitool-continue and tool-adopt from ~/.claude/skills
+    $seedRetiredBatch3b = {
+        manifest 'a|shared' 'aitool-continue|retired' 'tool-adopt|retired'
+        hskill a SKILL.md 'skill a'
+        hskill aitool-continue.bak.2026-10-25T000000Z SKILL.md 'retired ac'
+        hskill tool-adopt.bak.2026-10-25T000000Z SKILL.md 'retired ta'
+        dskill aitool-continue SKILL.md 'retired ac'
+        dskill tool-adopt SKILL.md 'retired ta'
+    }
+    Case-Run retired-batch3b $seedRetiredBatch3b
+    Check "retired batch3b: stale aitool-continue and tool-adopt pruned from ~/.claude/skills" ((Rc) -eq "0" -and (Status) -ceq 'OK|claude skills|1 added, 2 removed' -and -not (Exists (PJ (S) aitool-continue)) -and -not (Exists (PJ (S) tool-adopt)) -and (Row 'DETAIL|claude skills|removed: aitool-continue') -and (Row 'DETAIL|claude skills|removed: tool-adopt'))
+
     # -----------------------------------------------------------------------------
-    # Cursor (FO-5): setup-user-cursor.ps1 step 5 runs the same fan-out into
-    # ~/.cursor/skills with tool "cursor skills" and no adopt target. The whole
-    # script runs, stub rg/agent on PATH (.cmd files: native pwsh runs no
-    # extensionless bash stub) so steps 1-2 find them installed and no installer runs.
+    # Cursor (FO-5 + RFI e7bd-17): setup-user-cursor.ps1 step 5 is presence-guarded
+    # on ~/.cursor and always skips ~/.cursor/skills on Windows (local; Cursor reads
+    # ~/.agents/skills via setup-user-agents.ps1).
     # -----------------------------------------------------------------------------
     Copy-Item -LiteralPath (Join-Path $root "scripts/setup-user-cursor.sh") -Destination (Join-Path $A "scripts/setup-user-cursor.sh")
     Copy-Item -LiteralPath (Join-Path $root "scripts/setup-user-cursor.ps1") -Destination (Join-Path $A "scripts/setup-user-cursor.ps1")
@@ -779,51 +788,21 @@ try {
         Run-Cursor $Flag
     }
 
-    $seedCursor = {
-        manifest 'd1|dotprofile' 'gone|retired' 'mine2|retired' 'p1|aitools' 's1|shared'
+    $seedCursorNotInstalled = {
+        manifest 's1|shared'
         hskill s1 SKILL.md '## shared s1'
-        hskill s1 scripts/run.sh '#!/bin/sh'   # chmod 755 in the .sh: no mode on Windows
-        hskill p1 SKILL.md '## project p1'
-        hskill d1 SKILL.md '## dot d1'
-        hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'
-        cskill gone SKILL.md 'gone'                      # the fan-out's copy of a retired skill
-        cskill mine2 SKILL.md 'my own'                   # a user's skill at a retired name
-        cskill mine SKILL.md 'mine'                      # a user's own skill
-        # the firecrawl symlink of the .sh needs symlinks ($canSymlink)
     }
-    Cursor-Case cursor $seedCursor
-    $cKeptMine2 = 'WARN|cursor skills|Kept mine2: the skills manifest retires mine2, but this directory matches no harness copy (it may be your own) -- Cursor still loads it; delete it if it is an old fan-out copy'
-    Check "cursor: exit 0, OK status 4 added, 1 removed; the kept dir is one WARN record" ((Rc) -eq "0" -and (Status "cursor skills") -ceq 'OK|cursor skills|4 added, 1 removed' -and (Row $cKeptMine2) -and (NRows WARN "cursor skills") -eq 1)
-    Check "cursor: shared, aitools, dotprofile skills in ~/.cursor/skills, x bit kept" ((HasLine (PJ (CS) s1 SKILL.md) '## shared s1') -and (HasLine (PJ (CS) p1 SKILL.md) '## project p1') -and (HasLine (PJ (CS) d1 SKILL.md) '## dot d1') -and (IsExecLike (PJ (CS) s1 scripts run.sh)))
-    Check "cursor: nothing written to ~/.claude/skills" (-not (Exists (PJ $script:C $L .claude skills)))
-    Check "cursor ${L}: adopt=none for every source" ((Logged 'cursor skills: s1/SKILL.md source=shared adopt=none') -and (Logged 'cursor skills: p1/SKILL.md source=aitools adopt=none') -and (Logged 'cursor skills: d1/SKILL.md source=dotprofile adopt=none'))
-    $cb = @(BakNames ".cursor")
-    Check "cursor: retired copy removed, backed up beside ~/.cursor/skills" (-not (Exists (PJ (CS) gone)) -and $cb.Count -ge 1 -and (HasLine (PJ $script:C $L .cursor $cb[0] gone SKILL.md) gone) -and (Row 'DETAIL|cursor skills|removed: gone'))
-    Check "cursor: user skill at a retired name kept, ACTION row" ((HasLine (PJ (CS) mine2 SKILL.md) 'my own') -and (Row 'ACTION||Cursor still loads retired skills in ~/.cursor/skills: mine2 -- delete them unless you wrote them'))
-    Check "cursor: a user's own skill kept" ((HasLine (PJ (CS) mine SKILL.md) mine) -and (OutHas 'Preserved unmanaged skill: mine'))
-    if ($canSymlink) { throw "symlink cases are not built on Windows" } else { Skip "cursor: firecrawl symlink preserved (no symlinks on Windows)" }
-    Check "cursor: step 5 logged after step 4" (OutHas 'Step 5: Cursor user skills')
-    CParity cursor
-    Run-Cursor
-    Check "cursor rerun: OK status 4 verified; the kept dir is one WARN record" ((Status "cursor skills") -ceq 'OK|cursor skills|4 verified' -and (Row $cKeptMine2) -and (NRows WARN "cursor skills") -eq 1)
-    CParity cursor-rerun
+    Cursor-Case cursor-notinstalled $seedCursorNotInstalled
+    Check "cursor notinstalled: exit 0, n/a (not installed), ~/.cursor not created" ((Rc) -eq "0" -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (not installed)' -and -not (Exists (PJ $script:C $L .cursor)))
 
-    $seedCursorNone = { cskill mine SKILL.md 'mine' }
-    Cursor-Case cursor-none $seedCursorNone
-    # No ~/.aitools/skills: the fan-out logs only and writes no row (FO-6's
-    # setup-user-skills owns the row then; contract change in #124 5267e9e)
-    Check "cursor, no harness skills: no cursor skills row, logged, ~/.cursor/skills untouched" ((Rc) -eq "0" -and -not (NonDetail "cursor skills") -and -not (SummaryHas '|cursor skills|') -and (OutMatch 'No harness skills at .*setup-user-skills deploys skills') -and (LsIs (CS) "mine"))
-    CParity cursor-none
-
-    # Only retired names in both manifests, nothing in ~/.cursor: steps 4 and 5
-    # write the same row text (review 1 / audit B6)
-    $seedCursorRetiredOnly = {
-        manifest 'gone|retired'
-        WriteText (PJ $script:H .aitools rules .aitools-rules-manifest) "# aitools rules manifest v1`nx.md`tretired`n"
+    $seedCursorLocal = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 's1|shared'
+        hskill s1 SKILL.md '## shared s1'
     }
-    Cursor-Case cursor-retired-only $seedCursorRetiredOnly
-    Check "cursor, only retired names: both steps write n/a (nothing to deploy)" ((Rc) -eq "0" -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (nothing to deploy)' -and (NonDetail "cursor rules") -ceq 'OK|cursor rules|n/a (nothing to deploy)')
-    CParity cursor-retired-only
+    Cursor-Case cursor-local $seedCursorLocal
+    Check "cursor local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" ((Rc) -eq "0" -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)' -and -not (Exists (CS)))
+    Skip "cursor-cloud fan-out cases (Linux only; Windows is always local)"
 } catch {
     # An unexpected error is a failed suite, never a silent pass
     Write-Output "FAIL suite error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"

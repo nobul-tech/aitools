@@ -1697,13 +1697,15 @@ DEPLOY_SKILL_FUNC
     echo 'deploy_tracker_summary "claude skills"'
     echo ''
 
-    # Deploy to ~/.cursor/skills/ (Cursor Agent CLI)
-    echo 'log "Deploying skills to $SKILLS_DEST_CURSOR..."'
-    echo 'deploy_tracker_init'
+    # Deploy to ~/.cursor/skills/ ONLY in cursor-cloud when ~/.cursor exists
+    echo 'if [ -d "$HOME/.cursor" ] && is_cursor_cloud; then'
+    echo '    log "Deploying skills to $SKILLS_DEST_CURSOR..."'
+    echo '    deploy_tracker_init'
     for _sname in $_embedded_skills; do
-        echo "deploy_embedded_skill \"$_sname\" \"\$SKILLS_DEST_CURSOR\" \"cursor skills\" \"\$_skill_tmp/${_sname}.md\""
+        echo "    deploy_embedded_skill \"$_sname\" \"\$SKILLS_DEST_CURSOR\" \"cursor skills\" \"\$_skill_tmp/${_sname}.md\""
     done
-    echo 'deploy_tracker_summary "cursor skills"'
+    echo '    deploy_tracker_summary "cursor skills"'
+    echo 'fi'
     echo ''
     echo 'rm -rf "$_skill_tmp"'
     echo 'fi  # mktemp'
@@ -1790,15 +1792,7 @@ DEPLOY_SKILL_PS1_FUNC
     echo 'Write-DeployTrackerSummary -ToolName "claude skills"'
     echo ''
 
-    # Deploy to ~/.cursor/skills/ (Cursor Agent CLI)
-    echo 'Log "Deploying skills to $skillsDestCursor..."'
-    echo 'Initialize-DeployTracker'
-    for _pair in $_embedded_skills; do
-        _sname="${_pair%%|*}"
-        _varname="${_pair##*|}"
-        echo "Deploy-EmbeddedSkill \"$_sname\" \$skillsDestCursor \"cursor skills\" \$skill_${_varname}"
-    done
-    echo 'Write-DeployTrackerSummary -ToolName "cursor skills"'
+    # Windows is always local: Cursor reads ~/.agents/skills (managed by setup-user-agents.ps1)
     echo '}  # skillsFannedOut'
     echo ''
 

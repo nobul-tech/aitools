@@ -360,7 +360,7 @@ check "fanout: one item per file in DETAIL rows" "row 'DETAIL|claude skills|adde
 for lang in $L; do
     check "adopt map $lang: shared -> aitools shared/skills" "logged 'claude skills: s1/SKILL.md source=shared adopt=' $lang && logged '/shared/skills/s1/SKILL.md' $lang"
     check "adopt map $lang: aitools -> aitools .claude/skills" "logged 'claude skills: p1/SKILL.md source=aitools adopt=' $lang && logged '/.claude/skills/p1/SKILL.md' $lang"
-    check "adopt map $lang: dotprofile -> dotprofile claude/skills" "logged 'claude skills: d1/SKILL.md source=dotprofile adopt=$DPN/claude/skills/d1/SKILL.md' $lang"
+    check "adopt map $lang: dotprofile -> none (dead dotprofile branch removed)" "logged 'claude skills: d1/SKILL.md source=dotprofile adopt=none' $lang"
     check "adopt map $lang: same name in shared and .claude, manifest shared -> shared" "logged_re 'claude skills: dup/SKILL\.md source=shared adopt=.*/aitools/shared/skills/dup/SKILL\.md\$' $lang"
     check "adopt map $lang: no repo file -> none" "logged 'claude skills: s1/tests/expected-behaviors.md source=shared adopt=none' $lang"
 done
@@ -547,12 +547,12 @@ fi
 if $HAVE_PTY; then
     C="$TMP_ROOT/fanout"
     for lang in $L; do
-        printf '## dot d1\nmy edit %s\n' "$lang" > "$C/$lang/.claude/skills/d1/SKILL.md"
+        printf '## shared s1\nmy edit %s\n' "$lang" > "$C/$lang/.claude/skills/s1/SKILL.md"
         printf '## project p1\nmy edit %s\n' "$lang" > "$C/$lang/.claude/skills/p1/SKILL.md"
         run_pty 'a\na\n'
-        check "adopt $lang: dotprofile skill written to the dotprofile and committed" "grep -qx 'my edit $lang' '$DP/claude/skills/d1/SKILL.md' && git -C '$DP' log -1 --name-only --format= | grep -x 'claude/skills/d1/SKILL.md' >/dev/null && git -C '$DP' diff --quiet -- claude/skills/d1/SKILL.md"
+        check "adopt $lang: shared skill written to the aitools working tree" "grep -qx 'my edit $lang' '$A/shared/skills/s1/SKILL.md'"
         check "adopt $lang: aitools skill written to the aitools working tree" "grep -qx 'my edit $lang' '$A/.claude/skills/p1/SKILL.md'"
-        check "adopt $lang: DETAIL rows" "row 'DETAIL|claude skills|accept & adopt: d1/SKILL.md' $lang && row 'DETAIL|claude skills|accept & adopt: p1/SKILL.md' $lang"
+        check "adopt $lang: DETAIL rows" "row 'DETAIL|claude skills|accept & adopt: s1/SKILL.md' $lang && row 'DETAIL|claude skills|accept & adopt: p1/SKILL.md' $lang"
         # abort: exit 2 from the library, no claude skills row, the local file kept
         printf '## shared s1\nlocal %s\n' "$lang" > "$C/$lang/.claude/skills/s1/SKILL.md"
         run_pty 'x\n'
@@ -566,6 +566,7 @@ else
         skip "adopt and abort on a pty ($NO_PTY_WHY)"
     fi
 fi
+printf '## shared s1\n' > "$A/shared/skills/s1/SKILL.md"
 printf '## project p1\n' > "$A/.claude/skills/p1/SKILL.md"
 
 seed_payload() {
@@ -576,7 +577,7 @@ REPO="$PAYLOAD"
 case_run payload seed_payload
 REPO="$A"
 for lang in $L; do
-    check "payload $lang: no adopt into a checkout without .git" "logged 'claude skills: s1/SKILL.md source=shared adopt=none' $lang && logged 'claude skills: p1/SKILL.md source=aitools adopt=none' $lang && logged 'claude skills: d1/SKILL.md source=dotprofile adopt=$DPN/claude/skills/d1/SKILL.md' $lang"
+    check "payload $lang: no adopt into a checkout without .git" "logged 'claude skills: s1/SKILL.md source=shared adopt=none' $lang && logged 'claude skills: p1/SKILL.md source=aitools adopt=none' $lang && logged 'claude skills: d1/SKILL.md source=dotprofile adopt=none' $lang"
 done
 parity payload
 
@@ -724,11 +725,24 @@ check "real harness: exit 0, OK row" "[ \"\$(rc)\" = 0 ] && nondetail | grep -E 
 rerun
 check "real harness rerun: verified" "nondetail | grep -E '^OK\|claude skills\|[0-9]+ verified$' >/dev/null"
 
+# Verify mirror/prune removes stale deployed aitool-continue and tool-adopt from ~/.claude/skills
+seed_retired_batch3b() {
+    manifest 'a|shared' 'aitool-continue|retired' 'tool-adopt|retired'
+    hskill a SKILL.md 'skill a'
+    hskill aitool-continue.bak.2026-10-25T000000Z SKILL.md 'retired ac'
+    hskill tool-adopt.bak.2026-10-25T000000Z SKILL.md 'retired ta'
+    dskill aitool-continue SKILL.md 'retired ac'
+    dskill tool-adopt SKILL.md 'retired ta'
+}
+case_run retired-batch3b seed_retired_batch3b
+check "retired batch3b: stale aitool-continue and tool-adopt pruned from ~/.claude/skills" \
+    "[ \"\$(rc)\" = 0 ] && [ \"\$(status)\" = 'OK|claude skills|1 added, 2 removed' ] && [ ! -e '$(S)/aitool-continue' ] && [ ! -e '$(S)/tool-adopt' ] && row 'DETAIL|claude skills|removed: aitool-continue' && row 'DETAIL|claude skills|removed: tool-adopt'"
+
 # ---------------------------------------------------------------------------
-# Cursor (FO-5): setup-user-cursor step 5 runs the same fan-out into
-# ~/.cursor/skills with tool "cursor skills" and no adopt target. The whole
-# script runs, stub rg/agent on PATH so steps 1-2 find them installed and no
-# installer runs.
+# Cursor (FO-5 + RFI e7bd-17): setup-user-cursor step 5 is presence-guarded on
+# ~/.cursor and gated strictly to is_cursor_cloud (Linux only). On local
+# macOS/Linux (and Windows), Cursor reads ~/.agents/skills so step 5 emits
+# OK "cursor skills" "n/a (uses ~/.agents/skills)" and never writes ~/.cursor/skills.
 # ---------------------------------------------------------------------------
 cp "$ROOT/scripts/setup-user-cursor.sh" "$A/scripts/setup-user-cursor.sh"
 cp "$ROOT/scripts/setup-user-cursor.ps1" "$A/scripts/setup-user-cursor.ps1"
@@ -738,10 +752,15 @@ printf '#!/usr/bin/env bash\necho "ripgrep 14.1.0"\n' > "$CSTUB/rg"
 printf '#!/usr/bin/env bash\necho "2026.05.21-stub"\n' > "$CSTUB/agent"
 chmod +x "$CSTUB/rg" "$CSTUB/agent"
 
+CURSOR_TEST_ENV=""
 # run_cursor [FLAG]: setup-user-cursor under $C/$L, non-interactive
 run_cursor() {
     local flag="${1:-}"
-    run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH"
+    if [ -n "$CURSOR_TEST_ENV" ]; then
+        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH" AITOOLS_ENVIRONMENT="$CURSOR_TEST_ENV"
+    else
+        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH"
+    fi
     script_cmd "$A/scripts" setup-user-cursor
     : > "$C/$L.summary"
     "${E[@]}" "${X[@]}" ${flag:+"$flag"} < /dev/null > "$C/$L.out" 2>&1
@@ -767,54 +786,80 @@ cskill() {  # cskill NAME REL TEXT: ~/.cursor/skills/NAME/REL (already there)
     mkdir -p "$(dirname "$H/.cursor/skills/$1/$2")"; printf '%s\n' "$3" > "$H/.cursor/skills/$1/$2"
 }
 
-seed_cursor() {
-    manifest 'd1|dotprofile' 'gone|retired' 'mine2|retired' 'p1|aitools' 's1|shared'
+seed_cursor_notinstalled() {
+    manifest 's1|shared'
     hskill s1 SKILL.md '## shared s1'
-    hskill s1 scripts/run.sh '#!/bin/sh'; chmod 755 "$H/.aitools/skills/s1/scripts/run.sh"
-    hskill p1 SKILL.md '## project p1'
-    hskill d1 SKILL.md '## dot d1'
-    hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'
-    cskill gone SKILL.md 'gone'                      # the fan-out's copy of a retired skill
-    cskill mine2 SKILL.md 'my own'                   # a user's skill at a retired name
-    cskill mine SKILL.md 'mine'                      # a user's own skill
-    mkdir -p "$H/.agents/skills/firecrawl"; printf 'fc\n' > "$H/.agents/skills/firecrawl/SKILL.md"
-    ln -s ../../.agents/skills/firecrawl "$H/.cursor/skills/firecrawl"
 }
-cursor_case cursor seed_cursor
-CKEPT_MINE2='WARN|cursor skills|Kept mine2: the skills manifest retires mine2, but this directory matches no harness copy (it may be your own) -- Cursor still loads it; delete it if it is an old fan-out copy'
-check "cursor: exit 0, OK status 4 added, 1 removed; the kept dir is one WARN record" "[ \"\$(rc)\" = 0 ] && [ \"\$(cstatus)\" = 'OK|cursor skills|4 added, 1 removed' ] && grep -qxF '$CKEPT_MINE2' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ]"
-check "cursor: shared, aitools, dotprofile skills in ~/.cursor/skills, x bit kept" "grep -qx '## shared s1' '$(CS)/s1/SKILL.md' && grep -qx '## project p1' '$(CS)/p1/SKILL.md' && grep -qx '## dot d1' '$(CS)/d1/SKILL.md' && [ -x '$(CS)/s1/scripts/run.sh' ]"
-check "cursor: nothing written to ~/.claude/skills" "[ ! -e '$C/$L/.claude/skills' ]"
-for lang in $L; do
-    check "cursor $lang: adopt=none for every source" "logged 'cursor skills: s1/SKILL.md source=shared adopt=none' $lang && logged 'cursor skills: p1/SKILL.md source=aitools adopt=none' $lang && logged 'cursor skills: d1/SKILL.md source=dotprofile adopt=none' $lang"
-done
-check "cursor: retired copy removed, backed up beside ~/.cursor/skills" "[ ! -e '$(CS)/gone' ] && b=\$(ls -d '$C/$L/.cursor/'skills.bak.* | sed -n '1p') && grep -qx gone \"\$b/gone/SKILL.md\" && grep -qxF 'DETAIL|cursor skills|removed: gone' '$C/$L.summary'"
-check "cursor: user skill at a retired name kept, ACTION row" "grep -qx 'my own' '$(CS)/mine2/SKILL.md' && grep -qxF 'ACTION||Cursor still loads retired skills in ~/.cursor/skills: mine2 -- delete them unless you wrote them' '$C/$L.summary'"
-check "cursor: a user's own skill kept" "grep -qx mine '$(CS)/mine/SKILL.md' && grep -q 'Preserved unmanaged skill: mine' '$C/$L.out'"
-check "cursor: firecrawl symlink preserved, never followed" "[ -L '$(CS)/firecrawl' ] && [ \"\$(readlink '$(CS)/firecrawl')\" = ../../.agents/skills/firecrawl ] && [ \"\$(ls '$C/$L/.agents/skills/firecrawl')\" = SKILL.md ]"
-check "cursor: step 5 logged after step 4" "grep -q 'Step 5: Cursor user skills' '$C/$L.out'"
-cparity cursor
-run_cursor
-check "cursor rerun: OK status 4 verified; the kept dir is one WARN record" "[ \"\$(cstatus)\" = 'OK|cursor skills|4 verified' ] && grep -qxF '$CKEPT_MINE2' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ]"
-cparity cursor-rerun
+CURSOR_TEST_ENV=""
+cursor_case cursor-notinstalled seed_cursor_notinstalled
+check "cursor notinstalled: exit 0, n/a (not installed), ~/.cursor not created" \
+    "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (not installed)' ] && [ ! -e '$C/$L/.cursor' ]"
 
-seed_cursor_none() { cskill mine SKILL.md 'mine'; }
-cursor_case cursor-none seed_cursor_none
-# No ~/.aitools/skills: the fan-out logs only and writes no row (FO-6's
-# setup-user-skills owns the row then; contract change in #124 5267e9e)
-check "cursor, no harness skills: no cursor skills row, logged, ~/.cursor/skills untouched" "[ \"\$(rc)\" = 0 ] && [ -z \"\$(cnondetail)\" ] && ! grep -qF '|cursor skills|' '$C/$L.summary' && grep -q 'No harness skills at .*setup-user-skills deploys skills' '$C/$L.out' && [ \"\$(ls '$(CS)')\" = mine ]"
-cparity cursor-none
-
-# Only retired names in both manifests, nothing in ~/.cursor: steps 4 and 5
-# write the same row text (review 1 / audit B6)
-seed_cursor_retired_only() {
-    manifest 'gone|retired'
-    mkdir -p "$H/.aitools/rules"
-    printf '# aitools rules manifest v1\nx.md\tretired\n' > "$H/.aitools/rules/.aitools-rules-manifest"
+seed_cursor_local() {
+    mkdir -p "$H/.cursor"
+    manifest 's1|shared'
+    hskill s1 SKILL.md '## shared s1'
 }
-cursor_case cursor-retired-only seed_cursor_retired_only
-check "cursor, only retired names: both steps write n/a (nothing to deploy)" "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (nothing to deploy)' ] && [ \"\$(grep -F '|cursor rules|' '$C/$L.summary' | grep -v '^DETAIL' | tail -n 1)\" = 'OK|cursor rules|n/a (nothing to deploy)' ]"
-cparity cursor-retired-only
+CURSOR_TEST_ENV=""
+cursor_case cursor-local seed_cursor_local
+check "cursor local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" \
+    "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ] && [ ! -e '$(CS)' ]"
+
+if [ "$TEST_PLATFORM" = "linux" ]; then
+    CURSOR_TEST_ENV="cursor-cloud"
+    seed_cursor() {
+        mkdir -p "$H/.cursor"
+        manifest 'd1|dotprofile' 'gone|retired' 'mine2|retired' 'p1|aitools' 's1|shared'
+        hskill s1 SKILL.md '## shared s1'
+        hskill s1 scripts/run.sh '#!/bin/sh'; chmod 755 "$H/.aitools/skills/s1/scripts/run.sh"
+        hskill p1 SKILL.md '## project p1'
+        hskill d1 SKILL.md '## dot d1'
+        hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'
+        cskill gone SKILL.md 'gone'                      # the fan-out's copy of a retired skill
+        cskill mine2 SKILL.md 'my own'                   # a user's skill at a retired name
+        cskill mine SKILL.md 'mine'                      # a user's own skill
+        mkdir -p "$H/.agents/skills/firecrawl"; printf 'fc\n' > "$H/.agents/skills/firecrawl/SKILL.md"
+        ln -s ../../.agents/skills/firecrawl "$H/.cursor/skills/firecrawl"
+    }
+    cursor_case cursor seed_cursor
+    CKEPT_MINE2='WARN|cursor skills|Kept mine2: the skills manifest retires mine2, but this directory matches no harness copy (it may be your own) -- Cursor still loads it; delete it if it is an old fan-out copy'
+    check "cursor (cursor-cloud): exit 0, OK status 4 added, 1 removed; the kept dir is one WARN record" "[ \"\$(rc)\" = 0 ] && [ \"\$(cstatus)\" = 'OK|cursor skills|4 added, 1 removed' ] && grep -qxF '$CKEPT_MINE2' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ]"
+    check "cursor (cursor-cloud): shared, aitools, dotprofile skills in ~/.cursor/skills, x bit kept" "grep -qx '## shared s1' '$(CS)/s1/SKILL.md' && grep -qx '## project p1' '$(CS)/p1/SKILL.md' && grep -qx '## dot d1' '$(CS)/d1/SKILL.md' && [ -x '$(CS)/s1/scripts/run.sh' ]"
+    check "cursor (cursor-cloud): nothing written to ~/.claude/skills" "[ ! -e '$C/$L/.claude/skills' ]"
+    for lang in $L; do
+        check "cursor $lang (cursor-cloud): adopt=none for every source" "logged 'cursor skills: s1/SKILL.md source=shared adopt=none' $lang && logged 'cursor skills: p1/SKILL.md source=aitools adopt=none' $lang && logged 'cursor skills: d1/SKILL.md source=dotprofile adopt=none' $lang"
+    done
+    check "cursor (cursor-cloud): retired copy removed, backed up beside ~/.cursor/skills" "[ ! -e '$(CS)/gone' ] && b=\$(ls -d '$C/$L/.cursor/'skills.bak.* | sed -n '1p') && grep -qx gone \"\$b/gone/SKILL.md\" && grep -qxF 'DETAIL|cursor skills|removed: gone' '$C/$L.summary'"
+    check "cursor (cursor-cloud): user skill at a retired name kept, ACTION row" "grep -qx 'my own' '$(CS)/mine2/SKILL.md' && grep -qxF 'ACTION||Cursor still loads retired skills in ~/.cursor/skills: mine2 -- delete them unless you wrote them' '$C/$L.summary'"
+    check "cursor (cursor-cloud): a user's own skill kept" "grep -qx mine '$(CS)/mine/SKILL.md' && grep -q 'Preserved unmanaged skill: mine' '$C/$L.out'"
+    check "cursor (cursor-cloud): firecrawl symlink preserved, never followed" "[ -L '$(CS)/firecrawl' ] && [ \"\$(readlink '$(CS)/firecrawl')\" = ../../.agents/skills/firecrawl ] && [ \"\$(ls '$C/$L/.agents/skills/firecrawl')\" = SKILL.md ]"
+    check "cursor (cursor-cloud): step 5 logged after step 4" "grep -q 'Step 5: Cursor user skills' '$C/$L.out'"
+    cparity cursor
+    run_cursor
+    check "cursor rerun (cursor-cloud): OK status 4 verified; the kept dir is one WARN record" "[ \"\$(cstatus)\" = 'OK|cursor skills|4 verified' ] && grep -qxF '$CKEPT_MINE2' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ]"
+    cparity cursor-rerun
+
+    seed_cursor_none() { cskill mine SKILL.md 'mine'; }
+    cursor_case cursor-none seed_cursor_none
+    check "cursor (cursor-cloud), no harness skills: no cursor skills row, logged, ~/.cursor/skills untouched" "[ \"\$(rc)\" = 0 ] && [ -z \"\$(cnondetail)\" ] && ! grep -qF '|cursor skills|' '$C/$L.summary' && grep -q 'No harness skills at .*setup-user-skills deploys skills' '$C/$L.out' && [ \"\$(ls '$(CS)')\" = mine ]"
+    cparity cursor-none
+
+    seed_cursor_retired_only() {
+        mkdir -p "$H/.cursor"
+        manifest 'gone|retired'
+        mkdir -p "$H/.aitools/rules"
+        printf '# aitools rules manifest v1\nx.md\tretired\n' > "$H/.aitools/rules/.aitools-rules-manifest"
+    }
+    cursor_case cursor-retired-only seed_cursor_retired_only
+    check "cursor (cursor-cloud), only retired names: both steps write n/a (nothing to deploy)" "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (nothing to deploy)' ] && [ \"\$(grep -F '|cursor rules|' '$C/$L.summary' | grep -v '^DETAIL' | tail -n 1)\" = 'OK|cursor rules|n/a (nothing to deploy)' ]"
+    cparity cursor-retired-only
+else
+    CURSOR_TEST_ENV="cursor-cloud"
+    cursor_case cursor-cloud-clamp seed_cursor_local
+    check "cursor off-linux clamp: AITOOLS_ENVIRONMENT=cursor-cloud clamps to local (n/a uses ~/.agents/skills)" \
+        "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ] && [ ! -e '$(CS)' ]"
+    skip "cursor-cloud fan-out cases (Linux only; AITOOLS_ENVIRONMENT clamps to local on $TEST_PLATFORM)"
+fi
 
 printf '\n%d passed, %d failed, %d skipped (%s: %s scripts)\n' "$PASS" "$FAIL" "$SKIP" "$TEST_PLATFORM" sh
 [ "$FAIL" -eq 0 ]

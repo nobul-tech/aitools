@@ -16,8 +16,8 @@
 #   the copy of a skill the skills manifest retires is backed up to
 #   ~/.claude/skills.bak.<UTC>/ and removed)
 # Preserved: ~/.claude/skills/ directories and symlinks not deployed from ~/.aitools/skills
-# Rules and skills come from ~/.aitools only (deploy-harness fills it: run it
-# first); the dotprofile's claude/rules and claude/skills reach Claude Code through it.
+# Rules and skills come from ~/.aitools only (deploy-harness fills it from
+# shared/rules and shared/skills: run it first).
 
 param(
     [string]$SharedPath = (Join-Path $PSScriptRoot "..\shared\claude-shared.md"),
@@ -321,25 +321,22 @@ if ($DryRun) {
 
 # --- BEGIN rules deployment (extracted by build-deploy) ---
 # Rules fan-out: .aitools\rules -> .claude\rules. deploy-harness fills
-# .aitools\rules from aitools shared/rules, aitools .claude/rules and the
-# dotprofile's claude/rules (first source wins) and writes its rules manifest
+# .aitools\rules from aitools shared/rules and writes its rules manifest
 # (PR #100 contract). Claude Code gets every rule there except the ones the
 # manifest retires (commander decisions 2026-10-22): *.md only, *.bak.* and
-# hidden files skipped, names compared case-insensitively. The dotprofile's
-# claude/rules is not read here. Additive: managed files updated, unmanaged
-# files preserved; the copy of a retired rule is backed up and removed when it
-# matches a harness copy. Adopt target: the repo file the manifest names as the
-# rule's source, when it is on this machine. Parity: setup-user-claude.sh.
+# hidden files skipped, names compared case-insensitively. Additive: managed
+# files updated, unmanaged files preserved; the copy of a retired rule is backed
+# up and removed when it matches a harness copy. Adopt target: shared/rules in
+# this aitools git checkout, when present. Parity: setup-user-claude.sh.
 $rulesSrc = Join-Path (Join-Path $env:USERPROFILE ".aitools") "rules"
 $rulesDest = Join-Path $claudeDir "rules"
 $rulesManifest = Join-Path $rulesSrc ".aitools-rules-manifest"
-# The aitools checkout this script runs from: adopt targets of shared and
-# aitools rules. Only a git checkout counts: the generated deploy/ copy runs
-# from the dotprofile's deploy/ directory, and a package payload (git archive,
-# read-only) has no .git; adopt is then offered for dotprofile rules only.
-# A linked git worktree (.git is a file there) counts too: run from a
-# worktree, accept & adopt writes that worktree's shared/rules or
-# .claude/rules, not the main checkout's.
+# The aitools checkout this script runs from: adopt target for shared rules.
+# Only a git checkout counts: the generated deploy/ copy runs from the
+# dotprofile's deploy/ directory, and a package payload (git archive,
+# read-only) has no .git. A linked git worktree (.git is a file there) counts
+# too: run from a worktree, accept & adopt writes that worktree's shared/rules,
+# not the main checkout's.
 $rulesAitoolsRepo = ""
 if ($claudeScriptDir) {
     $rulesRepoCand = Split-Path -Parent $claudeScriptDir
@@ -351,19 +348,14 @@ if ($claudeScriptDir) {
 }
 
 # --- BEGIN rules deploy logic (extracted by build-deploy) ---
-# The repo file that a rule from Source (a rules manifest source) came from, or
-# "" when that file is not on this machine (adopt and merge are then not
-# offered). A dotprofile adopt target is committed and pushed by the library
-# (N-Q2); an aitools one is a working-tree change. Parity: rule_adopt_target in
-# setup-user-claude.sh.
+# The repo file that a shared rule came from, or "" when that file is not on
+# this machine (adopt and merge are then not offered). Only shared/rules is a
+# harness rule source (commander decision 2026-11-06). Parity: rule_adopt_target
+# in setup-user-claude.sh.
 function Get-RuleAdoptTarget([string]$Name, [string]$Source) {
     $target = ""
     if ($Source -ceq "shared" -and $rulesAitoolsRepo) {
         $target = Join-Path (Join-Path (Join-Path $rulesAitoolsRepo "shared") "rules") $Name
-    } elseif ($Source -ceq "aitools" -and $rulesAitoolsRepo) {
-        $target = Join-Path (Join-Path (Join-Path $rulesAitoolsRepo ".claude") "rules") $Name
-    } elseif ($Source -ceq "dotprofile" -and $userRepoPath) {
-        $target = Join-Path (Join-Path (Join-Path $userRepoPath "claude") "rules") $Name
     }
     if ($target -and (Test-Path -LiteralPath $target -PathType Leaf)) { return $target }
     return ""
@@ -702,9 +694,9 @@ if ($rulesGo) {
 # Invoke-HarnessSkillsFanout; plans/skills-and-rules-fanout.md section 3.4).
 # Every skill deploy-harness collected there except the retired ones; a user's
 # own skill (a directory or symlink the fan-out did not deploy) is never
-# touched. Adopt targets: this aitools checkout ($rulesAitoolsRepo, a git
-# checkout only) and the dotprofile. Parity: setup-user-claude.sh.
-Invoke-HarnessSkillsFanout -ToolName "claude skills" -DestDir (Join-Path $claudeDir "skills") -AitoolsRepo $rulesAitoolsRepo -Dotprofile $userRepoPath
+# touched. Adopt target: this aitools checkout ($rulesAitoolsRepo, a git
+# checkout only; dotprofile claude/skills is not a harness source). Parity: setup-user-claude.sh.
+Invoke-HarnessSkillsFanout -ToolName "claude skills" -DestDir (Join-Path $claudeDir "skills") -AitoolsRepo $rulesAitoolsRepo -Dotprofile ""
 # --- END skills fan-out (extracted by build-deploy) ---
 
 # --- BEGIN exit (extracted by build-deploy) ---

@@ -121,9 +121,11 @@ try {
     Check "skills rc3 parity: summary rows match golden (sh and ps1 share it)" (Test-GoldenMatch "skills-rc3.rows" (Join-Path $tmpRoot "skills-rc3.rows"))
 
     # --- A-23: setup-user-cursor on a resolver error (rc 3) -----------------------
-    # The dry run keeps steps 1-2 to version checks; the rc 3 branch comes first.
+    # The dry run keeps steps 1-2 to version checks; ~/.grok exists so Step 6 runs
+    # the dotprofile resolver and hits rc 3. ~/.cursor stays absent (presence guard).
     # Step 6 logs the consequence against config.toml and writes no grok row.
     Setup-Case "cursor-rc3-$lang"
+    New-Item -ItemType Directory -Path (Join-Path $H ".grok") -Force | Out-Null
     $script:CaseEnv = Nowhere
     Run-Script setup-user-cursor @("-DryRun")
     Check "cursor $lang rc3: exit 1" ($script:rc -eq 1)
@@ -134,30 +136,31 @@ try {
     Check "cursor $lang rc3: no 'skipped' detail" (-not ((ReadText (Join-Path $C "summary")) -match 'skipped'))
     Check "cursor $lang rc3: consumer line logged at info" ((Strip (ReadText (Join-Path $C "logs/deploy.log"))) -match '\[info\] Dotprofile unresolved \(resolver error above\) -- .*config\.toml not merged(?:\r?\n|$)')
     Check "cursor $lang rc3: error counted once (lib)" (InLog 'FAILED with 1 error(s)')
-    Check "cursor $lang rc3: no cli-config written" (-not (Test-Path (Join-Path $H ".cursor/cli-config.json")))
+    Check "cursor $lang rc3: no ~/.cursor created (presence guard)" (-not (Test-Path (Join-Path $H ".cursor")))
+    Check "cursor $lang rc3: cursor rules and skills n/a (not installed)" ((HasRow 'OK|cursor rules|n/a (not installed)') -and (HasRow 'OK|cursor skills|n/a (not installed)'))
     Write-Rows (Join-Path $tmpRoot "cursor-rc3.rows")
     Check "cursor rc3 parity: summary rows match golden" (Test-GoldenMatch "cursor-rc3.rows" (Join-Path $tmpRoot "cursor-rc3.rows"))
 
     # --- A-26 (cursor part): step 2 writes the cursor cli OK row -------------------
     # Step 3 no longer writes cursor cli rows (GB-19). With the stub agent on PATH
-    # every run's OK row is the stub version. No dotprofile: grok config is
-    # n/a (no dotprofile). First a dry run, then a real run, then a dry run again.
+    # every run's OK row is the stub version. Neither ~/.cursor nor ~/.grok exists:
+    # presence guards emit n/a (not installed) without creating either directory.
     Setup-Case "cursor-dry-$lang"
     Run-Script setup-user-cursor @("-DryRun")
     Check "cursor $lang dry (missing config): exit 0" ($script:rc -eq 0)
     Check "cursor $lang dry (missing config): OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
-    Check "cursor $lang dry (missing config): OK grok config n/a no dotprofile" (HasRow 'OK|grok config|n/a (no dotprofile)')
-    Check "cursor $lang dry (missing config): nothing written" (-not (Test-Path (Join-Path $H ".cursor/cli-config.json")))
+    Check "cursor $lang dry (missing config): presence guards emit n/a (not installed)" ((HasRow 'OK|cursor rules|n/a (not installed)') -and (HasRow 'OK|cursor skills|n/a (not installed)') -and (HasRow 'OK|grok config|n/a (not installed)'))
+    Check "cursor $lang dry (missing config): nothing written" ((-not (Test-Path (Join-Path $H ".cursor"))) -and (-not (Test-Path (Join-Path $H ".grok"))))
     Write-Rows (Join-Path $tmpRoot "cursor-dry1.rows")
     Check "cursor dry parity (missing config): rows match golden" (Test-GoldenMatch "cursor-dry1.rows" (Join-Path $tmpRoot "cursor-dry1.rows"))
     [IO.File]::WriteAllText((Join-Path $C "summary"), "")
     Run-Script setup-user-cursor
-    Check "cursor $lang real run: OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
+    Check "cursor $lang real run: OK row is the agent version, dirs still absent" ((HasRow 'OK|cursor cli|2026.05.21-stub') -and (-not (Test-Path (Join-Path $H ".cursor"))) -and (-not (Test-Path (Join-Path $H ".grok"))))
     [IO.File]::WriteAllText((Join-Path $C "summary"), "")
     Run-Script setup-user-cursor @("-DryRun")
     Check "cursor $lang dry (up to date): exit 0" ($script:rc -eq 0)
     Check "cursor $lang dry (up to date): OK row is the agent version" (HasRow 'OK|cursor cli|2026.05.21-stub')
-    Check "cursor $lang dry (up to date): OK grok config n/a no dotprofile" (HasRow 'OK|grok config|n/a (no dotprofile)')
+    Check "cursor $lang dry (up to date): presence guards emit n/a (not installed)" ((HasRow 'OK|cursor rules|n/a (not installed)') -and (HasRow 'OK|cursor skills|n/a (not installed)') -and (HasRow 'OK|grok config|n/a (not installed)'))
     Write-Rows (Join-Path $tmpRoot "cursor-dry2.rows")
     Check "cursor dry parity (up to date): rows match golden" (Test-GoldenMatch "cursor-dry2.rows" (Join-Path $tmpRoot "cursor-dry2.rows"))
 

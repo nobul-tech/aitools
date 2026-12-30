@@ -81,11 +81,11 @@ check() {  # name, condition (eval'd)
     fi
 }
 
-# setup_case <name>: fresh HOME and stub bin (rg, agent: version only).
+# setup_case <name>: fresh HOME (with ~/.cursor installed) and stub bin (rg, agent: version only).
 setup_case() {
     C="$TMP_ROOT/$1"
     H="$C/home"
-    mkdir -p "$H" "$C/bin"
+    mkdir -p "$H/.cursor" "$C/bin"
     printf '#!/usr/bin/env bash\necho "ripgrep 14.1.0"\n' > "$C/bin/rg"
     printf '#!/usr/bin/env bash\necho "2026.05.21-stub"\n' > "$C/bin/agent"
     chmod +x "$C/bin/rg" "$C/bin/agent"
@@ -813,6 +813,134 @@ if $HAVE_PTY; then
     check "pty $lang: [x]abort exits 2, no cursor rules row, local file kept" "[ \"\$(cat '$C/rc-$lang')\" = 2 ] && ! grep -F '|cursor rules|' '$C/summary-$lang' | grep -v '^DETAIL' >/dev/null && grep -qx 'my edit' '$PR/s.mdc'"
 else
     printf 'SKIP pty review menu and abort (python3 not found; on Windows also pywinpty)\n'; SKIP=$((SKIP + 1))
+fi
+
+# ---------------------------------------------------------------------------
+# Batch 3b hardening: ~/.cursor presence guard, user-preferences.mdc (RFI e7bd-16),
+# zombie ~/.cursor/AGENTS.md cleanup, and Step 5 is_cursor_cloud gate (RFI e7bd-17)
+# ---------------------------------------------------------------------------
+mtime_of() { perl -e 'print((stat(shift))[9])' "$1"; }
+
+# 1. Presence guard: ~/.cursor absent -> never creates ~/.cursor, emits n/a (not installed)
+setup_case notinstalled
+rmdir "$H/.cursor"
+manifest "plain.md|shared"
+printf '## Plain rule\n' > "$H/.aitools/rules/plain.md"
+mkdir -p "$H/.aitools/instructions" "$H/.aitools/skills/s1"
+printf '# User Preferences\n\nDirect.\n' > "$H/.aitools/instructions/USER.md"
+printf '# aitools skills manifest v1\ns1\tshared\n' > "$H/.aitools/skills/.aitools-skills-manifest"
+printf -- '---\nname: s1\n---\nbody\n' > "$H/.aitools/skills/s1/SKILL.md"
+run_script
+check "notinstalled: exit 0" "[ \"\$(rc)\" = 0 ]"
+check "notinstalled: cursor rules/skills and grok config emit n/a (not installed)" \
+    "grep -qxF 'OK|cursor rules|n/a (not installed)' '$C/summary' && grep -qxF 'OK|cursor skills|n/a (not installed)' '$C/summary' && grep -qxF 'OK|grok config|n/a (not installed)' '$C/summary'"
+check "notinstalled: neither ~/.cursor nor ~/.grok created" "[ ! -e '$H/.cursor' ] && [ ! -e '$H/.grok' ]"
+
+# 2. RFI e7bd-16: ~/.aitools/instructions/USER.md -> ~/.cursor/rules/user-preferences.mdc
+setup_case userprefs-with-rules
+manifest "s.md|shared"
+printf '## Shared rule\n' > "$H/.aitools/rules/s.md"
+mkdir -p "$H/.aitools/instructions"
+printf '# User Preferences\n\nBe direct.\n' > "$H/.aitools/instructions/USER.md"
+run_script
+check "userprefs-with-rules: exit 0, OK 2 added" "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor rules|2 added' '$C/summary'"
+check "userprefs-with-rules: user-preferences.mdc created with alwaysApply: true and USER.md body" \
+    "[ -f '$H/.cursor/rules/user-preferences.mdc' ] && [ \"\$(sed -n '1,3p' '$H/.cursor/rules/user-preferences.mdc')\" = \"\$(printf -- '---\nalwaysApply: true\n---')\" ] && grep -qxF 'Be direct.' '$H/.cursor/rules/user-preferences.mdc'"
+check "userprefs-with-rules: not misreported as preserved unmanaged rule" \
+    "! grep -q 'Preserved unmanaged rule: user-preferences.mdc' '$C/out'"
+: > "$C/summary"
+run_script
+check "userprefs-with-rules rerun: exit 0, OK 2 verified" "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor rules|2 verified' '$C/summary'"
+
+setup_case userprefs-only
+mkdir -p "$H/.aitools/instructions"
+printf '# User Preferences\n\nStandalone prefs.\n' > "$H/.aitools/instructions/USER.md"
+run_script
+check "userprefs-only (no ~/.aitools/rules): exit 0, OK 1 added, user-preferences.mdc created" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor rules|1 added' '$C/summary' && [ -f '$H/.cursor/rules/user-preferences.mdc' ] && grep -qxF 'Standalone prefs.' '$H/.cursor/rules/user-preferences.mdc'"
+: > "$C/summary"
+run_script
+check "userprefs-only rerun: exit 0, OK 1 verified" "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor rules|1 verified' '$C/summary'"
+
+setup_case userprefs-absent
+manifest "s.md|shared"
+printf '## Shared rule\n' > "$H/.aitools/rules/s.md"
+run_script
+check "userprefs-absent: exit 0, no user-preferences.mdc, zero warnings/errors" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$H/.cursor/rules/user-preferences.mdc' ] && grep -qxF 'OK|cursor rules|1 added' '$C/summary' && [ \"\$(grep -cE '^(WARN|ERROR)\\|' '$C/summary')\" = 0 ]"
+
+# 3. Zombie ~/.cursor/AGENTS.md cleanup
+setup_case zombie-relay-only
+printf '## Agent relay channel\n\n*Canonical source: .aitools/channel/relay.md*\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+run_script
+check "zombie relay-only: exit 0, AGENTS.md deleted, verified backup matches original" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$H/.cursor/AGENTS.md' ] && bak=\$(ls '$H/.cursor'/AGENTS.md.bak.* 2>/dev/null | sed -n '1p') && [ -n \"\$bak\" ] && cmp -s \"\$bak\" '$C/agents-before'"
+
+setup_case zombie-mixed
+printf '# My Cursor Notes\n\nKeep this line.\n\n\n## Agent relay channel\n\n*Canonical source: .aitools/channel/relay.md*\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+printf '# My Cursor Notes\n\nKeep this line.\n' > "$C/agents-want"
+run_script
+check "zombie mixed: exit 0, relay stripped, user content preserved, backup matches original" \
+    "[ \"\$(rc)\" = 0 ] && [ -f '$H/.cursor/AGENTS.md' ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-want' && ! grep -q 'Agent relay channel' '$H/.cursor/AGENTS.md' && bak=\$(ls '$H/.cursor'/AGENTS.md.bak.* 2>/dev/null | sed -n '1p') && [ -n \"\$bak\" ] && cmp -s \"\$bak\" '$C/agents-before'"
+
+setup_case zombie-dry
+printf '# My Cursor Notes\n\nKeep this line.\n\n## Agent relay channel\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+touch -t 202001010000 "$H/.cursor/AGENTS.md"
+Z_MTIME=$(mtime_of "$H/.cursor/AGENTS.md")
+run_script --dry-run
+check "zombie dry-run: exit 0, AGENTS.md untouched (bytes & mtime), no backup, logged" \
+    "[ \"\$(rc)\" = 0 ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-before' && [ \"\$(mtime_of '$H/.cursor/AGENTS.md')\" = '$Z_MTIME' ] && ! ls '$H/.cursor' | grep '^AGENTS\.md\.bak\.' >/dev/null && grep -q 'DRY RUN.*AGENTS\.md' '$C/out'"
+
+setup_case zombie-user-only
+printf '# My Personal Cursor Agents\n\nNo relay here.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+touch -t 202001010000 "$H/.cursor/AGENTS.md"
+Z_MTIME=$(mtime_of "$H/.cursor/AGENTS.md")
+run_script
+check "zombie user-only: exit 0, AGENTS.md 100% untouched (bytes & mtime), no backup" \
+    "[ \"\$(rc)\" = 0 ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-before' && [ \"\$(mtime_of '$H/.cursor/AGENTS.md')\" = '$Z_MTIME' ] && ! ls '$H/.cursor' | grep '^AGENTS\.md\.bak\.' >/dev/null"
+
+setup_case zombie-bak-fail
+printf '## Agent relay channel\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+chmod 555 "$H/.cursor"
+if touch "$H/.cursor/.probe" 2>/dev/null; then
+    rm -f "$H/.cursor/.probe"
+    chmod 755 "$H/.cursor"
+    printf 'SKIP zombie-bak-fail (chmod 555 does not block writes in this environment)\n'; SKIP=$((SKIP + 1))
+else
+    run_script
+    chmod 755 "$H/.cursor"
+    check "zombie backup failure: exit 1, ERROR row recorded, original AGENTS.md preserved" \
+        "[ \"\$(rc)\" = 1 ] && grep -q '^ERROR|cursor rules|cannot clean zombie ~/.cursor/AGENTS.md|.' '$C/summary' && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-before'"
+fi
+
+# 4. RFI e7bd-17: Step 5 (~/.cursor/skills/) gated strictly to is_cursor_cloud
+setup_case skills-gate-local
+mkdir -p "$H/.aitools/skills/s1"
+printf '# aitools skills manifest v1\ns1\tshared\n' > "$H/.aitools/skills/.aitools-skills-manifest"
+printf -- '---\nname: s1\n---\nbody\n' > "$H/.aitools/skills/s1/SKILL.md"
+run_script
+check "skills-gate local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor skills|n/a (uses ~/.agents/skills)' '$C/summary' && [ ! -e '$H/.cursor/skills' ]"
+
+setup_case skills-gate-env
+mkdir -p "$H/.aitools/skills/s1"
+printf '# aitools skills manifest v1\ns1\tshared\n' > "$H/.aitools/skills/.aitools-skills-manifest"
+printf -- '---\nname: s1\n---\nbody\n' > "$H/.aitools/skills/s1/SKILL.md"
+env HOME="$C/home" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    AITOOLS_ENVIRONMENT=cursor-cloud PATH="$C/bin:$PATH" \
+    "$TB" "$SCRIPT" < /dev/null > "$C/out" 2>&1
+echo $? > "$C/rc"
+if [ "$TEST_PLATFORM" = "linux" ]; then
+    check "skills-gate linux cursor-cloud: fans out ~/.cursor/skills (OK 1 added)" \
+        "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor skills|1 added' '$C/summary' && [ -f '$H/.cursor/skills/s1/SKILL.md' ]"
+else
+    check "skills-gate off-linux clamp: AITOOLS_ENVIRONMENT=cursor-cloud clamps to local (n/a uses ~/.agents/skills)" \
+        "[ \"\$(rc)\" = 0 ] && grep -qxF 'OK|cursor skills|n/a (uses ~/.agents/skills)' '$C/summary' && [ ! -e '$H/.cursor/skills' ]"
 fi
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"

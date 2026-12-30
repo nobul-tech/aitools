@@ -110,6 +110,7 @@ try {
 
     $wantDeploy = @(
         "setup-user-claude",
+        "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
         "setup-user-mcp",
@@ -152,6 +153,22 @@ try {
     $mSyncSh = [regex]::Match($aitoolsBash, '^ +local deploy_scripts="([^"]+)"', [Text.RegularExpressions.RegexOptions]::Multiline)
     $gotSyncSh = if ($mSyncSh.Success) { @($mSyncSh.Groups[1].Value -split '\s+' | ForEach-Object { $_ -replace '\.sh$', '' }) } else { @() }
     Check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" (($gotSyncSh -join ",") -ceq $wantSyncStr) "got=$($gotSyncSh -join ',')"
+
+    $mapOk = (
+        ($aitoolsBash -cmatch 'setup-user-agents\)\s+tool="agents skills"') -and
+        ($aitoolsBash -cmatch 'setup-user-antigravity\)\s+tool="antigravity"') -and
+        (-not $aitoolsBash.Contains('antigravity plugin')) -and
+        ($aitoolsPs1 -cmatch '"setup-user-agents"\s*\{\s*"agents skills"') -and
+        ($aitoolsPs1 -cmatch '"setup-user-antigravity"\s*\{\s*"antigravity"') -and
+        (-not $aitoolsPs1.Contains('antigravity plugin')) -and
+        ($instSh -cmatch "setup-user-agents\)\s+printf 'agents skills'") -and
+        ($instSh -cmatch "setup-user-antigravity\)\s+printf 'antigravity'") -and
+        (-not $instSh.Contains('antigravity plugin')) -and
+        ($instPs1 -cmatch '"setup-user-agents"\s*\{\s*return\s+"agents skills"') -and
+        ($instPs1 -cmatch '"setup-user-antigravity"\s*\{\s*return\s+"antigravity"') -and
+        (-not $instPs1.Contains('antigravity plugin'))
+    )
+    Check "H5: all four orchestrators map setup-user-agents -> agents skills and setup-user-antigravity -> antigravity" $mapOk
 
     # --- 3. Agent Relay Channel retirement & H7 Get-HarnessPython ------------
     $retiredFiles = @(
@@ -223,7 +240,7 @@ try {
     Check "usage: scripts/aitools.ps1 -Help has no retired relay or Step 25 text" (-not ($usageOut -match 'Step 25|Step 22|relay|AGENTS\.md')) "out=$usageOut"
 
     # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "tests\install-order\test-install-order.ps1")) {
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "tests\install-order\test-install-order.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

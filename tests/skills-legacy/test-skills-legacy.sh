@@ -209,19 +209,23 @@ seed_harness() {
     skill "$cs" mine "user-created"
     retired_copies "$cs"
 }
-# retired_copies DIR: old aitools copies of skills PR 129 retired before the
-# skills manifest existed (one in another case): never offered for adoption
+# retired_copies DIR: old aitools copies of retired skills (aitool-ops,
+# aitool-eval, aitool-continue, tool-adopt): never offered for adoption
 retired_copies() {
     skill "$1" aitool-ops "old aitools copy"
     skill "$1" Aitool-Eval "old aitools copy, other case"
+    skill "$1" aitool-continue "retired skill copy"
+    skill "$1" Tool-Adopt "retired skill copy, other case"
 }
-# retired_not_offered CASE: neither copy offered, the log says why (same text
-# in .sh and .ps1)
+# retired_not_offered CASE: none of the retired copies offered, the log says why
+# (same text in .sh and .ps1)
 retired_not_offered() {
-    ! found_any_of "$1" aitool-ops Aitool-Eval \
-        && ! grep -q 'Would offer to adopt [Aa]itool-' "$TMP_ROOT/$1.out" \
+    ! found_any_of "$1" aitool-ops Aitool-Eval aitool-continue Tool-Adopt \
+        && ! grep -qE 'Would offer to adopt ([Aa]itool-|[Tt]ool-)' "$TMP_ROOT/$1.out" \
         && found_log "$1" 'Not offered for adoption: aitool-ops (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/aitool-ops if you no longer use it)' \
-        && found_log "$1" 'Not offered for adoption: Aitool-Eval (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Aitool-Eval if you no longer use it)'
+        && found_log "$1" 'Not offered for adoption: Aitool-Eval (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Aitool-Eval if you no longer use it)' \
+        && found_log "$1" 'Not offered for adoption: aitool-continue (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/aitool-continue if you no longer use it)' \
+        && found_log "$1" 'Not offered for adoption: Tool-Adopt (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Tool-Adopt if you no longer use it)'
 }
 
 # run_env H SUMMARY [VAR=value...]: sets E, the env command of a run under HOME H
@@ -313,18 +317,19 @@ error_count() { grep -c '^ERROR|' "$TMP_ROOT/$1.summary"; }
 for lang in $L; do
     DRY="--dry-run"
 
-    # fallback: no ~/.aitools/skills
+    # fallback: no ~/.aitools/skills (shared/skills only; dotprofile claude/skills dead branch removed;
+    # ~/.cursor/skills gated to Linux cursor-cloud only)
     c="$lang-fallback"
     skill "$TMP_ROOT/$c/.claude/skills" mine "user-created"
     retired_copies "$TMP_ROOT/$c/.claude/skills"
     run_skills "$lang" "$c" live
-    check "$lang fallback: exit 0, claude skills and cursor skills rows, no skills row" \
-        "[ \"\$(rc_of $c)\" = 0 ] && row $c 'OK|claude skills|3 added' && row $c 'OK|cursor skills|3 added' && no_rows_for $c skills"
-    check "$lang fallback: shared and dotprofile skills deployed to both tools" \
-        "grep -q 'shared alpha' '$TMP_ROOT/$c/.claude/skills/alpha/SKILL.md' && grep -q 'dotprofile skill' '$TMP_ROOT/$c/.cursor/skills/dpskill/SKILL.md' && [ -f '$TMP_ROOT/$c/.cursor/skills/beta/SKILL.md' ]"
+    check "$lang fallback: exit 0, claude skills 2 added, no cursor skills or skills row on local" \
+        "[ \"\$(rc_of $c)\" = 0 ] && row $c 'OK|claude skills|2 added' && no_rows_for $c 'cursor skills' && no_rows_for $c skills"
+    check "$lang fallback: shared skills deployed to ~/.claude/skills only (no dotprofile dpskill, no ~/.cursor/skills)" \
+        "grep -q 'shared alpha' '$TMP_ROOT/$c/.claude/skills/alpha/SKILL.md' && [ -f '$TMP_ROOT/$c/.claude/skills/beta/SKILL.md' ] && [ ! -e '$TMP_ROOT/$c/.claude/skills/dpskill' ] && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ]"
     check "$lang fallback: reverse discovery finds the user-created skill" "found $c mine"
-    check "$lang fallback: retired aitool-ops / aitool-eval copies not offered, kept, logged" \
-        "retired_not_offered $c && [ -f '$TMP_ROOT/$c/.claude/skills/aitool-ops/SKILL.md' ]"
+    check "$lang fallback: retired copies (aitool-ops/eval/continue, tool-adopt) not offered, kept, logged" \
+        "retired_not_offered $c && [ -f '$TMP_ROOT/$c/.claude/skills/aitool-ops/SKILL.md' ] && [ -f '$TMP_ROOT/$c/.claude/skills/aitool-continue/SKILL.md' ] && [ -f '$TMP_ROOT/$c/.claude/skills/Tool-Adopt/SKILL.md' ]"
     golden_rows "$c"
 
     # fanned out: ~/.aitools/skills exists
@@ -336,19 +341,19 @@ for lang in $L; do
     check "$lang fanned out: nothing deployed (no ~/.cursor/skills, beta absent, alpha kept)" \
         "[ ! -e '$TMP_ROOT/$c/.cursor/skills' ] && [ ! -e '$TMP_ROOT/$c/.claude/skills/beta' ] && [ ! -e '$TMP_ROOT/$c/.claude/skills/dpskill' ] && grep -q 'user alpha' '$TMP_ROOT/$c/.claude/skills/alpha/SKILL.md'"
     check "$lang fanned out: log names the fan-out owners (same text in .sh and .ps1)" \
-        "found_log $c 'Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills) and setup-user-cursor (cursor skills): not deploying them here'"
+        "found_log $c 'Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills), setup-user-agents (agents skills), and setup-user-cursor (cursor skills, cursor-cloud only): not deploying them here'"
     check "$lang fanned out: harness names (entry, manifest, other case) and backups not offered" \
         "! found_any_of $c alpha aitskill caseskill gone gone.bak.20261020T000000Z"
     check "$lang fanned out: reverse discovery still finds the user-created skill" "found $c mine"
-    check "$lang fanned out: retired aitool-ops / aitool-eval copies not offered, kept, logged" \
-        "retired_not_offered $c && [ -f '$TMP_ROOT/$c/.claude/skills/Aitool-Eval/SKILL.md' ]"
+    check "$lang fanned out: retired copies (aitool-ops/eval/continue, tool-adopt) not offered, kept, logged" \
+        "retired_not_offered $c && [ -f '$TMP_ROOT/$c/.claude/skills/Aitool-Eval/SKILL.md' ] && [ -f '$TMP_ROOT/$c/.claude/skills/aitool-continue/SKILL.md' ]"
     golden_rows "$c"
 
     c="$lang-fandry"
     seed_harness "$TMP_ROOT/$c"
     run_skills "$lang" "$c" live "$DRY"
     check "$lang fanned out, dry run: n/a row only, nothing written, adoption only previewed" \
-        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(rows_of $c)\" = '$FANOUT_ROW' ] && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ] && grep -q 'Would offer to adopt mine' '$OUT' && ! grep -q 'Would offer to adopt alpha' '$OUT' && ! grep -q 'Would offer to adopt [Aa]itool-' '$OUT'"
+        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(rows_of $c)\" = '$FANOUT_ROW' ] && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ] && grep -q 'Would offer to adopt mine' '$OUT' && ! grep -q 'Would offer to adopt alpha' '$OUT' && ! grep -qE 'Would offer to adopt ([Aa]itool-|[Tt]ool-)' '$OUT'"
 
     # header-bad manifest: directory names still count, manifest-only names do not
     c="$lang-hbad"
@@ -494,7 +499,7 @@ run_dev_order() {
     OUT="$TMP_ROOT/$name.out"
     : > "$TMP_ROOT/$name.summary"; : > "$OUT"
     run_env "$h" "$TMP_ROOT/$name.summary" PATH="$SB:$PATH"
-    for s in setup-user-claude setup-user-skills setup-user-cursor; do
+    for s in setup-user-claude setup-user-agents setup-user-cursor setup-user-skills; do
         script_cmd "$FR/scripts/$s"
         "${E[@]}" "${X[@]}" < /dev/null >> "$OUT" 2>&1 || rc=1
     done
@@ -505,16 +510,17 @@ run_dev_order() {
 count_rows() { grep -cE "^(OK|WARN|ERROR)\|$2\|" "$TMP_ROOT/$1.summary"; }
 for lang in $L; do
     c="$lang-order-fb"
+    mkdir -p "$TMP_ROOT/$c/.cursor"
     run_dev_order "$lang" "$c"
-    check "$lang dev order, fallback: claude skills and cursor skills rows once each (from setup-user-skills), no skills row" \
-        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(count_rows $c 'claude skills')\" = 1 ] && [ \"\$(count_rows $c 'cursor skills')\" = 1 ] && [ \"\$(count_rows $c skills)\" = 0 ] && row $c 'OK|claude skills|3 added' && row $c 'OK|cursor skills|3 added'"
+    check "$lang dev order, fallback: claude skills, agents skills, and cursor skills rows once each, no skills row" \
+        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(count_rows $c 'claude skills')\" = 1 ] && [ \"\$(count_rows $c 'agents skills')\" = 1 ] && [ \"\$(count_rows $c 'cursor skills')\" = 1 ] && [ \"\$(count_rows $c skills)\" = 0 ] && row $c 'OK|claude skills|2 added' && row $c 'OK|agents skills|n/a (no harness skills)' && row $c 'OK|cursor skills|n/a (uses ~/.agents/skills)' && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ]"
     c="$lang-order-fan"
-    mkdir -p "$TMP_ROOT/$c/.aitools/skills"
+    mkdir -p "$TMP_ROOT/$c/.cursor" "$TMP_ROOT/$c/.aitools/skills"
     skill "$TMP_ROOT/$c/.aitools/skills" alpha "harness alpha"
     printf '# aitools skills manifest v1\nalpha\tshared\n' > "$TMP_ROOT/$c/.aitools/skills/.aitools-skills-manifest"
     run_dev_order "$lang" "$c"
-    check "$lang dev order, fanned out: claude skills, cursor skills and skills rows once each" \
-        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(count_rows $c 'claude skills')\" = 1 ] && [ \"\$(count_rows $c 'cursor skills')\" = 1 ] && [ \"\$(count_rows $c skills)\" = 1 ] && row $c '$FANOUT_ROW' && grep -q 'harness alpha' '$TMP_ROOT/$c/.claude/skills/alpha/SKILL.md' && grep -q 'harness alpha' '$TMP_ROOT/$c/.cursor/skills/alpha/SKILL.md'"
+    check "$lang dev order, fanned out: claude skills, agents skills, cursor skills and skills rows once each" \
+        "[ \"\$(rc_of $c)\" = 0 ] && [ \"\$(count_rows $c 'claude skills')\" = 1 ] && [ \"\$(count_rows $c 'agents skills')\" = 1 ] && [ \"\$(count_rows $c 'cursor skills')\" = 1 ] && [ \"\$(count_rows $c skills)\" = 1 ] && row $c '$FANOUT_ROW' && row $c 'OK|cursor skills|n/a (uses ~/.agents/skills)' && grep -q 'harness alpha' '$TMP_ROOT/$c/.claude/skills/alpha/SKILL.md' && grep -q 'harness alpha' '$TMP_ROOT/$c/.agents/skills/alpha/SKILL.md' && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ]"
 done
 
 # ---------------------------------------------------------------------------
@@ -559,8 +565,8 @@ run_mdm() {  # run_mdm LANG CASE -- the generated script (as built, guard on); H
 for lang in $L; do
     c="mdm-$lang-fb"
     run_mdm "$lang" "$c"
-    check "MDM $lang without ~/.aitools/skills: exit 0, embedded skills deployed to both tools ($SHARED_ONE)" \
-        "[ \"\$(rc_of $c)\" = 0 ] && grep -q '^OK|claude skills|' '$TMP_ROOT/$c.summary' && grep -q '^OK|cursor skills|' '$TMP_ROOT/$c.summary' && no_rows_for $c skills && [ -f '$TMP_ROOT/$c/.claude/skills/$SHARED_ONE/SKILL.md' ] && [ -f '$TMP_ROOT/$c/.cursor/skills/$SHARED_ONE/SKILL.md' ]"
+    check "MDM $lang without ~/.aitools/skills: exit 0, embedded skills deployed to ~/.claude/skills only on local ($SHARED_ONE)" \
+        "[ \"\$(rc_of $c)\" = 0 ] && grep -q '^OK|claude skills|' '$TMP_ROOT/$c.summary' && no_rows_for $c 'cursor skills' && no_rows_for $c skills && [ -f '$TMP_ROOT/$c/.claude/skills/$SHARED_ONE/SKILL.md' ] && [ ! -e '$TMP_ROOT/$c/.cursor/skills' ]"
     c="mdm-$lang-fan"
     mkdir -p "$TMP_ROOT/$c/.aitools/skills"
     run_mdm "$lang" "$c"

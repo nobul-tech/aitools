@@ -6,17 +6,19 @@
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
 #   2. Installs Cursor CLI (agent command) if not already present
 #   3. Leaves %USERPROFILE%\.cursor\cli-config.json untouched (retired: Grok Build reads %USERPROFILE%\.grok\config.toml)
-#   4. Fans the harness rules (%USERPROFILE%\.aitools\rules) out to Cursor's user rule
-#      files (%USERPROFILE%\.cursor\rules\*.mdc), converting each Claude Code .md rule
-#      to .mdc
-#   5. Fans the harness skills (%USERPROFILE%\.aitools\skills) out to
-#      %USERPROFILE%\.cursor\skills (Invoke-HarnessSkillsFanout in aitools-lib.ps1;
-#      no adopt target)
-#   6. Merges profile.json grok.config into %USERPROFILE%\.grok\config.toml
+#   4. When %USERPROFILE%\.cursor exists: cleans zombie %USERPROFILE%\.cursor\AGENTS.md
+#      relay sections (verified backup first), fans harness rules (%USERPROFILE%\.aitools\rules)
+#      out to %USERPROFILE%\.cursor\rules\*.mdc, and deploys %USERPROFILE%\.aitools\instructions\USER.md
+#      to %USERPROFILE%\.cursor\rules\user-preferences.mdc (alwaysApply: true)
+#   5. When %USERPROFILE%\.cursor exists: skips %USERPROFILE%\.cursor\skills on Windows local
+#      (Cursor reads %USERPROFILE%\.agents\skills via setup-user-agents.ps1)
+#   6. When %USERPROFILE%\.grok ($env:GROK_HOME) exists: merges managed fleet defaults
+#      ([compat.cursor] = false) + profile.json grok.config into config.toml
 #
 # %USERPROFILE%\.cursor\cli-config.json: no longer written. An existing file is left unchanged.
 # %USERPROFILE%\.grok\config.toml:
-#   Managed: every leaf of profile.json grok.config
+#   Managed: managed fleet defaults ([compat.cursor] {rules,agents,skills,hooks,mcps} = false)
+#     + every leaf of profile.json grok.config (profile overrides defaults)
 #   Preserved: every other byte of config.toml -- other keys, tables, comments,
 #     blank lines, key spelling, spacing and trailing comments of managed keys
 # %USERPROFILE%\.cursor\rules\ (additive deploy, pruned against the rules manifest):
@@ -335,17 +337,114 @@ function Test-CursorRuleParse([string]$Text) {
 }
 
 $rulesManifest = Join-Path $harnessRulesDir ".aitools-rules-manifest"
+$userPrefsSrc = Join-Path $env:USERPROFILE ".aitools\instructions\USER.md"
+$cursorInstalled = Test-Path -LiteralPath $cursorDir -PathType Container
+
+# --- 4a. Safe one-time cleanup of zombie %USERPROFILE%\.cursor\AGENTS.md relay section ---
+# Runs only when %USERPROFILE%\.cursor exists. If AGENTS.md contains the retired
+# "## Agent relay channel" heading or "*Canonical source: .aitools/channel/relay.md*",
+# back it up (verified byte-identical copy before any modification) and strip
+# from the relay heading through EOF (deleting the file if empty after stripping).
+# User-owned AGENTS.md without relay markers is left 100% untouched.
+if ($cursorInstalled) {
+    $zombieAgentsMd = Join-Path $cursorDir "AGENTS.md"
+    if (Test-Path -LiteralPath $zombieAgentsMd -PathType Leaf) {
+        $zItem = $null
+        try {
+            $zItem = Get-Item -LiteralPath $zombieAgentsMd -ErrorAction Stop
+        } catch {
+            Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+        }
+        if ($null -ne $zItem -and -not $zItem.LinkType) {
+            $zRaw = $null
+            try {
+                $zRaw = [System.IO.File]::ReadAllText($zombieAgentsMd, [System.Text.UTF8Encoding]::new($false))
+            } catch {
+                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+            }
+            if ($null -ne $zRaw -and ($zRaw.Contains("## Agent relay channel") -or $zRaw.Contains("*Canonical source: .aitools/channel/relay.md*"))) {
+                $zNorm = $zRaw -replace "`r`n", "`n"
+                if ([regex]::IsMatch($zNorm, '(?ms)^## Agent relay channel')) {
+                    $zKept = [regex]::Replace($zNorm, '(?ms)^## Agent relay channel.*\z', '')
+                } else {
+                    $zKept = [regex]::Replace($zNorm, '(?ms)^[^\n]*\*Canonical source: \.aitools/channel/relay\.md\*.*\z', '')
+                }
+                $zKept = $zKept -replace '[ \t\n]+\z', ''
+                $zHasContent = ($zKept -match '\S')
+                if ($DryRun) {
+                    if ($zHasContent) {
+                        Log "[DRY RUN] Would back up and strip Agent relay channel section from $zombieAgentsMd"
+                    } else {
+                        Log "[DRY RUN] Would back up and remove zombie $zombieAgentsMd (relay-only)"
+                    }
+                } else {
+                    $zBak = "$zombieAgentsMd.bak.$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHHmmssZ'))"
+                    $zBakOk = $false
+                    try {
+                        Copy-Item -LiteralPath $zombieAgentsMd -Destination $zBak -Force -ErrorAction Stop
+                        if ((Test-Path -LiteralPath $zBak -PathType Leaf) -and [Linq.Enumerable]::SequenceEqual([System.IO.File]::ReadAllBytes($zombieAgentsMd), [System.IO.File]::ReadAllBytes($zBak))) {
+                            $zBakOk = $true
+                        } else {
+                            Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $zBak missing or different after copy"
+                        }
+                    } catch {
+                        Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $(Get-AitErrorReason -ErrorRecord $_)"
+                    }
+                    if ($zBakOk) {
+                        Log "Backed up $zombieAgentsMd"
+                        if (-not $zHasContent) {
+                            try {
+                                Remove-Item -LiteralPath $zombieAgentsMd -Force -ErrorAction Stop
+                                if (Test-Path -LiteralPath $zombieAgentsMd) {
+                                    Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "still present after Remove-Item"
+                                } else {
+                                    Log "Removed zombie $zombieAgentsMd (relay-only; backup kept)"
+                                }
+                            } catch {
+                                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                            }
+                        } else {
+                            $zTmp = Join-Path $cursorDir (".agents-strip." + [Guid]::NewGuid().ToString("N"))
+                            try {
+                                [System.IO.File]::WriteAllText($zTmp, ($zKept + "`n"), [System.Text.UTF8Encoding]::new($false))
+                                Move-Item -LiteralPath $zTmp -Destination $zombieAgentsMd -Force -ErrorAction Stop
+                                Log "Stripped Agent relay channel section from $zombieAgentsMd (backup kept)"
+                            } catch {
+                                if (Test-Path -LiteralPath $zTmp) {
+                                    try { Remove-Item -LiteralPath $zTmp -Force -ErrorAction Stop } catch { LogDetail "cursor rules: could not remove temp file ${zTmp}: $_" }
+                                }
+                                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+$hasUserPrefs = $cursorInstalled -and (Test-Path -LiteralPath $userPrefsSrc -PathType Leaf)
 $rulesGo = $false
+$hasHarnessRules = $false
 $entries = @()
-if (-not (Test-Path -LiteralPath $harnessRulesDir -PathType Container)) {
-    Log "No harness rules at $harnessRulesDir (deploy-harness has not run) -- skipping"
-    Write-Summary "OK" "cursor rules" "n/a (no harness rules)"
+if (-not $cursorInstalled) {
+    Log "$cursorDir not found -- skipping"
+    Write-Summary "OK" "cursor rules" "n/a (not installed)"
+} elseif (-not (Test-Path -LiteralPath $harnessRulesDir -PathType Container)) {
+    if ($hasUserPrefs) {
+        Log "No harness rules at $harnessRulesDir -- deploying user-preferences.mdc only"
+        $rulesGo = $true
+    } else {
+        Log "No harness rules at $harnessRulesDir (deploy-harness has not run) -- skipping"
+        Write-Summary "OK" "cursor rules" "n/a (no harness rules)"
+    }
 } else {
     try {
         $entries = @(Get-ChildItem -LiteralPath $harnessRulesDir -ErrorAction Stop)
         # Ordinal order, as the .sh (LC_ALL=C sort): Sort-Object compares by culture
         # (a.md before A.md), the .sh glob by LC_COLLATE, so they could disagree
         [Array]::Sort($entries, [Comparison[object]]{ param($x, $y) [string]::CompareOrdinal($x.Name, $y.Name) })
+        $hasHarnessRules = $true
         $rulesGo = $true
     } catch {
         Write-AitError "cursor rules" "cannot read harness rules" (Get-AitErrorReason -ErrorRecord $_)
@@ -363,7 +462,7 @@ $retiredSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.S
 # skills fan-out writes for its manifest)
 $rulesNeedRebuild = $false
 $rulesRebuildHint = "Run aitools to rebuild ~/.aitools/rules and its manifest"
-if ($rulesGo) {
+if ($rulesGo -and $hasHarnessRules) {
     # Absent only when nothing is at the path: a directory or a dangling link
     # there (Test-Path is true for one on pwsh 7) goes to the reader, which
     # reports it as unreadable
@@ -403,6 +502,7 @@ $ruleSources = @()
 $foundSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 $ruleBroken = @()   # dangling symlinks: reported as failed in the deploy loop
 if ($rulesGo) {
+    if ($hasHarnessRules) {
     foreach ($entry in $entries) {
         # Contract (S3-Harness correction): only *.md rules; *.bak.* are the
         # backups Deploy-ManagedFile leaves next to updated harness files.
@@ -441,8 +541,9 @@ if ($rulesGo) {
         }
     }
     if ($rulesNeedRebuild) { Write-Summary "ACTION" "" $rulesRebuildHint }
+    }  # $hasHarnessRules
 
-    if ($ruleSources.Count -eq 0 -and $ruleBroken.Count -eq 0 -and $retiredNames.Count -eq 0) {
+    if ($ruleSources.Count -eq 0 -and $ruleBroken.Count -eq 0 -and $retiredNames.Count -eq 0 -and -not $hasUserPrefs) {
         Log "No rules in $harnessRulesDir -- skipping"
         # An unreadable manifest already recorded this tool's error
         if (-not $manifestFailed) { Write-Summary "OK" "cursor rules" "n/a (no harness rules)" }
@@ -539,6 +640,47 @@ if ($rulesGo) {
             }
         }
         Record-DeployOutcome -Outcome $result -ToolName "cursor rules" -ItemName $destName
+    }
+
+    # RFI e7bd-16: deploy %USERPROFILE%\.aitools\instructions\USER.md -> .cursor\rules\user-preferences.mdc
+    # (alwaysApply: true) so Cursor receives user-level preferences alongside harness rules.
+    if ($hasUserPrefs) {
+        $prefDest = "user-preferences.mdc"
+        if ($ruleDestsLc.Contains($prefDest)) {
+            Write-AitError "cursor rules" "failed: USER.md" "$prefDest was already deployed from a harness rule"
+            Record-DeployOutcome -Outcome "failed" -ToolName "cursor rules" -ItemName "USER.md"
+        } else {
+            $ruleDests.Add($prefDest)
+            [void]$ruleDestsLc.Add($prefDest)
+            $prefRaw = $null
+            try {
+                $prefRaw = [System.IO.File]::ReadAllText($userPrefsSrc, [System.Text.UTF8Encoding]::new($false))
+            } catch {
+                Write-AitError "cursor rules" "failed: USER.md" (Get-AitErrorReason -ErrorRecord $_)
+                Record-DeployOutcome -Outcome "failed" -ToolName "cursor rules" -ItemName $prefDest
+            }
+            if ($null -ne $prefRaw) {
+                $prefContent = ConvertTo-CursorRule $prefRaw ""
+                if (-not $prefContent) {
+                    Write-AitError "cursor rules" "failed: USER.md" "empty after conversion (nothing written)"
+                    Record-DeployOutcome -Outcome "failed" -ToolName "cursor rules" -ItemName $prefDest
+                } else {
+                    $prefResult = Deploy-ManagedFile -Content $prefContent -DestPath (Join-Path $cursorRulesDir $prefDest) `
+                        -ToolName "cursor rules" -ItemName $prefDest -AdoptPath ""
+                    switch ($prefResult) {
+                        { $_ -in @("created", "updated", "verified", "skipped", "failed") } { }
+                        "accept & adopt" {
+                            Write-AitError "cursor rules" "failed: $prefDest" "unexpected accept & adopt (no adopt target)"
+                        }
+                        default {
+                            Write-AitError "cursor rules" "failed: $prefDest" "unexpected deploy result: $prefResult"
+                            $prefResult = "failed"
+                        }
+                    }
+                    Record-DeployOutcome -Outcome $prefResult -ToolName "cursor rules" -ItemName $prefDest
+                }
+            }
+        }
     }
 
     # Prune: a retired rule must not stay loaded in Cursor. Its .mdc is removed
@@ -732,87 +874,98 @@ if ($rulesGo) {
 }
 
 # --- 5. User skills fan-out: .aitools\skills -> .cursor\skills ---
-# The lib's Invoke-HarnessSkillsFanout (plans/skills-and-rules-fanout.md
-# section 3.4): every skill directory deploy-harness collected, except the
-# ones the skills manifest retires, file by file through Deploy-ManagedFile.
-# No adopt target (-AitoolsRepo and -Dotprofile ""), as for Cursor rules. A
-# skill directory in .cursor\skills the fan-out did not create is never
-# overwritten or removed. Rows: "cursor skills". With no .aitools\skills the
-# lib logs and writes no row: setup-user-skills (the fallback deployer, FO-6)
-# owns the row then. Until FO-6, setup-user-skills also writes "cursor skills"
-# rows (FD-9). Parity: step 5 in setup-user-cursor.sh.
+# Presence-guarded on %USERPROFILE%\.cursor and gated strictly to cursor-cloud
+# (RFI e7bd-17): Windows is always local (Test-CursorCloud is $false), where
+# Cursor reads ~/.agents/skills/ (managed by setup-user-agents.ps1).
+# Parity: step 5 in setup-user-cursor.sh.
 
 Log "Step 5: Cursor user skills"
-Invoke-HarnessSkillsFanout -ToolName "cursor skills" -DestDir (Join-Path $cursorDir "skills") -AitoolsRepo "" -Dotprofile ""
+if (-not $cursorInstalled) {
+    Log "$cursorDir not found -- skipping"
+    Write-Summary "OK" "cursor skills" "n/a (not installed)"
+} else {
+    Log "Cursor skills fan-out skipped on local (Cursor uses ~/.agents/skills)"
+    Write-Summary "OK" "cursor skills" "n/a (uses ~/.agents/skills)"
+}
 
 
 # --- 6. Grok Build config.toml ---
-# profile.json grok.config is merged into the R2 target: $env:GROK_HOME\config.toml
-# when GROK_HOME is set and non-empty, else %USERPROFILE%\.grok\config.toml.
-# Invoke-GrokConfigMerge (aitools-lib.ps1) reads, backs up, writes and validates.
+# Presence-guarded independently on $grokDir ($env:GROK_HOME or %USERPROFILE%\.grok):
+# never creates .grok when absent. When present, merges managed fleet defaults
+# ([compat.cursor] {rules,agents,skills,hooks,mcps} = false) + profile.json
+# grok.config via Invoke-TomlConfigMerge (aitools-lib.ps1).
 # Rows use the tool name "grok config". Parity: step 6 in setup-user-cursor.sh.
 Log "Step 6: Grok Build config.toml"
 
 if (-not [string]::IsNullOrEmpty($env:GROK_HOME)) {
-    $grokTarget = Join-Path $env:GROK_HOME "config.toml"
+    $grokDir = $env:GROK_HOME.TrimEnd('/', '\')
 } else {
     $grokHomeDir = $env:USERPROFILE
     if ([string]::IsNullOrEmpty($grokHomeDir)) { $grokHomeDir = $env:HOME }
-    $grokTarget = Join-Path $grokHomeDir ".grok\config.toml"
+    $grokDir = Join-Path $grokHomeDir ".grok"
 }
+$grokTarget = Join-Path $grokDir "config.toml"
+$grokDefaultsJson = '{"compat":{"cursor":{"rules":false,"agents":false,"skills":false,"hooks":false,"mcps":false}}}'
 
-$urpRc = Resolve-UserRepoPath
-if ($urpRc -eq 1) {
-    Log "No dotprofile: $grokTarget not merged"
-    Write-Summary "OK" "grok config" "n/a (no dotprofile)"
-} elseif ($urpRc -ne 0) {
-    Log "Dotprofile unresolved (resolver error above) -- $grokTarget not merged"
-}
-
-if ($urpRc -eq 0) {
-    $merge = Invoke-GrokConfigMerge -ProfilePath (Join-Path $script:AitLibUserRepoPath "profile.json") -TargetPath $grokTarget -DryRun:([bool]$DryRun)
-    $grokStatus = [string]$merge.Status
-    $grokApplied = ($grokStatus -ceq "created" -or $grokStatus -ceq "updated")
-    foreach ($grokLine in @($merge.Lines)) {
-        if (-not $grokLine) { continue }
-        if ($grokLine.StartsWith("WARN: ", [StringComparison]::Ordinal)) {
-            Write-AitWarn "grok config" $grokLine.Substring(6)
-        } elseif ($grokApplied -and $grokLine.StartsWith("CHANGED: ", [StringComparison]::Ordinal)) {
-            Write-Summary "DETAIL" "grok config" $grokLine.Substring(9)
-        } elseif ($grokApplied -and $grokLine.StartsWith("ADDED: ", [StringComparison]::Ordinal)) {
-            Write-Summary "DETAIL" "grok config" $grokLine.Substring(7)
-        }
-    }
-    if ($grokStatus -ceq "created") {
-        if ($DryRun) {
-            Log "[DRY RUN] Would create $grokTarget"
-            Write-Summary "OK" "grok config" "dry-run: would create"
-        } else {
-            LogOk "Created: $grokTarget"
-            Write-Summary "OK" "grok config" "created"
-        }
-    } elseif ($grokStatus -ceq "updated") {
-        if ($DryRun) {
-            Log "[DRY RUN] Would update $grokTarget"
-            Write-Summary "OK" "grok config" "dry-run: would update"
-        } else {
-            LogOk "Updated: $grokTarget"
-            Write-Summary "OK" "grok config" "updated"
-        }
-    } elseif ($grokStatus -ceq "unchanged") {
-        LogOk "Already up to date: $grokTarget"
-        Write-Summary "OK" "grok config" "verified"
-    } elseif ($grokStatus -ceq "n/a") {
-        Log "No grok.config in profile: $grokTarget not merged"
-        Write-Summary "OK" "grok config" "n/a (no grok.config)"
-    } elseif ($grokStatus.StartsWith("error-", [StringComparison]::Ordinal)) {
-        $grokReason = [string]$merge.Reason
-        if ([string]::IsNullOrEmpty($grokReason)) { $grokReason = "unknown error" }
-        Write-AitError "grok config" "config.toml not merged" $grokReason
+if (-not (Test-Path -LiteralPath $grokDir -PathType Container)) {
+    Log "Grok Build directory $grokDir not found -- skipping"
+    Write-Summary "OK" "grok config" "n/a (not installed)"
+} else {
+    $urpRc = Resolve-UserRepoPath
+    $grokProfile = ""
+    if ($urpRc -eq 0) {
+        $grokProfile = Join-Path $script:AitLibUserRepoPath "profile.json"
+    } elseif ($urpRc -eq 1) {
+        Log "No dotprofile -- applying managed Grok Build fleet defaults to $grokTarget"
     } else {
-        $shown = $grokStatus
-        if ([string]::IsNullOrEmpty($shown)) { $shown = "nothing" }
-        Write-AitError "grok config" "config.toml not merged" "unexpected status: $shown"
+        Log "Dotprofile unresolved (resolver error above) -- $grokTarget not merged"
+    }
+
+    if ($urpRc -eq 0 -or $urpRc -eq 1) {
+        $merge = Invoke-TomlConfigMerge -ProfilePath $grokProfile -TargetPath $grokTarget -DryRun:([bool]$DryRun) -ProfileKey "grok.config" -DefaultsJson $grokDefaultsJson -LogLabel "grok config"
+        $grokStatus = [string]$merge.Status
+        $grokApplied = ($grokStatus -ceq "created" -or $grokStatus -ceq "updated")
+        foreach ($grokLine in @($merge.Lines)) {
+            if (-not $grokLine) { continue }
+            if ($grokLine.StartsWith("WARN: ", [StringComparison]::Ordinal)) {
+                Write-AitWarn "grok config" $grokLine.Substring(6)
+            } elseif ($grokApplied -and $grokLine.StartsWith("CHANGED: ", [StringComparison]::Ordinal)) {
+                Write-Summary "DETAIL" "grok config" $grokLine.Substring(9)
+            } elseif ($grokApplied -and $grokLine.StartsWith("ADDED: ", [StringComparison]::Ordinal)) {
+                Write-Summary "DETAIL" "grok config" $grokLine.Substring(7)
+            }
+        }
+        if ($grokStatus -ceq "created") {
+            if ($DryRun) {
+                Log "[DRY RUN] Would create $grokTarget"
+                Write-Summary "OK" "grok config" "dry-run: would create"
+            } else {
+                LogOk "Created: $grokTarget"
+                Write-Summary "OK" "grok config" "created"
+            }
+        } elseif ($grokStatus -ceq "updated") {
+            if ($DryRun) {
+                Log "[DRY RUN] Would update $grokTarget"
+                Write-Summary "OK" "grok config" "dry-run: would update"
+            } else {
+                LogOk "Updated: $grokTarget"
+                Write-Summary "OK" "grok config" "updated"
+            }
+        } elseif ($grokStatus -ceq "unchanged") {
+            LogOk "Already up to date: $grokTarget"
+            Write-Summary "OK" "grok config" "verified"
+        } elseif ($grokStatus -ceq "n/a") {
+            Log "No grok.config in profile: $grokTarget not merged"
+            Write-Summary "OK" "grok config" "n/a (no grok.config)"
+        } elseif ($grokStatus.StartsWith("error-", [StringComparison]::Ordinal)) {
+            $grokReason = [string]$merge.Reason
+            if ([string]::IsNullOrEmpty($grokReason)) { $grokReason = "unknown error" }
+            Write-AitError "grok config" "config.toml not merged" $grokReason
+        } else {
+            $shown = $grokStatus
+            if ([string]::IsNullOrEmpty($shown)) { $shown = "nothing" }
+            Write-AitError "grok config" "config.toml not merged" "unexpected status: $shown"
+        }
     }
 }
 
