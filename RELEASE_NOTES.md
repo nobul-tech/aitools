@@ -12,6 +12,52 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.107.0 -- OpenCode CLI V2 Adoption, User-Scope Fan-Out & Option C `plugin-ts` Hooks (2026-12-30)
+
+Not tagged. Adopts OpenCode CLI V2 (`anomalyco/opencode`, Phase 2 approved `RFI e7bd-25 = Yes`) across macOS (Homebrew tap `anomalyco/tap/opencode-v2`), Windows 11 (global npm `@opencode/cli`, `# UNVERIFIED` live), and Linux (official V2 `curl` installer with `--no-modify-path`, `# UNVERIFIED` live), adds user-scope `AGENTS.md` + V2 `opencode.json` deployment (`~/.config/opencode/` + universal `~/.agents/skills/`, never creating `~/.opencode/`), ships the Option C strictly-async `plugin-ts` hook bridge, updates `/tool-registry` and `/tool-ops`, and wires all new OpenCode test suites across 3-OS CI.
+
+### New features
+
+| # | Change |
+|---|--------|
+| 1 | `scripts/setup-opencode.sh` and `scripts/setup-opencode.ps1`: install and upgrade OpenCode CLI V2 (`minVersion: 2.2.6`, `CVE-2026-154438`), migrate colliding legacy V1 channels (`anomalyco/tap/opencode`, lagging `homebrew-core` `opencode`, npm `opencode-ai`), emit a non-destructive `opencode service restart` notice when a running shared daemon is older (never killing a live daemon), and check auth read-only via `opencode auth list --format json` (wired at `aitools-install` Step 16b, `scripts/build-deploy.sh`, and `scripts/check-post-push.{sh,ps1}` `TOOL_CMDS`). |
+| 2 | `scripts/setup-user-opencode.sh` and `scripts/setup-user-opencode.ps1`: presence-guarded user fan-out deploying `~/.config/opencode/AGENTS.md` (from `~/.aitools/instructions/USER.md`, suppressing `~/.claude/CLAUDE.md` ambient fallback) and read-then-merging V2 `~/.config/opencode/opencode.json` (`instructions: ["~/.aitools/rules/*.md"]`, stripping stale `.claude/rules*` overlap, warning non-destructively on legacy V1 keys or `~/.opencode/opencode.json*` ancestor shadowing, relying exclusively on universal `~/.agents/skills/`). |
+| 3 | `shared/hooks/ait_hooks/adapters/opencode.py` and `scripts/register-hooks.py` (`registrationMode: "plugin-ts"`): Option C strictly-async `@opencode/plugin` TypeScript bridge (`~/.config/opencode/plugins/aitools/{index.ts,package.json}` auto-discovered without editing `opencode.json`, zero `spawnSync`, backups outside `plugins/` in `~/.aitools/backups/opencode-plugin/`, in-memory deduped `pendingContext` queue drained on `ctx.session.hook("context")`, turn-1 `initializedSessions` Promise, `event.result` -> `partial-read-guard`, Code Mode `execute` + `permission.evaluate` fallback, `pre_emit.py` 16 KB wire contract, all `PreToolUse` guards + `partial-read-guard` starting in `"observe"` mode per `HAK-11`). |
+| 4 | Added isolated-`HOME` test suites `tests/opencode/test-setup-opencode.{sh,ps1}`, `tests/opencode/test-setup-user-opencode.{sh,ps1}`, and `tests/hooks/test-ait-hooks-opencode.py` (including real Node.js async `index.ts` -> `dispatch.py` round-trip tests), wired across macOS (bash 5 + `/bin/bash` 3.2), Linux, and Windows in `.github/workflows/check.yml`. |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 5 | Updated `/tool-registry` (`tools.opencode` promoted from `evaluating` to `supported` across macOS, Windows 11, Linux, `claude-code-web`, and `cursor-cloud` with `setupScript` metadata and honest `# UNVERIFIED` Windows/Linux flags) and added `tools.opencode` to `/tool-ops` (all `governanceModes` set to `"audit"`, full 17-hook inventory, KPIs, and runnable `mock-json-pipe` probes). |
+| 6 | Updated `shared/claude-shared.md`: added `OpenCode CLI` (`opencode`) to the Managed CLI Tools table, Per-Platform Tools lists, Tools & Workflow summary, and Harness Adaptation pointer (`~/.aitools/reference/tool-ops-opencode.md`). |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 7 | Authored `reference/tool-ops-opencode.md` (`v1.0`): RFC-0017 per-surface qualification matrix (`CLI / TUI` vs `Desktop App`), Quick Tool Mapping (`2,000-line / 50 KiB` `read` cap), V2 shared background daemon architecture, `~/.opencode/` ancestor-walk footgun warning, Option C `plugin-ts` hook bridge (`> 150 ms` 30-day median Phase 2 `--stdio-worker` trigger), Code Mode `execute` canary, and dual macOS/Linux (bash) + Windows (PowerShell) verification probes. Registered in `reference/README.md` (with v2.2 `## Intent` block). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/setup-opencode.sh` | macOS (Homebrew tap) and Linux (V2 curl) OpenCode CLI V2 installer/upgrader |
+| `scripts/setup-opencode.ps1` | Windows 11 (global npm `@opencode/cli`) OpenCode CLI V2 installer/upgrader (`# UNVERIFIED` live) |
+| `scripts/setup-user-opencode.sh` | macOS/Linux presence-guarded OpenCode V2 `AGENTS.md` + `opencode.json` deployer |
+| `scripts/setup-user-opencode.ps1` | Windows presence-guarded OpenCode V2 `AGENTS.md` + `opencode.json` deployer (`# UNVERIFIED` live) |
+| `shared/hooks/ait_hooks/adapters/opencode.py` | OpenCode V2 `OpenCodeAdapter` + strictly-async Option C `plugin-ts` generator |
+| `reference/tool-ops-opencode.md` | OpenCode CLI V2 operational reference (RFC-0017 qualification, daemon, hooks, dual-OS probes) |
+| `tests/hooks/test-ait-hooks-opencode.py` | Cross-OS Python unit, `register-hooks.py`, and real Node.js async round-trip tests |
+| `tests/opencode/test-setup-opencode.sh` | Isolated-`HOME` macOS/Linux tests for `scripts/setup-opencode.sh` (bash 5 & 3.2) |
+| `tests/opencode/test-setup-opencode.ps1` | Isolated-`HOME` Windows PowerShell tests for `scripts/setup-opencode.ps1` |
+| `tests/opencode/test-setup-user-opencode.sh` | Isolated-`HOME` macOS/Linux tests for `scripts/setup-user-opencode.sh` & MDM pure-extract (bash 5 & 3.2) |
+| `tests/opencode/test-setup-user-opencode.ps1` | Isolated-`HOME` Windows PowerShell tests for `scripts/setup-user-opencode.ps1` |
+
+**Verified on:** macOS (`Darwin arm64`): `tests/hooks/test-ait-hooks-opencode.py`, `tests/opencode/test-setup-opencode.sh` (bash 5 & `/bin/bash` 3.2), `tests/opencode/test-setup-user-opencode.sh` (bash 5 & `/bin/bash` 3.2), `tests/os-guards/test-os-guards.sh`, `tests/ci-suites/test-check-ci-suites.sh`, `scripts/check-markdown.py --base origin/main --check-intent`, `scripts/check-path-refs.py`, `scripts/check-ci-suites.pl`, `scripts/check-hook-parity.py`, and `scripts/check-script-compliance.sh`. Live Windows 11, live Ubuntu/cloud, live OpenCode V2 daemon canaries, and 3-OS GitHub Actions CI are the remaining gates.
+
+---
+
 ## v0.106.0 -- Antigravity duplicate file-load cleanup (2026-12-20)
 
 Not tagged. Removes duplicate Antigravity file-loading instructions so the bootstrap rule, `/delegate` Antigravity reference, and `tool-ops-antigravity.md` each keep one job: the bootstrap lists the Option (b) reads, the skill holds delegation mechanics, and the ops reference records verified facts. Also records the 2026-12-20 subagent-first PR-shipping decision and tightens prompt-turn reporting.

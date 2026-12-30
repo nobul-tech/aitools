@@ -151,6 +151,7 @@ class HarnessAdapter(ABC):
     """Abstract base contract for every harness ingress/egress adapter."""
 
     harness_id: str = ""
+    registration_mode: str = "json-config"
 
     @abstractmethod
     def parse_input(
@@ -183,6 +184,17 @@ class HarnessAdapter(ABC):
         platform: str,
     ) -> dict[str, Any]:
         """Generate the native hook registration payload for this harness."""
+
+    def generate_files(
+        self,
+        manifest: dict[str, Any],
+        hooks_root: Path,
+        python_exe: str,
+        platform: str,
+    ) -> dict[str, str]:
+        """Generate relative file paths -> UTF-8 contents for file-based registration modes."""
+        del manifest, hooks_root, python_exe, platform
+        return {}
 
 
 __all__ = [

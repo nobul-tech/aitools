@@ -114,7 +114,7 @@ class TestManifestV2Schema(unittest.TestCase):
 
     def test_harnesses_metadata_complete(self) -> None:
         harnesses = self.manifest["harnesses"]
-        for hid in ("claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"):
+        for hid in ("claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"):
             self.assertIn(hid, harnesses, f"Missing harness metadata for {hid}")
             h = harnesses[hid]
             self.assertIn(h.get("tier"), (1, 2))
@@ -158,7 +158,7 @@ class TestManifestV2Schema(unittest.TestCase):
                 mode = entry.get("mode", {})
                 self.assertIsInstance(mode, dict, f"PreToolUse hook {entry.get('id')} needs mode map")
                 # Every newly onboarded harness starts at observe (hook-rollout.md)
-                for h_new in ("antigravity", "cursor", "grok-tui", "codex", "gemini-cli"):
+                for h_new in ("antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"):
                     if h_new in entry.get("harnesses", []):
                         self.assertEqual(
                             mode.get(h_new),

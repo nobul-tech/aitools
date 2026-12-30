@@ -69,6 +69,7 @@ $expectedSteps = @(
     'Step 14: Shell integration',
     'Step 15: Claude Code CLI',
     'Step 16: Antigravity',
+    'Step 16b: OpenCode CLI',
     'Step 17: Vercel CLI',
     'Step 18: Pandoc',
     'Step 19: Typst',
@@ -113,6 +114,7 @@ try {
         "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
+        "setup-user-opencode",
         "setup-user-mcp",
         "setup-cursor-ide-mcp",
         "setup-user-skills",
@@ -157,18 +159,24 @@ try {
     $mapOk = (
         ($aitoolsBash -cmatch 'setup-user-agents\)\s+tool="agents skills"') -and
         ($aitoolsBash -cmatch 'setup-user-antigravity\)\s+tool="antigravity"') -and
+        ($aitoolsBash -cmatch 'setup-user-opencode\)\s+tool="opencode"') -and
         (-not $aitoolsBash.Contains('antigravity plugin')) -and
         ($aitoolsPs1 -cmatch '"setup-user-agents"\s*\{\s*"agents skills"') -and
         ($aitoolsPs1 -cmatch '"setup-user-antigravity"\s*\{\s*"antigravity"') -and
+        ($aitoolsPs1 -cmatch '"setup-user-opencode"\s*\{\s*"opencode"') -and
         (-not $aitoolsPs1.Contains('antigravity plugin')) -and
+        ($instSh -cmatch "setup-opencode\)\s+printf 'opencode'") -and
         ($instSh -cmatch "setup-user-agents\)\s+printf 'agents skills'") -and
         ($instSh -cmatch "setup-user-antigravity\)\s+printf 'antigravity'") -and
+        ($instSh -cmatch "setup-user-opencode\)\s+printf 'opencode'") -and
         (-not $instSh.Contains('antigravity plugin')) -and
+        ($instPs1 -cmatch '"setup-opencode"\s*\{\s*return\s+"opencode"') -and
         ($instPs1 -cmatch '"setup-user-agents"\s*\{\s*return\s+"agents skills"') -and
         ($instPs1 -cmatch '"setup-user-antigravity"\s*\{\s*return\s+"antigravity"') -and
+        ($instPs1 -cmatch '"setup-user-opencode"\s*\{\s*return\s+"opencode"') -and
         (-not $instPs1.Contains('antigravity plugin'))
     )
-    Check "H5: all four orchestrators map setup-user-agents -> agents skills and setup-user-antigravity -> antigravity" $mapOk
+    Check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-user-antigravity -> antigravity, and setup-user-opencode/setup-opencode -> opencode" $mapOk
 
     # --- 3. Agent Relay Channel retirement & H7 Get-HarnessPython ------------
     $retiredFiles = @(
@@ -240,7 +248,7 @@ try {
     Check "usage: scripts/aitools.ps1 -Help has no retired relay or Step 25 text" (-not ($usageOut -match 'Step 25|Step 22|relay|AGENTS\.md')) "out=$usageOut"
 
     # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "tests\install-order\test-install-order.ps1")) {
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "scripts\setup-opencode.ps1", "scripts\setup-user-opencode.ps1", "scripts\check-post-push.ps1", "tests\install-order\test-install-order.ps1", "tests\opencode\test-setup-opencode.ps1", "tests\opencode\test-setup-user-opencode.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

@@ -99,7 +99,7 @@ def _has_explicit_empty_prompt(raw: Mapping[str, Any]) -> bool:
     if not isinstance(raw, Mapping) or not raw:
         return False
 
-    for container_key in ("tool_input", "toolInput"):
+    for container_key in ("tool_input", "toolInput", "input"):
         container = raw.get(container_key)
         if isinstance(container, Mapping) and _mapping_has_prompt_key(container):
             return True
@@ -334,6 +334,15 @@ def _duplicate_auto_loaded_label(
             if any(_PATHS_KEY_RE.match(line) for line in fm):
                 return None
             return f"~/{rel_home}" if is_user_cc_rule and rel_home else (rel_project or resolved.name)
+        return None
+
+    if h == "opencode":
+        if rel_home_lower == ".config/opencode/agents.md":
+            return "~/.config/opencode/AGENTS.md"
+        if rel_project_lower == "agents.md":
+            return resolved.name
+        if rel_home_lower.startswith(".aitools/rules/") and rel_home_lower.endswith(".md"):
+            return f"~/{rel_home}" if rel_home else resolved.name
         return None
 
     return None

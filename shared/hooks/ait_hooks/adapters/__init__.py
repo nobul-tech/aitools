@@ -53,6 +53,7 @@ from ait_hooks.adapters.codex import CodexAdapter
 from ait_hooks.adapters.cursor import CursorAdapter
 from ait_hooks.adapters.gemini_cli import GeminiCliAdapter
 from ait_hooks.adapters.grok_tui import GrokTuiAdapter
+from ait_hooks.adapters.opencode import OpenCodeAdapter
 
 register_adapter(AntigravityAdapter())
 register_adapter(ClaudeCodeAdapter())
@@ -60,6 +61,7 @@ register_adapter(CodexAdapter())
 register_adapter(CursorAdapter())
 register_adapter(GeminiCliAdapter())
 register_adapter(GrokTuiAdapter())
+register_adapter(OpenCodeAdapter())
 
 __all__ = [
     "AntigravityAdapter",
@@ -69,6 +71,7 @@ __all__ = [
     "GeminiCliAdapter",
     "GrokTuiAdapter",
     "HarnessAdapter",
+    "OpenCodeAdapter",
     "get_adapter",
     "list_adapters",
     "register_adapter",

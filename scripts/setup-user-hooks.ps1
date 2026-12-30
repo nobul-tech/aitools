@@ -16,6 +16,9 @@
 #       aitools-* hook groups only (never creates .gemini\config, never touches
 #       config.json or mcp_config.json, never writes plugin-root hooks.json)
 #   - Cursor (%USERPROFILE%\.cursor\hooks.json): version and aitools-managed entries under hooks.*
+#   - OpenCode V2 (%USERPROFILE%\.config\opencode\plugins\aitools\{index.ts,package.json}):
+#       thin async TypeScript plugin auto-discovered by OpenCode V2 (never creates
+#       .config\opencode or .opencode\, never touches opencode.json)
 #   - Legacy %USERPROFILE%\.claude\hooks\: backs up and removes only manifest retired/migrated files;
 #       user-created hooks are preserved and offered for dotprofile adoption interactively.
 # Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
@@ -164,6 +167,7 @@ function Get-HookMsgToolName([string]$Message) {
     $low = $Message.ToLowerInvariant()
     if ($low.StartsWith("antigravity:")) { return "antigravity hooks" }
     if ($low.StartsWith("cursor:")) { return "cursor hooks" }
+    if ($low.StartsWith("opencode:")) { return "opencode hooks" }
     if ($low.StartsWith("grok-tui:")) { return "grok-tui hooks" }
     if ($low.StartsWith("codex:")) { return "codex hooks" }
     if ($low.StartsWith("gemini-cli:")) { return "gemini-cli hooks" }

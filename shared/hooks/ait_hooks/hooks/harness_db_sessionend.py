@@ -219,7 +219,7 @@ def _evaluate_antigravity_stop_checkpoint(
     ctx: RuntimeContext,
     config: Mapping[str, Any],
 ) -> HookVerdict:
-    if event.harness != "antigravity" or not event.fully_idle:
+    if event.harness not in ("antigravity", "opencode") or not event.fully_idle:
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
     if event.subagent_context_type:
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")

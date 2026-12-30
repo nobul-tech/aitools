@@ -15,7 +15,8 @@
 # Invoke-GrokConfigMerge, Get-McpProfileChromeDevtoolsArgs,
 # Test-AgentsSkillsApplicable,
 # Get-RenderedUserInstructions, Get-AntigravityConfigDir,
-# Test-AntigravityInstalled, ConvertTo-AntigravityRule,
+# Test-AntigravityInstalled, Get-OpencodeConfigDir, Test-OpencodeInstalled,
+# ConvertTo-AntigravityRule,
 # Test-AntigravityFanoutRule, Test-AntigravityRuleBytes,
 # Test-AntigravityRulesBudget, Get-AntigravityEnabledPluginInfo,
 # Test-AntigravityPluginVersionLag, Invoke-AntigravityMcpReconcile.
@@ -6767,6 +6768,31 @@ function Test-AntigravityInstalled {
     return $false
 }
 
+function Get-OpencodeConfigDir {
+    # Global OpenCode config directory (%USERPROFILE%\.config\opencode).
+    # Windows path %USERPROFILE%\.config\opencode is # UNVERIFIED (pending Windows 11 workstation check).
+    # Honors OPENCODE_CONFIG_DIR override.
+    if ($env:OPENCODE_CONFIG_DIR) {
+        return $env:OPENCODE_CONFIG_DIR
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    # UNVERIFIED on Windows 11
+    return (Join-Path (Join-Path $homeDir ".config") "opencode")
+}
+
+function Test-OpencodeInstalled {
+    # Returns $true if OpenCode config directory exists or opencode CLI is on PATH.
+    $cfgDir = Get-OpencodeConfigDir
+    if (Test-Path -LiteralPath $cfgDir -PathType Container) {
+        return $true
+    }
+    # Get-Command exempt: command-existence check with explicit fallback
+    if (Get-Command opencode -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    return $false
+}
+
 function Get-McpProfileChromeDevtoolsArgs {
     # Reads optional mcp.chromeDevtoolsArgs (array of non-empty strings) from profile.json.
     # Returns [string[]] (empty array if absent). Never fails on missing profile.json.
@@ -7361,7 +7387,7 @@ function Test-AgentsSkillsApplicable {
     $agyDir = Get-AntigravityConfigDir
     $grokDir = if ($env:GROK_HOME) { $env:GROK_HOME } else { Join-Path $homeDir ".grok" }
     $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $homeDir ".codex" }
-    $opencodeDir = if ($env:OPENCODE_CONFIG_DIR) { $env:OPENCODE_CONFIG_DIR } else { Join-Path (Join-Path $homeDir ".config") "opencode" }
+    $opencodeDir = Get-OpencodeConfigDir
     $dirs = @(
         $agyDir,
         (Join-Path $homeDir ".cursor"),

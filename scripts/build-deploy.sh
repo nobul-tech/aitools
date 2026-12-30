@@ -1419,6 +1419,25 @@ log "Copying deploy/setup-antigravity.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
+# deploy/setup-opencode.sh and .ps1 (copy as-is)
+# ============================================================
+log "Copying deploy/setup-opencode.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    tail -n +2 "$SCRIPTS_DIR/setup-opencode.sh" | inline_lib_bash
+} > "$DEPLOY_DIR/setup-opencode.sh"
+chmod +x "$DEPLOY_DIR/setup-opencode.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Copying deploy/setup-opencode.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    cat "$SCRIPTS_DIR/setup-opencode.ps1" | inline_lib_ps1
+} > "$DEPLOY_DIR/setup-opencode.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
 # deploy/setup-brew.sh and .ps1 (copy as-is)
 # ============================================================
 log "Copying deploy/setup-brew.sh"
@@ -1557,6 +1576,35 @@ log "Generating deploy/setup-user-antigravity.ps1"
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
         '^# --- BEGIN exit' '^# --- END exit' --crlf
 } | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-antigravity.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-user-opencode.sh and .ps1 (pure extract; OpenCode V2 AGENTS.md + opencode.json)
+# ============================================================
+log "Generating deploy/setup-user-opencode.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-opencode.sh -- Deploy OpenCode V2 AGENTS.md and opencode.json (macOS/Linux)'
+    echo '# Usage: setup-user-opencode.sh [--dry-run] [--force] [--help]'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.sh" \
+        '^# --- BEGIN opencode body' '^# --- END opencode body'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash > "$DEPLOY_DIR/setup-user-opencode.sh"
+chmod +x "$DEPLOY_DIR/setup-user-opencode.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-opencode.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-opencode.ps1 -- Deploy OpenCode V2 AGENTS.md and opencode.json (Windows)'
+    echo '# Usage: setup-user-opencode.ps1 [-DryRun] [-Force] [-Help]'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.ps1" \
+        '^# --- BEGIN opencode body' '^# --- END opencode body' --crlf
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+} | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-opencode.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================

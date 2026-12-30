@@ -517,7 +517,7 @@ class TestStep4ByteCapAndUtf8Truncation(unittest.TestCase):
     """Step 4: Per-harness byte caps & deterministic UTF-8-safe truncation with [truncated]."""
 
     def test_all_six_harnesses_have_explicit_byte_caps(self) -> None:
-        for h in ("antigravity", "claude-code", "cursor", "grok-tui", "codex", "gemini-cli"):
+        for h in ("antigravity", "claude-code", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"):
             self.assertIn(h, HARNESS_BYTE_CAPS)
             self.assertGreaterEqual(HARNESS_BYTE_CAPS[h], 8192)
 

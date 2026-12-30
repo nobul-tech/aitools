@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool_ops_session_audit.py hook (via shared/hooks/dispatch.py), setup scripts"
     },
-    "lastUpdated": "2026-12-29"
+    "lastUpdated": "2026-12-30"
   },
   "tools": {
     "claude-code": {
@@ -706,6 +706,257 @@
       },
       "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
       "verificationMethod": "echo camelCase JSON | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --hook <id> (expect exit 0 + strict protojson {\"decision\":\"allow\"} in observe mode or {\"decision\":\"deny\",\"reason\":\"...\"} in enforce mode; see tests/hooks/test-ait-hooks-adapters.py); launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; Task 14 live real-HOME hooks.json canary pending commander run"
+    },
+    "opencode": {
+      "displayName": "OpenCode CLI",
+      "synonyms": ["opencode", "OpenCode", "OpenCode V2", "opencode-v2", "@opencode/cli"],
+      "formerKeys": [],
+      "reference": "reference/tool-ops-opencode.md",
+      "scope": "OpenCode CLI V2 (opencode, opencode mini, opencode run; anomalyco/opencode >= 2.2.6) operational behavior for running the aitools harness: RFC-0017 per-surface qualification, quick tool mapping, shared background daemon coexistence, user config/instructions/skills (~/.config/opencode/ + ~/.agents/skills/), ~/.opencode/ ancestor-walk guard, Option C plugin-ts hook bridge, and Code Mode execute canary. OpenCode Desktop (OpenCode.app) is a separate GUI distribution out of scope except for shared-daemon coexistence. Install/upgrade methods belong in /tool-registry",
+      "governanceModes": {
+        "hooks": "audit",
+        "contextInjection": "audit",
+        "kpis": "audit",
+        "versionDeps": "audit",
+        "verifications": "audit"
+      },
+      "hooksStatus": "OpenCode V2 hooks run via Option C plugin-ts: scripts/register-hooks.py (registrationMode: plugin-ts, invoked by scripts/setup-user-hooks.{sh,ps1}) generates ~/.config/opencode/plugins/aitools/{index.ts,package.json} from shared/hooks/ait_hooks/adapters/opencode.py + shared/hooks/hooks-manifest.json (v2.0, tier: 1). Auto-discovered by OpenCode V2 without editing opencode.json; presence-guarded (never creates ~/.config/opencode or ~/.opencode); update backups stored outside plugins/ in ~/.aitools/backups/opencode-plugin/ (keep 5); strictly async child_process.spawn with zero spawnSync; in-TS manifest pre-filter avoids Python spawns on unmatched tools; pre_emit.py enforces 16,384-byte strict wire cap. All PreToolUse guards and partial-read-guard start in observe mode (HAK-11), and all governanceModes stay audit until 1+ week of zero-drift live telemetry. Phase 2 --stdio-worker escalation trigger: > 150 ms 30-day median hook latency. Live OpenCode V2 daemon plugin auto-load and Code Mode execute/permission.evaluate canaries remain PENDING real-HOME execution",
+      "hooks": [
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Initialize session scratch directory, count stale scratch dirs, announce newest handoff, and register session in Harness SQLite DB once on turn 1 (awaited via initializedSessions Promise inside ctx.session.hook('context'))"
+        },
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvest orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py on session start"
+        },
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensure local harness dashboard service is running on session start"
+        },
+        {
+          "event": "session.compaction|session.compaction.ended",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.compaction --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Inject compaction handoff context directly into event.system during session.compaction (pre_compact) and queue post-compaction note on session.compaction.ended (post_compact)"
+        },
+        {
+          "event": "subagent.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event subagent.created --group subagent_start (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Compute available skills list dynamically for OpenCode subagents on subagent_start"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate|shell.create.before",
+          "matcher": "shell|bash",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group shell (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Check shell commands against all 13 shell standing orders (#82 read-only sed -n exempt; file-op checks active because OpenCode has native read/write/edit/patch); observe mode on OpenCode (HAK-11), returning {\"action\":\"allow\",\"context\":\"...\"} queued in pendingContext"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate",
+          "matcher": "read|glob|grep",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group files (shared/hooks/ait_hooks/hooks/glossary_skill_guard.py)",
+          "purpose": "Check read, glob, and grep paths for governed glossary access and queue /glossary reminder in pendingContext; observe mode (HAK-11)"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate",
+          "matcher": "subagent",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Score subagent prompt for the ten /delegate v3.8 elements plus #269/#270 advisories and observe-mode brief audit (recognizes ~/.config/opencode/AGENTS.md); quiet-on-pass (#271), observe mode (HAK-11)"
+        },
+        {
+          "event": "tool.execute.after",
+          "matcher": "edit|write|patch",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.after --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Normalize LF line endings, ensure executable bit (+x), and update git index mode on .sh writes via edit, write, or patch (extracts target path from patch headers prioritizing .sh)"
+        },
+        {
+          "event": "tool.execute.after",
+          "matcher": "read",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.after --group file_read (shared/hooks/ait_hooks/hooks/partial_read_guard.py)",
+          "purpose": "Detect truncated read calls on mandatory full-read governance and mission-brief files via event.result envelope text and promoted result.metadata truncation booleans plus Tier-2 disk calculation; emit observe-only offset/limit continuation hints queued in pendingContext (never blocks)"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/session_archive.py)",
+          "purpose": "Archive OpenCode session transcript metadata on session end"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/harvest_session.py)",
+          "purpose": "Harvest session scratch artifacts via installed ~/.aitools/bin/ait-harvest.py on session end"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
+          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes for opencode from a clean non-git CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Finalize OpenCode session record in the Harness SQLite DB on session end"
+        },
+        {
+          "event": "session.idle|session.execution.succeeded",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Checkpoint OpenCode session record in Harness SQLite DB on idle/succeeded Stop when fully_idle is true"
+        },
+        {
+          "event": "session.idle|session.execution.*",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Deliver unacknowledged commander directives/feedback from session DB on Stop"
+        },
+        {
+          "event": "session.idle|session.execution.*",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/intelligence_stop.py)",
+          "purpose": "Check session DB for unacknowledged intelligence on Stop"
+        }
+      ],
+      "contextInjection": {
+        "docBaseUrl": "https://opencode.ai/docs/",
+        "keyPages": ["", "cli/", "config/", "cli/config/", "cli/providers/", "migrate-v1/", "troubleshooting/"],
+        "configAndInstructions": {
+          "configDir": "~/.config/opencode/ (%USERPROFILE%\\.config\\opencode\\ # UNVERIFIED on Windows; honors OPENCODE_CONFIG_DIR)",
+          "instructionsFile": "~/.config/opencode/AGENTS.md (deployed from ~/.aitools/instructions/USER.md by scripts/setup-user-opencode.{sh,ps1}; suppresses ambient ~/.claude/CLAUDE.md fallback)",
+          "configFile": "~/.config/opencode/opencode.json (V2 keys: $schema, instructions: ['~/.aitools/rules/*.md'], plugins, permissions, policies; strips stale .claude/rules* overlap; never writes V1 plugin/permission/tools)",
+          "skillsDir": "Universal ~/.agents/skills/ only (deployed by scripts/setup-user-agents.{sh,ps1}; never creates ~/.config/opencode/skills/)",
+          "ancestorWalkHazard": "OpenCode walks ancestors from CWD up to $HOME; NEVER create ~/.opencode/opencode.json(c), ~/AGENTS.md, or ~/CLAUDE.md (would shadow global config or duplicate instructions in every ~/repos/* repo)"
+        },
+        "hookChannels": {
+          "note": "OpenCode V2 Option C plugin-ts hook channels implemented in shared/hooks/ait_hooks/adapters/opencode.py; live daemon verification PENDING real-HOME canary",
+          "toolExecuteBefore": "Receives tool, input, callID, agent; deny throws new Error(reason) in enforce mode; updated_input merges via Object.assign; observe-mode context queues into in-memory bounded pendingContext Map (32/session, 256 sessions)",
+          "toolExecuteAfter": "Receives tool, input, status, result, error; forwards event.result and promoted result.metadata truncation flags to partial-read-guard; queues context into pendingContext",
+          "permissionEvaluate": "Nested/sandboxed tool fallback; returns immediately when event.effect === 'deny'; sets event.effect and event.message on deny/ask",
+          "sessionContext": "Awaits initializedSessions Promise (turn-1 scratch init) then drains pendingContext atomically into event.system.push({ type: 'text', text })",
+          "sessionCompaction": "Injects compaction handoff context directly into event.system"
+        },
+        "hooksContract": {
+          "claudeHooksActive": false,
+          "registrationMode": "plugin-ts",
+          "pluginPath": "~/.config/opencode/plugins/aitools/{index.ts,package.json} (%USERPROFILE%\\.config\\opencode\\plugins\\aitools\\... # UNVERIFIED on Windows); auto-discovered without editing opencode.json",
+          "backupPath": "~/.aitools/backups/opencode-plugin/ (strictly outside plugins/ so backups never auto-load; keep 5)",
+          "ioContract": "Strict single-line compact JSON {\"action\":\"allow\"|\"deny\"|\"ask\"|\"continue\", \"reason\"?, \"context\"?, \"updated_input\"?} on stdout with exit 0 and empty stderr; pre_emit.py 16,384-byte wire cap; fail-open fallback {\"action\":\"allow\"}",
+          "asyncInvariant": "Strictly async node:child_process spawn with 15,000 ms timeout and windowsHide: true; ZERO spawnSync permitted (enforced by register-hooks.py post-write check and tests/hooks/test-ait-hooks-opencode.py)",
+          "phase2Trigger": "Escalate to persistent JSON-lines --stdio-worker if 30-day median hook latency exceeds 150 ms",
+          "verifiedOn": "Unit tests, isolated-HOME register-hooks.py tests, and real Node.js async index.ts -> dispatch.py round-trip in tests/hooks/test-ait-hooks-opencode.py on macOS (Darwin arm64), 2026-12-30; live OpenCode V2 daemon canary PENDING"
+        },
+        "codeModeAndPermissions": {
+          "executeTool": "Code Mode JS sandbox tool 'execute' maps to capability workflow (extracts code/script/source and scriptPath); live daemon payload canary PENDING",
+          "permissionFallback": "ctx.permission.hook('evaluate') guards nested tool evaluations while respecting already-denied rules (event.effect === 'deny' short-circuit)"
+        },
+        "quickRef": "OpenCode V2 uses ~/.config/opencode/{AGENTS.md,opencode.json} + universal ~/.agents/skills/ (NEVER create ~/.opencode/ config or ~/AGENTS.md); shared background daemon requires manual `opencode service restart` after CLI upgrade; hooks deploy as auto-discovered strictly-async TS plugin at ~/.config/opencode/plugins/aitools/ (backups in ~/.aitools/backups/opencode-plugin/, zero spawnSync, observe mode on initial rollout, 16 KB pre_emit cap, > 150 ms 30-day median Phase 2 --stdio-worker trigger). Full ops reference: reference/tool-ops-opencode.md"
+      },
+      "kpis": [
+        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/gsg/prg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per subagent call) in session events.jsonl", "unit": "elements present / 10" },
+        { "name": "hookMedianLatencyMs", "source": "~/.aitools/logs/hook-dispatch.log durationMs (Phase 2 --stdio-worker trigger: > 150 ms 30-day median)", "unit": "ms" }
+      ],
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard",
+          "harness": "opencode",
+          "event": "tool.execute.before",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"shell","input":{"command":"git status"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"oc-audit-1","tool":"shell","input":{"command":"git status && git log"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\".*\"context\":",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
+          "harness": "opencode",
+          "event": "tool.execute.before",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"subagent","input":{"prompt":"You are S2-Audit."}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\".*\"context\":",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "sh-file-fixup",
+          "harness": "opencode",
+          "event": "tool.execute.after",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"write","input":{"filePath":"/tmp/example.py"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "partial-read-guard",
+          "harness": "opencode",
+          "event": "tool.execute.after",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"read","input":{"filePath":"/tmp/example.py"},"result":"1: print(1)"},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "OpenCode V2 live daemon plugin auto-load & Code Mode execute / permission.evaluate canary (PENDING real-HOME run)",
+          "cases": [
+            {
+              "input": "Real Node.js async round-trip (tests/hooks/test-ait-hooks-opencode.py): unmodified generated index.ts invoking dispatch.py --harness opencode on shell, read, subagent, execute, permission.evaluate, and session.context",
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectContext": "Verified in Node.js mock harness; live OpenCode V2 2.7.0+ daemon plugin auto-load, Code Mode execute nested permission.evaluate metadata, and live event.system model visibility remain PENDING commander real-HOME canary"
+            }
+          ]
+        }
+      ],
+      "versionDeps": {
+        "verifiedVersion": "opencode v2.7.0 (archive + isolated trials); bundled OpenCode.app opencode-cli v2.6.7 (read-only audit)",
+        "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/30; Windows 11 and Ubuntu Linux # UNVERIFIED",
+        "recheckWhen": "OpenCode V2 changes @opencode/plugin hook API, tool names, read cap, Code Mode execute behavior, or config schema, or when live macOS/Windows/Linux trials execute",
+        "items": [
+          { "id": "min-safe-version", "fact": "Enforce minVersion >= 2.2.6 across setup-opencode.{sh,ps1} (patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx)", "source": "reference/evaluations/opencode-multiplatform-2026-12-29.md §4.2" },
+          { "id": "shared-background-daemon", "fact": "CLI, TUI, Web, and Desktop OpenCode.app share one per-user opencode serve --service daemon (~/.local/state/opencode/service.json, ~/.local/share/opencode/opencode.db); CLI upgrades do not restart a running server, so setup scripts emit a non-destructive opencode service restart notice instead of killing the daemon", "source": "opencode.ai/docs/config/ & local nobul-mac audit (2026-12-29)" },
+          { "id": "ancestor-walk-shadowing", "fact": "OpenCode walks ancestor dirs up to $HOME; ~/.opencode/opencode.json(c), ~/AGENTS.md, or ~/CLAUDE.md shadow global ~/.config/opencode/ across ~/repos/*; setup-user-opencode warns non-destructively and never creates ~/.opencode/", "source": "scripts/setup-user-opencode.{sh,ps1}; reference/tool-ops-opencode.md" },
+          { "id": "v2-config-schema", "fact": "OpenCode V2 uses ~/.config/opencode/opencode.json keys plugins, permissions, policies, and instructions (deprecating V1 plugin, permission, tools); global ~/.config/opencode/AGENTS.md suppresses ambient ~/.claude/CLAUDE.md fallback", "source": "opencode.ai/docs/migrate-v1/ (2026-12-29); scripts/setup-user-opencode.{sh,ps1}" },
+          { "id": "read-tool-cap", "fact": "Native read tool defaults to 2,000 lines / 50 KiB with offset and limit params; tool.execute.after exposes event.result and result.metadata truncation flags forwarded to partial-read-guard", "source": "shared/hooks/ait_hooks/adapters/opencode.py; tests/hooks/test-ait-hooks-opencode.py" },
+          { "id": "plugin-ts-async-contract", "fact": "Local plugins under ~/.config/opencode/plugins/aitools/{index.ts,package.json} auto-load without editing opencode.json; must use strictly async child_process.spawn (zero spawnSync) to avoid blocking the shared V2 daemon; backups live outside plugins/ in ~/.aitools/backups/opencode-plugin/", "source": "shared/hooks/ait_hooks/adapters/opencode.py; scripts/register-hooks.py" },
+          { "id": "code-mode-execute-canary", "fact": "Code Mode execute maps to capability workflow and pairs with ctx.permission.hook('evaluate') (short-circuiting when event.effect === 'deny'); exact live daemon payloads remain PENDING live canary", "source": "shared/hooks/ait_hooks/adapters/opencode.py; reference/tool-ops-opencode.md" }
+        ]
+      },
+      "docAccess": "chrome-devtools skill navigates to https://opencode.ai/docs/ (and subpages cli/, config/, cli/config/, cli/providers/, migrate-v1/, troubleshooting/) or GitHub anomalyco/opencode; never use bare WebFetch/search_web per web-sources.md",
+      "verificationMethod": "printf JSON | env HOME=/tmp/ait-oc-probe python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group shell (expect exit 0, empty stderr, strict JSON {\"action\":\"allow\",...} in observe mode); python3 tests/hooks/test-ait-hooks-opencode.py (unit + register-hooks.py + Node.js async round-trip); read-only opencode --version, opencode debug paths, opencode service status, and opencode auth list --format json (never opencode auth export)"
     }
   }
 }

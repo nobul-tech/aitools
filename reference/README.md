@@ -1,8 +1,27 @@
 # Reference
 
-Implementation detail, specs and knowledge base behind the rules in `.claude/rules/`.
-Governed registries (tools, incidents, frameworks, glossary, tool-ops) are reached
-through their skills, not listed here.
+## Intent
+
+### Purpose
+
+Index every implementation specification, framework reference, operational guide,
+and checklist stored under `reference/` in the `aitools` repository.
+
+### Scope
+
+Directory map of `reference/` files grouped by harness and frameworks, scripts
+and deployment, and tools and agents. Governed registries are reached through
+their skills (`/tool-registry`, `/tool-ops`, `/incident`, `/frameworks`,
+`/glossary`), not listed here.
+
+### Audience
+
+Agents and maintainers locating authoritative `reference/` documentation behind
+`.claude/rules/` and `shared/skills/`.
+
+Implementation detail, specs, and knowledge base behind `.claude/rules/`.
+Governed registries (tools, incidents, frameworks, glossary, tool-ops) are
+reached through their skills, not listed here.
 
 ## Harness and frameworks
 
@@ -70,6 +89,7 @@ through their skills, not listed here.
 | `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), bootstrap plugin deployment, delegation, transcripts, hooks contract |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
+| `tool-ops-opencode.md` | OpenCode CLI V2 operations: RFC-0017 per-surface qualification, V2 shared daemon, `~/.opencode/` guard, Option C `plugin-ts` hook bridge, Code Mode `execute` canary |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |
 | `evaluations/` | Dated install-method evaluation records (`/tool-eval`) |
 | `cursor-practices.md` | Cursor rules system, MCP config, CLI, skills |
