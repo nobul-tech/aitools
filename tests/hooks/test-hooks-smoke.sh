@@ -123,7 +123,7 @@ check "events.jsonl a directory, clean: exit 0, no output" quiet0
 printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status && git log"}}' "$(native_path "$SOGREPO")" > "$P"
 run_dispatch claude-code PreToolUse "$P" "$SOGREPO" --hook standing-order-guard
 check "events.jsonl a directory, &&: exit 2" [ "$RC" -eq 2 ]
-check "events.jsonl a directory, &&: stderr is exactly the block message" [ "$ERR" = "USO: Simple Bash commands only --: Don't use '&&' to chain commands. Make separate Bash tool calls instead. For git in another repo, use 'git -C /path' instead of 'cd /path && git'." ]
+check "events.jsonl a directory, &&: stderr is exactly the block message" [ "$ERR" = "USO: Simple Bash commands only --: Don't use '&&' to chain commands. Repair: make separate Bash tool calls instead (for git in another repo, use 'git -C /path' instead of 'cd /path && git'). Retest: re-run each step as its own Bash call." ]
 
 echo "== blocked-subagent-guard =="
 printf '{"tool_name":"Agent","tool_input":{"subagent_type":"claude-code-guide","prompt":"x"}}' > "$P"

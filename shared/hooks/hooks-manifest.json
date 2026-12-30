@@ -3,7 +3,7 @@
     "schemaVersion": "2.0",
     "purpose": "Single source of truth for cross-harness aitools hook registration, capability mapping, per-harness rollout modes, and legacy retirement. Consumed by shared/hooks/dispatch.py (ait_hooks/registry.py), scripts/register-hooks.py, scripts/setup-user-hooks.{sh,ps1}, and scripts/check-hook-parity.py.",
     "reference": "plans/harness-agnostic-hooks/design.md §4 (HAK-8)",
-    "lastUpdated": "2026-12-11"
+    "lastUpdated": "2026-12-29"
   },
   "harnesses": {
     "claude-code": {
@@ -263,6 +263,10 @@
         "codex": "observe",
         "gemini-cli": "observe",
         "default": "observe"
+      },
+      "config": {
+        "file_op_checks": "auto",
+        "file_op_require_capabilities": ["file_read", "file_write"]
       },
       "timeout_sec": 10,
       "fail_mode": "open"
