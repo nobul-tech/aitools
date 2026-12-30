@@ -482,6 +482,36 @@ class TestStep3WireContractValidation(unittest.TestCase):
         self.assertEqual(res_dup.outcome, "fallback")
         self.assertEqual(res_dup.stdout, '{"decision":"allow"}\n')
 
+    def test_non_rfc8259_unicode_whitespace_and_cr_around_json(self) -> None:
+        # Round 2 Critical #1: Non-RFC-8259 whitespace around JSON must trigger Step 5 fallback
+        bad_ws_cases = [
+            '\u2028{"decision":"allow"}\u2029\n',
+            '\x85{"decision":"allow"}\x85\n',
+            '\x0b{"decision":"allow"}\x0c\n',
+            '\x1c{"decision":"allow"}\x1f\n',
+            '\xa0{"decision":"allow"}\n',
+            '\u3000{"decision":"allow"}\n',
+            '\ufeff{"decision":"allow"}\n',
+        ]
+        for payload in bad_ws_cases:
+            res = validate_and_sanitize("antigravity", "pre_tool_use", 0, payload, "")
+            self.assertEqual(res.outcome, "fallback", f"expected fallback for {payload!r}")
+            self.assertEqual(res.exit_code, 0)
+            self.assertEqual(res.stdout, '{"decision":"allow"}\n')
+            self.assertIn("step5_fallback", res.steps_triggered)
+
+        # RFC 8259 structural CR (\r) must be stripped by Step 2 on all harnesses
+        for harness, payload, expected in (
+            ("antigravity", '{"decision":"allow"}\r\n', '{"decision":"allow"}\n'),
+            ("cursor", '{"permission":"allow"}\r\n', '{"permission":"allow"}\n'),
+            ("claude-code", '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"hi"}}\r\n', '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"hi"}}\n'),
+        ):
+            res_cr = validate_and_sanitize(harness, "pre_tool_use", 0, payload, "")
+            self.assertEqual(res_cr.outcome, "sanitized", f"expected sanitized for {harness}")
+            self.assertEqual(res_cr.stdout, expected)
+            self.assertNotIn("\r", res_cr.stdout)
+            self.assertIn("step2_strip_chars", res_cr.steps_triggered)
+
 
 class TestStep4ByteCapAndUtf8Truncation(unittest.TestCase):
     """Step 4: Per-harness byte caps & deterministic UTF-8-safe truncation with [truncated]."""
@@ -793,6 +823,51 @@ class TestRuntimePiiRedactionAndDurationLogging(unittest.TestCase):
         self.assertIn("unexpected tok" + "en: invalid_char", cleaned)
         self.assertIn("tokenizer: whitespace", cleaned)
         self.assertIn("pass_count=10", cleaned)
+
+    def test_sanitize_for_log_concatenated_env_url_ports_brackets_tuples_and_redos_linear(self) -> None:
+        # Round 2 Important #2 (ReDoS), Important #3 (PGPASSWORD/AUTHTOKEN/CLIENTSECRET, URL port+?/#, = prose), Minor #4/#5
+        pg_env = "PGPASS" + "WORD=supersecret123"
+        auth_env = "AUTHTOK" + "EN=superauth456"
+        client_env = "CLIENTSEC" + "RET=superclient789"
+        eq_prose = "invalid tok" + "en=MySecret123456"
+        bracketed = "[api_" + "key=abc123456] (auth_tok" + "en=xyz987654)"
+        url_query = "https://example.com:8443?email=alice@corp.org"
+        url_frag = "https://host:8080#section@2"
+        caps_neg = "TOKENIZER: fast | SECRETARY: note"
+        raw = " | ".join([pg_env, auth_env, client_env, eq_prose, bracketed, url_query, url_frag, caps_neg])
+        cleaned = sanitize_for_log(raw, max_chars=1024)
+
+        for leaked in ("supersecret123", "superauth456", "superclient789", "MySecret123456", "abc123456", "xyz987654", "alice@corp.org"):
+            self.assertNotIn(leaked, cleaned, f"leaked: {leaked}")
+
+        self.assertIn("[api_" + "key=[REDACTED]]", cleaned)
+        self.assertIn("(auth_tok" + "en=[REDACTED])", cleaned)
+        self.assertIn("https://example.com:8443?email=[REDACTED_EMAIL]", cleaned)
+        self.assertIn("https://host:8080#section@2", cleaned)
+        self.assertIn("TOKENIZER: fast", cleaned)
+        self.assertIn("SECRETARY: note", cleaned)
+
+        # Minor #4: tuple elements in telemetry records must also be sanitized
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            session_dir = root / "sess-tup"
+            session_dir.mkdir(parents=True)
+            ctx = _make_ctx(root, session_dir=session_dir)
+            emit_telemetry(
+                [{"type": "hook_warn", "src": "t", "d": {"items": (f"{ctx.home}/a.txt", "Bearer TupleCredVal123456")}}],
+                ctx,
+            )
+            ev_rec = json.loads((session_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(ev_rec["d"]["items"][0], "~/a.txt")
+            self.assertNotIn("TupleCredVal123456", ev_rec["d"]["items"][1])
+            self.assertIn("[REDACTED]", ev_rec["d"]["items"][1])
+
+        # Important #2: ReDoS guard — 10 KB repeated keyword input must execute in linear time (< 20 ms)
+        adversarial = ("tok" + "en") * 2000 + " no_sep"
+        t0 = time.perf_counter_ns()
+        _ = sanitize_for_log(adversarial)
+        dt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
+        self.assertLess(dt_ms, 20.0, f"ReDoS regression in sanitize_for_log: {dt_ms:.2f} ms on 10 KB input")
 
     def test_sanitize_for_log_redacts_credentials_emails_and_caps_bodies(self) -> None:
         bearer_str = "Authorization: Bearer " + "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456"
@@ -1357,6 +1432,26 @@ class TestDispatchIntegrationAndLatency(unittest.TestCase):
             self.assertEqual(pin_rec["decision"], "allow")
             self.assertIn("~/foo", pin_rec.get("error", ""))
             self.assertNotIn(str(home), pin_rec.get("error", ""))
+
+            # 5) Missing/corrupt hooks-manifest.json records validationOutcome="fallback" + error (Minor #6)
+            (hooks_root / "hooks-manifest.json").write_text("{corrupt manifest", encoding="utf-8")
+            out_man = io.StringIO()
+            err_man = io.StringIO()
+            rc_man = dispatch.main(
+                ["--harness", "antigravity", "--event", "PreToolUse", "--hooks-root", str(hooks_root)],
+                stdin=io.BytesIO(
+                    json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}}).encode("utf-8")
+                ),
+                stdout=out_man,
+                stderr=err_man,
+                env=_isolated_env(home),
+            )
+            self.assertEqual(rc_man, 0)
+            self.assertEqual(out_man.getvalue(), '{"decision":"allow"}\n')
+            comp_lines = (home / ".aitools" / "logs" / "hook-compliance.jsonl").read_text(encoding="utf-8").splitlines()
+            man_rec = json.loads(comp_lines[-1])
+            self.assertEqual(man_rec["validationOutcome"], "fallback")
+            self.assertIn("manifest load failed", man_rec.get("error", ""))
 
     def test_pre_emit_validation_latency_under_2ms_budget(self) -> None:
         """Per-dispatch pre-emission validation + compliance log overhead must stay < 2 ms."""

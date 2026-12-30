@@ -106,7 +106,7 @@ _PEM_KEY_RE = re.compile(
 _BEARER_CRED_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
 _AUTH_TOKEN_CRED_RE = re.compile(r"(?i)\b(Authorization\s*:\s*Token)\s+[A-Za-z0-9._~+/=-]{8,}")
 _BASIC_CRED_RE = re.compile(r"(?i)\b(Basic)\s+[A-Za-z0-9+/=]{12,}")
-_URL_CRED_RE = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://)([^/\s@:]+):([^/\s@]+)@")
+_URL_CRED_RE = re.compile(r"""(\b[A-Za-z][A-Za-z0-9+.-]*://)([^/\s@:?#'"]+):([^/\s@?#'"]+)@""")
 _JWT_CRED_RE = re.compile(
     r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
 )
@@ -120,12 +120,11 @@ _PREFIXED_CRED_RE = re.compile(
     r"|xox[baprs]-[0-9A-Za-z-]{10,})\b"
 )
 _CRED_KEY_RE = re.compile(
-    r"(?i:(?:^|[_.-])(?:"
-    r"password|passwd|secret|credentials?"
+    r"(?i:(?:"
+    r"(?:password|passwd|secret|credentials?)"
     r"|(?:api|private|access|auth|signing|encryption|master)[_-]?key"
-    r"|(?:[a-z0-9]+[_-])?token"
-    r")(?:$|[_.-]))"
-    r"|(?:Password|Passwd|Secret|Credentials?|ApiKey|PrivateKey|AccessKey|AuthKey|Token)(?:$|[A-Z0-9_.-])"
+    r"|token"
+    r"))(?:$|[_.-]|(?<=[a-z])(?=[A-Z]))"
 )
 _KV_PROSE_PREFIXES = frozenset(
     {
@@ -145,13 +144,13 @@ _KV_CRED_RE = re.compile(
     r"(?i)"
     r"(?<![A-Za-z0-9_.-])"
     r"(?P<kq>['\"]?)"
-    r"(?P<key>[A-Za-z0-9_.-]*(?:passw|secret|credential|key|token)[A-Za-z0-9_.-]*)"
+    r"(?P<key>[A-Za-z0-9_.-]+)(?![A-Za-z0-9_.-])"
     r"(?P=kq)"
     r"(?P<sep>\s*[:=]\s*)"
     r"(?:"
     r'"(?P<dq>(?!\[REDACTED\])(?:\\.|[^"\\\r\n]){6,})(?P<dq_end>"?)'
     r"|'(?P<sq>(?!\[REDACTED\])(?:\\.|[^'\\\r\n]){6,})(?P<sq_end>'?)"
-    r"|(?P<uq>(?!\[REDACTED\])[^\s'\",;}{]{6,})"
+    r"|(?P<uq>(?!\[REDACTED\])[^\s'\",;}{\]\)]{6,})"
     r")"
 )
 _EMAIL_PII_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -162,12 +161,12 @@ def _redact_kv_match(match: re.Match[str]) -> str:
     if not _CRED_KEY_RE.search(key):
         return match.group(0)
     kq = match.group("kq")
-    if not kq and key.lower() == "token":
+    sep = match.group("sep")
+    if not kq and ":" in sep and key.lower() == "token":
         before = match.string[: match.start()].rstrip()
         prev_match = _TRAILING_WORD_RE.search(before)
         if prev_match and prev_match.group(1).lower() in _KV_PROSE_PREFIXES:
             return match.group(0)
-    sep = match.group("sep")
     if match.group("dq") is not None:
         return f'{kq}{key}{kq}{sep}"[REDACTED]{match.group("dq_end")}'
     if match.group("sq") is not None:
@@ -624,7 +623,7 @@ def _sanitize_json_value(
             str(k): _sanitize_json_value(v, home=home, max_chars=max_chars, depth=depth + 1)
             for k, v in value.items()
         }
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):
         return [
             _sanitize_json_value(item, home=home, max_chars=max_chars, depth=depth + 1)
             for item in value

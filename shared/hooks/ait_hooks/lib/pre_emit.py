@@ -102,6 +102,7 @@ _STRICT_PLAIN_TEXT_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset(
     {"pre_compact", "post_compact"}
 )
 _DUAL_MODE_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset({"session_start"})
+_JSON_ASCII_WS = " \t\n\r"
 _KNOWN_HARNESSES: frozenset[str] = frozenset(HARNESS_BYTE_CAPS.keys())
 
 
@@ -792,7 +793,7 @@ def validate_and_sanitize(
                     return _do_fallback(f"{harness} invalid exit code {exit_code}")
 
         parsed_json: dict[str, Any] | None = None
-        stripped_s1 = out_s1.strip()
+        stripped_s1 = out_s1.strip(_JSON_ASCII_WS)
         must_be_json_obj = enforce_harness_schema and harness in ("antigravity", "cursor", "gemini-cli")
         is_strict_plain_event = (
             enforce_harness_schema
@@ -821,12 +822,13 @@ def validate_and_sanitize(
         normalized_wire = False
         if should_parse_json:
             # Parse untouched post-Step-1 JSON BEFORE stripping raw chars so raw
-            # bidi/control key smuggling and RFC 8259 raw C0 violations are caught.
+            # bidi/control key smuggling, RFC 8259 raw C0 violations, and non-RFC-8259
+            # Unicode whitespace (\u2028/\u2029/\x85/\xa0/BOM) are strictly rejected.
             if not stripped_s1:
                 return _do_fallback(f"{harness}/{event} requires non-empty JSON object on stdout")
             try:
                 loaded = json.loads(
-                    stripped_s1,
+                    out_s1,
                     parse_constant=_reject_json_constant,
                     object_pairs_hook=_no_duplicate_keys_hook,
                 )
@@ -867,14 +869,18 @@ def validate_and_sanitize(
                 if schema_err is not None:
                     return _do_fallback(schema_err)
 
-            out_s2 = out_s1
             if json_rep or json_strip:
                 out_s2 = _serialize_json_line(parsed_json)
-            elif harness == "gemini-cli":
-                compact_gem = _serialize_json_line(parsed_json)
-                if out_s1 != compact_gem:
-                    out_s2 = compact_gem
-                    normalized_wire = True
+            else:
+                # Strip any remaining structural-whitespace control chars (e.g. CR \r)
+                out_s2, ws_strip = strip_unsafe_chars(out_s1)
+                if ws_strip:
+                    chars_stripped = True
+                if harness == "gemini-cli":
+                    compact_gem = _serialize_json_line(parsed_json)
+                    if out_s2 != compact_gem:
+                        out_s2 = compact_gem
+                        normalized_wire = True
         else:
             # Plain-text stdout: run Step 2 directly
             out_s2, out_strip = strip_unsafe_chars(out_s1)

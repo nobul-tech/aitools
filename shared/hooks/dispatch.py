@@ -274,7 +274,8 @@ def main(
             try:
                 manifest = load_manifest(hooks_root)
             except (OSError, ValueError) as exc:
-                log_hook("hook-dispatch", "error", f"manifest load failed: {exc}", ctx)
+                ingress_err_msg = f"manifest load failed: {exc}"
+                log_hook("hook-dispatch", "error", ingress_err_msg, ctx)
                 manifest = {"hooks": []}
 
             entries = select_hooks(manifest, event, group=args.group, hook_id=args.hook)
