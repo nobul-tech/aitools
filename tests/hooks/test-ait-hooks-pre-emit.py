@@ -869,6 +869,38 @@ class TestRuntimePiiRedactionAndDurationLogging(unittest.TestCase):
         dt_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
         self.assertLess(dt_ms, 20.0, f"ReDoS regression in sanitize_for_log: {dt_ms:.2f} ms on 10 KB input")
 
+        # Round 3 Important #1: Callback linearity guard — 40 KB repeated colon-delimited kv must run in O(N) (< 50 ms)
+        repeated_kv = ("tok" + "en: abcdef123456 ") * 2000
+        t1 = time.perf_counter_ns()
+        scrubbed_kv = sanitize_for_log(repeated_kv)
+        dt_kv_ms = (time.perf_counter_ns() - t1) / 1_000_000.0
+        self.assertLess(dt_kv_ms, 50.0, f"O(N^2) callback regression in _redact_kv_match: {dt_kv_ms:.2f} ms on 40 KB")
+        self.assertNotIn("abcdef123456", scrubbed_kv)
+
+        # Round 3 Minor #1: SECRETKEY and digit-suffixed credential env vars redact without false positives
+        rotated = " | ".join(
+            [
+                "SEC" + "RETKEY=supersecret123",
+                "AWSSEC" + "RETKEY=superawssecret456",
+                "PASS" + "WORD2=mysecretpass22",
+                "TOK" + "EN2=mytokenval1234",
+                "API" + "KEY1=myapikey123456",
+                "Pass" + "word2=mycamelpass222",
+                "max_tokens=100",
+            ]
+        )
+        cleaned_rot = sanitize_for_log(rotated)
+        for leaked in (
+            "supersecret123",
+            "superawssecret456",
+            "mysecretpass22",
+            "mytokenval1234",
+            "myapikey123456",
+            "mycamelpass222",
+        ):
+            self.assertNotIn(leaked, cleaned_rot, f"rotated cred leaked: {leaked}")
+        self.assertIn("max_tokens=100", cleaned_rot)
+
     def test_sanitize_for_log_redacts_credentials_emails_and_caps_bodies(self) -> None:
         bearer_str = "Authorization: Bearer " + "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456"
         anth_str = "sk" + "-ant-api03-abcdef1234567890"

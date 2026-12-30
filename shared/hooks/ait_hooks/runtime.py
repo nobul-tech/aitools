@@ -122,9 +122,9 @@ _PREFIXED_CRED_RE = re.compile(
 _CRED_KEY_RE = re.compile(
     r"(?i:(?:"
     r"(?:password|passwd|secret|credentials?)"
-    r"|(?:api|private|access|auth|signing|encryption|master)[_-]?key"
+    r"|(?:api|private|access|auth|signing|encryption|master|secret)[_-]?key"
     r"|token"
-    r"))(?:$|[_.-]|(?<=[a-z])(?=[A-Z]))"
+    r"))(?:$|[0-9_.-]|(?<=[a-z])(?=[A-Z]))"
 )
 _KV_PROSE_PREFIXES = frozenset(
     {
@@ -163,10 +163,16 @@ def _redact_kv_match(match: re.Match[str]) -> str:
     kq = match.group("kq")
     sep = match.group("sep")
     if not kq and ":" in sep and key.lower() == "token":
-        before = match.string[: match.start()].rstrip()
+        lo = max(0, match.start() - 64)
+        before = match.string[lo : match.start()].rstrip()
         prev_match = _TRAILING_WORD_RE.search(before)
-        if prev_match and prev_match.group(1).lower() in _KV_PROSE_PREFIXES:
-            return match.group(0)
+        if prev_match and not (
+            prev_match.start() == 0
+            and lo > 0
+            and (match.string[lo - 1].isalnum() or match.string[lo - 1] == "_")
+        ):
+            if prev_match.group(1).lower() in _KV_PROSE_PREFIXES:
+                return match.group(0)
     if match.group("dq") is not None:
         return f'{kq}{key}{kq}{sep}"[REDACTED]{match.group("dq_end")}'
     if match.group("sq") is not None:
