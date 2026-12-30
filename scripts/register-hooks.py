@@ -811,6 +811,12 @@ def _register_plugin_ts(
                         shutil.copy2(bak_file, target)
                     except OSError:
                         pass
+                elif target in written_targets:
+                    try:
+                        if target.exists():
+                            target.unlink()
+                    except OSError:
+                        pass
         else:
             for target in written_targets:
                 try:

@@ -19,10 +19,6 @@ their skills (`/tool-registry`, `/tool-ops`, `/incident`, `/frameworks`,
 Agents and maintainers locating authoritative `reference/` documentation behind
 `.claude/rules/` and `shared/skills/`.
 
-Implementation detail, specs, and knowledge base behind `.claude/rules/`.
-Governed registries (tools, incidents, frameworks, glossary, tool-ops) are
-reached through their skills, not listed here.
-
 ## Harness and frameworks
 
 | File | Topic |

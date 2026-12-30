@@ -199,6 +199,51 @@ function Invoke-OpencodeServiceCheck([string]$Bin, [string]$InstalledVer) {
     }
 }
 
+# Return $true when parsed JSON from `opencode auth list --format json` indicates
+# at least one connected integration; return $false for [], {}, or empty connections: [].
+function Test-OpencodeAuthJson([object]$Node) {
+    if ($null -eq $Node) { return $false }
+    if ($Node -is [System.Collections.IDictionary]) {
+        if ($Node.Count -eq 0) { return $false }
+        if ($Node.Contains("connections") -and ($Node["connections"] -is [System.Collections.IEnumerable]) -and -not ($Node["connections"] -is [string])) {
+            return (@($Node["connections"]).Count -gt 0)
+        }
+        foreach ($listKey in @("integrations", "providers")) {
+            if ($Node.Contains($listKey) -and ($Node[$listKey] -is [System.Collections.IEnumerable]) -and -not ($Node[$listKey] -is [string])) {
+                return (Test-OpencodeAuthJson $Node[$listKey])
+            }
+        }
+        foreach ($v in $Node.Values) {
+            if ($v -is [System.Collections.IDictionary] -or (($v -is [System.Collections.IEnumerable]) -and -not ($v -is [string]))) {
+                if (Test-OpencodeAuthJson $v) { return $true }
+            } elseif ($v) {
+                return $true
+            }
+        }
+        return $false
+    }
+    if (($Node -is [System.Collections.IEnumerable]) -and -not ($Node -is [string])) {
+        $items = @($Node)
+        if ($items.Count -eq 0) { return $false }
+        foreach ($item in $items) {
+            if ($item -is [System.Collections.IDictionary]) {
+                if ($item.Contains("connections")) {
+                    $conns = $item["connections"]
+                    if (($conns -is [System.Collections.IEnumerable]) -and -not ($conns -is [string]) -and (@($conns).Count -gt 0)) {
+                        return $true
+                    }
+                    continue
+                }
+                if ($item.Count -gt 0) { return $true }
+            } elseif ($item) {
+                return $true
+            }
+        }
+        return $false
+    }
+    return $false
+}
+
 # Read-only auth check via `opencode auth list --format json` (NEVER calls `auth export`).
 function Invoke-OpencodeAuthCheck([string]$Bin) {
     $authRes = Invoke-NativeCapture -Command $Bin -Arguments @("auth", "list", "--format", "json")
@@ -210,10 +255,22 @@ function Invoke-OpencodeAuthCheck([string]$Bin) {
         return
     }
     $compact = ($authOut -replace '\s+', '')
-    if (-not $compact -or $compact -eq "[]") {
+    if (-not $compact -or $compact -eq "[]" -or $compact -eq "{}") {
         Write-AitAction "opencode" "not authenticated -- run: opencode auth login" "opencode auth login -- authenticate OpenCode CLI"
-    } else {
+        return
+    }
+    $isAuthed = $false
+    try {
+        $parsedAuth = ConvertFrom-Json -InputObject $authOut -AsHashtable -NoEnumerate -ErrorAction Stop
+        $isAuthed = Test-OpencodeAuthJson $parsedAuth
+    } catch {
+        LogDetail "opencode-auth-list JSON parse failed: $($_.Exception.Message)"
+        $isAuthed = $false
+    }
+    if ($isAuthed) {
         LogDetail "opencode-auth: connected integration(s) detected"
+    } else {
+        Write-AitAction "opencode" "not authenticated -- run: opencode auth login" "opencode auth login -- authenticate OpenCode CLI"
     }
 }
 
@@ -222,10 +279,38 @@ if ($DryRun) {
     Log "[DRY RUN] Preview mode -- nothing will be installed, upgraded, or uninstalled"
 }
 
-# Guard npm presence (Node.js >= 22 + npm installed at Step 6 of aitools-install.ps1)
+# Guard Node.js >= 22 and npm presence (installed at Step 6 of aitools-install.ps1)
+# Get-Command exempt: command-existence check with if/else fallback
+$hasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
+$nodeVerRaw = ""
+$nodeMajor = 0
+if ($hasNode) {
+    $nodeRes = Invoke-NativeCapture -Command "node" -Arguments @("--version")
+    if ($nodeRes.ExitCode -eq 0 -and ($nodeRes.Output.Trim() -match '^v?(\d+)\.')) {
+        $nodeVerRaw = $nodeRes.Output.Trim()
+        $nodeMajor = [int]$Matches[1]
+    }
+}
 # Get-Command exempt: command-existence check with if/else fallback
 $hasNpm = [bool](Get-Command npm -ErrorAction SilentlyContinue)
-if (-not $hasNpm) {
+if (-not $hasNode) {
+    if ($DryRun) {
+        Log "[DRY RUN] Would install OpenCode CLI V2 via npm install -g @opencode/cli@latest (Node.js >= 22 not currently on PATH)"
+        Write-Summary "OK" "opencode" "dry-run: would install"
+    } else {
+        Write-AitError "opencode" "Node.js not found" "node is not on PATH -- install Node.js >= 22 with npm first (aitools install Step 6)"
+        Write-Summary "ACTION" "" "Install Node.js >= 22 with npm (aitools install Step 6) and re-run"
+    }
+} elseif ($nodeMajor -lt 22) {
+    $shownNode = if ($nodeVerRaw) { $nodeVerRaw } else { "unknown" }
+    if ($DryRun) {
+        Log "[DRY RUN] Node.js $shownNode is below minimum required Node.js >= 22 for @opencode/cli"
+        Write-Summary "OK" "opencode" "dry-run: needs Node >= 22"
+    } else {
+        Write-AitError "opencode" "Node.js >= 22 required" "found Node.js $shownNode -- @opencode/cli requires Node.js >= 22 (aitools install Step 6)"
+        Write-Summary "ACTION" "" "Upgrade Node.js to >= 22 (aitools install Step 6) and re-run"
+    }
+} elseif (-not $hasNpm) {
     if ($DryRun) {
         Log "[DRY RUN] Would install OpenCode CLI V2 via npm install -g @opencode/cli@latest (npm not currently on PATH)"
         Write-Summary "OK" "opencode" "dry-run: would install"
@@ -326,8 +411,20 @@ if (-not $hasNpm) {
 
         # Guard 4: Warn explicitly on non-preferred Windows channels (WinGet / Scoop / standalone)
         if (-not $abortInstall -and $nonPrefDesc) {
-            Write-AitWarn "opencode" "non-preferred OpenCode channel detected ($nonPrefDesc) -- installing official npm package @opencode/cli@latest"
-            $migratedChannel = $true
+            $alreadyOnNpm = ($existingInNpmPrefix -and (-not $hasLegacyV1Npm))
+            if ($hasWingetOpenCode) {
+                $wgWarnMsg = if ($alreadyOnNpm) {
+                    "non-preferred OpenCode channel detected ($nonPrefDesc) -- remove non-preferred WinGet package"
+                } else {
+                    "non-preferred OpenCode channel detected ($nonPrefDesc) -- installing official npm package @opencode/cli@latest"
+                }
+                Write-AitAction "opencode" $wgWarnMsg "winget uninstall Anomaly.OpenCode -- remove non-preferred WinGet package"
+            } else {
+                Write-AitWarn "opencode" "non-preferred OpenCode channel detected ($nonPrefDesc) -- installing official npm package @opencode/cli@latest"
+            }
+            if (-not $alreadyOnNpm) {
+                $migratedChannel = $true
+            }
         }
 
         if (-not $abortInstall) {

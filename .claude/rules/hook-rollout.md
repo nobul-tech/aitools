@@ -56,6 +56,9 @@ through an observe-then-enforce cycle before blocking.
      on Antigravity**).
    - **Cursor**: exit `0` with `{"permission":"deny","user_message":"...","agent_message":"..."}`
      on stdout.
+   - **OpenCode**: exit `0` with `{"action":"deny","reason":"..."}` on stdout
+     (`index.ts` throws `new Error(verdict.reason)` in `tool.execute.before` or
+     sets `event.effect = "deny"` in `permission.evaluate`).
 
 ### Pre-deploy verification
 
@@ -125,8 +128,8 @@ fails open). Always smoke-test through `dispatch.py`.
 
 - After adding new rules or patterns to an existing hook
 - After changing matching logic so a check catches commands it did not catch before
-- After any harness upgrade (Claude Code, Antigravity, Cursor, or Tier-2) that
-  changes tool names or hook input/output schemas
+- After any harness upgrade (Claude Code, Antigravity, Cursor, OpenCode, or
+  Tier-2) that changes tool names or hook input/output schemas
 - When onboarding a new harness to an existing check (`HAK-11`: newly onboarded
   harnesses start at `"observe"` for 1+ week while already-verified harnesses
   keep their current mode)
@@ -140,8 +143,9 @@ enforce.)
 
 ### 1+ week observe log review checklist
 
-Complete every item before flipping a harness (e.g., `antigravity` or `cursor`)
-or check from `"observe"` to `"enforce"` in `@shared/hooks/hooks-manifest.json`:
+Complete every item before flipping a harness (e.g., `antigravity`, `cursor`,
+or `opencode`) or check from `"observe"` to `"enforce"` in
+`@shared/hooks/hooks-manifest.json`:
 
 1. **Soak window met**: At least 7 calendar days of active sessions on the
    target harness since the last widening change or adapter wire fix.
@@ -178,13 +182,13 @@ observe safety overrides per-check modes so the hook never blocks.
 **Current per-harness enforcement state (`PreToolUse` hooks in
 `hooks-manifest.json` v2.0):**
 
-| Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
-|---|---|---|---|---|---|---|---|
-| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe (all 3) | observe | 13 checks in `DEFAULT_CHECK_MODES` (overridable via `config.check_modes`); scans `event.command` only; `#51` (`grep`/`find`) & `#82` (`sed -n`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
-| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder |
-| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 8 `/delegate` v2.0 elements via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
-| `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
-| `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
+| Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | `opencode` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
+|---|---|---|---|---|---|---|---|---|
+| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe | observe (all 3) | observe | 13 checks in `DEFAULT_CHECK_MODES` (overridable via `config.check_modes`); scans `event.command` only; `#51` (`grep`/`find`) & `#82` (`sed -n`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
+| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder |
+| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 8 `/delegate` v2.0 elements via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain; OpenCode `pendingContext` -> `session.context`); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
+| `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
+| `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
 
 **Per-check modes inside `standing_order_guard.py` (`DEFAULT_CHECK_MODES`):**
 All 13 checks default to `"enforce"` (active on `claude-code`; downgraded to

@@ -27,6 +27,11 @@ Agents running inside OpenCode V2 across any repository, delegating agents
 writing OpenCode mission briefs and prompts, and maintainers updating OpenCode
 adapters, setup scripts, or 3-OS CI suites.
 
+v1.1 (2026-12-30, mission `Mbce3-008-remediate-docs-and-registries` under
+`Me7bd-019-adopt-opencode`): aligns telemetry paths (`hook-compliance.jsonl`),
+RFC-0017 Windows/Linux pending-CI `U` cells, Code Mode `execute`/`workflow`
+pre-filter framing, `subagent.created` and `shell.create.before` scope, full
+lifecycle handler enumeration, Phase E deploy ordering, and advisory prose.
 v1.0 (2026-12-30, mission `Mbce3-004-opencode-docs-registries-ci` under
 `Me7bd-019-adopt-opencode`, Phase 2 approved `RFI e7bd-25 = Yes`).
 
@@ -56,8 +61,9 @@ lifecycle stages. Live Windows 11 and Ubuntu Linux hardware runs remain
   install/upgrade management but shares `~/.local/state/opencode/service.json`
   and `~/.local/share/opencode/opencode.db` with the CLI; setup scripts guard
   coexistence non-destructively.
-- **Unverified (`U`)**: Code and mocked CI suites exist, but live platform
-  install/paths are `# UNVERIFIED`.
+- **Unverified (`U`)**: Code and CI suites exist, but live platform
+  install/paths or native 3-OS GitHub Actions CI runs are pending
+  (`# UNVERIFIED`).
 - **Out-of-Scope (`D`)**: Separate GUI product not managed by `tools.opencode`.
 
 ### Surface x Platform x Stage Matrix
@@ -65,8 +71,8 @@ lifecycle stages. Live Windows 11 and Ubuntu Linux hardware runs remain
 | Surface | Platform / Env | 1. Install | 2. Config / Rules | 3. Skills | 4. Hook Reg (`plugin-ts`) | 5. Hook Runtime | 6. Daemon Coexist | 7. CI / Tests |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **CLI / TUI** (`opencode`, `mini`, `run`) | macOS (`Darwin arm64`) | Adapter-Verified (`T` archive + isolated; live `brew` pending `U`) | Adapter-Verified (`T` isolated; live `U`) | Qualified (`T` via `~/.agents/skills/`) | Adapter-Verified (`T` isolated; live `U`) | Observe-Only (`T` Node round-trip; live daemon `U`) | Shared-Daemon (`T` `2.6.7` audit; non-destructive notice) | Qualified (`T` bash 5 + 3.2 + Python) |
-| **CLI / TUI** (`opencode`, `mini`, `run`) | Windows 11 (`local`) | Unverified (`# UNVERIFIED` live `U`; npm `@opencode/cli` mocked `T`) | Unverified (`%USERPROFILE%\.config\opencode` `# UNVERIFIED` `U`) | Unverified (`%USERPROFILE%\.agents\skills\` `U`) | Unverified (`# UNVERIFIED` live `U`; mocked `T`) | Observe-Only (`T` Python CI; live `U`) | Unverified (`U`) | Qualified (`T` native pwsh + Python CI) |
-| **CLI / TUI** (`opencode`, `mini`, `run`) | Linux Ubuntu `24.04` / `22.04` (`local`, `claude-code-web`, `cursor-cloud`) | Unverified (`# UNVERIFIED` live `U`; isolated `curl` matrix `T`) | Unverified (`# UNVERIFIED` live `U`; mocked `T`) | Unverified (`U`) | Unverified (`# UNVERIFIED` live `U`; mocked `T`) | Observe-Only (`T` Python CI; live `U`) | Unverified (`U`) | Qualified (`T` Linux bash + Python CI) |
+| **CLI / TUI** (`opencode`, `mini`, `run`) | Windows 11 (`local`) | Unverified (`# UNVERIFIED` live `U`; CI wired, 3-OS GitHub Actions run pending) | Unverified (`%USERPROFILE%\.config\opencode` `# UNVERIFIED` `U`) | Unverified (`%USERPROFILE%\.agents\skills\` `U`) | Unverified (`# UNVERIFIED` live `U`; CI wired, 3-OS GitHub Actions run pending) | Unverified (`U`; observe mode configured, CI wired, 3-OS GitHub Actions run pending) | Unverified (`U`) | Unverified (`U`; CI wired, 3-OS GitHub Actions run pending) |
+| **CLI / TUI** (`opencode`, `mini`, `run`) | Linux Ubuntu `24.04` / `22.04` (`local`, `claude-code-web`, `cursor-cloud`) | Unverified (`# UNVERIFIED` live `U`; bash installer tests simulated on macOS via `AITOOLS_OPENCODE_PLATFORM=linux`, native Linux CI pending) | Unverified (`# UNVERIFIED` live `U`; bash fan-out tests simulated on macOS, native Linux CI pending) | Unverified (`U`) | Unverified (`# UNVERIFIED` live `U`; CI wired, 3-OS GitHub Actions run pending) | Unverified (`U`; observe mode configured, CI wired, 3-OS GitHub Actions run pending) | Unverified (`U`) | Unverified (`U`; CI wired, 3-OS GitHub Actions run pending) |
 | **Desktop App** (`OpenCode.app` / `opencode-desktop`) | macOS / Windows / Linux | Out-of-Scope (`D`; bundled `opencode-cli` not on `PATH`) | Shared-Daemon (`D`; reads `~/.config/opencode/`) | Shared-Daemon (`D`) | Shared-Daemon (`U`; server loads `plugins/`) | Shared-Daemon (`U`) | Shared-Daemon (`T` macOS `2.6.7`; never auto-killed) | Out-of-Scope (`D`) |
 
 ## Quick Tool Mapping and Tool Equivalents
@@ -81,13 +87,13 @@ Fast lookup mapping OpenCode V2 native tools to Claude Code equivalents and
 
 | Action | OpenCode V2 tool | Claude Code equivalent | Manifest capability | Status / Operational notes |
 | --- | --- | --- | --- | --- |
-| Run shell command | `shell` (`bash` alias) | `Bash` / `PowerShell` | `shell` | `T` (adapter); `standing-order-guard` runs in `"observe"` mode (`HAK-11`) |
-| Read file | `read` | `Read` | `file_read` | `D`/`T`; default **2,000-line / 50 KiB** per-call cap; uses `offset` and `limit` params; `partial-read-guard` checks `event.result` and `result.metadata` |
+| Run shell command | `shell` (`bash` alias) | `Bash` / `PowerShell` | `shell` | `T` (adapter); `standing-order-guard` runs in `"observe"` mode (`HAK-11`) on `tool.execute.before` and `permission.evaluate` (`shell.create.before` is adapter-supported for direct `dispatch.py` ingress only) |
+| Read file | `read` | `Read` | `file_read` | `D`/`T`; default **2,000-line / 50 KiB** per-call cap; uses `offset` and `limit` params; `partial-read-guard` checks Tier-1 (`event.result` / `result.metadata`) with a matching `2,000-line / 50 KiB` Tier-2 disk fallback default |
 | Create / edit / patch file | `write`, `edit`, `patch` | `Write`, `Edit` | `file_write` | `T` (adapter); `patch` extracts target paths from `*** Update/Add/Move` and `+++ b/...` headers (prioritizing `.sh` for `sh-file-fixup`) |
 | Search files / content | `glob`, `grep` | `Glob`, `Grep` | `file_search` | `T` (adapter); watched by `glossary-skill-guard` (`observe`) |
-| Launch subagent | `subagent` | `Agent` / `Task` | `subagent` | `T` (adapter); `delegation-duty-guard` scores `input.prompt` (`observe`) |
+| Launch subagent | `subagent` | `Agent` / `Task` | `subagent` | `T` (adapter); `delegation-duty-guard` scores `input.prompt` (`observe`); `subagent.created` queues `subagent-skills-list` into child `pendingContext` |
 | Load skill | `skill` | `Skill` | `other` | `D`; discovers universal `~/.agents/skills/` and project skills |
-| Code Mode JS sandbox | `execute` | `Workflow` / `Execute` | `workflow` | `T` (adapter) / `U` (live canary); extracts `code`/`script`/`source` and `scriptPath` |
+| Code Mode JS sandbox | `execute` | `Workflow` / `Execute` | `workflow` | `T` (adapter-ready) / `U` (live canary); zero manifest `pre_tool_use` hooks bind to `workflow` on `opencode` today, so JS pre-filter skips top-level `execute` and active protection relies on nested `permission.evaluate` calls |
 | MCP server tool | `<server>_<tool>` | `mcp__*` | `mcp` | `T` (adapter); matcher `[^_]+_.*`, excluding built-in non-MCP tools |
 
 Built-in non-MCP tools (`webfetch`, `websearch`, `todowrite`, `todoread`,
@@ -104,9 +110,11 @@ call and accepts `offset` and `limit` pagination parameters (`D`). Because
 flags), `OpenCodeAdapter` forwards `event.result` and promotes nested
 `result.metadata` boolean flags (`truncated`, `is_truncated`, `isTruncated`,
 `has_more`, `hasMore`, `partial`) into `tool_response` for
-`shared/hooks/ait_hooks/hooks/partial_read_guard.py`. Always continue
-mandatory full-read files (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`, rules,
-`*-brief.md`) using `offset` and `limit` until EOF.
+`shared/hooks/ait_hooks/hooks/partial_read_guard.py` (Tier-1). When
+`event.result` is empty and no override is configured, `partial_read_guard.py`
+applies OpenCode's dedicated Tier-2 disk fallback default (**2,000 lines /
+50 KiB**). Continue mandatory full-read files (`SKILL.md`, `CLAUDE.md`,
+`AGENTS.md`, rules, `*-brief.md`) using `offset` and `limit` until EOF.
 
 ## V2 Shared Background Daemon Architecture
 
@@ -131,8 +139,8 @@ OpenCode V2 uses a **client-server architecture** (`D`, empirically audited
 - **Non-destructive upgrade rule**: Upgrading the CLI binary does **not**
   restart an already-running server (`D`: `https://opencode.ai/docs/config/`).
   Because killing the daemon interrupts an open `OpenCode.app` or sibling CLI
-  session, `scripts/setup-opencode.sh` and `scripts/setup-opencode.ps1` NEVER
-  stop or restart a running daemon. Instead, they inspect
+  session, `scripts/setup-opencode.sh` and `scripts/setup-opencode.ps1` leave
+  any running daemon untouched. Instead, they inspect
   `opencode service status` read-only and emit a `WARN` + `ACTION` when the
   running daemon version is older than the installed CLI, prompting the user
   to run `opencode service restart` (or `opencode --standalone` for an
@@ -146,14 +154,16 @@ OpenCode V2 uses a **client-server architecture** (`D`, empirically audited
     unauthenticated unless `OPENCODE_PASSWORD` or `OPENCODE_SERVER_PASSWORD`
     is set.
   - Read-only auth check: `opencode auth list --format json` (exits `0`,
-    returns integration list with zero secrets). **Never** call
-    `opencode auth export` in scripts or checks (it prints secrets).
+    returns integration list with zero secrets). Scripts and checks use
+    `opencode auth list --format json` rather than `opencode auth export`,
+    which prints raw secrets.
 
 ## User-Scope Config, Instructions, Skills, and `~/.opencode/` Warning
 
 OpenCode V2 user-scope files are managed by `scripts/setup-user-opencode.sh`
 (macOS/Linux) and `scripts/setup-user-opencode.ps1` (Windows, `# UNVERIFIED`
-live), running in `aitools-install` Step 24 and `aitools` `deploy_configs`:
+live), running in Phase E (`aitools-install` Step 24 and `aitools`
+`deploy_configs`) immediately **before** `setup-user-agents`:
 
 - **Config root and presence guard**: `~/.config/opencode/`
   (`%USERPROFILE%\.config\opencode\` `# UNVERIFIED` on Windows; overrides via
@@ -174,13 +184,16 @@ live), running in `aitools-install` Step 24 and `aitools` `deploy_configs`:
   `instructions: ["~/.aitools/rules/*.md"]`), strips stale managed
   `.claude/rules*` overlap entries, and preserves every user key (`plugins`,
   `permissions`, `policies`, `model`, `provider`, `mcp`, `experimental`,
-  custom `instructions`). Never introduces deprecated V1 keys (`plugin`,
-  `permission`, `tools`); warns non-destructively if pre-existing V1 keys are
-  found without deleting them.
-- **Universal skills (`~/.agents/skills/` only)**: Relies exclusively on
-  universal `~/.agents/skills/` deployed by `scripts/setup-user-agents.sh` and
-  `scripts/setup-user-agents.ps1`. `setup-user-opencode` NEVER creates
-  `~/.config/opencode/skills/`.
+  custom `instructions`). Deprecated V1 keys (`plugin`, `permission`, `tools`)
+  are omitted from managed writes; pre-existing V1 keys trigger a
+  non-destructive warning and remain untouched.
+- **Universal skills (`~/.agents/skills/` only) and Phase E ordering**:
+  `setup-user-opencode` runs immediately **before** `setup-user-agents` across
+  `scripts/aitools`, `scripts/aitools.ps1`, `scripts/aitools-install.sh`, and
+  `scripts/aitools-install.ps1` so fresh OpenCode machines create
+  `~/.config/opencode/` first and receive `~/.agents/skills/` on the very first
+  `aitools install` run. `setup-user-opencode` omits
+  `~/.config/opencode/skills/` so universal skills stay in one place.
 
 ### CRITICAL: `~/.opencode/` Ancestor-Walk Footgun Warning
 
@@ -229,33 +242,62 @@ C** (`registrationMode: "plugin-ts"` in `shared/hooks/hooks-manifest.json`,
   shared V2 daemon serves CLI, TUI, and Desktop on one event loop, blocking
   synchronous spawning would freeze the entire server. `index.ts` uses
   exclusively async `spawn` from `node:child_process` with hard timeout
-  (`15_000 ms` default, `child.kill()` + stream destroy + `unref()`),
-  `windowsHide: true`, 256 KiB stdout cap, stderr drain, and fail-open allow.
+  (`15_000 ms` default, `child.kill()` + stream destroy + `unref()`), pre-spawn
+  `JSON.stringify(payload)` guarding (preventing orphan child processes on
+  serialization errors), `windowsHide: true`, 256 KiB stdout cap, stderr drain,
+  and fail-open allow (wrapping `execute.before` non-deny logic in `try/catch`).
   Both `register-hooks.py` post-write validation and
   `tests/hooks/test-ait-hooks-opencode.py` fail if `spawnSync` appears
   anywhere in generated plugin source.
-- **In-TS manifest pre-filter**: `PRE_TOOL_ROUTES`, `PRE_TOOL_REGEX_ROUTES`,
-  `POST_TOOL_ROUTES`, `POST_TOOL_REGEX_ROUTES`, and `LIFECYCLE_GROUPS` are
-  compiled from `shared/hooks/hooks-manifest.json`. Unmatched tools return in
-  JS with **zero Python spawns** (verified `< 50 ms` in Node.js round-trip
-  tests).
-- **In-memory `pendingContext` and turn-1 `initializedSessions`**:
+- **In-TS manifest pre-filter and trigger scope**: `PRE_TOOL_ROUTES`,
+  `PRE_TOOL_REGEX_ROUTES`, `POST_TOOL_ROUTES`, `POST_TOOL_REGEX_ROUTES`, and
+  `LIFECYCLE_GROUPS` are compiled from `shared/hooks/hooks-manifest.json` (all
+  17 manifest hooks for `opencode` are wired in `index.ts`). `matchToolRoute()`
+  guards lookups with `Object.prototype.hasOwnProperty.call` and unions
+  matching exact and regex routes. Unmatched tools return in JS with **zero
+  Python spawns** (verified `< 50 ms` in Node.js round-trip tests). For
+  `standing-order-guard`, active `plugin-ts` triggers are
+  `tool.execute.before` and `permission.evaluate`; `shell.create.before` is
+  adapter-supported for direct `dispatch.py` ingress only (not subscribed in
+  `index.ts`).
+- **In-memory `pendingContext` and shipped lifecycle handlers**:
   - `pendingContext` (`Map<string, string[]>`, bounded at `32` entries/session
     and `256` tracked sessions with LRU eviction) collects order-preserving,
     deduplicated advisory/observe notices from `tool.execute.before`,
-    `tool.execute.after`, `permission.evaluate`, `session.created`, and
-    `session.compaction.ended`, then drains atomically into
-    `event.system.push({ type: "text", text })` inside
+    `tool.execute.after`, `permission.evaluate`, `session.created`,
+    `subagent.created`, `session.compaction.ended`, and `stop` events, then
+    drains atomically into `event.system.push({ type: "text", text })` inside
     `ctx.session.hook("context")`.
-  - `initializedSessions` (`Map<string, Promise<void>>`) deduplicates
-    `session.created` (`session-start-init`, `session-catchup`,
-    `dashboard-serve`) and is awaited at the start of `ctx.session.hook("context")`
-    so turn-1 scratch setup finishes cleanly before the first model call.
-  - `session.archived`, `session.deleted`, and `location.shutdown` dispatch
+  - `session.created` / `initializedSessions` (`Map<string, Promise<void>>`):
+    deduplicates `session_start` (`session-start-init`, `session-catchup`,
+    `dashboard-serve`) and is awaited at the start of
+    `ctx.session.hook("context")` so turn-1 scratch setup finishes cleanly
+    before the first model call.
+  - `ctx.session.hook("compaction")` and `session.compaction.ended`: pre-compact
+    dispatches `compaction-handoff-compact` and pushes `verdict.context`
+    directly into `event.system`; `session.compaction.ended` dispatches
+    `post_compact` (`compaction-handoff-compact` `_handle_post_compact()` for
+    `opencode`) and queues the post-compaction resume note into
+    `pendingContext`.
+  - `subagent.created`: dispatches `LIFECYCLE_GROUPS["subagent_start"]`
+    (`subagent-skills-list`) and enqueues `[skills-list]` into the child
+    session's `pendingContext` (keyed by `childSessionID`/`child_session_id`,
+    falling back to `sid`) for delivery on the child's first
+    `ctx.session.hook("context")`.
+  - `session.idle` and `session.execution.*` (`succeeded`, `failed`,
+    `interrupted`): dispatches `stop` (`harness-db-stop-checkpoint` with
+    `fully_idle: true` on `session.idle` and `session.execution.succeeded`,
+    plus `command-channel-stop` and `intelligence-stop`), capturing both
+    `verdict.context` and non-empty `verdict.reason` (including `continue`
+    verdicts) into `pendingContext` so commander directives and session
+    intelligence are never dropped.
+  - `session.archived`, `session.deleted`, and `location.shutdown`: dispatches
     `session_end` hooks (`session-archive`, `harvest-session`,
-    `tool-ops-session-audit`, `harness-db-sessionend`) and clear per-session
-    Maps. `session.idle` and `session.execution.succeeded` set
-    `fully_idle: true` to drive `harness-db-stop-checkpoint`.
+    `tool-ops-session-audit`, `harness-db-sessionend`) and clears session Maps
+    (`pendingContext`, `initializedSessions`, `invocationCounts`). When
+    `location.shutdown` omits `sessionID`, `index.ts` drains `session_end`
+    hooks across all tracked sessions in `initializedSessions` (via
+    `Promise.allSettled`) before clearing the Maps.
 - **Wire contract and `pre_emit.py` 16 KB cap**: `OpenCodeAdapter.format_output()`
   always exits `0` with empty stderr and single-line compact JSON
   `{"action":"allow"|"deny"|"ask"|"continue", ...}` (optional `reason`,
@@ -274,27 +316,38 @@ C** (`registrationMode: "plugin-ts"` in `shared/hooks/hooks-manifest.json`,
   verdict throws `new Error(verdict.reason)` in `tool.execute.before`.
 - **Phase 2 `--stdio-worker` latency trigger**: If 30-day median OpenCode hook
   latency exceeds **`150 ms`** (`> 150 ms`, measured via `durationMs` in
-  `~/.aitools/logs/hook-dispatch.log`), upgrade Option C to a persistent
-  JSON-lines `--stdio-worker` child process managed by `index.ts` while
-  keeping the exact same JSON verdict contract.
+  `~/.aitools/logs/hook-compliance.jsonl` and `<session_dir>/events.jsonl`;
+  `~/.aitools/logs/hook-dispatch.log` logs dispatcher warnings/errors only),
+  upgrade Option C to a persistent JSON-lines `--stdio-worker` child process
+  managed by `index.ts` while keeping the exact same JSON verdict contract.
 
 ## Code Mode `execute` Canary and `permission.evaluate` Fallback
 
 OpenCode V2 includes a JavaScript sandbox **Code Mode** tool (`execute`),
 mapped to `capability: "workflow"` in `shared/hooks/hooks-manifest.json` and
 `shared/hooks/ait_hooks/adapters/opencode.py`. Because Code Mode can invoke
-nested tool operations inside a single sandbox run, Option C pairs two
-defenses:
+nested tool operations inside a single sandbox run, Option C splits top-level
+readiness and active nested-call defense as follows:
 
-1. **Top-level `execute` mapping**: `tool.execute.before` normalizes `execute`
-   to `capability = "workflow"`, extracting inline `code`/`script`/`source`
-   into `workflow_script` and `scriptPath`/`script_path`/`path` into
-   `workflow_script_path`.
-2. **`permission.evaluate` nested-call guard**: `ctx.permission.hook("evaluate")`
-   normalizes `action: "tool.use"` (parsing `resources[0]` prefixes like
-   `shell:...`, `read:...`, `execute:...`) as well as direct permission actions
-   (`shell.execute`, `file.read`, `file.write`, `file.edit`, `file.search`,
-   `execute`) and runs matched `pre_tool_use` groups.
+1. **Top-level `execute` mapping (adapter-ready, currently skipped in JS)**:
+   `OpenCodeAdapter.parse_input()` already normalizes `execute` to
+   `capability = "workflow"`, extracting inline `code`/`script`/`source` into
+   `workflow_script` and `scriptPath`/`script_path`/`path` into
+   `workflow_script_path`. However, **zero** manifest `pre_tool_use` hooks
+   currently bind to `workflow` (or `mcp` / `file_write`) for `opencode` in
+   `shared/hooks/hooks-manifest.json`, so the compiled JS pre-filter skips
+   top-level `execute` today with zero Python dispatch (`PRE_TOOL_ROUTES`
+   contains only `shell`, `bash`, `read`, `glob`, `grep`, and `subagent`;
+   `PRE_TOOL_REGEX_ROUTES` is empty) until a `workflow` hook is enabled for
+   `opencode`.
+2. **`permission.evaluate` nested-call guard (active defense today)**: Active
+   Code Mode protection relies on nested `ctx.permission.hook("evaluate")`
+   calls. The TypeScript shim forwards `event.tool` and `event.input` alongside
+   `action`, `resources`, and `metadata` to `dispatch.py`, normalizes
+   `action: "tool.use"` (parsing `resources[0]` prefixes like `shell:...`,
+   `read:...`) and direct permission actions (`shell.execute`, `file.read`,
+   `file.search`, etc.), and runs matched `pre_tool_use` groups (`shell`,
+   `files`, `subagent`).
    - **Already-denied short-circuit**: If `event?.effect === "deny"`, the shim
      returns immediately without invoking Python so `aitools` never weakens or
      re-evaluates a native OpenCode `permissions`/`policies` denial.
@@ -389,13 +442,15 @@ opencode auth list --format json
 
 ## Known Gaps and Untested Areas
 
-- **Verified (`T`)**: Read-only `nobul-mac` audit of bundled `OpenCode.app`
-  `2.6.7` (`opencode-cli serve --service`, `auth list --format json`);
-  `v2.7.0` archive SHA-256 and Apple Developer ID codesign + isolated 6-row
-  upgrade matrix (`reference/evaluations/opencode-multiplatform-2026-12-29.md`);
-  isolated-`HOME` unit/integration suites (`tests/opencode/test-setup-opencode.sh`,
-  `tests/opencode/test-setup-user-opencode.sh`, and Windows `.ps1` twins);
-  Python unit tests + real Node.js async `index.ts` -> `dispatch.py`
+- **Verified (`T` on macOS)**: Read-only `nobul-mac` audit of bundled
+  `OpenCode.app` `2.6.7` (`opencode-cli serve --service`,
+  `auth list --format json`); `v2.7.0` archive SHA-256 and Apple Developer ID
+  codesign + isolated 6-row upgrade matrix
+  (`reference/evaluations/opencode-multiplatform-2026-12-29.md`);
+  isolated-`HOME` macOS bash suites (`tests/opencode/test-setup-opencode.sh`
+  including macOS-simulated Linux via `AITOOLS_OPENCODE_PLATFORM=linux`, and
+  `tests/opencode/test-setup-user-opencode.sh` under bash 5 and `/bin/bash`
+  3.2); Python unit tests + real Node.js async `index.ts` -> `dispatch.py`
   round-trip (`tests/hooks/test-ait-hooks-opencode.py`).
 - **Live macOS Homebrew propagation (`U`)**: `brew install
   anomalyco/tap/opencode-v2` on live `/opt/homebrew` awaits post-PR
@@ -405,9 +460,12 @@ opencode auth list --format json
   real `tool.execute.before`/`permission.evaluate` payloads during Code Mode
   `execute`, and live `ctx.session.hook("context")` `event.system` visibility
   remain untested pending commander real-`HOME` canary execution.
-- **Windows 11 and Linux hardware (`U`)**: Windows `%APPDATA%\npm\opencode.cmd`,
-  `%USERPROFILE%\.config\opencode\`, and live Linux `curl` + symlink runs are
-  `# UNVERIFIED` until empirical platform trials run.
+- **Windows 11, Linux hardware, and 3-OS CI (`U`)**: Windows
+  `%APPDATA%\npm\opencode.cmd`, `%USERPROFILE%\.config\opencode\`, Windows
+  `.ps1` test suites (`tests/opencode/test-setup-opencode.ps1`,
+  `tests/opencode/test-setup-user-opencode.ps1`), native Ubuntu Linux CI and
+  live Linux `curl` + symlink runs are `# UNVERIFIED` until 3-OS GitHub Actions
+  CI and empirical platform trials run.
 - **Observe-to-enforce soak (`U`)**: All OpenCode `PreToolUse` guards and
   `partial-read-guard` remain in `"observe"` mode pending 1+ week of live
   soak telemetry per `.claude/rules/hook-rollout.md`.

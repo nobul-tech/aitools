@@ -778,6 +778,13 @@ class TestOpenCodeGeneratedTypeScriptShim(unittest.TestCase):
         ):
             self.assertIn(symbol, ts_source)
 
+        # Critical #3 / Doc Critical #2: subagent.created subscription & subagent_start dispatch
+        self.assertIn('"subagent.created"', ts_source)
+        self.assertIn('LIFECYCLE_GROUPS["subagent_start"]', ts_source)
+
+        # Important #1: matchToolRoute prototype guard
+        self.assertIn("Object.prototype.hasOwnProperty.call", ts_source)
+
         # Windows path formatting check
         win_files = self.adapter.generate_files(
             self.manifest,
@@ -1138,6 +1145,154 @@ class TestOpenCodeManifestAndDispatchE2E(unittest.TestCase):
         self.assertTrue(marker.is_file(), "harness-db-stop-checkpoint must run for opencode session.idle")
         self.assertIn("process-events --session oc-life-1", marker.read_text(encoding="utf-8"))
 
+    def test_dispatch_compaction_pre_and_post_compact_opencode(self) -> None:
+        tmp_state = self.root / "tmp-comp"
+        tmp_state.mkdir()
+        env_extra = {"TMPDIR": str(tmp_state), "TEMP": str(tmp_state), "TMP": str(tmp_state)}
+
+        # 1. pre_compact (session.compaction) writes fresh record & returns summary instruction
+        p_pre = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction",
+            {"session_id": "oc-comp-1", "cwd": str(self.repo), "trigger": "auto"},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_pre.returncode, 0, p_pre.stderr)
+        d_pre = json.loads(p_pre.stdout)
+        self.assertEqual(d_pre["action"], "allow")
+        self.assertIn("aitools compaction-handoff:", d_pre.get("context", ""))
+
+        # 2. post_compact (session.compaction.ended) delivers [compaction-handoff] note & marks delivered
+        p_post = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction.ended",
+            {"session_id": "oc-comp-1", "cwd": str(self.repo)},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_post.returncode, 0, p_post.stderr)
+        self.assertEqual(p_post.stderr, "")
+        d_post = json.loads(p_post.stdout)
+        self.assertEqual(d_post["action"], "allow")
+        self.assertIn("[compaction-handoff]", d_post.get("context", ""))
+        self.assertIn("auto compaction", d_post.get("context", ""))
+
+        # Record on disk should be marked delivered=True
+        rec_matches = list(tmp_state.rglob("oc-comp-1.json"))
+        self.assertEqual(len(rec_matches), 1, f"Expected compaction record in {tmp_state}")
+        rec_data = json.loads(rec_matches[0].read_text(encoding="utf-8"))
+        self.assertTrue(rec_data.get("delivered"))
+
+        # 3. post_compact WITHOUT prior pre_compact creates fresh record and still delivers note
+        p_post_only = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction.ended",
+            {"session_id": "oc-comp-no-pre", "cwd": str(self.repo), "trigger": "manual"},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_post_only.returncode, 0, p_post_only.stderr)
+        d_post_only = json.loads(p_post_only.stdout)
+        self.assertEqual(d_post_only["action"], "allow")
+        self.assertIn("[compaction-handoff]", d_post_only.get("context", ""))
+        self.assertIn("manual compaction", d_post_only.get("context", ""))
+
+    def test_dispatch_subagent_created_injects_skills_list(self) -> None:
+        skill_md = self.home / ".aitools" / "skills" / "demo-sub-skill" / "SKILL.md"
+        skill_md.parent.mkdir(parents=True)
+        skill_md.write_text(
+            "---\nname: demo-sub-skill\ndescription: Demo skill for OpenCode subagent test\n---\n# Demo\n",
+            encoding="utf-8",
+        )
+        p_sub = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "subagent.created",
+            {"session_id": "oc-child-1", "cwd": str(self.repo), "agent": "general"},
+            group="subagent_start",
+        )
+        self.assertEqual(p_sub.returncode, 0, p_sub.stderr)
+        self.assertEqual(p_sub.stderr, "")
+        d_sub = json.loads(p_sub.stdout)
+        self.assertEqual(d_sub["action"], "allow")
+        self.assertIn("[skills-list]", d_sub.get("context", ""))
+        self.assertIn("demo-sub-skill", d_sub.get("context", ""))
+
+    def test_partial_read_guard_opencode_tier2_defaults_2000_lines_50kib(self) -> None:
+        from ait_hooks.hooks import partial_read_guard
+
+        tmp_state = self.root / "tmp-prg-tier2"
+        tmp_state.mkdir()
+        ctx = _make_ctx(self.root, harness="opencode", project_root=self.repo)
+
+        # 1,000-line / ~20 KiB mandatory file: below OpenCode 2,000 lines / 50 KiB -> NO warning
+        mid_skill = self.repo / "shared" / "skills" / "mid-skill" / "SKILL.md"
+        mid_skill.parent.mkdir(parents=True)
+        mid_skill.write_text("line content ok\n" * 1000, encoding="utf-8")
+
+        ev_mid = CanonicalEvent(
+            harness="opencode",
+            event="post_tool_use",
+            session_id="oc-t2-1",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read",
+            file_path=str(mid_skill),
+            tool_response="",
+        )
+        v_mid = partial_read_guard.evaluate(ev_mid, ctx, {"tmp_root": str(tmp_state)})
+        self.assertEqual(v_mid.context, "", f"Unexpected Tier-2 warning for 1000-line file: {v_mid.context}")
+
+        # 2,100-line mandatory file: above OpenCode 2,000-line cap -> warns with offset=2001
+        big_skill = self.repo / "shared" / "skills" / "big-skill" / "SKILL.md"
+        big_skill.parent.mkdir(parents=True)
+        big_skill.write_text("short\n" * 2100, encoding="utf-8")
+
+        ev_big = CanonicalEvent(
+            harness="opencode",
+            event="post_tool_use",
+            session_id="oc-t2-2",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read",
+            file_path=str(big_skill),
+            tool_response="",
+        )
+        v_big = partial_read_guard.evaluate(ev_big, ctx, {"tmp_root": str(tmp_state)})
+        self.assertIn("[partial-read-guard]", v_big.context)
+        self.assertIn("offset=2001", v_big.context)
+
+        # Config override still takes precedence over OpenCode default
+        v_override = partial_read_guard.evaluate(
+            ev_mid, ctx, {"tmp_root": str(tmp_state), "max_lines": 500}
+        )
+        self.assertIn("[partial-read-guard]", v_override.context)
+        self.assertIn("offset=501", v_override.context)
+
+    def test_tool_ops_session_audit_strips_opencode_probe_env_keys(self) -> None:
+        from ait_hooks.hooks import tool_ops_session_audit
+
+        self.assertIn("OPENCODE_SESSION_ID", tool_ops_session_audit._STRIPPED_PROBE_ENV_KEYS)
+        self.assertIn("OPENCODE_CONFIG_DIR", tool_ops_session_audit._STRIPPED_PROBE_ENV_KEYS)
+        ctx = _make_ctx(self.root, harness="opencode", project_root=self.repo)
+        probe_env = tool_ops_session_audit._build_probe_env(
+            ctx,
+            {
+                "env": {
+                    "OPENCODE_SESSION_ID": "leak-sid",
+                    "OPENCODE_CONFIG_DIR": "/tmp/leak-oc",
+                    "SAFE_CUSTOM_VAR": "keep",
+                }
+            },
+        )
+        self.assertNotIn("OPENCODE_SESSION_ID", probe_env)
+        self.assertNotIn("OPENCODE_CONFIG_DIR", probe_env)
+        self.assertEqual(probe_env.get("SAFE_CUSTOM_VAR"), "keep")
+
 
 class TestRegisterHooksPluginTs(unittest.TestCase):
     """scripts/register-hooks.py registrationMode: plugin-ts tests."""
@@ -1386,7 +1541,36 @@ class TestNodeJsAsyncRoundTrip(unittest.TestCase):
             skill_file.parent.mkdir(parents=True)
             skill_file.write_text("# delegate\n" * 20, encoding="utf-8")
 
-            # Prepare a tiny helper script to test updated_input mutation and timeout fail-open
+            # Seed an aitools user skill for subagent.created -> [skills-list] round-trip
+            user_skill = home / ".aitools" / "skills" / "demo-oc-skill" / "SKILL.md"
+            user_skill.parent.mkdir(parents=True)
+            user_skill.write_text(
+                "---\nname: demo-oc-skill\ndescription: Demo OpenCode subagent skill\n---\n# Demo\n",
+                encoding="utf-8",
+            )
+
+            # Seed a real session SQLite DB with a pending commander directive for Stop round-trip
+            import sqlite3
+
+            sessions_dir = repo / ".aitools" / "sessions"
+            sessions_dir.mkdir(parents=True)
+            stop_sid = "node-stop-dir-1"
+            stop_db = sessions_dir / f"{stop_sid[:10]}.db"
+            conn = sqlite3.connect(str(stop_db))
+            conn.execute(
+                "CREATE TABLE commander_directives ("
+                "directive_id TEXT PRIMARY KEY, directive_type TEXT, priority TEXT, "
+                "message TEXT, target TEXT, status TEXT, created_at TEXT, acknowledged_at TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO commander_directives "
+                "(directive_id, directive_type, priority, message, target, status, created_at, acknowledged_at) "
+                "VALUES ('d1', 'order', 'priority', 'Verify stop directive delivery', 'opencode', 'pending', '2026-12-30T00:00:00Z', NULL)"
+            )
+            conn.commit()
+            conn.close()
+
+            # Prepare tiny helper scripts to test updated_input, timeout, no-spawn canary, and location.shutdown drain
             fake_mutator = root / "fake-mutator.py"
             fake_mutator.write_text(
                 "import json, sys\n"
@@ -1397,6 +1581,24 @@ class TestNodeJsAsyncRoundTrip(unittest.TestCase):
             fake_sleeper = root / "fake-sleeper.py"
             fake_sleeper.write_text(
                 "import time\ntime.sleep(5)\n",
+                encoding="utf-8",
+            )
+            spawn_canary_marker = root / "circular-spawned.txt"
+            spawn_canary = root / "spawn-canary.py"
+            spawn_canary.write_text(
+                f"open({str(spawn_canary_marker)!r}, 'w', encoding='utf-8').write('SPAWNED')\n"
+                'print(\'{"action":"allow"}\')\n',
+                encoding="utf-8",
+            )
+            shutdown_log = root / "shutdown-events.jsonl"
+            shutdown_recorder = root / "shutdown-recorder.py"
+            shutdown_recorder.write_text(
+                "import json, sys\n"
+                "raw = sys.stdin.read()\n"
+                "data = json.loads(raw) if raw.strip() else {}\n"
+                f"with open({str(shutdown_log)!r}, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({'event': data.get('event'), 'session_id': data.get('session_id')}) + '\\n')\n"
+                'print(\'{"action":"allow"}\')\n',
                 encoding="utf-8",
             )
 
@@ -1423,6 +1625,19 @@ mod.enqueuePendingContext(store, "s1", "second", 2, 2);
 mod.enqueuePendingContext(store, "s1", "third", 2, 2);
 assert.deepEqual(mod.drainPendingContext(store, "s1"), ["second", "third"]);
 assert.deepEqual(mod.drainPendingContext(store, "s1"), []);
+
+// 2b. Important #1: matchToolRoute prototype safety + exact/regex multi-route union
+const sampleExact = {{ shell: {{ groups: ["shell"], timeoutMs: 10000 }} }};
+const sampleRegex = [
+  {{ pattern: ".*", groups: ["audit", "shell"], timeoutMs: 25000 }},
+  {{ pattern: "sh.*", groups: ["extra"], timeoutMs: 15000 }},
+];
+assert.equal(mod.matchToolRoute("constructor", sampleExact, []), null);
+assert.equal(mod.matchToolRoute("toString", sampleExact, []), null);
+assert.equal(mod.matchToolRoute("valueOf", sampleExact, []), null);
+assert.equal(mod.matchToolRoute("__proto__", sampleExact, []), null);
+const unionRoute = mod.matchToolRoute("shell", sampleExact, sampleRegex);
+assert.deepEqual(unionRoute, {{ groups: ["shell", "audit", "extra"], timeoutMs: 25000 }});
 
 // Helper builds a fake OpenCode V2 ctx capturing all registered hooks
 function makeFakeCtx(dir) {{
@@ -1531,6 +1746,67 @@ await ctxObs._sessionHooks["context"]({{
 assert.equal(sysTurn4.length, 1);
 assert.ok(sysTurn4[0].text.includes("[partial-read-guard]"), `Expected PRG notice, got: ${{sysTurn4[0].text}}`);
 
+// 3e. Critical #1: session.idle Stop continue verdict delivers commander directives on next session.context
+for (const sub of ctxObs._subscribers) {{
+  await sub.fn({{ type: "session.idle", sessionID: {json.dumps(stop_sid)}, cwd: {json.dumps(str(repo))} }});
+}}
+const sysStopDir = [];
+await ctxObs._sessionHooks["context"]({{
+  sessionID: {json.dumps(stop_sid)},
+  cwd: {json.dumps(str(repo))},
+  system: sysStopDir,
+}});
+assert.equal(sysStopDir.length, 1);
+assert.ok(
+  sysStopDir[0].text.includes("COMMANDER DIRECTIVE(S)") &&
+    sysStopDir[0].text.includes("Verify stop directive delivery"),
+  `Expected commander directive in Stop->context drain, got: ${{sysStopDir[0].text}}`,
+);
+
+// 3f. Critical #2: session.compaction -> session.compaction.ended -> session.context delivers [compaction-handoff]
+const sysPreComp = [];
+await ctxObs._sessionHooks["compaction"]({{
+  sessionID: "node-comp-1",
+  cwd: {json.dumps(str(repo))},
+  system: sysPreComp,
+}});
+assert.equal(sysPreComp.length, 1);
+assert.ok(sysPreComp[0].text.includes("aitools compaction-handoff:"));
+for (const sub of ctxObs._subscribers) {{
+  await sub.fn({{ type: "session.compaction.ended", sessionID: "node-comp-1", cwd: {json.dumps(str(repo))} }});
+}}
+const sysPostComp = [];
+await ctxObs._sessionHooks["context"]({{
+  sessionID: "node-comp-1",
+  cwd: {json.dumps(str(repo))},
+  system: sysPostComp,
+}});
+assert.equal(sysPostComp.length, 1);
+assert.ok(
+  sysPostComp[0].text.includes("[compaction-handoff]"),
+  `Expected [compaction-handoff] after session.compaction.ended, got: ${{sysPostComp[0].text}}`,
+);
+
+// 3g. Critical #3 & Doc Critical #2: subagent.created subscribed & delivers [skills-list] on child session.context
+assert.ok(
+  ctxObs._subscribers.some((s) => Array.isArray(s.filter?.types) && s.filter.types.includes("subagent.created")),
+  "ctx.event.subscribe must include subagent.created",
+);
+for (const sub of ctxObs._subscribers) {{
+  await sub.fn({{ type: "subagent.created", sessionID: "node-child-1", cwd: {json.dumps(str(repo))}, agent: "general" }});
+}}
+const sysChild = [];
+await ctxObs._sessionHooks["context"]({{
+  sessionID: "node-child-1",
+  cwd: {json.dumps(str(repo))},
+  system: sysChild,
+}});
+assert.equal(sysChild.length, 1);
+assert.ok(
+  sysChild[0].text.includes("[skills-list]") && sysChild[0].text.includes("demo-oc-skill"),
+  `Expected [skills-list] with demo-oc-skill on child context, got: ${{sysChild[0].text}}`,
+);
+
 // 4. Real async round-trip in ENFORCE mode: throw new Error(reason) + permission.evaluate
 const ctxEnf = makeFakeCtx({json.dumps(str(repo))});
 const enfSetup = mod.createAitoolsPluginSetup({{
@@ -1579,7 +1855,37 @@ const alreadyDenied = {{
 await ctxEnf._permHooks["evaluate"](alreadyDenied);
 assert.equal(alreadyDenied.message, "keep-existing-policy");
 
-// 5. Fail-open on nonexistent Python executable AND on subprocess timeout
+// 4c. Important #2: permission.evaluate forwards event.tool and event.input
+const permToolInputEv = {{
+  sessionID: "node-sid-enf",
+  cwd: {json.dumps(str(repo))},
+  tool: "shell",
+  action: "execute",
+  input: {{ command: "git status && git log" }},
+  effect: "allow",
+  message: "",
+}};
+await ctxEnf._permHooks["evaluate"](permToolInputEv);
+assert.equal(permToolInputEv.effect, "deny", "permission.evaluate must forward tool & input to dispatch.py");
+assert.ok(permToolInputEv.message.includes("&&"), `Unexpected permission message: ${{permToolInputEv.message}}`);
+
+// 4d. Important #1: execute.before fails open on unexpected JS error (e.g. prototype tool name or frozen input)
+await ctxEnf._toolHooks["execute.before"]({{
+  sessionID: "node-sid-enf",
+  cwd: {json.dumps(str(repo))},
+  tool: "constructor",
+  input: {{}},
+}});
+const throwingEv = {{
+  sessionID: "node-sid-enf",
+  cwd: {json.dumps(str(repo))},
+  get tool() {{
+    throw new Error("boom getter");
+  }},
+}};
+await ctxEnf._toolHooks["execute.before"](throwingEv);
+
+// 5. Fail-open on nonexistent Python executable, timeout, AND circular JSON payload (Important #3: no spawn!)
 const fb = await mod.dispatchHookAsync(
   "tool.execute.before",
   {{ event: "tool.execute.before", tool: "shell" }},
@@ -1598,7 +1904,18 @@ const fbTimeout = await mod.dispatchHookAsync(
 );
 assert.deepEqual(fbTimeout, {{ action: "allow" }});
 
-// 5b. updated_input mutates event.input via Object.assign in tool.execute.before
+const circularPayload = {{ event: "tool.execute.before", tool: "shell" }};
+circularPayload.self = circularPayload;
+const fbCircular = await mod.dispatchHookAsync(
+  "tool.execute.before",
+  circularPayload,
+  "shell",
+  2000,
+  {{ dispatchPath: {json.dumps(str(spawn_canary))} }},
+);
+assert.deepEqual(fbCircular, {{ action: "allow" }});
+
+// 5b. updated_input mutates event.input via Object.assign in tool.execute.before (and frozen input fails open)
 const ctxMut = makeFakeCtx({json.dumps(str(repo))});
 const mutSetup = mod.createAitoolsPluginSetup({{
   dispatchPath: {json.dumps(str(fake_mutator))},
@@ -1612,7 +1929,27 @@ const mutEv = {{
 }};
 await ctxMut._toolHooks["execute.before"](mutEv);
 assert.equal(mutEv.input.command, "git status --short");
+const frozenMutEv = {{
+  sessionID: "node-sid-mut",
+  cwd: {json.dumps(str(repo))},
+  tool: "shell",
+  input: Object.freeze({{ command: "git status" }}),
+}};
+await ctxMut._toolHooks["execute.before"](frozenMutEv);
 cleanupMut();
+
+// 5c. Important #4: location.shutdown without sessionID drains session_end for all tracked sessions
+const ctxShut = makeFakeCtx({json.dumps(str(repo))});
+const shutSetup = mod.createAitoolsPluginSetup({{
+  dispatchPath: {json.dumps(str(shutdown_recorder))},
+}});
+const cleanupShut = await shutSetup(ctxShut);
+await ctxShut._sessionHooks["context"]({{ sessionID: "loc-s1", cwd: {json.dumps(str(repo))}, system: [] }});
+await ctxShut._sessionHooks["context"]({{ sessionID: "loc-s2", cwd: {json.dumps(str(repo))}, system: [] }});
+for (const sub of ctxShut._subscribers) {{
+  await sub.fn({{ type: "location.shutdown", cwd: {json.dumps(str(repo))} }});
+}}
+cleanupShut();
 
 // 6. Session deletion + cleanup run cleanly
 for (const sub of ctxObs._subscribers) {{
@@ -1645,6 +1982,36 @@ console.log("NODE_ROUNDTRIP_OK");
                 f"Node round-trip failed (rc={proc_node.returncode}):\nstdout={proc_node.stdout}\nstderr={proc_node.stderr}",
             )
             self.assertIn("NODE_ROUNDTRIP_OK", proc_node.stdout)
+
+            # Verify Important #3: circular JSON payload did NOT spawn the canary child process
+            self.assertFalse(
+                spawn_canary_marker.exists(),
+                "Circular JSON payload must fail-open before spawning Python child",
+            )
+
+            # Verify Important #4: location.shutdown without sessionID drained session_end for both tracked sessions
+            self.assertTrue(shutdown_log.is_file(), "Expected shutdown recorder log")
+            shut_records = [
+                json.loads(line)
+                for line in shutdown_log.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            shut_sids = {
+                rec["session_id"] for rec in shut_records if rec.get("event") == "location.shutdown"
+            }
+            self.assertEqual(
+                shut_sids,
+                {"loc-s1", "loc-s2"},
+                f"Expected location.shutdown for loc-s1 and loc-s2, got {shut_records!r}",
+            )
+
+            # Verify Critical #1: commander directive in SQLite was acknowledged
+            conn_chk = sqlite3.connect(str(stop_db))
+            row_status = conn_chk.execute(
+                "SELECT status FROM commander_directives WHERE directive_id = 'd1'"
+            ).fetchone()
+            conn_chk.close()
+            self.assertEqual(row_status, ("acknowledged",))
 
 
 if __name__ == "__main__":

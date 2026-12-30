@@ -463,11 +463,44 @@ def _handle_pre_compact(
 
 def _handle_post_compact(
     event: CanonicalEvent,
+    ctx: RuntimeContext,
     safe_id: str,
     harness_label: str,
     is_grok: bool,
+    env: Mapping[str, str],
     tmp_root: Path | None,
 ) -> HookVerdict:
+    if event.harness == "opencode":
+        warnings: list[str] = []
+        record: dict[str, Any] | None = None
+        state_dir: Path | None = None
+        try:
+            state_dir = ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
+            record = _read_record(state_dir, safe_id, fresh_only=True)
+            if record is None:
+                record, prune_warns = _write_record(
+                    state_dir, safe_id, harness_label, event, "PostCompact"
+                )
+                warnings.extend(prune_warns)
+        except (PermissionError, OSError) as exc:
+            warnings.append(f"compaction-handoff: PostCompact: {exc}")
+            state_dir = None
+
+        note = _note_text(record, event, ctx, safe_id, harness_label, env)
+        if state_dir is not None and record is not None:
+            mark_err = _mark_delivered(state_dir, safe_id, record)
+            if mark_err is not None:
+                warnings.append(mark_err)
+
+        return HookVerdict(
+            hook_id=HOOK_ID,
+            action="allow",
+            mode="enforce",
+            context=note,
+            telemetry=_telemetry("PostCompact", harness_label),
+            log_lines=warnings,
+        )
+
     if not is_grok:
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
 
@@ -673,7 +706,7 @@ def evaluate(
     if event.event == "pre_compact":
         return _handle_pre_compact(event, safe_id, harness_label, tmp_root)
     if event.event == "post_compact":
-        return _handle_post_compact(event, safe_id, harness_label, grok, tmp_root)
+        return _handle_post_compact(event, ctx, safe_id, harness_label, grok, env, tmp_root)
     if event.event == "session_start":
         return _handle_session_start(event, ctx, safe_id, harness_label, env, tmp_root)
     if event.event == "post_tool_use":

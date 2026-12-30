@@ -183,6 +183,8 @@ HOOK_ID = "partial-read-guard"
 STATE_SUBDIR = "partial-reads"
 DEFAULT_MAX_LINES = 800
 DEFAULT_MAX_BYTES = 46_080
+OPENCODE_DEFAULT_MAX_LINES = 2000
+OPENCODE_DEFAULT_MAX_BYTES = 51_200
 PRUNE_MAX_AGE_DAYS = 7
 BINARY_PEEK_BYTES = 512
 MAX_BRIEF_FILES = 5
@@ -1171,8 +1173,10 @@ def evaluate(
     if resolved.suffix.lower() in BINARY_EXTENSIONS:
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="observe")
 
-    max_lines = _positive_int(cfg, "max_lines", DEFAULT_MAX_LINES)
-    max_bytes = _positive_int(cfg, "max_bytes", DEFAULT_MAX_BYTES)
+    default_max_lines = OPENCODE_DEFAULT_MAX_LINES if event.harness == "opencode" else DEFAULT_MAX_LINES
+    default_max_bytes = OPENCODE_DEFAULT_MAX_BYTES if event.harness == "opencode" else DEFAULT_MAX_BYTES
+    max_lines = _positive_int(cfg, "max_lines", default_max_lines)
+    max_bytes = _positive_int(cfg, "max_bytes", default_max_bytes)
     tmp_root = _tmp_root_from_config(cfg)
     raw_extra_markers = cfg.get("truncation_markers")
     extra_markers: list[str] = (

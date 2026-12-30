@@ -54,6 +54,10 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/setup-opencode.sh"
 TB="${AITOOLS_TEST_BASH:-bash}"
+case "$TB" in
+    /*) ;;
+    *) TB="$(command -v "$TB")" ;;
+esac
 TMP_ROOT="$(mktemp -d)"
 cleanup() { cd / && rm -rf "$TMP_ROOT"; }
 trap cleanup EXIT
@@ -163,6 +167,12 @@ case "\${1:-}" in
                     empty)
                         printf '[]\n'
                         exit 0 ;;
+                    empty_obj)
+                        printf '{}\n'
+                        exit 0 ;;
+                    empty_conns)
+                        printf '[{"id":"openai","name":"OpenAI","connections":[]}]\n'
+                        exit 0 ;;
                     err)
                         printf 'auth store unreadable\n' >&2
                         exit 1 ;;
@@ -222,11 +232,12 @@ case "\${1:-}" in
     auth)
         case "\${2:-}" in
             list)
-                if [ "$amode" = "empty" ]; then
-                    printf '[]\n'
-                else
-                    printf '[{"id":"openai","name":"OpenAI","connections":[{"id":"default"}]}]\n'
-                fi
+                case "$amode" in
+                    empty) printf '[]\n' ;;
+                    empty_obj) printf '{}\n' ;;
+                    empty_conns) printf '[{"id":"openai","name":"OpenAI","connections":[]}]\n' ;;
+                    *) printf '[{"id":"openai","name":"OpenAI","connections":[{"id":"default"}]}]\n' ;;
+                esac
                 exit 0 ;;
             export) printf 'FORBIDDEN_AUTH_EXPORT\n' >&2; exit 99 ;;
         esac ;;
@@ -811,6 +822,147 @@ run_case linux-nopath linux "" ""
 check "linux-nopath: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
 check "linux-nopath: ERROR installed but not on PATH" "has_row_prefix 'ERROR|opencode|installed but not on PATH|'"
 check "linux-nopath: ACTION add ~/.local/bin to PATH" "has_row_prefix 'ACTION||Add ~/.local/bin to PATH'"
+
+# ==============================================================================
+# 23. Bash 5 TB resolution: TB must be an absolute path so env -i honors it
+# ==============================================================================
+C=""
+check "harness: TB is resolved to an absolute path ($TB)" "case '$TB' in /*) true ;; *) false ;; esac"
+
+# ==============================================================================
+# 24. macOS simultaneous curl + npm shadow -> cleans BOTH shadows in one pass
+# ==============================================================================
+C="$TMP_ROOT/mac-dual-shadow"
+mkdir -p "$C/bin" "$C/brewprefix/bin" "$C/brewstate" "$C/home/.opencode/bin" "$C/npmprefix/bin" "$C/npmprefix/lib/node_modules/opencode-ai/bin"
+make_brew_stub "$C/bin"
+make_opencode_stub "$C/home/.opencode/bin/opencode" "opencode v2.6.6" "stopped" "connected" "uptodate"
+make_opencode_stub "$C/npmprefix/lib/node_modules/opencode-ai/bin/opencode" "1.19.6" "stopped" "connected" "fail"
+ln -sf "../lib/node_modules/opencode-ai/bin/opencode" "$C/npmprefix/bin/opencode"
+cat > "$C/bin/npm" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\${STUB_NPM_LOG:-/dev/null}"
+case "\$*" in
+    "prefix -g") printf '%s\n' "$C/npmprefix"; exit 0 ;;
+    "list -g --depth=0 opencode-ai") printf 'opencode-ai@1.19.6\n'; exit 0 ;;
+    "list -g --depth=0 @opencode/cli") exit 1 ;;
+    "uninstall -g opencode-ai")
+        rm -f "$C/npmprefix/bin/opencode"
+        printf 'removed 1 package\n'
+        exit 0 ;;
+esac
+exit 1
+EOF
+chmod +x "$C/bin/npm"
+run_case mac-dual-shadow macos "$C/home/.opencode/bin:$C/npmprefix/bin:$C/brewprefix/bin" ""
+check "mac-dual-shadow: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "mac-dual-shadow: removed shadowing curl binary" "[ ! -e '$C/home/.opencode/bin/opencode' ]"
+check "mac-dual-shadow: uninstalled shadowing npm opencode-ai" "grep -Fx 'uninstall -g opencode-ai' '$C/npm.calls' >/dev/null 2>&1 && [ ! -e '$C/npmprefix/bin/opencode' ]"
+check "mac-dual-shadow: OK 2.7.0 (not shadowed)" "has_row 'OK|opencode|2.7.0'"
+
+# ==============================================================================
+# 25. Linux V2 upgrade failure on safe >= 2.2.6 binary -> kept (NOT already up to date)
+# ==============================================================================
+C="$TMP_ROOT/linux-upgrade-fail-kept"
+mkdir -p "$C/bin" "$C/home/.opencode/bin" "$C/home/.local/bin"
+make_opencode_stub "$C/home/.opencode/bin/opencode" "opencode v2.6.6" "match" "connected" "fail"
+ln -sf "$C/home/.opencode/bin/opencode" "$C/home/.local/bin/opencode"
+run_case linux-upgrade-fail-kept linux "$C/home/.local/bin" ""
+check "linux-upgrade-fail-kept: exit 0 (existing safe binary kept)" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "linux-upgrade-fail-kept: emitted upgrade failure WARN" "has_row_prefix 'WARN|opencode|opencode upgrade failed'"
+check "linux-upgrade-fail-kept: OK 2.6.6 emitted" "has_row 'OK|opencode|2.6.6'"
+check "linux-upgrade-fail-kept: logs Keeping existing OpenCode CLI (not already up to date)" \
+    "grep -F 'Keeping existing OpenCode CLI (2.6.6) after upgrade failure' '$C/out' >/dev/null 2>&1 && ! grep -F 'already up to date' '$C/out' >/dev/null 2>&1"
+
+# ==============================================================================
+# 26. Linux guarded mkdir/ln failure -> ERROR row + exit footer (no silent set -e abort)
+# ==============================================================================
+C="$TMP_ROOT/linux-symlink-fail"
+mkdir -p "$C/bin" "$C/home/.local"
+printf 'blocking regular file\n' > "$C/home/.local/bin"
+make_curl_stub "$C/bin" "2.7.0" "match" "connected"
+run_case linux-symlink-fail linux "$C/home/.local/bin" ""
+check "linux-symlink-fail: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "linux-symlink-fail: recorded ERROR row for ~/.local/bin failure" "has_row_prefix 'ERROR|opencode|failed to create ~/.local/bin|'"
+check "linux-symlink-fail: printed FAILED exit footer (not abrupt set -e abort)" "grep -F 'FAILED with' '$C/out' >/dev/null 2>&1"
+
+# ==============================================================================
+# 27. Archived Go 0.0.55 CLI on POSIX (Linux migrates to V2; macOS rejects < 2.2.6)
+# ==============================================================================
+C="$TMP_ROOT/linux-archived-go"
+mkdir -p "$C/bin" "$C/home/.opencode/bin" "$C/home/.local/bin"
+make_curl_stub "$C/bin" "2.7.0" "match" "connected"
+make_opencode_stub "$C/home/.opencode/bin/opencode" "0.0.55" "stopped" "connected" "fail"
+ln -sf "$C/home/.opencode/bin/opencode" "$C/home/.local/bin/opencode"
+run_case linux-archived-go linux "$C/home/.local/bin" ""
+check "linux-archived-go: exit 0 (0.0.55 migrated via V2 curl installer)" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "linux-archived-go: invoked V2 curl installer with --no-modify-path" "grep -F 'opencode.ai/v2/install' '$C/curl.calls' >/dev/null 2>&1 && grep -Fx -- '--no-modify-path' '$C/installer.args' >/dev/null 2>&1"
+check "linux-archived-go: OK 2.7.0" "has_row 'OK|opencode|2.7.0'"
+
+C="$TMP_ROOT/mac-archived-go-minver"
+mkdir -p "$C/bin" "$C/brewprefix/bin" "$C/brewstate"
+make_brew_stub "$C/bin"
+printf '0.0.55\n' > "$C/brewstate/install_ver_out"
+printf '0.0.55\n' > "$C/brewstate/install_vnum"
+run_case mac-archived-go-minver macos "$C/brewprefix/bin" ""
+check "mac-archived-go-minver: exit 1 (0.0.55 < 2.2.6 rejected)" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "mac-archived-go-minver: ERROR mentions 0.0.55 and CVE-2026-154438" "has_row_prefix 'ERROR|opencode|' && grep -F '0.0.55' '$C/summary' >/dev/null 2>&1 && grep -F 'CVE-2026-154438' '$C/summary' >/dev/null 2>&1"
+
+# ==============================================================================
+# 28. Safe auth JSON parsing: {} and connections: [] treated as unauthenticated
+# ==============================================================================
+C="$TMP_ROOT/mac-auth-empty-obj"
+mkdir -p "$C/bin" "$C/brewprefix/bin" "$C/brewstate"
+make_brew_stub "$C/bin"
+printf 'empty_obj\n' > "$C/brewstate/auth_mode"
+run_case mac-auth-empty-obj macos "$C/brewprefix/bin" ""
+check "mac-auth-empty-obj: exit 0 with WARN+ACTION for {}" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && has_row_prefix 'WARN|opencode|not authenticated -- run: opencode auth login' && has_row_prefix 'ACTION||opencode auth login'"
+
+C="$TMP_ROOT/mac-auth-empty-conns"
+mkdir -p "$C/bin" "$C/brewprefix/bin" "$C/brewstate"
+make_brew_stub "$C/bin"
+printf 'empty_conns\n' > "$C/brewstate/auth_mode"
+run_case mac-auth-empty-conns macos "$C/brewprefix/bin" ""
+check "mac-auth-empty-conns: exit 0 with WARN+ACTION for connections:[]" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && has_row_prefix 'WARN|opencode|not authenticated -- run: opencode auth login' && has_row_prefix 'ACTION||opencode auth login'"
+
+# ==============================================================================
+# 29. Linux curl empty downloaded script & npm list pkg@ verification
+# ==============================================================================
+C="$TMP_ROOT/linux-curl-empty"
+mkdir -p "$C/bin" "$C/home/.local/bin"
+cat > "$C/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+out_file=""
+while [ $# -gt 0 ]; do
+    if [ "$1" = "-o" ] && [ $# -ge 2 ]; then out_file="$2"; shift 2; else shift; fi
+done
+if [ -n "$out_file" ]; then : > "$out_file"; fi
+exit 0
+EOF
+chmod +x "$C/bin/curl"
+run_case linux-curl-empty linux "$C/home/.local/bin" ""
+check "linux-curl-empty: exit 1 on 0-byte installer script" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "linux-curl-empty: ERROR reports empty installer download" "has_row_prefix 'ERROR|opencode|OpenCode CLI download failed|' && grep -F 'empty' '$C/summary' >/dev/null 2>&1"
+
+C="$TMP_ROOT/mac-npm-empty-list"
+mkdir -p "$C/bin" "$C/brewprefix/bin" "$C/brewstate" "$C/npmprefix/bin"
+make_brew_stub "$C/bin"
+make_opencode_stub "$C/npmprefix/bin/opencode" "opencode v2.6.6" "stopped" "connected" "fail"
+cat > "$C/bin/npm" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\${STUB_NPM_LOG:-/dev/null}"
+case "\$*" in
+    "prefix -g") printf '%s\n' "$C/npmprefix"; exit 0 ;;
+    "list -g --depth=0 opencode-ai") printf '%s\n+-- (empty)\n' "$C/npmprefix"; exit 0 ;;
+    "list -g --depth=0 @opencode/cli") printf '%s\n+-- (empty)\n' "$C/npmprefix"; exit 0 ;;
+esac
+exit 1
+EOF
+chmod +x "$C/bin/npm"
+run_case mac-npm-empty-list macos "$C/npmprefix/bin:$C/brewprefix/bin" ""
+check "mac-npm-empty-list: does NOT misclassify empty npm list (exit 0 without pkg@) as npm shadow" \
+    "! grep -F 'uninstall -g' '$C/npm.calls' >/dev/null 2>&1 && grep -F 'unknown source' '$C/summary' >/dev/null 2>&1"
 
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$SKIP" "$HOST_PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"

@@ -159,10 +159,10 @@ check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script o
     my \$ps = readf(\$ARGV[1]);
     my @want = qw(
         setup-user-claude
+        setup-user-opencode
         setup-user-agents
         setup-user-cursor
         setup-user-antigravity
-        setup-user-opencode
         setup-user-mcp
         setup-cursor-ide-mcp
         setup-user-skills
@@ -198,7 +198,7 @@ check "markers: install log helpers & options extraction markers preserved in .s
 check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
     \$t =~ /^ +local deploy_scripts=\"([^\"]+)\"/m or exit 1;
-    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-opencode.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
+    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
     exit((\$1 eq \$want) ? 0 : 1);
 ' '$ROOT/scripts/aitools'"
 
@@ -209,10 +209,10 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
     my @want = qw(
         deploy-harness.ps1
         setup-user-claude.ps1
+        setup-user-opencode.ps1
         setup-user-agents.ps1
         setup-user-cursor.ps1
         setup-user-antigravity.ps1
-        setup-user-opencode.ps1
         setup-user-mcp.ps1
         setup-cursor-ide-mcp.ps1
         setup-user-skills.ps1
@@ -392,10 +392,10 @@ setup-markdownlint-cli2
 setup-google-chrome
 deploy-harness
 setup-user-claude
+setup-user-opencode
 setup-user-agents
 setup-user-cursor
 setup-user-antigravity
-setup-user-opencode
 setup-user-mcp
 setup-cursor-ide-mcp
 setup-user-skills

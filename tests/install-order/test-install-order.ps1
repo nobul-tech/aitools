@@ -111,10 +111,10 @@ try {
 
     $wantDeploy = @(
         "setup-user-claude",
+        "setup-user-opencode",
         "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
-        "setup-user-opencode",
         "setup-user-mcp",
         "setup-cursor-ide-mcp",
         "setup-user-skills",

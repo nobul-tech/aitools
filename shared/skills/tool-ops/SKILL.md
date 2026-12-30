@@ -1,6 +1,10 @@
 ---
 name: tool-ops
-description: "Use when checking or updating per-tool operational metadata in any repo — governance modes, hooks, context injection, KPIs, verification specs, version dependencies, sub-agent limits, quick tool mappings, transcript paths, hook portability, or documentation access across Claude Code, Grok Build (agent CLI / Cursor CLI), and Antigravity."
+description: "Use when checking or updating per-tool operational metadata in
+  any repo — governance modes, hooks, context injection, KPIs, verification
+  specs, version dependencies, sub-agent limits, quick tool mappings,
+  transcript paths, hook portability, or documentation access across Claude
+  Code, Grok Build (agent CLI / Cursor CLI), Antigravity, and OpenCode CLI."
 ---
 
 # Tool Ops
@@ -93,9 +97,9 @@ To look up a tool's operational metadata:
    `~/.aitools/registries/tool-ops.json`,
    `%USERPROFILE%\.aitools\registries\tool-ops.json` on Windows).
 2. Find the tool key under `tools` (e.g., `tools.claude-code`,
-   `tools.grok-build`, `tools.antigravity`). If the name is not a key,
-   resolve it: an entry matches when the name equals its `displayName`, or
-   is listed in its `formerKeys` or `synonyms`:
+   `tools.grok-build`, `tools.antigravity`, `tools.opencode`). If the name is
+   not a key, resolve it: an entry matches when the name equals its
+   `displayName`, or is listed in its `formerKeys` or `synonyms`:
    - `cursor` is not a key under `tools`; it is a `formerKeys` value of
      `tools.grok-build` (display name Grok Build; `synonyms` include
      "agent CLI" and "Cursor CLI"; ops reference:
@@ -104,6 +108,9 @@ To look up a tool's operational metadata:
      `Antigravity CLI` resolve to `tools.antigravity` (display name
      Antigravity; ops reference:
      `~/.aitools/reference/tool-ops-antigravity.md`).
+   - `OpenCode`, `OpenCode V2`, `opencode-v2`, and `@opencode/cli` resolve to
+     `tools.opencode` (display name OpenCode CLI; ops reference:
+     `~/.aitools/reference/tool-ops-opencode.md`).
 3. Return the requested section: `governanceModes`, `hooks`,
    `contextInjection`, `versionDeps`, `kpis`, `verifications`, `docAccess`,
    or `verificationMethod`.
@@ -159,6 +166,9 @@ A tool's deployed ops reference lives at
   `~/.aitools/reference/tool-ops-grok-build.md`
 - Antigravity (`antigravity`, synonyms `AGY`, `Antigravity 2.0`):
   `~/.aitools/reference/tool-ops-antigravity.md`
+- OpenCode CLI (`opencode`, synonyms `OpenCode`, `OpenCode V2`,
+  `@opencode/cli`):
+  `~/.aitools/reference/tool-ops-opencode.md`
 - Google Chrome (`chrome-devtools-mcp` browser):
   `~/.aitools/reference/tool-ops-google-chrome.md`
 

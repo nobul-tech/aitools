@@ -91,7 +91,7 @@ skip() { printf 'SKIP %s\n' "$1"; SKIP=$((SKIP + 1)); }
 
 gitc() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
 
-DEPLOY_STUBS="setup-user-claude setup-user-agents setup-user-cursor setup-user-antigravity setup-user-opencode setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-settings setup-user-hooks"
+DEPLOY_STUBS="setup-user-claude setup-user-opencode setup-user-agents setup-user-cursor setup-user-antigravity setup-user-mcp setup-user-skills setup-cursor-ide-mcp setup-user-settings setup-user-hooks"
 
 # setup_case NAME: fixture repo ($R), HOME ($H), stub bin ($B)
 setup_case() {
@@ -192,8 +192,8 @@ row_re() { grep -qE "$1" "$C/summary"; }
 calls() { perl -pe 's/\n/ /' "$H/calls"; }
 count() { grep -c -- "$1" "$2"; }   # count LINES-MATCHING FILE
 
-ALL_STUBS="setup-user-claude setup-user-agents setup-user-cursor setup-user-antigravity setup-user-opencode setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
-LOOP_STUBS="setup-user-claude setup-user-agents setup-user-cursor setup-user-antigravity setup-user-opencode setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
+ALL_STUBS="setup-user-claude setup-user-opencode setup-user-agents setup-user-cursor setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
+LOOP_STUBS="setup-user-claude setup-user-opencode setup-user-agents setup-user-cursor setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills setup-user-settings setup-user-hooks "
 
 # ---------------------------------------------------------------------------
 # Static checks (both platforms' files; file reads)

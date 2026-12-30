@@ -8,13 +8,13 @@ alwaysApply: false
 
 All `PreToolUse` hooks — and every newly onboarded harness (`HAK-11`) — must go through observe-then-enforce:
 
-1. **Observe** (1+ week): per-harness `mode` in `shared/hooks/hooks-manifest.json` (or per-check `DEFAULT_CHECK_MODES` / `config.check_modes` in `shared/hooks/ait_hooks/hooks/standing_order_guard.py`) set to `"observe"`; logs `[WOULD-BLOCK]` to `~/.aitools/logs/<hook-name>.log`, emits telemetry to `<session dir>/events.jsonl`, never blocks (Claude Code exit `0` + `additionalContext`; Antigravity exit `0` + `{"decision":"allow"}` + `.pending-context.jsonl` drained on `PreInvocation`; Cursor exit `0` + `{"permission":"allow"}` + `postToolUse` drain).
+1. **Observe** (1+ week): per-harness `mode` in `shared/hooks/hooks-manifest.json` (or per-check `DEFAULT_CHECK_MODES` / `config.check_modes` in `shared/hooks/ait_hooks/hooks/standing_order_guard.py`) set to `"observe"`; logs `[WOULD-BLOCK]` to `~/.aitools/logs/<hook-name>.log`, emits telemetry to `<session dir>/events.jsonl`, never blocks (Claude Code exit `0` + `additionalContext`; Antigravity exit `0` + `{"decision":"allow"}` + `.pending-context.jsonl` drained on `PreInvocation`; Cursor exit `0` + `{"permission":"allow"}` + `postToolUse` drain; OpenCode exit `0` + `{"action":"allow","context":"..."}` queued in per-session `pendingContext` and drained in `ctx.session.hook("context")`).
 2. **Review**: Complete the 1+ week observe log review checklist; fix false positives or adapter bugs and restart soak if matching widens.
-3. **Enforce**: Flip the verified harness/check to `"enforce"` via PR. Claude Code blocks with exit `2` + stderr (or exit `0` + `permissionDecision: "deny"` for `blocked-subagent-guard`); **Antigravity MUST exit `0`** with `{"decision":"deny","reason":"..."}` (**non-zero fails open**); Cursor exits `0` with `{"permission":"deny",...}`.
+3. **Enforce**: Flip the verified harness/check to `"enforce"` via PR. Claude Code blocks with exit `2` + stderr (or exit `0` + `permissionDecision: "deny"` for `blocked-subagent-guard`); **Antigravity MUST exit `0`** with `{"decision":"deny","reason":"..."}` (**non-zero fails open**); Cursor exits `0` with `{"permission":"deny",...}`; OpenCode exits `0` with `{"action":"deny","reason":"..."}` and the async `@opencode/plugin` shim blocks via `throw new Error(reason)`.
 
 Reset a check or harness to observe after adding new patterns, widening matching logic, any harness upgrade changing tool/wire schemas, or onboarding a new harness (`HAK-11`). Narrowing-only exemptions keep the current mode (e.g. `#82` single-line `sed -n`). Hook-level `"observe"` always overrides per-check modes for safety.
 
-**1+ week observe log review checklist** (required before flipping `antigravity`/`cursor` from `"observe"` to `"enforce"` in `shared/hooks/hooks-manifest.json`):
+**1+ week observe log review checklist** (required before flipping `antigravity`/`cursor`/`opencode` from `"observe"` to `"enforce"` in `shared/hooks/hooks-manifest.json`):
 1. 7+ calendar days of active sessions since last widening change or adapter fix.
 2. Zero dispatcher/adapter/hook errors in `~/.aitools/logs/hook-dispatch.log`.
 3. `hook_fire`/`hook_warn` (or `delegation`) telemetry present in `<session dir>/events.jsonl` proving the hook fires live.
@@ -35,7 +35,7 @@ Reset a check or harness to observe after adding new patterns, widening matching
 Syntax checks alone cannot catch runtime errors or fail-open exit codes (I12). Always smoke-test through `shared/hooks/dispatch.py`.
 
 **Current per-harness state (`shared/hooks/hooks-manifest.json` v2.0):**
-- **`standing-order-guard`** (`shared/hooks/ait_hooks/hooks/standing_order_guard.py`): `claude-code` enforce (all 13 `DEFAULT_CHECK_MODES` checks: `scratch`, `and`, `or`, `semicolon`, `subshell`, `backtick`, `glob-rm`, `cat`, `head`, `tail`, `sed`, `awk`, `echo-redirect`; `#82` single-line `sed -n` and `#51` `grep`/`find` exempt; scans `event.command` only); `antigravity`, `cursor`, Tier-2 (`grok-tui`, `codex`, `gemini-cli`), `default` observe (`HAK-11`).
+- **`standing-order-guard`** (`shared/hooks/ait_hooks/hooks/standing_order_guard.py`): `claude-code` enforce (all 13 `DEFAULT_CHECK_MODES` checks: `scratch`, `and`, `or`, `semicolon`, `subshell`, `backtick`, `glob-rm`, `cat`, `head`, `tail`, `sed`, `awk`, `echo-redirect`; `#82` single-line `sed -n` and `#51` `grep`/`find` exempt; scans `event.command` only); `antigravity`, `cursor`, `opencode`, Tier-2 (`grok-tui`, `codex`, `gemini-cli`), `default` observe (`HAK-11`).
 - **`glossary-skill-guard`** (`shared/hooks/ait_hooks/hooks/glossary_skill_guard.py`): observe across all harnesses (advisory only).
 - **`delegation-duty-guard`** (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`): observe across all harnesses (scores 8 `/delegate` v2.0 elements via `shared/hooks/ait_hooks/lib/delegation_scorer.py`, emits `delegation` telemetry and `/delegate` reminder).
 - **`blocked-subagent-guard`** (`shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py`): `claude-code` enforce (`claude-code-guide`, `Explore` via `permissionDecision: "deny"`), `default` observe.

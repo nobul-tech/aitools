@@ -206,8 +206,9 @@ function Deploy-Configs {
     # deploy-harness first: it fills .aitools and runs the config writer
     # (setup-user-config) itself, so the writer is not in this list (once per run).
     # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
-    # (setup-user-cursor runs before setup-cursor-ide-mcp so `agent` exists).
-    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-agents.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-opencode.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
+    # (setup-user-opencode runs before setup-user-agents so .config\opencode
+    # exists for .agents\skills\; setup-user-cursor before setup-cursor-ide-mcp).
+    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-opencode.ps1", "setup-user-agents.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
     $errors = 0
     $script:deployAborted = $false   # the caller reads it (Invoke-DeployAbort sets it)
     $env:AITOOLS_DEPLOY = "1"

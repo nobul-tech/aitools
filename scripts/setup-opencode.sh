@@ -223,14 +223,14 @@ detect_npm_opencode_pkg() { # bin_path
             if [ "$(canon_dir "$(dirname "$p")")" = "$(canon_dir "$npm_pref/bin")" ]; then
                 list_rc=0
                 list_out=$(npm list -g --depth=0 opencode-ai 2>&1) || list_rc=$?
-                if [ "$list_rc" -eq 0 ]; then
+                if [ "$list_rc" -eq 0 ] && printf '%s\n' "$list_out" | grep -F 'opencode-ai@' >/dev/null; then
                     printf 'opencode-ai'
                     return 0
                 fi
                 write_output_detail "npm-list-opencode-ai (exit $list_rc)" "$list_out"
                 list_rc=0
                 list_out=$(npm list -g --depth=0 @opencode/cli 2>&1) || list_rc=$?
-                if [ "$list_rc" -eq 0 ]; then
+                if [ "$list_rc" -eq 0 ] && printf '%s\n' "$list_out" | grep -F '@opencode/cli@' >/dev/null; then
                     printf '@opencode/cli'
                     return 0
                 fi
@@ -277,9 +277,108 @@ check_opencode_service_status() { # bin_path installed_ver
     return 0
 }
 
+# Return 0 when JSON output from `opencode auth list --format json` indicates
+# at least one connected integration; return 1 for [], {}, or empty connections: [].
+opencode_auth_json_has_connections() { # raw_json
+    local raw="$1" compact="" py_rc=0 node_rc=0
+    compact=$(printf '%s' "$raw" | tr -d '[:space:]')
+    if [ -z "$compact" ] || [ "$compact" = "[]" ] || [ "$compact" = "{}" ]; then
+        return 1
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        # 2>/dev/null: parser diagnostics suppressed; exit status checked via py_rc
+        printf '%s' "$raw" | python3 -c '
+import json, sys
+def has_auth(node):
+    if isinstance(node, list):
+        for item in node:
+            if isinstance(item, dict):
+                if "connections" in item:
+                    c = item.get("connections")
+                    if isinstance(c, list) and len(c) > 0:
+                        return True
+                    continue
+                if len(item) > 0:
+                    return True
+            elif item:
+                return True
+        return False
+    if isinstance(node, dict):
+        if not node:
+            return False
+        if "connections" in node and isinstance(node["connections"], list):
+            return len(node["connections"]) > 0
+        for key in ("integrations", "providers"):
+            if key in node and isinstance(node[key], list):
+                return has_auth(node[key])
+        for val in node.values():
+            if isinstance(val, (dict, list)):
+                if has_auth(val):
+                    return True
+            elif val:
+                return True
+        return False
+    return False
+try:
+    parsed = json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(1)
+sys.exit(0 if has_auth(parsed) else 1)
+' >/dev/null 2>&1 || py_rc=$?
+        return "$py_rc"
+    fi
+    if command -v node >/dev/null 2>&1; then
+        # 2>/dev/null: parser diagnostics suppressed; exit status checked via node_rc
+        printf '%s' "$raw" | node -e '
+const fs = require("fs");
+function hasAuth(node) {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        if (Object.prototype.hasOwnProperty.call(item, "connections")) {
+          if (Array.isArray(item.connections) && item.connections.length > 0) return true;
+          continue;
+        }
+        if (Object.keys(item).length > 0) return true;
+      } else if (item) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (node && typeof node === "object") {
+    const keys = Object.keys(node);
+    if (keys.length === 0) return false;
+    if (Array.isArray(node.connections)) return node.connections.length > 0;
+    for (const k of ["integrations", "providers"]) {
+      if (Array.isArray(node[k])) return hasAuth(node[k]);
+    }
+    for (const v of Object.values(node)) {
+      if (v && typeof v === "object") { if (hasAuth(v)) return true; }
+      else if (v) { return true; }
+    }
+    return false;
+  }
+  return false;
+}
+try {
+  const parsed = JSON.parse(fs.readFileSync(0, "utf8"));
+  process.exit(hasAuth(parsed) ? 0 : 1);
+} catch {
+  process.exit(1);
+}
+' >/dev/null 2>&1 || node_rc=$?
+        return "$node_rc"
+    fi
+    if printf '%s' "$compact" | grep -F '"connections":[]' >/dev/null && ! printf '%s' "$compact" | grep -E '"connections":\[[^]]' >/dev/null; then
+        return 1
+    fi
+    return 0
+}
+
 # Read-only auth check via `opencode auth list --format json` (NEVER calls `auth export`).
 check_opencode_auth_status() { # bin_path
-    local bin="$1" auth_out="" auth_rc=0 compact=""
+    local bin="$1" auth_out="" auth_rc=0
     auth_out=$("$bin" auth list --format json 2>&1) || auth_rc=$?
     if [ "$auth_rc" -ne 0 ]; then
         write_output_detail "opencode-auth-list (exit $auth_rc)" "$auth_out"
@@ -287,12 +386,11 @@ check_opencode_auth_status() { # bin_path
             "opencode auth login -- authenticate OpenCode CLI"
         return 0
     fi
-    compact=$(printf '%s' "$auth_out" | tr -d '[:space:]')
-    if [ -z "$compact" ] || [ "$compact" = "[]" ]; then
+    if opencode_auth_json_has_connections "$auth_out"; then
+        log_detail "opencode-auth: connected integration(s) detected"
+    else
         write_action "opencode" "not authenticated -- run: opencode auth login" \
             "opencode auth login -- authenticate OpenCode CLI"
-    else
-        log_detail "opencode-auth: connected integration(s) detected"
     fi
     return 0
 }
@@ -343,6 +441,22 @@ verify_mac_brew_result() { # action_verb ("installed"|"upgraded"|"uptodate"|"mig
     return 0
 }
 
+# Ensure ~/.local/bin/opencode symlink points to target binary with error capture.
+ensure_linux_opencode_symlink() { # target_bin
+    local target="$1" mk_out="" mk_rc=0 ln_out="" ln_rc=0
+    mk_out=$(mkdir -p "$HOME/.local/bin" 2>&1) || mk_rc=$?
+    if [ "$mk_rc" -ne 0 ]; then
+        write_error "opencode" "failed to create ~/.local/bin" "$(error_reason "$mk_out" "$mk_rc")"
+        return 1
+    fi
+    ln_out=$(ln -sf "$target" "$HOME/.local/bin/opencode" 2>&1) || ln_rc=$?
+    if [ "$ln_rc" -ne 0 ]; then
+        write_error "opencode" "failed to symlink ~/.local/bin/opencode" "$(error_reason "$ln_out" "$ln_rc")"
+        return 1
+    fi
+    return 0
+}
+
 # Download official Linux V2 installer to a temp file and execute with --no-modify-path.
 # Never pipes curl straight to bash so download errors are captured and partial files never run.
 run_linux_v2_installer() {
@@ -371,6 +485,12 @@ run_linux_v2_installer() {
         if [ "$out_file" != "/dev/null" ] && ! rm -f "$out_file"; then log_detail "setup-opencode: could not remove $out_file"; fi
         return 1
     fi
+    if [ ! -s "$dl_file" ]; then
+        write_error "opencode" "OpenCode CLI download failed" "downloaded installer script was empty ($OPENCODE_INSTALL_URL)"
+        if ! rm -f "$dl_file"; then log_detail "setup-opencode: could not remove $dl_file"; fi
+        if [ "$out_file" != "/dev/null" ] && ! rm -f "$out_file"; then log_detail "setup-opencode: could not remove $out_file"; fi
+        return 1
+    fi
     inst_out=$(bash "$dl_file" --no-modify-path 2>&1) || inst_rc=$?
     if ! rm -f "$dl_file"; then log_detail "setup-opencode: could not remove $dl_file"; fi
     if [ "$out_file" != "/dev/null" ] && ! rm -f "$out_file"; then log_detail "setup-opencode: could not remove $out_file"; fi
@@ -380,8 +500,7 @@ run_linux_v2_installer() {
     fi
     write_output_detail "opencode-v2-install" "$inst_out"
     if [ -x "$HOME/.opencode/bin/opencode" ]; then
-        mkdir -p "$HOME/.local/bin"
-        ln -sf "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"
+        ensure_linux_opencode_symlink "$HOME/.opencode/bin/opencode" || return 1
     fi
     return 0
 }
@@ -486,8 +605,26 @@ case "$TARGET_PLATFORM" in
             opencode_path=$(command -v opencode 2>/dev/null) || opencode_path=""
 
             npm_shadow_pkg=""
+            npm_shadow_path=""
             if [ -n "$opencode_path" ]; then
                 npm_shadow_pkg=$(detect_npm_opencode_pkg "$opencode_path") || npm_shadow_pkg=""
+                if [ -n "$npm_shadow_pkg" ]; then
+                    npm_shadow_path="$opencode_path"
+                fi
+            fi
+            if [ -z "$npm_shadow_pkg" ] && command -v npm >/dev/null 2>&1; then
+                npm_pref_chk=""
+                npm_pref_chk_rc=0
+                # 2>/dev/null: npm prefix stderr ignored; checked via npm_pref_chk_rc
+                npm_pref_chk=$(npm prefix -g 2>/dev/null) || npm_pref_chk_rc=$?
+                if [ "$npm_pref_chk_rc" -eq 0 ] && [ -n "$npm_pref_chk" ]; then
+                    if [ -e "$npm_pref_chk/bin/opencode" ] || [ -L "$npm_pref_chk/bin/opencode" ]; then
+                        npm_shadow_pkg=$(detect_npm_opencode_pkg "$npm_pref_chk/bin/opencode") || npm_shadow_pkg=""
+                        if [ -n "$npm_shadow_pkg" ]; then
+                            npm_shadow_path="$npm_pref_chk/bin/opencode"
+                        fi
+                    fi
+                fi
             fi
             has_curl_shadow=false
             if [ -e "$HOME/.opencode/bin/opencode" ] || { [ -n "$opencode_path" ] && is_curl_opencode_binary "$opencode_path"; }; then
@@ -599,13 +736,15 @@ case "$TARGET_PLATFORM" in
                                 write_warn "opencode" "non-preferred curl install detected at $(display_path "$HOME/.opencode/bin/opencode") shadowing Homebrew -- removing curl binary after Homebrew verification"
                                 cleanup_mac_shadow_after_brew "$brew_bin_path" "$HOME/.opencode/bin/opencode" "" || cleanup_ok=false
                                 migrated_channel=true
-                            elif [ -n "$npm_shadow_pkg" ]; then
+                            fi
+                            if [ -n "$npm_shadow_pkg" ]; then
+                                npm_target="${npm_shadow_path:-$opencode_path}"
                                 is_colliding_npm=false
-                                if [ -n "$brew_bin_dir" ] && [ "$(canon_dir "$(dirname "$opencode_path")")" = "$(canon_dir "$brew_bin_dir")" ]; then
+                                if [ -n "$brew_bin_dir" ] && [ -n "$npm_target" ] && [ "$(canon_dir "$(dirname "$npm_target")")" = "$(canon_dir "$brew_bin_dir")" ]; then
                                     is_colliding_npm=true
                                 fi
                                 if $is_colliding_npm; then
-                                    write_warn "opencode" "npm $npm_shadow_pkg at $opencode_path collides with Homebrew prefix -- uninstalling npm and relinking Homebrew"
+                                    write_warn "opencode" "npm $npm_shadow_pkg at $npm_target collides with Homebrew prefix -- uninstalling npm and relinking Homebrew"
                                     if ! command -v npm >/dev/null 2>&1; then
                                         cleanup_ok=false
                                         write_error "opencode" "cannot migrate colliding npm install" "npm not found on PATH to uninstall $npm_shadow_pkg"
@@ -625,8 +764,8 @@ case "$TARGET_PLATFORM" in
                                         fi
                                     fi
                                 else
-                                    write_warn "opencode" "npm $npm_shadow_pkg at $opencode_path shadows Homebrew -- uninstalling global npm copy"
-                                    cleanup_mac_shadow_after_brew "$brew_bin_path" "$opencode_path" "$npm_shadow_pkg" || cleanup_ok=false
+                                    write_warn "opencode" "npm $npm_shadow_pkg at $npm_target shadows Homebrew -- uninstalling global npm copy"
+                                    cleanup_mac_shadow_after_brew "$brew_bin_path" "$npm_target" "$npm_shadow_pkg" || cleanup_ok=false
                                     migrated_channel=true
                                 fi
                             fi
@@ -643,18 +782,21 @@ case "$TARGET_PLATFORM" in
                         fi
                     else
                         # Fresh Homebrew V2 install (possibly migrating from curl, npm, or removed V1/core formula).
+                        npm_target="${npm_shadow_path:-$opencode_path}"
                         colliding_npm_pre=false
-                        if [ -n "$npm_shadow_pkg" ] && [ -n "$brew_bin_dir" ] && [ "$(canon_dir "$(dirname "$opencode_path")")" = "$(canon_dir "$brew_bin_dir")" ]; then
+                        if [ -n "$npm_shadow_pkg" ] && [ -n "$brew_bin_dir" ] && [ -n "$npm_target" ] && [ "$(canon_dir "$(dirname "$npm_target")")" = "$(canon_dir "$brew_bin_dir")" ]; then
                             colliding_npm_pre=true
                         fi
 
                         if $has_curl_shadow; then
                             write_warn "opencode" "non-preferred curl install detected at $(display_path "$HOME/.opencode/bin/opencode") -- migrating to Homebrew $OPENCODE_BREW_FORMULA"
                             migrated_channel=true
-                        elif [ -n "$npm_shadow_pkg" ]; then
-                            write_warn "opencode" "non-preferred npm package $npm_shadow_pkg at $opencode_path -- migrating to Homebrew $OPENCODE_BREW_FORMULA"
+                        fi
+                        if [ -n "$npm_shadow_pkg" ]; then
+                            write_warn "opencode" "non-preferred npm package $npm_shadow_pkg at $npm_target -- migrating to Homebrew $OPENCODE_BREW_FORMULA"
                             migrated_channel=true
-                        elif [ -n "$opencode_path" ] && ! $migrated_channel; then
+                        fi
+                        if [ -n "$opencode_path" ] && ! $has_curl_shadow && [ -z "$npm_shadow_pkg" ] && ! $migrated_channel; then
                             write_warn "opencode" "non-Homebrew opencode detected at $opencode_path (unknown source -- will not delete)"
                         fi
 
@@ -662,8 +804,8 @@ case "$TARGET_PLATFORM" in
                         if $colliding_npm_pre; then
                             if ! command -v npm >/dev/null 2>&1; then
                                 pre_ok=false
-                                write_error "opencode" "cannot migrate colliding npm install" "npm not found on PATH to uninstall $npm_shadow_pkg at $opencode_path"
-                                write_summary ACTION "" "Remove $opencode_path manually and run: brew install $OPENCODE_BREW_FORMULA"
+                                write_error "opencode" "cannot migrate colliding npm install" "npm not found on PATH to uninstall $npm_shadow_pkg at $npm_target"
+                                write_summary ACTION "" "Remove $npm_target manually and run: brew install $OPENCODE_BREW_FORMULA"
                             else
                                 un_rc=0; un_out=$(npm uninstall -g "$npm_shadow_pkg" 2>&1) || un_rc=$?
                                 if [ "$un_rc" -ne 0 ]; then
@@ -672,6 +814,7 @@ case "$TARGET_PLATFORM" in
                                 else
                                     write_output_detail "npm-uninstall-$npm_shadow_pkg" "$un_out"
                                     npm_shadow_pkg=""
+                                    npm_shadow_path=""
                                     hash -r
                                 fi
                             fi
@@ -688,8 +831,9 @@ case "$TARGET_PLATFORM" in
                                 cleanup_ok=true
                                 if $has_curl_shadow; then
                                     cleanup_mac_shadow_after_brew "$brew_bin_path" "$HOME/.opencode/bin/opencode" "" || cleanup_ok=false
-                                elif [ -n "$npm_shadow_pkg" ]; then
-                                    cleanup_mac_shadow_after_brew "$brew_bin_path" "$opencode_path" "$npm_shadow_pkg" || cleanup_ok=false
+                                fi
+                                if [ -n "$npm_shadow_pkg" ]; then
+                                    cleanup_mac_shadow_after_brew "$brew_bin_path" "${npm_shadow_path:-$opencode_path}" "$npm_shadow_pkg" || cleanup_ok=false
                                 fi
                                 if $cleanup_ok; then
                                     if $migrated_channel; then
@@ -755,7 +899,7 @@ case "$TARGET_PLATFORM" in
                         if ! semver_lt "$prev_ver" "$OPENCODE_MIN_VERSION"; then
                             # Standard 3: existing safe V2 binary still works -> WARN + OK
                             write_warn "opencode" "opencode upgrade failed (exit $upg_rc): $(error_reason "$upg_out" "$upg_rc")"
-                            action_verb="uptodate"
+                            action_verb="kept"
                         else
                             install_ok=false
                             write_error "opencode" "opencode upgrade failed (exit $upg_rc)" "$(error_reason "$upg_out" "$upg_rc")"
@@ -769,8 +913,7 @@ case "$TARGET_PLATFORM" in
                         fi
                     fi
                     if $install_ok; then
-                        mkdir -p "$HOME/.local/bin"
-                        ln -sf "$curl_bin" "$HOME/.local/bin/opencode"
+                        ensure_linux_opencode_symlink "$curl_bin" || install_ok=false
                     fi
                 else
                     write_warn "opencode" "legacy V1 OpenCode (${prev_ver:-unknown}) detected at $(display_path "$curl_bin") -- upgrading via official V2 curl installer"
@@ -830,6 +973,8 @@ case "$TARGET_PLATFORM" in
                         case "$action_verb" in
                             uptodate)
                                 log_ok "OpenCode CLI already up to date ($new_ver)" ;;
+                            kept)
+                                log "Keeping existing OpenCode CLI ($new_ver) after upgrade failure" ;;
                             upgraded)
                                 if [ -n "$prev_ver" ] && [ "$prev_ver" != "$new_ver" ]; then
                                     log_ok "Upgraded OpenCode CLI ($prev_ver -> $new_ver)"

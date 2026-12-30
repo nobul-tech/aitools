@@ -5,7 +5,7 @@ Intent:
     that isolates each AI coding harness's native JSON schema, tool naming,
     blocking exit semantics, and hook configuration format from the canonical
     hook engine, together with shared ingress helpers (`extract_tool_response`,
-    `extract_read_range`) so all six harness adapters normalize `tool_response`
+    `extract_read_range`) so all seven harness adapters normalize `tool_response`
     (preserving head + tail up to `TOOL_RESPONSE_MAX_CHARS`) and `read_range`
     without duplicating logic.
     Scope: `HarnessAdapter(ABC)` interface definition and shared ingress

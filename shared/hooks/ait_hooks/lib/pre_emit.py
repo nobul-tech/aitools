@@ -10,7 +10,7 @@ Intent:
               \\t), and all 24 RFC-0007 REQ-HRN-108 Unicode bidirectional and
               invisible formatting characters (both raw and JSON-escaped);
       Step 3: Strict RFC 8259 JSON & per-harness adapter wire-contract
-              validation across all 6 supported harnesses (e.g. Antigravity
+              validation across all 7 supported harnesses (e.g. Antigravity
               strict protojson, Gemini CLI Golden Rule of Silence);
       Step 4: Per-harness wire byte-cap enforcement with deterministic
               UTF-8-safe truncation and `[truncated]` marker;

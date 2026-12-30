@@ -544,21 +544,51 @@ export function matchToolRoute(
     return null;
   }}
   const lower = toolName.toLowerCase();
-  const exact = exactMap[lower];
-  if (exact) {{
-    return exact;
+  const groups: string[] = [];
+  let timeoutMs = 0;
+  let matched = false;
+
+  const addRoute = (route: ToolRoute): void => {{
+    matched = true;
+    if (Array.isArray(route.groups)) {{
+      for (const grp of route.groups) {{
+        if (typeof grp === "string" && grp && !groups.includes(grp)) {{
+          groups.push(grp);
+        }}
+      }}
+    }}
+    if (
+      typeof route.timeoutMs === "number" &&
+      Number.isFinite(route.timeoutMs) &&
+      route.timeoutMs > timeoutMs
+    ) {{
+      timeoutMs = route.timeoutMs;
+    }}
+  }};
+
+  if (Object.prototype.hasOwnProperty.call(exactMap, lower)) {{
+    const exact = exactMap[lower];
+    if (exact) {{
+      addRoute(exact);
+    }}
   }}
   for (const candidate of regexRoutes) {{
     try {{
       const re = new RegExp(`^(?:${{candidate.pattern}})$`, "i");
       if (re.test(toolName)) {{
-        return candidate;
+        addRoute(candidate);
       }}
     }} catch {{
       // Ignore malformed pattern defensively
     }}
   }}
-  return null;
+  if (!matched) {{
+    return null;
+  }}
+  return {{
+    groups,
+    timeoutMs: timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS,
+  }};
 }}
 
 function parseVerdictJson(rawStdout: string): AitoolsVerdict {{
@@ -621,6 +651,17 @@ export function dispatchHookAsync(
   ];
   if (group) {{
     argv.push("--group", group);
+  }}
+
+  let serializedPayload: string;
+  try {{
+    const encoded = JSON.stringify(payload);
+    if (typeof encoded !== "string") {{
+      return Promise.resolve({{ action: "allow" }});
+    }}
+    serializedPayload = encoded;
+  }} catch {{
+    return Promise.resolve({{ action: "allow" }});
   }}
 
   return new Promise<AitoolsVerdict>((resolve) => {{
@@ -697,9 +738,22 @@ export function dispatchHookAsync(
     }});
 
     try {{
-      child.stdin?.end(JSON.stringify(payload));
+      child.stdin?.end(serializedPayload);
     }} catch {{
       clearTimeout(timer);
+      try {{
+        child.kill();
+      }} catch {{
+        // Ignore kill error
+      }}
+      try {{
+        child.stdin?.destroy();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.unref?.();
+      }} catch {{
+        // Ignore stream cleanup error
+      }}
       finish({{ action: "allow" }});
     }}
   }});
@@ -858,30 +912,40 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
 
     if (typeof ctx?.tool?.hook === "function") {{
       const unsubBefore = await ctx.tool.hook("execute.before", async (event: any) => {{
-        const toolName = typeof event?.tool === "string" ? event.tool : "";
-        const route = matchToolRoute(toolName, PRE_TOOL_ROUTES, PRE_TOOL_REGEX_ROUTES);
-        if (!route) {{
+        let verdict: AitoolsVerdict = {{ action: "allow" }};
+        try {{
+          const toolName = typeof event?.tool === "string" ? event.tool : "";
+          const route = matchToolRoute(toolName, PRE_TOOL_ROUTES, PRE_TOOL_REGEX_ROUTES);
+          if (!route) {{
+            return;
+          }}
+          const sid = extractSessionId(event);
+          const payload: Record<string, unknown> = {{
+            event: "tool.execute.before",
+            session_id: sid,
+            cwd: extractCwd(event, ctx),
+            tool: toolName,
+            input: event?.input && typeof event.input === "object" ? event.input : {{}},
+            call_id: event?.callID ?? event?.id ?? "",
+            agent: typeof event?.agent === "string" ? event.agent : "",
+          }};
+          verdict = await runGroups("tool.execute.before", payload, route, opts);
+          if (verdict.context && sid) {{
+            enqueuePendingContext(pendingContext, sid, verdict.context);
+          }}
+          if (
+            verdict.action !== "deny" &&
+            verdict.updated_input &&
+            event?.input &&
+            typeof event.input === "object"
+          ) {{
+            Object.assign(event.input, verdict.updated_input);
+          }}
+        }} catch {{
           return;
-        }}
-        const sid = extractSessionId(event);
-        const payload: Record<string, unknown> = {{
-          event: "tool.execute.before",
-          session_id: sid,
-          cwd: extractCwd(event, ctx),
-          tool: toolName,
-          input: event?.input && typeof event.input === "object" ? event.input : {{}},
-          call_id: event?.callID ?? event?.id ?? "",
-          agent: typeof event?.agent === "string" ? event.agent : "",
-        }};
-        const verdict = await runGroups("tool.execute.before", payload, route, opts);
-        if (verdict.context && sid) {{
-          enqueuePendingContext(pendingContext, sid, verdict.context);
         }}
         if (verdict.action === "deny") {{
           throw new Error(verdict.reason || "Blocked by aitools hook policy");
-        }}
-        if (verdict.updated_input && event?.input && typeof event.input === "object") {{
-          Object.assign(event.input, verdict.updated_input);
         }}
       }});
       trackUnsubscriber(unsubscribers, unsubBefore);
@@ -928,6 +992,8 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
           event: "permission.evaluate",
           session_id: sid,
           cwd: extractCwd(event, ctx),
+          tool: typeof event?.tool === "string" ? event.tool : "",
+          input: event?.input && typeof event.input === "object" ? event.input : {{}},
           action: typeof event?.action === "string" ? event.action : "",
           resources: event?.resources ?? [],
           metadata: event?.metadata && typeof event.metadata === "object" ? event.metadata : {{}},
@@ -1012,6 +1078,7 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
         {{
           types: [
             "session.created",
+            "subagent.created",
             "session.compaction.ended",
             "session.idle",
             "session.execution.succeeded",
@@ -1029,6 +1096,44 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
 
           if (evType === "session.created") {{
             void ensureSessionInitialized(sid, cwd);
+            return;
+          }}
+
+          if (evType === "subagent.created") {{
+            const subRoute = LIFECYCLE_GROUPS["subagent_start"];
+            if (subRoute) {{
+              const childSid =
+                (typeof ev?.childSessionID === "string" && ev.childSessionID.trim()) ||
+                (typeof ev?.child_session_id === "string" && ev.child_session_id.trim()) ||
+                (typeof ev?.properties?.childSessionID === "string" &&
+                  ev.properties.childSessionID.trim()) ||
+                sid;
+              const verdict = await runGroups(
+                evType,
+                {{
+                  event: evType,
+                  session_id: childSid,
+                  cwd,
+                  agent:
+                    typeof ev?.agent === "string"
+                      ? ev.agent
+                      : typeof ev?.properties?.agent === "string"
+                        ? ev.properties.agent
+                        : "",
+                  parent_session_id:
+                    typeof ev?.parentSessionID === "string"
+                      ? ev.parentSessionID
+                      : typeof ev?.parent_session_id === "string"
+                        ? ev.parent_session_id
+                        : "",
+                }},
+                subRoute,
+                opts,
+              );
+              if (verdict.context && childSid) {{
+                enqueuePendingContext(pendingContext, childSid, verdict.context);
+              }}
+            }}
             return;
           }}
 
@@ -1056,7 +1161,7 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
           ) {{
             const stopRoute = LIFECYCLE_GROUPS["stop"];
             if (stopRoute) {{
-              await runGroups(
+              const verdict = await runGroups(
                 evType,
                 {{
                   event: evType,
@@ -1068,6 +1173,17 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
                 stopRoute,
                 opts,
               );
+              if (sid) {{
+                if (verdict.context) {{
+                  enqueuePendingContext(pendingContext, sid, verdict.context);
+                }}
+                if (
+                  verdict.reason &&
+                  (verdict.action === "continue" || verdict.reason.trim().length > 0)
+                ) {{
+                  enqueuePendingContext(pendingContext, sid, verdict.reason);
+                }}
+              }}
             }}
             return;
           }}
@@ -1078,8 +1194,24 @@ export function createAitoolsPluginSetup(opts?: DispatchOptions) {{
             evType === "location.shutdown"
           ) {{
             const endRoute = LIFECYCLE_GROUPS["session_end"];
-            if (endRoute && sid) {{
-              await runGroups(evType, {{ event: evType, session_id: sid, cwd }}, endRoute, opts);
+            if (endRoute) {{
+              if (sid) {{
+                await runGroups(evType, {{ event: evType, session_id: sid, cwd }}, endRoute, opts);
+              }} else if (evType === "location.shutdown") {{
+                const trackedSids = Array.from(initializedSessions.keys());
+                if (trackedSids.length > 0) {{
+                  await Promise.allSettled(
+                    trackedSids.map((trackedSid) =>
+                      runGroups(
+                        evType,
+                        {{ event: evType, session_id: trackedSid, cwd }},
+                        endRoute,
+                        opts,
+                      ),
+                    ),
+                  );
+                }}
+              }}
             }}
             if (evType === "location.shutdown") {{
               pendingContext.clear();

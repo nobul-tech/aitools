@@ -132,12 +132,22 @@ exit /b 0
 
 :do_auth_list
 if "$AuthMode"=="empty" goto auth_empty
+if "$AuthMode"=="empty_obj" goto auth_empty_obj
+if "$AuthMode"=="empty_conns" goto auth_empty_conns
 if "$AuthMode"=="err" goto auth_err
 echo [{"id":"openai","name":"OpenAI","connections":[{"id":"default"}]}]
 exit /b 0
 
 :auth_empty
 echo []
+exit /b 0
+
+:auth_empty_obj
+echo {}
+exit /b 0
+
+:auth_empty_conns
+echo [{"id":"openai","name":"OpenAI","connections":[]}]
 exit /b 0
 
 :auth_err
@@ -151,20 +161,46 @@ exit /b 99
     [IO.File]::WriteAllText($cmdPath, $content, [Text.UTF8Encoding]::new($false))
 }
 
+# Write a cmd.exe stub for node --version.
+function New-NodeStub {
+    param(
+        [string]$BinDir,
+        [string]$NodeVersion = "v22.14.0"
+    )
+    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+    $cmdPath = Join-Path $BinDir "node.cmd"
+    $content = @"
+@echo off
+if "%1"=="--version" goto do_ver
+if "%1"=="-v" goto do_ver
+exit /b 0
+
+:do_ver
+echo $NodeVersion
+exit /b 0
+"@
+    [IO.File]::WriteAllText($cmdPath, $content, [Text.UTF8Encoding]::new($false))
+}
+
 # Write a stateful npm.cmd stub using flat goto labels.
 function New-NpmStub {
     param(
         [string]$BinDir,
         [string]$NpmPrefix,
         [string]$NpmVersion = "11.21.3",
+        [string]$NodeVersion = "v22.14.0",
         [string]$InstallVerOut = "opencode v2.7.0",
         [string]$DaemonMode = "match",
         [string]$AuthMode = "connected",
         [bool]$DryFail = $false,
-        [bool]$NoBin = $false
+        [bool]$NoBin = $false,
+        [bool]$SkipNodeStub = $false
     )
     New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
     New-Item -ItemType Directory -Path $NpmPrefix -Force | Out-Null
+    if (-not $SkipNodeStub) {
+        New-NodeStub -BinDir $BinDir -NodeVersion $NodeVersion
+    }
     $cmdPath = Join-Path $BinDir "npm.cmd"
     $tmplDir = Join-Path $BinDir "_tmpl"
     New-OpencodeStub -Dir $tmplDir -VerOut $InstallVerOut -DaemonMode $DaemonMode -AuthMode $AuthMode
@@ -439,10 +475,13 @@ try {
     $d9 = Join-Path $tmpRoot "winget-clean\bin"
     $p9 = Join-Path $tmpRoot "winget-clean\npmprefix"
     New-NpmStub -BinDir $d9 -NpmPrefix $p9 -NpmVersion "11.21.3"
+    New-OpencodeStub -Dir $p9 -VerOut "opencode v2.7.0"
     New-WingetStub -BinDir $d9 -HasAnomaly $true
     $c = Run-Case -Name "winget-clean"
     Check "winget-clean: exit 0" ((Rc $c) -eq "0")
     Check "winget-clean: emitted WinGet WARN" (RowLike $c '^WARN\|opencode\|.*Anomaly\.OpenCode')
+    Check "winget-clean: emitted WinGet uninstall ACTION" (RowLike $c '^ACTION\|\|winget uninstall Anomaly\.OpenCode')
+    Check "winget-clean: does NOT falsely claim Migrated on npm rerun" (-not ((FileText (Join-Path $c "out")) -match 'Migrated to official npm channel'))
     Check "winget-clean: OK 2.7.0" (HasRow $c "OK|opencode|2.7.0")
 
     # --- 10. minVersion < 2.2.6 (CVE-2026-154438) & semver numeric -----------
@@ -484,7 +523,9 @@ try {
     Check "auth-empty: ACTION advises opencode auth login" (RowLike $c '^ACTION\|\|opencode auth login')
     Check "auth-empty: auth export NEVER invoked" (-not ((FileText (Join-Path $c "opencode.calls")) -match 'auth export'))
 
-    # --- 13. Missing npm -> exit 1 ERROR + ACTION ----------------------------
+    # --- 13. Missing npm (with Node 22 present) -> exit 1 ERROR + ACTION -----
+    $d13b = Join-Path $tmpRoot "nonpm\bin"
+    New-NodeStub -BinDir $d13b -NodeVersion "v22.14.0"
     $c = Run-Case -Name "nonpm" -IncludeNpmPrefixInPath $false
     Check "nonpm: exit 1" ((Rc $c) -eq "1")
     Check "nonpm: ERROR npm not found" (RowLike $c '^ERROR\|opencode\|npm not found\|')
@@ -498,6 +539,50 @@ try {
     Check "nopath: exit 1" ((Rc $c) -eq "1")
     Check "nopath: ERROR installed but not on PATH" (RowLike $c '^ERROR\|opencode\|installed but not on PATH\|')
     Check "nopath: ACTION add npm prefix to PATH" (RowLike $c '^ACTION\|\|Add ')
+
+    # --- 15. Scoop shadow (\scoop\shims\) -> WARN + install-first + ERROR ----
+    $d15 = Join-Path $tmpRoot "scoop-shadow\bin"
+    $p15 = Join-Path $tmpRoot "scoop-shadow\npmprefix"
+    $sc15 = Join-Path $tmpRoot "scoop-shadow\scoop\shims"
+    New-NpmStub -BinDir $d15 -NpmPrefix $p15 -NpmVersion "11.21.3"
+    New-OpencodeStub -Dir $sc15 -VerOut "opencode v2.6.6" -DaemonMode "stopped"
+    $c = Run-Case -Name "scoop-shadow" -ExtraPathBefore @($sc15)
+    Check "scoop-shadow: exit 1 (shadowed)" ((Rc $c) -eq "1")
+    Check "scoop-shadow: emitted Scoop WARN" (RowLike $c '^WARN\|opencode\|.*Scoop')
+    Check "scoop-shadow: ran install-first @opencode/cli@latest" ((FileText (Join-Path $c "npm.calls")) -match 'install -g --allow-scripts=@opencode/cli @opencode/cli@latest')
+    Check "scoop-shadow: ERROR shadowed" (RowLike $c '^ERROR\|opencode\|shadowed\|')
+    Check "scoop-shadow: no OK row emitted" (-not (RowLike $c '^OK\|opencode\|'))
+
+    # --- 16. Node.js < 22 rejection & missing node ---------------------------
+    $d16 = Join-Path $tmpRoot "node-too-old\bin"
+    $p16 = Join-Path $tmpRoot "node-too-old\npmprefix"
+    New-NpmStub -BinDir $d16 -NpmPrefix $p16 -NodeVersion "v20.18.0" -DryFail $true
+    $c = Run-Case -Name "node-too-old"
+    Check "node-too-old: exit 1" ((Rc $c) -eq "1")
+    Check "node-too-old: ERROR Node.js >= 22 required" (RowLike $c '^ERROR\|opencode\|Node\.js >= 22 required\|')
+    Check "node-too-old: ACTION upgrade Node.js" (RowLike $c '^ACTION\|\|.*Node\.js')
+    Check "node-too-old: npm install NOT called" (-not ((FileText (Join-Path $c "npm.calls")) -match '(?m)^(install|uninstall) '))
+
+    $d16b = Join-Path $tmpRoot "nonode\bin"
+    $p16b = Join-Path $tmpRoot "nonode\npmprefix"
+    New-NpmStub -BinDir $d16b -NpmPrefix $p16b -SkipNodeStub $true -DryFail $true
+    $c = Run-Case -Name "nonode"
+    Check "nonode: exit 1" ((Rc $c) -eq "1")
+    Check "nonode: ERROR Node.js not found" (RowLike $c '^ERROR\|opencode\|Node\.js not found\|')
+    Check "nonode: ACTION install Node.js" (RowLike $c '^ACTION\|\|.*Node\.js')
+
+    # --- 17. Auth JSON {} and connections: [] treated as unauthenticated -----
+    $d17a = Join-Path $tmpRoot "auth-empty-obj\bin"
+    $p17a = Join-Path $tmpRoot "auth-empty-obj\npmprefix"
+    New-NpmStub -BinDir $d17a -NpmPrefix $p17a -InstallVerOut "opencode v2.7.0" -AuthMode "empty_obj"
+    $c = Run-Case -Name "auth-empty-obj"
+    Check "auth-empty-obj: exit 0 with WARN+ACTION for {}" ((Rc $c) -eq "0" -and (RowLike $c '^WARN\|opencode\|not authenticated -- run: opencode auth login') -and (RowLike $c '^ACTION\|\|opencode auth login'))
+
+    $d17b = Join-Path $tmpRoot "auth-empty-conns\bin"
+    $p17b = Join-Path $tmpRoot "auth-empty-conns\npmprefix"
+    New-NpmStub -BinDir $d17b -NpmPrefix $p17b -InstallVerOut "opencode v2.7.0" -AuthMode "empty_conns"
+    $c = Run-Case -Name "auth-empty-conns"
+    Check "auth-empty-conns: exit 0 with WARN+ACTION for connections:[]" ((Rc $c) -eq "0" -and (RowLike $c '^WARN\|opencode\|not authenticated -- run: opencode auth login') -and (RowLike $c '^ACTION\|\|opencode auth login'))
 } finally {
     Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $tmpRoot) { Write-Output "warning: could not remove $tmpRoot" }
