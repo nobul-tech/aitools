@@ -39,8 +39,19 @@ repository.
 ```markdown
 # Mission <NAME>: <one-line objective>
 
-**Intent**: **Purpose**: <what the delegate delivers>. **Scope**: <what is
-covered>. NOT <exclusion>. **Audience**: <who consumes it>.
+## Intent
+
+### Purpose
+
+<what the delegate delivers>
+
+### Scope
+
+<what is covered and what is out of scope>
+
+### Audience
+
+<who consumes it>
 
 ## Your identity
 You are <NAME>, delegated by <delegating agent> (level <N>). <Parallel

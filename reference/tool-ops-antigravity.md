@@ -15,8 +15,8 @@ Antigravity operational behavior, verification evidence, quick tool mapping,
 native user-scope delivery and bootstrap retirement, hooks contract alignment,
 and Claude Code-to-Antigravity mappings. Excludes install or upgrade methods
 (`/tool-registry` skill), per-tool governance metadata (`/tool-ops` skill),
-behavioral directives (rules, skills, and the retired `aitools-bootstrap.md`
-plugin rule), delegation practice itself (`/delegate` skill and
+behavioral directives (rules, skills, and `aitools-bootstrap.md`, retiring in
+Wave 2A), delegation practice itself (`/delegate` skill and
 `shared/rules/delegation.md`), and harness-agnostic hook engine internals
 (`plans/harness-agnostic-hooks/design.md`).
 
@@ -302,9 +302,10 @@ bootstrap plugin (`plugin.json`) in Wave 2A in favor of **Option AGY-Direct**:
 ### Delegate Read Depth (Option b)
 
 Commander decision (2026-12-10, RFI `1d6c-6`): routine delegates in Antigravity
-use **Option (b) read depth**. The decision record, the file list, and
-recursive pass-down live in `shared/rules/delegation.md` and the `/delegate`
-skill.
+use **Option (b) read depth**. The decision ledger lives in
+`reference/delegation-reference.md`, the standing invariant lives in
+`shared/rules/delegation.md`, and the Option (b) file list and recursive
+pass-down live in the `/delegate` skill (`shared/skills/delegate/SKILL.md`).
 
 ### Superpowers Skills Precedence
 
@@ -312,8 +313,9 @@ Commander decision (2026-12-10, RFI `1d6c-5`): Superpowers skills are available
 when installed (`writing-skills` and `writing-plans` used extensively on
 skills, rules, briefs, and plans). On any conflict between Superpowers and
 aitools rules, skills, or `CLAUDE.md` files, **aitools wins** (especially
-delegation rules and prompt-turn checklist). Decision record:
-`shared/rules/delegation.md`.
+delegation rules and prompt-turn checklist). Decision ledger:
+`reference/delegation-reference.md` (standing rule:
+`shared/rules/delegation.md`).
 
 ## Tool Equivalents
 
@@ -343,12 +345,12 @@ Verified on macOS by probe `1d6c-1-probe-subagent`
 | Own agent id | Handed directly in `<user_information>` as `Conversation ID: <uuid>`. No `TaskStop` error trick or `meta.json` grep needed. Parent receives `conversationId` and `logAbsoluteUri` from `invoke_subagent`. | T (probe `1d6c-1` item a) |
 | Delegate transcript | `~/.gemini/antigravity/brain/<delegateId>/.system_generated/logs/transcript.jsonl` (+ `transcript_full.jsonl`). Each subagent has its own `brain/<id>/` directory rather than nesting under parent. Step 0 is `SYSTEM_MESSAGE` containing the delegation prompt; system prompt is not written to transcript. | T (probe `1d6c-1` item b) |
 | Parent transcript | Readable from disk by absolute path (`brain/<parentId>/.system_generated/logs/transcript.jsonl`). Subagent receives none of parent's conversation history in context. | T (probe `1d6c-1` item h) |
-| **Hand-back channel (CRITICAL)** | Final plain-text output is **NOT relayed** to caller. Hand-back for the AAR and for immediate blocker reports (D-DEL9) is `send_message` with `Recipient` set to parent's `Conversation ID`. The duty to state that channel in prompts and mission-brief `return` nodes lives in `shared/rules/delegation.md` and the `/delegate` skill. | T (probe `1d6c-1` ambiguity 1) |
-| What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (all auto-loaded global and plugin rules — verified for `self` subagents by probes `1d6c-11` and `f026-1`, for `research` subagents and `run_workflow` `agent(type_name="self")` by probe `f026-2`; `browser` inheritance untested), Antigravity built-in/discovered skills list (`74` on `self`, `61` on `research`). Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (explicit read list) and Option (b) read depth: `shared/rules/delegation.md`. | T (probes `1d6c-1`, `1d6c-11`, `f026-1`, `f026-2`), U (`browser`) |
+| **Hand-back channel (CRITICAL)** | Final plain-text output is **NOT relayed** to caller. Hand-back for the AAR and for immediate blocker reports (D-DEL9) is `send_message` with `Recipient` set to parent's `Conversation ID`. The duty to state that channel in prompts and AAR hand-backs lives in `/delegate` (`shared/skills/delegate/SKILL.md` and `shared/skills/delegate/references/antigravity.md`). | T (probe `1d6c-1` ambiguity 1) |
+| What a subagent receives at launch | Antigravity system prompt, `<user_rules>` (all auto-loaded global and plugin rules — verified for `self` subagents by probes `1d6c-11` and `f026-1`, for `research` subagents and `run_workflow` `agent(type_name="self")` by probe `f026-2`; `browser` inheritance untested), Antigravity built-in/discovered skills list (`74` on `self`, `61` on `research`). Receives **no** `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `<repo>/CLAUDE.md`, `<repo>/.claude/rules/*.md`, or `~/.claude/skills/*`. Element 2 (brief RC IDs + Check-Context-Before-Read) and Option (b) read depth: `/delegate` (`shared/skills/delegate/SKILL.md`; standing invariant in `shared/rules/delegation.md`). | T (probes `1d6c-1`, `1d6c-11`, `f026-1`, `f026-2`), U (`browser`) |
 | Subagent tools and nesting (`self`) | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, MCP tools. Recursive `invoke_subagent` (`TypeName: "self"`) chains verified through **depth 10** on macOS (safety cap; `>10` untested) with all 10 probed tools and `<user_rules>` intact at every level (`0abef0ac` -> `c1470f04`). | T (probes `1d6c-1`, `f026-1`) |
 | Custom `.agents/agents/*.md` roster (`viewsesh#426`) | When a workspace or plugin defines custom `.agents/agents/*.md` subagents, Antigravity restricts `Available subagents` to those workspace/plugin custom agents, **omitting built-in `research` and `self`**. | T (`viewsesh#426`, `Me7bd-004`) |
 | Custom-agent workspace-root preload and session cache (`viewsesh#427`) | Antigravity preloads `.agents/agents/<name>.md` from the **workspace root** rather than from a linked git worktree, and **session-caches** custom-agent prompts across turns. A delegate working in a linked worktree that edits `.agents/agents/<name>.md` sees the workspace-root/cached prompt unless it reads the worktree copy from disk. | T (`viewsesh#427`, `Me7bd-004`) |
-| `research` subagent tools | `research` subagents inherit `<user_rules>` (verified with the retired `aitools-bootstrap.md` rule and `remote-env-auth.md` in probe `f026-2`) and receive 9 declared tools (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`); no `write_file`, `edit_file`, or delegation tools (`invoke_subagent`, `run_workflow`, `swarm`, `define_subagent`). | T (probe `f026-2`) |
+| `research` subagent tools | `research` subagents inherit `<user_rules>` (verified with `aitools-bootstrap.md`, retiring in Wave 2A, and `remote-env-auth.md` in probe `f026-2`) and receive 9 declared tools (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`); no `write_file`, `edit_file`, or delegation tools (`invoke_subagent`, `run_workflow`, `swarm`, `define_subagent`). | T (probe `f026-2`) |
 | `browser` subagent tools | `browser` subagents operate the built-in webview browser. They have no shell. File access is sandboxed to `browser_sandbox/uploads` and `browser_sandbox/references`; host and workspace paths outside that sandbox are unavailable. | U (recorded in `/planning` and the prior `/delegate` Antigravity reference; not re-probed here) |
 | Launch asynchrony | `invoke_subagent` launches asynchronously in the background. The launch call returns `conversationId` and `logAbsoluteUri`; the child's result arrives later through `send_message`. The parent can continue independent work or end the turn and wait for that notification. | U (recorded in `/planning` and the prior `/delegate` Antigravity reference; UI wait state is T in the Queue / Send now row) |
 | Workflow-spawned agents (`run_workflow`) | Callable from main session and level-1 `self` subagents (`task-36`). `agent(type_name="self")` runs as a full main agent with **22 declared tools** (21-tool main-agent set **plus `finish`**), inherits `<user_rules>` (`74` `<skills>`), and **can** call both `invoke_subagent` and nested `run_workflow` (unlike Claude Code `Workflow` `agent()`). `run_workflow` `agent()` returns via `finish` (matching `schema`); `invoke_subagent` children return via `send_message`. `call_tool` inside a workflow script raises `NameError: name 'call_tool' is not defined` when the `run_workflow` tool declaration lists no `call_tool` tools. | T (probe `f026-2`) |

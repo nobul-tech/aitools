@@ -311,7 +311,7 @@ non-colliding `chrome-devtools-aitools` companion skill.
 | Claude Code | `~/.claude/skills/` (refuses `~/.agents/skills/`) |
 | Cursor IDE (`3.36.4`) | `~/.agents/skills/` (always-on native, `thirdParty: false`) and `~/.cursor/skills/` (always-on native; Hosted Cloud Agent sync root); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
 | Grok Build (`2.0.31`) | `~/.agents/skills/` (always-on native, no compat switch), plus `~/.claude/skills/` via compat (`compat.cursor.skills = false` recommended to avoid double-scanning `~/.cursor/skills/`) |
-| Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (native rank 4 below `~/.gemini/config/skills/`, with `~/.gemini/config/skills.json` `"exclude"` collision guard against enabled plugins; replaces retired plugin skills; `@reference/tool-ops-antigravity.md`) |
+| Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (native rank 4 below `~/.gemini/config/skills/`, with `~/.gemini/config/skills.json` `"exclude"` collision guard against enabled plugins; replaces plugin skills retiring in Wave 2A; `@reference/tool-ops-antigravity.md`) |
 
 Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by
 us).

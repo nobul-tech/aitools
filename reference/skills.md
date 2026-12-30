@@ -231,10 +231,11 @@ section 4).
 truncation and Antigravity's 46,080-byte / 800-line `read_file` partial-read
 cap. Heavy or harness-specific material splits into `references/*.md` beside
 `SKILL.md`: `shared/skills/delegate/SKILL.md` (`v3.0`, PR #216) dropped from
-51.6 KB to **19,460 bytes** with 5 user-scope progressive-disclosure references
-(`shared/skills/delegate/references/{antigravity,claude-code,grok-build,prompt-skeleton,shipping}.md`;
-`aitools`-repo guidance relocated to project skill
-`.claude/skills/delegate-dev/SKILL.md` under `RFI e7bd-19`).
+51.6 KB to **19,460 bytes** by splitting heavy sections into `references/*.md`;
+today it ships 5 user-scope references
+(`shared/skills/delegate/references/{antigravity,claude-code,grok-build,prompt-skeleton,shipping}.md`)
+after `shipping.md` landed in `v3.7` and `aitools`-repo guidance relocated to
+project skill `.claude/skills/delegate-dev/SKILL.md` under `RFI e7bd-19`.
 `aitool-continue` was retired (2026-12-29, RFI `e7bd-20`); every
 `shared/skills/*/SKILL.md` enforces `< 20,000 B` in
 `tests/skills/test-skill-size.sh` with zero grandfathered exceptions.

@@ -383,9 +383,10 @@ Always allow (exit 0). Fail mode open (`hooks-manifest.json`). Telemetry
 `src: "ssl"` (`subagent_skills_list.py` intent).
 
 Option (b) reconciliation (RFI `1d6c-6`): a parent-supplied compact skills list
-in the prompt satisfies D-DEL15. The delegate then skips the manual directory
-scan unless the mission is a harness audit or needs a directory the list does
-not cover (`shared/rules/delegation.md`; `/delegate` "required-context").
+in brief `required-context` satisfies D-DEL15. The delegate then skips the
+manual directory scan unless the mission is a harness audit or needs a
+directory the list does not cover (`shared/rules/delegation.md`; `/delegate`
+"required-context").
 
 ### Delegation duty guard — `delegation-duty-guard`
 
@@ -396,12 +397,13 @@ Grok Build, Codex. Mode: observe on every listed harness
 
 On a subagent launch it reminds the caller to load `/delegate` and scores
 `event.prompt` against all ten `/delegate` elements via
-`shared/hooks/ait_hooks/lib/delegation_scorer.py`: `identity`, `rules`,
-`skills`, `OL`, `transcripts`, `conflict`, `WRITE_BLOCKED`, `md-prefix`,
-`brief`, `scratch` (`delegation_scorer.py` `ALL_ELEMENTS`), plus non-blocking
-`#269`/`#270` advisories (`Skill overrides: none.` shipping contradictions,
-level >= 2 distinct ancestor transcript counts, and unnegated foreign
-`~/.cursor/AGENTS.md` references). Telemetry `src: "ddg"`
+`shared/hooks/ait_hooks/lib/delegation_scorer.py` (expanded from 8 to 10
+elements in `Me7bd-011` / PR #277; `origin/main` stays at 8 elements until PR
+#277 merges): `identity`, `rules`, `skills`, `OL`, `transcripts`, `conflict`,
+`WRITE_BLOCKED`, `md-prefix`, `brief`, `scratch` (`delegation_scorer.py`
+`ALL_ELEMENTS`), plus non-blocking `#269`/`#270` advisories (`Skill overrides:
+none.` shipping contradictions, level >= 2 distinct ancestor transcript counts,
+and unnegated foreign `~/.cursor/AGENTS.md` references). Telemetry `src: "ddg"`
 (`delegation_duty_guard.py` intent). Observe mode never blocks
 (`.claude/rules/hook-rollout.md`).
 
@@ -409,10 +411,10 @@ Capability tool names (`hooks-manifest.json` `capabilities.subagent`): Claude
 Code `Agent|Task`, Antigravity `invoke_subagent`, Cursor `Task`, Grok Build
 `spawn_subagent`, Codex `Agent`.
 
-Reminder text (`delegation_duty_guard.py` `REMINDER`): load `/delegate` before
-every Agent and Workflow call; the prompt must tell the delegate to read every
-user- and project-scope rule and `CLAUDE.md`, load `/delegate`, and pass both
-on.
+Reminder text (`delegation_duty_guard.py` `REMINDER`, updated in `Me7bd-011` /
+PR #277): load and follow `/delegate` before every subagent or workflow launch,
+and pass that duty down recursively — zero path listings (`#270`), quiet on
+clean 10/10 launches (`#271`).
 
 ### Workflow delegation guard — `workflow-delegation-guard`
 
