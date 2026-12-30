@@ -305,7 +305,10 @@
         "default": "observe"
       },
       "timeout_sec": 15,
-      "fail_mode": "open"
+      "fail_mode": "open",
+      "config": {
+        "brief_read_in_full_warn_bytes": 81920
+      }
     },
     {
       "id": "blocked-subagent-guard",
@@ -349,6 +352,23 @@
       "capabilities": ["file_write"],
       "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 15,
+      "fail_mode": "open"
+    },
+    {
+      "id": "partial-read-guard",
+      "module": "ait_hooks.hooks.partial_read_guard",
+      "event": "post_tool_use",
+      "group": "file_read",
+      "capabilities": ["file_read"],
+      "harnesses": ["antigravity", "cursor", "grok-tui", "gemini-cli"],
+      "mode": {
+        "antigravity": "observe",
+        "cursor": "observe",
+        "grok-tui": "observe",
+        "gemini-cli": "observe",
+        "default": "observe"
+      },
+      "timeout_sec": 10,
       "fail_mode": "open"
     },
     {

@@ -13,9 +13,11 @@ Purpose: Verify Task 8 of plans/harness-agnostic-hooks/implementation-plan.md
   (Claude Code, Antigravity, Cursor, Codex) including pending-context queueing
   in observe mode.
 - glossary_skill_guard.py: Claude Read/Grep, Grok read_file/grep, Antigravity
-  read_file, and Cursor Read matching *glossary.json / *glossary.md, observe
-  context + hook_warn telemetry (src: "gsg"), and silent allow on other paths
-  or transcript_path.
+  read_file, and Cursor Read matching governed registries/glossary.json only
+  (including symlinks via path_walk.py), ignoring .claude/rules/glossary.md and
+  other glossary.md / non-registry glossary.json files, observe context +
+  hook_warn telemetry (src: "gsg"), and silent allow on other paths, loops, or
+  transcript_path.
 - sh_file_fixup.py: pure-Python CRLF -> LF stripping, POSIX chmod +x (guarded
   with os.name != "nt"), git ls-files -s + git update-index --chmod=+x, Windows
   backslash paths and spaces (Review Focus #4), relative tool_input.path
@@ -54,6 +56,7 @@ from ait_hooks.hooks import (
     blocked_subagent_guard,
     delegation_duty_guard,
     glossary_skill_guard,
+    partial_read_guard,
     sh_file_fixup,
     standing_order_guard,
 )
@@ -61,7 +64,9 @@ from ait_hooks.ir import CanonicalEvent
 from ait_hooks.lib.delegation_scorer import (
     ALL_ELEMENTS,
     DUTY_TOTAL,
+    ELEMENT_GUIDANCE,
     DelegationScore,
+    has_unnegated_foreign_cursor_agents,
     score_delegation_prompt,
 )
 from ait_hooks.runtime import RuntimeContext, build_runtime_context
@@ -1619,15 +1624,19 @@ class GlossarySkillGuardTests(unittest.TestCase):
             cwd=self.repo,
             env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
-        for path_str, expected_base in (
-            ("/x/registries/glossary.json", "glossary.json"),
-            ("/x/reference/glossary.md", "glossary.md"),
-            ("C:\\repos\\aitools\\registries\\glossary.json", "glossary.json"),
+        for path_str, cwd_str, expected_base in (
+            ("/x/registries/glossary.json", str(self.repo), "glossary.json"),
+            ("C:\\repos\\aitools\\registries\\glossary.json", str(self.repo), "glossary.json"),
+            ("registries/glossary.json", "", "glossary.json"),
+            ("registries/glossary.json", str(self.repo), "glossary.json"),
+            ("registries\\glossary.json", "", "glossary.json"),
+            ("REGISTRIES/GLOSSARY.JSON", "", "GLOSSARY.JSON"),
         ):
-            with self.subTest(path=path_str):
+            with self.subTest(path=path_str, cwd=cwd_str):
                 ev = CanonicalEvent(
                     harness="claude-code",
                     event="pre_tool_use",
+                    cwd=cwd_str,
                     capability="file_read",
                     native_tool="Read",
                     file_path=path_str,
@@ -1649,11 +1658,25 @@ class GlossarySkillGuardTests(unittest.TestCase):
             cwd=self.repo,
             env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
-        for path_str in ("/x/registries/tool-ops.json", "/x/shared/hooks/glossary-skill-guard.sh", ""):
+        for path_str in (
+            ".claude/rules/glossary.md",
+            str(self.repo / ".claude" / "rules" / "glossary.md"),
+            "shared/rules/glossary.md",
+            "/x/reference/glossary.md",
+            "glossary.md",
+            "/x/other/glossary.json",
+            "/x/my-registries/glossary.json",
+            "glossary.json",
+            "/x/registries/tool-ops.json",
+            "/x/shared/hooks/glossary-skill-guard.sh",
+            "/x/registries/glossary.json\x00",
+            "",
+        ):
             with self.subTest(path=path_str):
                 ev = CanonicalEvent(
                     harness="claude-code",
                     event="pre_tool_use",
+                    cwd=str(self.repo),
                     capability="file_read",
                     native_tool="Read",
                     file_path=path_str,
@@ -1663,15 +1686,113 @@ class GlossarySkillGuardTests(unittest.TestCase):
                 self.assertEqual(verdict.context, "")
                 self.assertEqual(verdict.telemetry, [])
 
+    def test_symlink_resolution_and_loop_fail_closed(self) -> None:
+        """Symlinks resolving to registries/glossary.json fire; loops & >40 hops fail closed silently."""
+        ctx = build_runtime_context(
+            "antigravity",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        reg_dir = self.repo / "registries"
+        reg_sub = reg_dir / "sub"
+        reg_sub.mkdir(parents=True)
+        real_glossary = reg_dir / "glossary.json"
+        real_glossary.write_text('{"terms": []}\n', encoding="utf-8")
+
+        alias_link = self.repo / "alias.json"
+        try:
+            alias_link.symlink_to(Path("registries") / "glossary.json")
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("symlinks require privilege on this Windows host")
+            raise
+
+        link_src = self.repo / "linkSrc"
+        link_src.symlink_to(Path("registries") / "sub", target_is_directory=True)
+
+        (self.repo / "a" / "b").mkdir(parents=True)
+        link_sub = self.repo / "linkSub"
+        link_sub.symlink_to(Path("a") / "b", target_is_directory=True)
+        dang_link = self.repo / "dang"
+        dang_link.symlink_to(Path("linkSub") / ".." / "registries" / "glossary.json")
+
+        outside = self.tmp_path / "outside"
+        outside.mkdir()
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(outside)
+            for rel_target in ("alias.json", "linkSrc/../glossary.json", "dang"):
+                with self.subTest(target=rel_target):
+                    ev = CanonicalEvent(
+                        harness="antigravity",
+                        event="pre_tool_use",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=rel_target,
+                    )
+                    verdict = glossary_skill_guard.evaluate(ev, ctx, {"mode": "observe"})
+                    self.assertEqual(verdict.action, "allow")
+                    self.assertIn("/glossary skill", verdict.context)
+                    self.assertEqual(
+                        verdict.telemetry,
+                        [{"type": "hook_warn", "src": "gsg", "d": {"target": "glossary.json"}}],
+                    )
+        finally:
+            os.chdir(orig_cwd)
+
+        # Symlink loop fails closed safely as silent allow (no crash)
+        loop_link = self.repo / "loop.json"
+        loop_link.symlink_to(Path("loop.json"))
+        v_loop = glossary_skill_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="pre_tool_use",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(loop_link),
+            ),
+            ctx,
+            {"mode": "observe"},
+        )
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
+        self.assertEqual(v_loop.telemetry, [])
+
+        # >40 hop chain fails closed safely as silent allow (no crash)
+        chain_dir = self.repo / "hop_chain"
+        chain_dir.mkdir()
+        prev = str(real_glossary)
+        for idx in range(41):
+            hop = chain_dir / f"h{idx}"
+            hop.symlink_to(Path(prev))
+            prev = f"h{idx}"
+        v_hops = glossary_skill_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="pre_tool_use",
+                cwd=str(chain_dir),
+                capability="file_read",
+                native_tool="read_file",
+                file_path="h40",
+            ),
+            ctx,
+            {"mode": "observe"},
+        )
+        self.assertEqual(v_hops.action, "allow")
+        self.assertEqual(v_hops.context, "")
+        self.assertEqual(v_hops.telemetry, [])
+
     def test_cross_harness_dispatch_claude_grok_antigravity_cursor(self) -> None:
-        # 1. Claude Code Read (file_path) & Grep (path)
+        # 1. Claude Code Read (file_path) & Grep (path) on governed registries/glossary.json
         for tool, key, target in (
             ("Read", "file_path", "/x/registries/glossary.json"),
-            ("Read", "file_path", "/x/reference/glossary.md"),
             ("Grep", "path", "/x/registries/glossary.json"),
             # 2. Grok Build compat: read_file (target_file) & grep (path)
             ("read_file", "target_file", "/x/registries/glossary.json"),
-            ("grep", "path", "/x/reference/glossary.md"),
+            ("grep", "path", "/x/registries/glossary.json"),
         ):
             with self.subTest(harness="claude-code", tool=tool, target=target):
                 rc, out, _ = _run_dispatch(
@@ -1692,6 +1813,54 @@ class GlossarySkillGuardTests(unittest.TestCase):
                 hso = parsed["hookSpecificOutput"]
                 self.assertEqual(hso["hookEventName"], "PreToolUse")
                 self.assertIn("/glossary skill", hso["additionalContext"])
+
+        # Mandatory repo rule .claude/rules/glossary.md MUST stay completely silent (Claude & Antigravity)
+        rule_glossary = str(self.repo / ".claude" / "rules" / "glossary.md")
+        rc_rule_cc, out_rule_cc, err_rule_cc = _run_dispatch(
+            harness="claude-code",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "gsg-rule-cc",
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Read",
+                "tool_input": {"file_path": rule_glossary},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_cc, 0)
+        self.assertEqual(out_rule_cc, "")
+        self.assertEqual(err_rule_cc, "")
+
+        agy_rule_sid = "gsg-rule-agy"
+        rc_rule_agy, out_rule_agy, err_rule_agy = _run_dispatch(
+            harness="antigravity",
+            native_event="PreToolUse",
+            payload={
+                "conversationId": agy_rule_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-rule-1",
+                    "name": "read_file",
+                    "args": {"Path": rule_glossary},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_agy, 0)
+        self.assertEqual(err_rule_agy, "")
+        self.assertEqual(json.loads(out_rule_agy), {"decision": "allow"})
+        rc_rule_pre, out_rule_pre, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={"conversationId": agy_rule_sid, "workspacePaths": [str(self.repo)], "invocationNum": 1},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_rule_pre, 0)
+        self.assertEqual(json.loads(out_rule_pre), {})
 
         # transcript_path ending in glossary.json must NOT trigger
         rc_t, out_t, err_t = _run_dispatch(
@@ -2074,16 +2243,118 @@ class ShFileFixupTests(unittest.TestCase):
         self.assertNotIn(b"\r", cur_sh.read_bytes())
         self.assertIn("sh-file-fixup: cur.sh", json.loads(out_c)["additional_context"])
 
+    def test_sh_file_fixup_symlink_traversal_and_loops(self) -> None:
+        """viewsesh#450/#455: symlink before '..' resolves component-wise anchored to event.cwd;
+        non-.sh symlink to .sh fixes target; .sh symlink to .txt skips; loop fails closed."""
+        sub_dir = self.repo / "sub"
+        deep_dir = sub_dir / "deep"
+        deep_dir.mkdir(parents=True)
+
+        real_sh = sub_dir / "foo.sh"
+        real_sh.write_bytes(b"#!/usr/bin/env bash\r\necho real\r\n")
+        decoy_sh = self.repo / "foo.sh"
+        decoy_sh.write_bytes(b"#!/usr/bin/env bash\r\necho decoy\r\n")
+        if os.name != "nt":
+            os.chmod(real_sh, 0o644)
+            os.chmod(decoy_sh, 0o644)
+        subprocess.run(["git", "add", "sub/foo.sh", "foo.sh"], cwd=str(self.repo), check=True)
+        subprocess.run(["git", "update-index", "--chmod=-x", "sub/foo.sh", "foo.sh"], cwd=str(self.repo), check=True)
+
+        link_src = self.repo / "linkSrc"
+        try:
+            link_src.symlink_to(Path("sub") / "deep", target_is_directory=True)
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("symlinks require privilege on this Windows host")
+            raise
+
+        # 1. linkSrc/../foo.sh anchored to event.cwd while process CWD is outside repo
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.nogit)
+            ev = CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                capability="file_write",
+                native_tool="write_file",
+                file_path="linkSrc/../foo.sh",
+                cwd=str(self.repo),
+            )
+            verdict = sh_file_fixup.evaluate(ev, self._ctx(self.nogit), {})
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(verdict.action, "allow")
+        self.assertIn("sh-file-fixup: foo.sh", verdict.context)
+        self.assertEqual(real_sh.read_bytes(), b"#!/usr/bin/env bash\necho real\n")
+        self.assertEqual(_git_index_mode(self.repo, "sub/foo.sh"), "100755")
+        # Decoy at repo root MUST remain untouched (proves component-wise walk, not lexical collapse!)
+        self.assertEqual(decoy_sh.read_bytes(), b"#!/usr/bin/env bash\r\necho decoy\r\n")
+        self.assertEqual(_git_index_mode(self.repo, "foo.sh"), "100644")
+
+        # 2. Non-.sh symlink pointing to a .sh file resolves and fixes the real .sh target
+        alias_target = sub_dir / "aliased.sh"
+        alias_target.write_bytes(b"#!/usr/bin/env bash\r\necho alias\r\n")
+        if os.name != "nt":
+            os.chmod(alias_target, 0o644)
+        alias_link = self.repo / "run_alias"
+        alias_link.symlink_to(Path("sub") / "aliased.sh")
+        ev_alias = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path="run_alias",
+            cwd=str(self.repo),
+        )
+        v_alias = sh_file_fixup.evaluate(ev_alias, self._ctx(self.nogit), {})
+        self.assertIn("aliased.sh", v_alias.context)
+        self.assertEqual(alias_target.read_bytes(), b"#!/usr/bin/env bash\necho alias\n")
+
+        # 3. .sh symlink pointing to a non-.sh file MUST NOT touch the .txt target
+        notes = self.repo / "notes.txt"
+        notes.write_bytes(b"keep crlf\r\n")
+        fake_sh = self.repo / "fake.sh"
+        fake_sh.symlink_to(notes)
+        ev_fake = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path=str(fake_sh),
+            cwd=str(self.repo),
+        )
+        v_fake = sh_file_fixup.evaluate(ev_fake, self._ctx(self.nogit), {})
+        self.assertEqual(v_fake.context, "")
+        self.assertEqual(notes.read_bytes(), b"keep crlf\r\n")
+
+        # 4. Symlink loop fails closed cleanly (silent allow, no crash)
+        loop_sh = self.repo / "loop.sh"
+        loop_sh.symlink_to(Path("loop.sh"))
+        ev_loop = CanonicalEvent(
+            harness="claude-code",
+            event="post_tool_use",
+            capability="file_write",
+            native_tool="Write",
+            file_path=str(loop_sh),
+            cwd=str(self.repo),
+        )
+        v_loop = sh_file_fixup.evaluate(ev_loop, self._ctx(self.nogit), {})
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
+
 
 _DDG_ELEMENT_SENTENCES: dict[str, str] = {
-    "identity": "You are Alpha-Test, a delegate.",
+    "identity": "You are M3e28-001-Alpha, a delegate (level 1).",
     "rules": "Read every CLAUDE.md and rule file in full.",
     "skills": "Load /delegate first.",
     "OL": "Operational learning: hooks must be smoke-tested.",
+    "transcripts": "Parent transcript: /tmp/parent-session.jsonl",
     "conflict": "Conflict priority (D-DEL6): commander first.",
     "WRITE_BLOCKED": "On a denial output WRITE_BLOCKED.",
-    "access": "Access: /Users/test/repo/file.txt",
     "md-prefix": "D-DEL1: prefix every markdown file with your name.",
+    "brief": "Before any other work, read your mission brief (D-DEL10).",
+    "scratch": "Follow /scratch for temporary files.",
 }
 
 
@@ -2094,32 +2365,63 @@ def _ddg_prompt_without(omit: str | None = None) -> str:
 
 
 class DelegationScorerTests(unittest.TestCase):
-    """Unit tests for ait_hooks.lib.delegation_scorer (8-element bash parity + truncation cap)."""
+    """Unit tests for ait_hooks.lib.delegation_scorer (10-element /delegate v3.8 + #269/#270/#271)."""
 
-    def test_full_eight_elements_and_each_single_missing_element(self) -> None:
+    def test_full_ten_elements_and_each_single_missing_element(self) -> None:
+        expected_elements = (
+            "identity",
+            "rules",
+            "skills",
+            "OL",
+            "transcripts",
+            "conflict",
+            "WRITE_BLOCKED",
+            "md-prefix",
+            "brief",
+            "scratch",
+        )
+        self.assertEqual(ALL_ELEMENTS, expected_elements)
+        self.assertEqual(DUTY_TOTAL, 10)
+        self.assertNotIn("access", ALL_ELEMENTS)
+
         full = score_delegation_prompt(_ddg_prompt_without(None))
         self.assertIsInstance(full, DelegationScore)
-        self.assertEqual(full.score, 8)
-        self.assertEqual(full.total, 8)
-        self.assertEqual(DUTY_TOTAL, 8)
+        self.assertEqual(full.score, 10)
+        self.assertEqual(full.total, 10)
         self.assertEqual(full.missing, [])
         self.assertEqual(full.guidance, "")
+        self.assertEqual(full.advisories, [])
 
         for elem in ALL_ELEMENTS:
             with self.subTest(missing=elem):
                 res = score_delegation_prompt(_ddg_prompt_without(elem))
-                self.assertEqual(res.score, 7)
-                self.assertEqual(res.total, 8)
+                self.assertEqual(res.score, 9)
+                self.assertEqual(res.total, 10)
                 self.assertEqual(res.missing, [elem])
                 self.assertTrue(len(res.guidance) > 0)
 
         bare = score_delegation_prompt("Do the thing.")
         self.assertEqual(bare.score, 0)
-        self.assertEqual(bare.total, 8)
+        self.assertEqual(bare.total, 10)
         self.assertEqual(bare.missing, list(ALL_ELEMENTS))
 
-    def test_lenient_and_strict_matching_parity(self) -> None:
-        # Rules requires BOTH CLAUDE.md and rule(s)
+    def test_zero_hardcoded_file_paths_in_reminder_and_guidance(self) -> None:
+        """#271: REMINDER and every ELEMENT_GUIDANCE entry contain zero hardcoded file paths."""
+        forbidden_tokens = ("~/.claude", ".claude/", "CLAUDE.md", "<repo>/", "/Users/", "C:\\")
+        for tok in forbidden_tokens:
+            self.assertNotIn(tok, delegation_duty_guard.REMINDER)
+        self.assertIn("/delegate", delegation_duty_guard.REMINDER)
+        self.assertIn("recursively", delegation_duty_guard.REMINDER.lower())
+
+        self.assertEqual(set(ELEMENT_GUIDANCE.keys()), set(ALL_ELEMENTS))
+        for elem, text in ELEMENT_GUIDANCE.items():
+            with self.subTest(element=elem):
+                self.assertTrue(text.strip())
+                for tok in forbidden_tokens:
+                    self.assertNotIn(tok, text)
+
+    def test_lenient_and_strict_matching_parity_and_rc_ids(self) -> None:
+        # Rules: legacy requires BOTH CLAUDE.md and rule(s)
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("rules") + " Read the CLAUDE.md files.").missing,
             ["rules"],
@@ -2130,33 +2432,104 @@ class DelegationScorerTests(unittest.TestCase):
         )
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("rules") + " Read CLAUDE.md and the\nrules in full.").score,
-            8,
+            10,
+        )
+
+        # #270: Rules accepts brief RC-IDs WITHOUT CLAUDE.md duplication
+        for rc_phrase in (
+            "Always-on: /delegate, scoped rules. Execute brief required-context 3e28-RC001 through 3e28-RC008.",
+            "Execute required-context list RC001 in mission brief.",
+            "Load scoped rules from 03af-RC001 in M03af-001-audit-brief.md.",
+        ):
+            with self.subTest(rc_accept=rc_phrase):
+                res = score_delegation_prompt(_ddg_prompt_without("rules") + " " + rc_phrase)
+                self.assertEqual(res.score, 10)
+                self.assertEqual(res.missing, [])
+
+        # RC-ID negative controls: missing required-context/scoped rules/Always-on OR missing brief ref
+        base_no_rules_no_brief = " ".join(
+            s for k, s in _DDG_ELEMENT_SENTENCES.items() if k not in ("rules", "brief")
+        )
+        self.assertIn(
+            "rules",
+            score_delegation_prompt(base_no_rules_no_brief + " See 3e28-RC001 required-context.").missing,
+        )
+        self.assertIn(
+            "rules",
+            score_delegation_prompt(_ddg_prompt_without("rules") + " Reference 3e28-RC001.").missing,
         )
 
         # Skills accepts 'delegate skill' and 'skills/delegate' but not bare 'skills'
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("skills") + " Load the delegate skill, then scratch.").score,
-            8,
+            10,
         )
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("skills") + " Load the skills you need.").missing,
             ["skills"],
         )
 
-        # Access accepts Windows drive path and path right after newline
+        # Transcripts accepts all harness forms and rejects generic 'conversation history'
+        for tr_phrase in (
+            "Ancestor transcripts: list below.",
+            "Chain-of-command transcript attached.",
+            "Session transcript available.",
+            "Transcript: /tmp/a.jsonl",
+            "Inspect transcript_full.jsonl via jq.",
+            "Use read-session-full.py to filter.",
+            "Path: agent-transcripts/abc/abc.jsonl",
+            "~/.claude/projects/repo/abc.jsonl",
+            "~/.gemini/antigravity/brain/uuid/transcript.jsonl",
+        ):
+            with self.subTest(transcripts_ok=tr_phrase):
+                self.assertEqual(
+                    score_delegation_prompt(_ddg_prompt_without("transcripts") + " " + tr_phrase).score,
+                    10,
+                )
         self.assertEqual(
-            score_delegation_prompt(_ddg_prompt_without("access") + " Repo: C:\\Users\\jose\\repos\\x").score,
-            8,
+            score_delegation_prompt(_ddg_prompt_without("transcripts") + " Check conversation history.").missing,
+            ["transcripts"],
         )
+
+        # Brief accepts mission brief, <name>-brief.md, D-DEL10; rejects bare 'brief summary'
+        for br_phrase in (
+            "Read your mission brief first.",
+            "File: M03af-001-task-brief.md",
+            "Follow D-DEL10 before work.",
+        ):
+            with self.subTest(brief_ok=br_phrase):
+                self.assertEqual(
+                    score_delegation_prompt(_ddg_prompt_without("brief") + " " + br_phrase).score,
+                    10,
+                )
         self.assertEqual(
-            score_delegation_prompt(_ddg_prompt_without("access") + "\n/Users/test/repo/file.txt").score,
-            8,
+            score_delegation_prompt(_ddg_prompt_without("brief") + " Give a brief summary under d-del10.").missing,
+            ["brief"],
+        )
+
+        # Scratch accepts /scratch, .scratch/, .scratch\, scratch dir/directory/folder/path, scratch:
+        for sc_phrase in (
+            "Use /scratch for logs.",
+            "Write under .scratch/session-1/",
+            "Write under .scratch\\session-1\\",
+            "Create scratch directory first.",
+            "Use the scratch folder.",
+            "Scratch: /tmp/work",
+        ):
+            with self.subTest(scratch_ok=sc_phrase):
+                self.assertEqual(
+                    score_delegation_prompt(_ddg_prompt_without("scratch") + " " + sc_phrase).score,
+                    10,
+                )
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without("scratch") + " Start from scratch on this.").missing,
+            ["scratch"],
         )
 
         # md-prefix accepts wrapped 'Name every .md file ... prefix' but rejects bare 'date prefix'
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("md-prefix") + " Name every .md file you write with the prefix S2-Audit-.").score,
-            8,
+            10,
         )
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("md-prefix") + " Use a date prefix for log.md files.").missing,
@@ -2170,7 +2543,7 @@ class DelegationScorerTests(unittest.TestCase):
         )
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("identity") + " Mission S3-Audit.").score,
-            8,
+            10,
         )
 
         # Conflict accepts 'CONFLICT:' and rejects 'merge conflict resolution'
@@ -2180,8 +2553,152 @@ class DelegationScorerTests(unittest.TestCase):
         )
         self.assertEqual(
             score_delegation_prompt(_ddg_prompt_without("conflict") + " Report each CONFLICT: line.").score,
-            8,
+            10,
         )
+
+    def test_skill_overrides_contradiction_positive_and_negative_controls(self) -> None:
+        """#269: Flag Skill overrides: none. + pr-ship/shipping.md + PAUSE/NEVER merge; suppress read-only audits."""
+        base = _ddg_prompt_without(None)
+
+        # Positive controls: operational shipping + hold with 'Skill overrides: none.'
+        for extra in (
+            "\nSkill overrides: none.\nObjectives: Follow references/shipping.md and PAUSE before merging.",
+            "\nSkill overrides: none.\nRequired context: `shipping.md`.\nConstraints: NEVER merge the PR.",
+            "\nSkill overrides: none\nUse pr-ship to open PR; do not merge automatically.",
+            "\nSkill overrides: none.\nFollow shipping.md (no-merge mode).",
+        ):
+            with self.subTest(positive=extra):
+                res = score_delegation_prompt(base + extra)
+                self.assertEqual(res.score, 10)
+                self.assertTrue(
+                    any("skill overrides" in adv.lower() for adv in res.advisories),
+                    f"Expected Skill overrides advisory, got {res.advisories!r}",
+                )
+
+        # Negative controls: read-only audits, quoted/backticked audit descriptions, explicit overrides
+        for extra in (
+            "\nRead-only audit of #269.\nSkill overrides: none.\nCheck pr-ship / shipping.md with PAUSE / NEVER merge.",
+            "\nNEVER modify any tracked file.\nSkill overrides: none.\nReview shipping.md and NEVER merge behavior.",
+            "\nOut of scope: repo edits or commits.\nSkill overrides: none.\nInspect pr-ship and PAUSE directives.",
+            "\nSkill overrides: none.\nObjective: Flag `Skill overrides: none.` when `pr-ship`/`shipping.md` co-occurs with `PAUSE`/`NEVER merge`.",
+            '\nSkill overrides: none.\nBackground: Issue #269 mentions "pr-ship / shipping.md with PAUSE / NEVER merge".',
+            "\nSkill overrides: shipping.md — open PR only, PAUSE and NEVER merge.",
+            "\nSkill overrides: none.\nFollow shipping.md to ship and merge the PR.",
+            "\nSkill overrides: none.\nRun tests and PAUSE before continuing.",
+            "\nSkill overrides: none.\n```\npr-ship shipping.md PAUSE NEVER merge\n```",
+        ):
+            with self.subTest(negative=extra):
+                res = score_delegation_prompt(base + extra)
+                self.assertFalse(
+                    any("skill overrides" in adv.lower() for adv in res.advisories),
+                    f"Unexpected Skill overrides advisory for negative control: {res.advisories!r}",
+                )
+
+    def test_level_ge_2_ancestor_transcript_verification(self) -> None:
+        """#269: level >= 2 requires >= level distinct normalized ancestor transcript paths."""
+        base_no_id_tr = " ".join(
+            s for k, s in _DDG_ELEMENT_SENTENCES.items() if k not in ("identity", "transcripts")
+        )
+
+        # Level 1 with 1 transcript -> clean
+        p_l1 = (
+            "You are M1-Task, delegated by L0 (level 1). "
+            "Parent transcript: ~/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript.jsonl "
+            + base_no_id_tr
+        )
+        self.assertEqual(score_delegation_prompt(p_l1).advisories, [])
+
+        # Level 2 with only 1 transcript -> advisory
+        p_l2_one = (
+            "You are M2-Task, delegated by M1 (level 2). "
+            "Parent transcript: /Users/jose/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript.jsonl "
+            + base_no_id_tr
+        )
+        r_l2_one = score_delegation_prompt(p_l2_one)
+        self.assertEqual(r_l2_one.score, 10)
+        self.assertTrue(any("level 2" in a.lower() and "1" in a for a in r_l2_one.advisories), r_l2_one.advisories)
+
+        # Level 2 with 2 duplicate paths (~ vs /Users/jose, and transcript.jsonl vs transcript_full.jsonl) -> counts as 1 -> advisory
+        p_l2_dup_home = (
+            "## Your identity\n- name: M2-Task\n- level: 2\n"
+            "Ancestor transcripts:\n"
+            "- ~/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript.jsonl\n"
+            "- /Users/jose/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript_full.jsonl\n"
+            + base_no_id_tr
+        )
+        r_l2_dup = score_delegation_prompt(p_l2_dup_home)
+        self.assertTrue(any("level 2" in a.lower() and "1" in a for a in r_l2_dup.advisories), r_l2_dup.advisories)
+
+        # Windows backslash vs POSIX slash for same Claude transcript -> counts as 1 -> advisory
+        p_l2_win_dup = (
+            "You are M2-Win, delegated by M1 (level 2).\n"
+            "Parent transcript: C:\\Users\\jose\\.claude\\projects\\p\\sess0.jsonl\n"
+            "Ancestor transcript: ~/.claude/projects/p/sess0.jsonl\n"
+            + base_no_id_tr
+        )
+        r_l2_win = score_delegation_prompt(p_l2_win_dup)
+        self.assertTrue(any("level 2" in a.lower() and "1" in a for a in r_l2_win.advisories), r_l2_win.advisories)
+
+        # Level 2 with 2 distinct ancestor transcripts -> clean
+        p_l2_ok = (
+            "You are M2-Task, delegated by M1 (level 2).\n"
+            "Ancestor transcripts:\n"
+            "- /Users/jose/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript.jsonl\n"
+            "- /Users/jose/.gemini/antigravity/brain/bbbb2222/.system_generated/logs/transcript.jsonl\n"
+            + base_no_id_tr
+        )
+        self.assertEqual(score_delegation_prompt(p_l2_ok).advisories, [])
+
+        # Level 3 with 2 distinct -> advisory; with 3 distinct -> clean
+        p_l3_two = p_l2_ok.replace("(level 2)", "(level 3)")
+        self.assertTrue(any("level 3" in a.lower() for a in score_delegation_prompt(p_l3_two).advisories))
+        p_l3_three = p_l3_two + "\n- /Users/jose/.gemini/antigravity/brain/cccc3333/.system_generated/logs/transcript.jsonl"
+        self.assertEqual(score_delegation_prompt(p_l3_three).advisories, [])
+
+        # Prose 'level 2' far away from identity header MUST NOT trigger false level extraction
+        p_prose = _ddg_prompt_without(None) + (" " * 400) + "Note: investigate (level 2) cache behavior."
+        self.assertEqual(score_delegation_prompt(p_prose).advisories, [])
+
+    def test_foreign_cursor_agents_prompt_advisory_negation_aware(self) -> None:
+        """#270: Negation-aware foreign .cursor/AGENTS.md check on non-Cursor harnesses."""
+        base = _ddg_prompt_without(None)
+
+        # Positive on non-Cursor harnesses
+        for harness in ("antigravity", "claude-code", "codex", "gemini-cli"):
+            with self.subTest(harness=harness):
+                r_posix = score_delegation_prompt(base + " Load ~/.cursor/AGENTS.md in full.", harness=harness)
+                self.assertTrue(any(".cursor/AGENTS.md" in a for a in r_posix.advisories), r_posix.advisories)
+                r_win = score_delegation_prompt(
+                    base + " Load %USERPROFILE%\\.cursor\\AGENTS.md.", harness=harness
+                )
+                self.assertTrue(any(".cursor/AGENTS.md" in a for a in r_win.advisories), r_win.advisories)
+
+        # Allowed on cursor and grok-tui
+        for harness in ("cursor", "grok-tui"):
+            with self.subTest(cursor_harness=harness):
+                res = score_delegation_prompt(base + " Load ~/.cursor/AGENTS.md in full.", harness=harness)
+                self.assertEqual(res.advisories, [])
+
+        # Suppressed when negated within preceding clause
+        for negated in (
+            "do NOT load ~/.cursor/AGENTS.md",
+            "never read ~/.cursor/AGENTS.md on Antigravity",
+            "excluding .cursor/AGENTS.md",
+            "skip ~/.cursor/AGENTS.md",
+            "omit .cursor/AGENTS.md",
+            "without ~/.cursor/AGENTS.md",
+            "not ~/.cursor/AGENTS.md",
+        ):
+            with self.subTest(negated=negated):
+                res = score_delegation_prompt(base + " " + negated, harness="antigravity")
+                self.assertEqual(res.advisories, [], f"Negation failed for {negated!r}: {res.advisories!r}")
+
+        # Negation in a prior sentence MUST NOT suppress an unnegated load in the next sentence
+        res_next_sent = score_delegation_prompt(
+            base + " Do not retry.\nLoad ~/.cursor/AGENTS.md in full.",
+            harness="antigravity",
+        )
+        self.assertTrue(any(".cursor/AGENTS.md" in a for a in res_next_sent.advisories))
 
     def test_max_chars_truncation_cap_and_adversarial_performance(self) -> None:
         # Element placed past max_chars must not be matched
@@ -2189,7 +2706,7 @@ class DelegationScorerTests(unittest.TestCase):
         res_capped = score_delegation_prompt(prompt, max_chars=len(_ddg_prompt_without("WRITE_BLOCKED")) + 10)
         self.assertEqual(res_capped.missing, ["WRITE_BLOCKED"])
         res_full = score_delegation_prompt(prompt)
-        self.assertEqual(res_full.score, 8)
+        self.assertEqual(res_full.score, 10)
 
         # Adversarial 300 KB 'name prefix ' repeats must stay well under 500ms
         import time
@@ -2201,9 +2718,90 @@ class DelegationScorerTests(unittest.TestCase):
         self.assertEqual(res_adv.score, 0)
         self.assertLess(elapsed_ms, 500.0)
 
+    def test_remediation_non_transcript_jsonl_long_negation_and_scoped_read_only(self) -> None:
+        """Important #7, Minor #4, Minor #5: non-transcript jsonl, 140-char negation, scoped read-only."""
+        base_no_id_tr = " ".join(
+            s for k, s in _DDG_ELEMENT_SENTENCES.items() if k not in ("identity", "transcripts")
+        )
+
+        # Important #7: non-transcript .jsonl files must NOT mask a missing grandparent transcript
+        for decoy in (
+            "/Users/jose/repos/aitools/.scratch/session-1/events.jsonl",
+            "/Users/jose/repos/aitools/.scratch/session-1/.pending-context.jsonl",
+            "/Users/jose/repos/aitools/.scratch/session-1/.pending-context.drain.42.jsonl",
+            "/Users/jose/.aitools/logs/checks.jsonl",
+            "/Users/jose/.aitools/logs/deploy.jsonl",
+            "/tmp/metrics/custom-output.jsonl",
+        ):
+            with self.subTest(decoy_jsonl=decoy):
+                p_decoy = (
+                    "You are M2-Worker (level 2). "
+                    "Parent transcript: /Users/jose/.gemini/antigravity/brain/aaaa1111/.system_generated/logs/transcript.jsonl. "
+                    f"Log file: {decoy}. "
+                    + base_no_id_tr
+                )
+                r_decoy = score_delegation_prompt(p_decoy, harness="antigravity")
+                self.assertEqual(r_decoy.score, 10)
+                self.assertTrue(
+                    any("level 2" in a.lower() and "1" in a for a in r_decoy.advisories),
+                    f"Decoy {decoy} masked missing grandparent transcript: {r_decoy.advisories!r}",
+                )
+
+        # Valid transcript conventions across harnesses still count cleanly
+        p_valid_two = (
+            "You are M2-Worker (level 2).\n"
+            "- /Users/jose/.claude/projects/aitools/parent-1.jsonl\n"
+            "- /Users/jose/.grok/agent-host/grandparent-0.jsonl\n"
+            + base_no_id_tr
+        )
+        self.assertEqual(score_delegation_prompt(p_valid_two, harness="claude-code").advisories, [])
+
+        # Minor #4: multi-item negation list > 55 chars (<= 140 chars) within same clause
+        long_neg = (
+            "Do not read ~/.claude/CLAUDE.md, ~/.gemini/GEMINI.md, "
+            "~/.gemini/config/AGENTS.md, or ~/.cursor/AGENTS.md."
+        )
+        self.assertFalse(has_unnegated_foreign_cursor_agents(long_neg))
+        self.assertEqual(
+            score_delegation_prompt(_ddg_prompt_without(None) + " " + long_neg, harness="antigravity").advisories,
+            [],
+        )
+        # Still flags when separated by a clause boundary
+        self.assertTrue(
+            has_unnegated_foreign_cursor_agents(
+                "Do not read ~/.claude/CLAUDE.md, ~/.gemini/GEMINI.md. Load ~/.cursor/AGENTS.md."
+            )
+        )
+
+        # Minor #5: shipping prompt mentioning delegating a read-only review STILL fires contradiction
+        base = _ddg_prompt_without(None)
+        for shipping_with_review in (
+            "\nSkill overrides: none.\n"
+            "Objectives: Follow shipping.md, run an independent read-only review, and PAUSE — NEVER merge.",
+            "\nSkill overrides: none.\n"
+            "Follow pr-ship and launch a fresh read-only audit subagent; do not merge automatically.",
+        ):
+            with self.subTest(shipping_with_review=shipping_with_review):
+                res_ship = score_delegation_prompt(base + shipping_with_review)
+                self.assertTrue(
+                    any("skill overrides" in a.lower() for a in res_ship.advisories),
+                    f"Delegated read-only review suppressed shipping contradiction: {res_ship.advisories!r}",
+                )
+
+        # Genuine mission-level read-only review stays suppressed
+        genuine_ro = (
+            base
+            + "\nRole: read-only review of PR #277.\n"
+            + "Skill overrides: none.\n"
+            + "Check shipping.md and NEVER merge behavior."
+        )
+        self.assertFalse(
+            any("skill overrides" in a.lower() for a in score_delegation_prompt(genuine_ro).advisories)
+        )
+
 
 class DelegationDutyGuardTests(unittest.TestCase):
-    """Unit & E2E tests for delegation_duty_guard across Claude, Grok, Antigravity, Cursor, Codex."""
+    """Unit & E2E tests for delegation_duty_guard (#269/#270/#271) across all harnesses."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -2217,35 +2815,38 @@ class DelegationDutyGuardTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _write_ddg_manifest(self, mode: str | dict[str, str] = "observe") -> None:
-        _write_manifest(
-            self.hooks_root,
-            [
-                {
-                    "id": "delegation-duty-guard",
-                    "event": ["pre_tool_use", "subagent_start"],
-                    "group": "guards",
-                    "capabilities": ["subagent"],
-                    "harnesses": ["*"],
-                    "runner": "python",
-                    "module": "ait_hooks.hooks.delegation_duty_guard",
-                    "mode": mode,
-                }
-            ],
-        )
+    def _write_ddg_manifest(
+        self,
+        mode: str | dict[str, str] = "observe",
+        config: dict[str, Any] | None = None,
+    ) -> None:
+        entry: dict[str, Any] = {
+            "id": "delegation-duty-guard",
+            "event": ["pre_tool_use", "subagent_start"],
+            "group": "guards",
+            "capabilities": ["subagent"],
+            "harnesses": ["*"],
+            "runner": "python",
+            "module": "ait_hooks.hooks.delegation_duty_guard",
+            "mode": mode,
+        }
+        if config:
+            entry["config"] = config
+        _write_manifest(self.hooks_root, [entry])
 
-    def test_claude_agent_task_and_grok_spawn_subagent_parity(self) -> None:
+    def test_claude_agent_task_and_grok_spawn_subagent_quiet_on_pass_and_gap(self) -> None:
         self._write_ddg_manifest("observe")
         full_prompt = _ddg_prompt_without(None)
 
-        # Claude Agent & Task 8/8: exit 0, reminder only in additionalContext and stderr
+        # #271: Claude Agent & Task 10/10 with 0 advisories -> SILENT (exit 0, empty stdout & stderr), telemetry emitted
         for tool in ("Agent", "Task"):
             with self.subTest(tool=tool):
+                sid = f"ddg-cc-pass-{tool.lower()}"
                 rc, out, err = _run_dispatch(
                     harness="claude-code",
                     native_event="PreToolUse",
                     payload={
-                        "session_id": "ddg-cc-1",
+                        "session_id": sid,
                         "transcript_path": "/Users/x/.claude/projects/p/s.jsonl",
                         "cwd": str(self.repo),
                         "hook_event_name": "PreToolUse",
@@ -2255,13 +2856,27 @@ class DelegationDutyGuardTests(unittest.TestCase):
                     hooks_root=self.hooks_root,
                     home_dir=self.home,
                 )
-                self.assertEqual(rc, 0)
-                self.assertEqual(err.strip(), delegation_duty_guard.REMINDER)
-                hso = json.loads(out)["hookSpecificOutput"]
-                self.assertEqual(hso["hookEventName"], "PreToolUse")
-                self.assertEqual(hso["additionalContext"], delegation_duty_guard.REMINDER)
+                self.assertEqual((rc, out, err), (0, "", ""))
+                ev_file = self.repo / ".scratch" / f"session-{sid}" / "events.jsonl"
+                recs = [json.loads(line) for line in ev_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+                self.assertTrue(
+                    any(
+                        r.get("type") == "delegation"
+                        and r.get("src") == "ddg"
+                        and r.get("d") == {
+                            "score": 10,
+                            "total": 10,
+                            "missing": "",
+                            "mode": "observe",
+                            "tool": tool,
+                            "checked": 1,
+                        }
+                        for r in recs
+                    ),
+                    f"expected passing telemetry for {tool}: {recs}",
+                )
 
-        # Real-shape payload absolute paths in cwd/transcript_path do NOT count as access
+        # Real-shape payload transcript_path in outer JSON must NOT count as transcripts in prompt
         rc_gap, out_gap, err_gap = _run_dispatch(
             harness="claude-code",
             native_event="PreToolUse",
@@ -2271,13 +2886,14 @@ class DelegationDutyGuardTests(unittest.TestCase):
                 "cwd": str(self.repo),
                 "hook_event_name": "PreToolUse",
                 "tool_name": "Agent",
-                "tool_input": {"description": "t", "prompt": _ddg_prompt_without("access")},
+                "tool_input": {"description": "t", "prompt": _ddg_prompt_without("transcripts")},
             },
             hooks_root=self.hooks_root,
             home_dir=self.home,
         )
         self.assertEqual(rc_gap, 0)
-        self.assertIn("[delegation-guard] Agent: 7/8 duty elements. Missing: access.", err_gap)
+        self.assertIn("[delegation-guard] Agent: 9/10 duty elements. Missing: transcripts.", err_gap)
+        self.assertNotIn(delegation_duty_guard.REMINDER, err_gap)
         self.assertIn("See the /delegate skill.", err_gap)
         self.assertEqual(json.loads(out_gap)["hookSpecificOutput"]["additionalContext"], err_gap.strip())
 
@@ -2301,7 +2917,7 @@ class DelegationDutyGuardTests(unittest.TestCase):
             home_dir=self.home,
         )
         self.assertEqual(rc_grok, 0)
-        self.assertIn("[delegation-guard] spawn_subagent: 7/8 duty elements. Missing: OL.", err_grok)
+        self.assertIn("[delegation-guard] spawn_subagent: 9/10 duty elements. Missing: OL.", err_grok)
         self.assertIn("See the /delegate skill.", json.loads(out_grok)["hookSpecificOutput"]["additionalContext"])
 
         ev_file = self.repo / ".scratch" / "session-ddg-grok-1" / "events.jsonl"
@@ -2311,8 +2927,8 @@ class DelegationDutyGuardTests(unittest.TestCase):
                 r.get("type") == "delegation"
                 and r.get("src") == "ddg"
                 and r.get("d") == {
-                    "score": 7,
-                    "total": 8,
+                    "score": 9,
+                    "total": 10,
                     "missing": "OL",
                     "mode": "observe",
                     "tool": "spawn_subagent",
@@ -2323,7 +2939,7 @@ class DelegationDutyGuardTests(unittest.TestCase):
             f"unexpected telemetry records: {ev_recs}",
         )
 
-        # Agent without prompt: reminder + checked: 0
+        # Agent without prompt: zero-path REMINDER + checked: 0
         rc_np, out_np, err_np = _run_dispatch(
             harness="claude-code",
             native_event="PreToolUse",
@@ -2338,10 +2954,12 @@ class DelegationDutyGuardTests(unittest.TestCase):
             home_dir=self.home,
         )
         self.assertEqual(rc_np, 0)
+        self.assertIn(delegation_duty_guard.REMINDER, err_np)
         self.assertIn("no prompt in the input; duty elements not checked.", err_np)
         np_ev = self.repo / ".scratch" / "session-ddg-cc-noprompt" / "events.jsonl"
         np_rec = json.loads(np_ev.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual(np_rec["d"]["checked"], 0)
+        self.assertEqual(np_rec["d"]["total"], 10)
         self.assertEqual(np_rec["d"]["tool"], "Agent")
 
         # Non-subagent tools (Bash, Workflow, Execute) are silent
@@ -2360,10 +2978,10 @@ class DelegationDutyGuardTests(unittest.TestCase):
             )
             self.assertEqual((rc_o, out_o, err_o), (0, "", ""))
 
-    def test_antigravity_cursor_codex_and_enforce_mode(self) -> None:
+    def test_antigravity_cursor_codex_quiet_on_pass_and_enforce_mode(self) -> None:
         self._write_ddg_manifest({"claude-code": "enforce", "antigravity": "observe", "cursor": "observe"})
 
-        # 1. Claude enforce mode: gap -> exit 2 + stderr, 8/8 -> exit 0
+        # 1. Claude enforce mode: gap -> exit 2 + stderr, 10/10 -> exit 0 SILENT
         rc_enf, out_enf, err_enf = _run_dispatch(
             harness="claude-code",
             native_event="PreToolUse",
@@ -2380,7 +2998,7 @@ class DelegationDutyGuardTests(unittest.TestCase):
         self.assertEqual(out_enf, "")
         self.assertIn("Missing: conflict.", err_enf)
 
-        rc_ok, out_ok, _ = _run_dispatch(
+        rc_ok, out_ok, err_ok = _run_dispatch(
             harness="claude-code",
             native_event="PreToolUse",
             payload={
@@ -2392,10 +3010,39 @@ class DelegationDutyGuardTests(unittest.TestCase):
             hooks_root=self.hooks_root,
             home_dir=self.home,
         )
-        self.assertEqual(rc_ok, 0)
-        self.assertEqual(json.loads(out_ok)["hookSpecificOutput"]["additionalContext"], delegation_duty_guard.REMINDER)
+        self.assertEqual((rc_ok, out_ok, err_ok), (0, "", ""))
 
-        # 2. Antigravity invoke_subagent: BOTH flat Prompt and Subagents[]
+        # 2. Antigravity invoke_subagent: passing 10/10 queues NOTHING into .pending-context.jsonl!
+        sid_pass = "ddg-agy-pass"
+        rc_ap, out_ap, err_ap = _run_dispatch(
+            harness="antigravity",
+            native_event="PreToolUse",
+            payload={
+                "conversationId": sid_pass,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-pass",
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "self", "Role": "Worker", "Prompt": _ddg_prompt_without(None)},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_ap, 0)
+        self.assertEqual(err_ap, "")
+        self.assertEqual(json.loads(out_ap), {"decision": "allow"})
+        rc_pre_pass, out_pre_pass, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={"conversationId": sid_pass, "workspacePaths": [str(self.repo)], "invocationNum": 1},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_pre_pass, 0)
+        self.assertEqual(json.loads(out_pre_pass), {})
+
+        # Antigravity invoke_subagent gap: BOTH flat Prompt and Subagents[] enqueue targeted reminder
         for variant, args_obj in (
             ("flat", {"TypeName": "self", "Role": "Worker", "Prompt": _ddg_prompt_without("md-prefix")}),
             ("list", {"Subagents": [{"TypeName": "self", "Role": "Worker", "Prompt": _ddg_prompt_without("md-prefix")}]}),
@@ -2426,9 +3073,24 @@ class DelegationDutyGuardTests(unittest.TestCase):
                 )
                 self.assertEqual(rc_pre, 0)
                 injected = json.loads(out_pre)["injectSteps"][0]["systemMessage"]["systemMessage"]
-                self.assertIn("invoke_subagent: 7/8 duty elements. Missing: md-prefix.", injected)
+                self.assertIn("invoke_subagent: 9/10 duty elements. Missing: md-prefix.", injected)
 
-        # 3. Cursor preToolUse(Task) and subagentStart
+        # 3. Cursor preToolUse(Task) and subagentStart: passing silent, gap emits targeted context
+        rc_ct_pass, out_ct_pass, _ = _run_dispatch(
+            harness="cursor",
+            native_event="subagentStart",
+            payload={
+                "conversation_id": "ddg-cur-pass",
+                "cwd": str(self.repo),
+                "task": _ddg_prompt_without(None),
+                "subagent_type": "general-purpose",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual(rc_ct_pass, 0)
+        self.assertEqual(json.loads(out_ct_pass), {})
+
         rc_ct, out_ct, _ = _run_dispatch(
             harness="cursor",
             native_event="preToolUse",
@@ -2459,14 +3121,14 @@ class DelegationDutyGuardTests(unittest.TestCase):
         self.assertEqual(rc_cs, 0)
         self.assertIn("Missing: WRITE_BLOCKED.", json.loads(out_cs)["additional_context"])
 
-        # 4. Codex spawn_agent unit check
+        # 4. Codex spawn_agent unit check (gap + quiet pass)
         ctx = build_runtime_context(
             "codex",
             hooks_root=self.hooks_root,
             cwd=self.repo,
             env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
         )
-        ev_codex = CanonicalEvent(
+        ev_codex_gap = CanonicalEvent(
             harness="codex",
             event="pre_tool_use",
             session_id="ddg-codex-1",
@@ -2475,12 +3137,414 @@ class DelegationDutyGuardTests(unittest.TestCase):
             native_tool="spawn_agent",
             prompt=_ddg_prompt_without("identity"),
         )
-        v_codex = delegation_duty_guard.evaluate(ev_codex, ctx, {"mode": "observe"})
+        v_codex = delegation_duty_guard.evaluate(ev_codex_gap, ctx, {"mode": "observe"})
         self.assertEqual(v_codex.action, "allow")
         self.assertEqual(v_codex.mode, "observe")
-        self.assertIn("spawn_agent: 7/8 duty elements. Missing: identity.", v_codex.context)
+        self.assertIn("spawn_agent: 9/10 duty elements. Missing: identity.", v_codex.context)
         self.assertEqual(v_codex.telemetry[0]["d"]["tool"], "spawn_agent")
-        self.assertEqual(v_codex.telemetry[0]["d"]["score"], 7)
+        self.assertEqual(v_codex.telemetry[0]["d"]["score"], 9)
+        self.assertEqual(v_codex.telemetry[0]["d"]["total"], 10)
+
+        ev_codex_pass = CanonicalEvent(
+            harness="codex",
+            event="pre_tool_use",
+            session_id="ddg-codex-2",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool="spawn_agent",
+            prompt=_ddg_prompt_without(None),
+        )
+        v_codex_pass = delegation_duty_guard.evaluate(ev_codex_pass, ctx, {"mode": "observe"})
+        self.assertEqual(v_codex_pass.action, "allow")
+        self.assertEqual(v_codex_pass.context, "")
+        self.assertEqual(v_codex_pass.telemetry[0]["d"]["score"], 10)
+
+    def test_audit_mission_brief_byte_budget_caps_and_exclusions(self) -> None:
+        """#270: Observe-mode brief read-in-full byte total, exclusions, dedup, caps, and symlinks."""
+        docs = self.repo / "docs"
+        docs.mkdir()
+        f_full_a = docs / "full-a.md"
+        f_full_b = docs / "full-b.md"
+        f_orient = docs / "orient-huge.md"
+        f_front = docs / "front-huge.md"
+        f_full_a.write_bytes(b"A" * 50_000)
+        f_full_b.write_bytes(b"B" * 40_000)
+        f_orient.write_bytes(b"O" * 200_000)
+        f_front.write_bytes(b"F" * 200_000)
+
+        brief = self.repo / ".scratch" / "M01-test-brief.md"
+        brief.parent.mkdir(parents=True, exist_ok=True)
+        brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: docs/full-a.md — read in full\n"
+            "abcd-RC002: ./docs/full-a.md — read in full\n"  # duplicate path: counted ONCE
+            "abcd-RC003: docs/full-b.md — read as system instructions\n"
+            "abcd-RC004: docs/orient-huge.md — develop understanding for orientation and reference\n"
+            "abcd-RC005: docs/front-huge.md — read frontmatter only\n",
+            encoding="utf-8",
+        )
+        prompt = _ddg_prompt_without("brief") + f" Mission brief: {brief}"
+        ctx = build_runtime_context(
+            "antigravity",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        ev = CanonicalEvent(
+            harness="antigravity",
+            event="pre_tool_use",
+            session_id="brief-budget-1",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool="invoke_subagent",
+            prompt=prompt,
+            subagent_type="self",
+        )
+
+        # Default threshold 81920 B: 50_000 + 40_000 = 90_000 > 81_920 -> warns (orient & frontmatter excluded!)
+        v_default = delegation_duty_guard.evaluate(ev, ctx, {"mode": "observe"})
+        self.assertEqual(v_default.action, "allow")
+        self.assertIn("90000", v_default.context)
+        self.assertIn("81920", v_default.context)
+        self.assertEqual(v_default.telemetry[0]["d"]["brief_bytes"], 90_000)
+        self.assertTrue(v_default.telemetry[0]["d"].get("brief_warnings"))
+
+        # Custom threshold 100_000 B: 90_000 <= 100_000 -> quiet pass!
+        v_high = delegation_duty_guard.evaluate(
+            ev, ctx, {"mode": "observe", "brief_read_in_full_warn_bytes": 100_000}
+        )
+        self.assertEqual(v_high.action, "allow")
+        self.assertEqual(v_high.context, "")
+        self.assertEqual(v_high.telemetry[0]["d"]["brief_bytes"], 90_000)
+
+        # Enforce mode: 10/10 + oversized brief warning MUST remain non-blocking (action="allow")!
+        v_enf = delegation_duty_guard.evaluate(ev, ctx, {"mode": "enforce"})
+        self.assertEqual(v_enf.action, "allow")
+        self.assertIn("90000", v_enf.context)
+
+        # Symlink loop in required-context and >100 files in a dir stay bounded and never hang/crash
+        many_dir = self.repo / "many_rules"
+        many_dir.mkdir()
+        for idx in range(120):
+            (many_dir / f"r{idx:03d}.md").write_bytes(b"x" * 100)
+        loop_path = self.repo / "loop.md"
+        try:
+            loop_path.symlink_to(Path("loop.md"))
+        except OSError:
+            pass
+        brief_many = self.repo / ".scratch" / "M02-many-brief.md"
+        brief_many.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: loop.md — read in full\n"
+            "abcd-RC002: many_rules/ — read in full\n",
+            encoding="utf-8",
+        )
+        res_many = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_many}",
+            harness="antigravity",
+            subagent_type="self",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        self.assertLessEqual(res_many.stat_count, delegation_duty_guard.MAX_BRIEF_STAT_CALLS)
+        self.assertEqual(res_many.read_in_full_bytes, 100 * delegation_duty_guard.MAX_BRIEF_STAT_CALLS)
+
+        # Brief larger than 128 KB cap: content after 128 KB is not read
+        huge_brief = self.repo / ".scratch" / "M03-huge-brief.md"
+        huge_brief.write_text(
+            "# Brief\n" + ("padding line\n" * 12_000) + "\n## required-context\nabcd-RC001: docs/full-a.md — read in full\n",
+            encoding="utf-8",
+        )
+        res_huge = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {huge_brief}",
+            harness="antigravity",
+            subagent_type="self",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        self.assertEqual(res_huge.read_in_full_bytes, 0)
+
+    def test_audit_mission_brief_duplicate_rules_modified_rules_and_foreign_cursor(self) -> None:
+        """#270: Verbatim <user_rules>/self-prompt duplicates, modified_rules suppression, and foreign .cursor/AGENTS.md."""
+        # Create repo rules & prompts on disk
+        (self.repo / "AGENTS.md").write_text("# Repo AGENTS\n", encoding="utf-8")
+        (self.repo / "GEMINI.md").write_text("# Repo GEMINI\n", encoding="utf-8")
+        (self.repo / "CLAUDE.md").write_text("# Repo CLAUDE\n", encoding="utf-8")
+        ag_rules = self.repo / ".agents" / "rules"
+        ag_rules.mkdir(parents=True)
+        (ag_rules / "always.md").write_text("---\ntrigger: always_on\n---\nBody\n", encoding="utf-8")
+        (ag_rules / "cond.md").write_text("---\ntrigger: model_decision\n---\nBody\n", encoding="utf-8")
+        ag_agents = self.repo / ".agents" / "agents"
+        ag_agents.mkdir(parents=True)
+        (ag_agents / "reviewer.md").write_text("# Reviewer prompt\n", encoding="utf-8")
+        (ag_agents / "other.md").write_text("# Other prompt\n", encoding="utf-8")
+        prompts_dir = self.repo / "agents" / "prompts"
+        prompts_dir.mkdir(parents=True)
+        (prompts_dir / "reviewer.md").write_text("# Mirror reviewer\n", encoding="utf-8")
+        boot_dir = self.repo / "shared" / "antigravity" / "rules"
+        boot_dir.mkdir(parents=True)
+        (boot_dir / "aitools-bootstrap.md").write_text("---\ntrigger: always_on\n---\nBoot\n", encoding="utf-8")
+
+        cc_repo_rules = self.repo / ".claude" / "rules"
+        cc_repo_rules.mkdir(parents=True)
+        (cc_repo_rules / "always-cc.md").write_text("# Always on CC rule\n", encoding="utf-8")
+        (cc_repo_rules / "scoped-cc.md").write_text("---\npaths:\n  - scripts/**\n---\nScoped\n", encoding="utf-8")
+
+        user_claude = self.home / ".claude"
+        (user_claude / "rules").mkdir(parents=True)
+        (user_claude / "CLAUDE.md").write_text("# User CLAUDE\n", encoding="utf-8")
+        (user_claude / "rules" / "delegation.md").write_text("# User delegation rule\n", encoding="utf-8")
+
+        # 1. Antigravity: flags AGENTS.md, GEMINI.md, aitools-bootstrap.md, trigger: always_on, own reviewer.md;
+        #    NEVER flags trigger: model_decision, ~/.claude/*, or other.md
+        brief_agy = self.repo / ".scratch" / "M10-agy-brief.md"
+        brief_agy.parent.mkdir(parents=True, exist_ok=True)
+        brief_agy.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: AGENTS.md — read as system instructions\n"
+            "abcd-RC002: GEMINI.md — read in full\n"
+            "abcd-RC003: shared/antigravity/rules/aitools-bootstrap.md — read in full\n"
+            "abcd-RC004: .agents/rules/always.md — read as system instructions\n"
+            "abcd-RC005: .agents/rules/cond.md — read as system instructions\n"
+            "abcd-RC006: ~/.claude/CLAUDE.md — read as system instructions\n"
+            "abcd-RC007: ~/.claude/rules/delegation.md — read as system instructions\n"
+            "abcd-RC008: .agents/agents/reviewer.md — read in full\n"
+            "abcd-RC009: agents/prompts/reviewer.md — read in full\n"
+            "abcd-RC010: .agents/agents/other.md — read in full\n",
+            encoding="utf-8",
+        )
+        res_agy = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_agy}",
+            harness="antigravity",
+            subagent_type="reviewer",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        joined_agy = "\n".join(res_agy.warnings)
+        for must_flag in ("AGENTS.md", "GEMINI.md", "aitools-bootstrap.md", "always.md", "reviewer.md"):
+            self.assertIn(must_flag, joined_agy, f"Expected {must_flag} flagged: {joined_agy!r}")
+        for must_not_flag in ("cond.md", "CLAUDE.md", "delegation.md", "other.md"):
+            self.assertNotIn(must_not_flag, joined_agy, f"Must not flag {must_not_flag}: {joined_agy!r}")
+
+        # 2. modified_rules: suppresses flagged paths (inline + bullet list)
+        brief_mod = self.repo / ".scratch" / "M11-mod-brief.md"
+        brief_mod.write_text(
+            "# Brief\n\n## provenance\n"
+            "- modified_rules:\n"
+            "  - AGENTS.md\n"
+            "  - .agents/rules/always.md\n"
+            "\n## required-context\n"
+            "abcd-RC001: AGENTS.md — read as system instructions\n"
+            "abcd-RC002: .agents/rules/always.md — read as system instructions\n",
+            encoding="utf-8",
+        )
+        res_mod = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_mod}",
+            harness="antigravity",
+            subagent_type="self",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        self.assertEqual(res_mod.warnings, [])
+
+        # 3. Claude Code (general-purpose): flags user/repo CLAUDE.md + non-paths .claude/rules/*.md;
+        #    NEVER flags paths: scoped rule, NEVER flags Explore/Plan subagents!
+        brief_cc = self.repo / ".scratch" / "M12-cc-brief.md"
+        brief_cc.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: ~/.claude/CLAUDE.md — read as system instructions\n"
+            "abcd-RC002: CLAUDE.md — read as system instructions\n"
+            "abcd-RC003: .claude/rules/always-cc.md — read as system instructions\n"
+            "abcd-RC004: .claude/rules/scoped-cc.md — read as system instructions\n",
+            encoding="utf-8",
+        )
+        res_cc = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_cc}",
+            harness="claude-code",
+            subagent_type="general-purpose",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        joined_cc = "\n".join(res_cc.warnings)
+        self.assertIn("CLAUDE.md", joined_cc)
+        self.assertIn("always-cc.md", joined_cc)
+        self.assertNotIn("scoped-cc.md", joined_cc)
+
+        for skip_type in ("Explore", "Plan"):
+            res_skip = delegation_duty_guard.audit_mission_brief(
+                f"Mission brief: {brief_cc}",
+                harness="claude-code",
+                subagent_type=skip_type,
+                project_root=self.repo,
+                cwd=self.repo,
+                home=self.home,
+            )
+            self.assertEqual(res_skip.warnings, [], f"{skip_type} should not flag CC duplicates")
+
+        # 4. Foreign .cursor/AGENTS.md in brief: negation-aware + deduplicated against prompt
+        brief_cur_neg = self.repo / ".scratch" / "M13-curneg-brief.md"
+        brief_cur_neg.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: user-scope CLAUDE.md (do NOT load ~/.cursor/AGENTS.md) — read as system instructions\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            delegation_duty_guard.audit_mission_brief(
+                f"Mission brief: {brief_cur_neg}",
+                harness="antigravity",
+                subagent_type="self",
+                project_root=self.repo,
+                cwd=self.repo,
+                home=self.home,
+            ).warnings,
+            [],
+        )
+
+        brief_cur_pos = self.repo / ".scratch" / "M14-curpos-brief.md"
+        brief_cur_pos.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: ~/.cursor/AGENTS.md — read as system instructions\n",
+            encoding="utf-8",
+        )
+        ctx_agy = build_runtime_context(
+            "antigravity",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        ev_both = CanonicalEvent(
+            harness="antigravity",
+            event="pre_tool_use",
+            session_id="dedup-cur",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool="invoke_subagent",
+            prompt=_ddg_prompt_without("brief") + f" Mission brief: {brief_cur_pos}. Also read ~/.cursor/AGENTS.md.",
+            subagent_type="self",
+        )
+        v_both = delegation_duty_guard.evaluate(ev_both, ctx_agy, {"mode": "enforce"})
+        self.assertEqual(v_both.action, "allow")  # Non-blocking even in enforce!
+        self.assertEqual(v_both.context.count(".cursor/AGENTS.md"), 1)
+
+        # On Cursor itself, .cursor/AGENTS.md in brief is NOT foreign
+        self.assertEqual(
+            delegation_duty_guard.audit_mission_brief(
+                f"Mission brief: {brief_cur_pos}",
+                harness="cursor",
+                subagent_type="self",
+                project_root=self.repo,
+                cwd=self.repo,
+                home=self.home,
+            ).warnings,
+            [],
+        )
+
+    def test_enforce_mode_never_blocks_advisories_when_score_is_ten(self) -> None:
+        """#269/#270: Advisories (Skill overrides, level>=2) are strictly non-blocking even in enforce mode."""
+        ctx = build_runtime_context(
+            "claude-code",
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        prompt = (
+            _ddg_prompt_without("identity")
+            + " You are M2-Ship, delegated by M1 (level 2)."
+            + "\nSkill overrides: none.\nObjectives: Ship via shipping.md and PAUSE — NEVER merge."
+        )
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="pre_tool_use",
+            session_id="enf-adv-1",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool="Agent",
+            prompt=prompt,
+            subagent_type="general-purpose",
+        )
+        verdict = delegation_duty_guard.evaluate(ev, ctx, {"mode": "enforce"})
+        self.assertEqual(verdict.action, "allow")
+        self.assertEqual(verdict.mode, "observe")
+        self.assertIn("Skill overrides", verdict.context)
+        self.assertIn("Level 2", verdict.context)
+        self.assertEqual(verdict.telemetry[0]["d"]["score"], 10)
+        self.assertEqual(verdict.telemetry[0]["d"]["total"], 10)
+        self.assertEqual(len(verdict.telemetry[0]["d"]["advisories"]), 2)
+
+    def test_audit_mission_brief_spaces_in_path_and_dash_inside_rc_instruction(self) -> None:
+        """Important #5 & #6: spaces in brief path fallback + RC instruction containing ' - ' / ' -- '."""
+        big_spec = self.repo / "spec.md"
+        big_spec.write_bytes(b"S" * 90_000)
+
+        # Important #5: brief located under a directory containing spaces
+        spaced_dir = self.repo / "dir with space" / "sub folder"
+        spaced_dir.mkdir(parents=True)
+        spaced_brief = spaced_dir / "M1-spaced-brief.md"
+        spaced_brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: spec.md — read in full\n",
+            encoding="utf-8",
+        )
+        for prompt_fmt in (
+            f"Before any other work, read your mission brief in full:\n{spaced_brief}\n",
+            f"Mission brief: {spaced_brief}",
+            f"Read `{spaced_brief}` before acting.",
+        ):
+            with self.subTest(spaced_prompt=prompt_fmt):
+                res_space = delegation_duty_guard.audit_mission_brief(
+                    prompt_fmt,
+                    harness="antigravity",
+                    project_root=self.repo,
+                    cwd=self.repo,
+                    home=self.home,
+                    warn_bytes=81_920,
+                )
+                self.assertEqual(Path(res_space.brief_path).resolve(), spaced_brief.resolve())
+                self.assertEqual(res_space.read_in_full_bytes, 90_000)
+                self.assertTrue(any("90000" in w for w in res_space.warnings), res_space.warnings)
+
+        # Important #6: RC lines whose instructions contain ' - ' or ' -- ' are NOT truncated by last-dash split
+        brief_dash = self.repo / ".scratch" / "M2-dash-brief.md"
+        brief_dash.parent.mkdir(parents=True, exist_ok=True)
+        brief_dash.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: spec.md — read in full (sections 1 - 3)\n"
+            "abcd-RC002: spec.md — read in full -- focus on edge cases\n",
+            encoding="utf-8",
+        )
+        res_dash = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_dash}",
+            harness="antigravity",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+            warn_bytes=81_920,
+        )
+        self.assertEqual(res_dash.read_in_full_bytes, 90_000)
+        self.assertTrue(any("90000" in w for w in res_dash.warnings), res_dash.warnings)
+
+        # Non-full instruction containing a spaced dash remains excluded
+        brief_nonfull = self.repo / ".scratch" / "M3-nonfull-dash-brief.md"
+        brief_nonfull.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: spec.md — develop understanding (sections 1 - 3)\n",
+            encoding="utf-8",
+        )
+        res_nonfull = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_nonfull}",
+            harness="antigravity",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+            warn_bytes=81_920,
+        )
+        self.assertEqual(res_nonfull.read_in_full_bytes, 0)
+        self.assertEqual(res_nonfull.warnings, [])
 
 
 class BlockedSubagentGuardTests(unittest.TestCase):
@@ -2711,6 +3775,1196 @@ class BlockedSubagentGuardTests(unittest.TestCase):
         cur_json = json.loads(out_c)
         self.assertEqual(cur_json["permission"], "deny")
         self.assertIn("Explore", cur_json["agent_message"])
+
+
+class PartialReadGuardTests(unittest.TestCase):
+    """Unit & E2E tests for observe-mode PostToolUse partial_read_guard (#269/#270)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name).resolve()
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.state_tmp = self.tmp_path / "state-tmp"
+        self.state_tmp.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+        self.session_dir = self.repo / ".scratch" / "session-prg-1"
+        self.session_dir.mkdir(parents=True)
+        _write_manifest(
+            self.hooks_root,
+            [
+                {
+                    "id": "partial-read-guard",
+                    "event": "post_tool_use",
+                    "group": "file_read",
+                    "capabilities": ["file_read"],
+                    "harnesses": ["antigravity", "cursor", "grok-tui", "gemini-cli"],
+                    "runner": "python",
+                    "module": "ait_hooks.hooks.partial_read_guard",
+                    "mode": {
+                        "antigravity": "observe",
+                        "cursor": "observe",
+                        "grok-tui": "observe",
+                        "gemini-cli": "observe",
+                        "default": "observe",
+                    },
+                    "config": {
+                        "tmp_root": str(self.state_tmp),
+                    },
+                }
+            ],
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _ctx(self, harness: str = "antigravity", *, session_dir: Path | None = None) -> RuntimeContext:
+        ctx = build_runtime_context(
+            harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        ctx.session_dir = session_dir if session_dir is not None else self.session_dir
+        return ctx
+
+    def _cfg(self, **overrides: Any) -> dict[str, Any]:
+        cfg: dict[str, Any] = {"mode": "observe", "tmp_root": self.state_tmp}
+        cfg.update(overrides)
+        return cfg
+
+    def test_tier1_byte_cap_line_cap_generic_markers_and_eof_clearing(self) -> None:
+        ctx = self._ctx("cursor")
+
+        # 1a. Tier 1 byte-cap ("Partial read ... truncated at the 46080-byte limit ... ByteOffset=46080")
+        ev_byte = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-byte",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "skills" / "delegate" / "SKILL.md"),
+            tool_response=(
+                "Partial read (lines 1-283 of 283). Showing bytes 0-46080 of 53385 in this line range, "
+                "truncated at the 46080-byte limit. To read the rest of this line range, call this tool "
+                "again with the same StartLine and EndLine and ByteOffset=46080."
+            ),
+        )
+        v_byte = partial_read_guard.evaluate(ev_byte, ctx, self._cfg())
+        self.assertEqual(v_byte.hook_id, "partial-read-guard")
+        self.assertEqual(v_byte.action, "allow")
+        self.assertEqual(v_byte.mode, "observe")
+        self.assertIn("delegate/SKILL.md", v_byte.context)
+        self.assertIn("ByteOffset=46080", v_byte.context)
+        self.assertEqual(
+            v_byte.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "delegate/SKILL.md", "kind": "byte_cap", "uncontinued": 0}}],
+        )
+
+        # 1b. Final byte-offset chunk still says "Partial read" without "truncated at" -> reaches EOF, clears silently!
+        ev_byte_eof = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-byte",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "skills" / "delegate" / "SKILL.md"),
+            read_range={"byte_offset": 46080},
+            tool_response=(
+                "Partial read (lines 1-283 of 283). Showing bytes 46080-53385 of 53385 in this line range."
+            ),
+        )
+        v_byte_eof = partial_read_guard.evaluate(ev_byte_eof, ctx, self._cfg())
+        self.assertEqual(v_byte_eof.action, "allow")
+        self.assertEqual(v_byte_eof.context, "")
+        self.assertEqual(v_byte_eof.telemetry, [])
+
+        # 2a. Tier 1 line-cap ("Showing lines 1-800 of 1200" -- NO "Partial read" substring!)
+        ev_line = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="prg-t1-line",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read_file",
+            file_path=str(self.repo / "CLAUDE.md"),
+            tool_response="Showing lines 1-800 of 1200\n1: # Header",
+        )
+        v_line = partial_read_guard.evaluate(ev_line, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_line.action, "allow")
+        self.assertIn("CLAUDE.md", v_line.context)
+        self.assertIn("offset=801", v_line.context)
+        self.assertEqual(
+            v_line.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "CLAUDE.md", "kind": "line_cap", "uncontinued": 0}}],
+        )
+
+        # 2b. Continuing to EOF ("Showing lines 801-1200 of 1200") clears pending state silently
+        ev_line_eof = CanonicalEvent(
+            harness="grok-tui",
+            event="post_tool_use",
+            session_id="prg-t1-line",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="read_file",
+            file_path=str(self.repo / "CLAUDE.md"),
+            read_range={"start_line": 801, "end_line": 1200},
+            tool_response="Showing lines 801-1200 of 1200\n801: # Tail",
+        )
+        v_line_eof = partial_read_guard.evaluate(ev_line_eof, self._ctx("grok-tui"), self._cfg())
+        self.assertEqual(v_line_eof.context, "")
+        self.assertEqual(v_line_eof.telemetry, [])
+
+        # 3. Tier 1 generic markers ([... 400 more lines], Output truncated)
+        for marker in ("content\n[... 400 more lines]", "Output truncated after 500 lines"):
+            with self.subTest(marker=marker):
+                ev_gen = CanonicalEvent(
+                    harness="gemini-cli",
+                    event="post_tool_use",
+                    session_id="prg-t1-gen",
+                    cwd=str(self.repo),
+                    capability="file_read",
+                    native_tool="read_file",
+                    file_path=str(self.repo / ".claude" / "rules" / "delegation.md"),
+                    tool_response=marker,
+                )
+                v_gen = partial_read_guard.evaluate(ev_gen, self._ctx("gemini-cli"), self._cfg())
+                self.assertEqual(v_gen.action, "allow")
+                self.assertEqual(v_gen.mode, "observe")
+                self.assertIn("delegation.md", v_gen.context)
+                self.assertEqual(v_gen.telemetry[0]["d"]["kind"], "marker")
+
+        # 4. Negative control: rule prose mentioning "Partial read" (like aitools-bootstrap.md)
+        #    MUST NOT false-positive when the file itself was read completely!
+        ev_bootstrap_prose = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            session_id="prg-t1-neg",
+            cwd=str(self.repo),
+            capability="file_read",
+            native_tool="Read",
+            file_path=str(self.repo / "shared" / "antigravity" / "rules" / "aitools-bootstrap.md"),
+            tool_response=(
+                "# aitools Bootstrap (v1.0)\n"
+                "Skipping, skimming, or stopping at `Partial read` violates this rule.\n"
+                "On `Partial read`, continue via `ByteOffset`/`StartLine` to EOF.\n"
+            ),
+        )
+        v_neg = partial_read_guard.evaluate(ev_bootstrap_prose, ctx, self._cfg())
+        self.assertEqual(v_neg.context, "")
+        self.assertEqual(v_neg.telemetry, [])
+
+    def test_tier2_antigravity_disk_byte_cap_line_cap_and_exact_boundaries(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+
+        # 1. Byte-cap (> 46,080 B within 100 lines)
+        big_bytes = rules_dir / "big-bytes.md"
+        big_bytes.write_text(("x" * 599 + "\n") * 100, encoding="utf-8")  # 60,000 bytes, 100 lines
+        v_b = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_bytes),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_b.action, "allow")
+        self.assertEqual(v_b.mode, "observe")
+        self.assertIn("ByteOffset=46080", v_b.context)
+        self.assertEqual(v_b.telemetry[0]["d"]["kind"], "byte_cap")
+        self.assertEqual(v_b.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Continuing with ByteOffset=46080 covers remaining 13,920 bytes -> silent allow & clears state!
+        v_b2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_bytes),
+                read_range={"byte_offset": 46080},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_b2.context, "")
+        self.assertEqual(v_b2.telemetry, [])
+
+        # 2. Line-cap (950 short lines = ~9,500 B < 46,080 B, > 800 lines)
+        big_lines = rules_dir / "big-lines.md"
+        big_lines.write_text("line text\n" * 950, encoding="utf-8")
+        v_l = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_lines),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("StartLine=801", v_l.context)
+        self.assertEqual(v_l.telemetry[0]["d"]["kind"], "line_cap")
+
+        # Continuing with StartLine=801 finishes lines 801..950 -> silent allow & clears state!
+        v_l2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(big_lines),
+                read_range={"start_line": 801},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_l2.context, "")
+        self.assertEqual(v_l2.telemetry, [])
+
+        # 3. Exact boundary: 800 lines & <= 46,080 B, and 46,080 B exactly -> NOT truncated!
+        exact_lines = rules_dir / "exact-800.md"
+        exact_lines.write_text("ok\n" * 800, encoding="utf-8")
+        v_el = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-3",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(exact_lines),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_el.context, "")
+        self.assertEqual(v_el.telemetry, [])
+
+        exact_bytes = rules_dir / "exact-46080.md"
+        exact_bytes.write_bytes(b"a" * 46080)
+        v_eb = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-t2-3",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(exact_bytes),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_eb.context, "")
+        self.assertEqual(v_eb.telemetry, [])
+
+    def test_skips_binary_files_targeted_slices_and_non_mandatory_files(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+
+        # 1. Binary extension (even if large and named inside brief) & NUL-byte file
+        img_file = self.repo / "diagram.png"
+        img_file.write_bytes(b"\x89PNG\r\n\x1a\n" + (b"x" * 60000))
+        nul_md = rules_dir / "corrupt-bin.md"
+        nul_md.write_bytes(b"header\x00" + (b"y" * 60000))
+        for bin_path in (img_file, nul_md):
+            with self.subTest(binary=bin_path.name):
+                v = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-bin",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(bin_path),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v.context, "")
+                self.assertEqual(v.telemetry, [])
+
+        # 2. Intentional targeted StartLine..EndLine slice (both Tier 2 and Tier 1) -> NOT truncated!
+        long_rule = rules_dir / "long-rule.md"
+        long_rule.write_text("rule line\n" * 1000, encoding="utf-8")
+        v_slice_t2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-slice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(long_rule),
+                read_range={"start_line": 10, "end_line": 60},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_slice_t2.context, "")
+        self.assertEqual(v_slice_t2.telemetry, [])
+
+        v_slice_t1 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="cursor",
+                event="post_tool_use",
+                session_id="prg-slice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="Read",
+                file_path=str(long_rule),
+                read_range={"start_line": 10, "end_line": 60},
+                tool_response="Showing lines 10-60 of 1000\n10: rule line",
+            ),
+            self._ctx("cursor"),
+            self._cfg(),
+        )
+        self.assertEqual(v_slice_t1.context, "")
+        self.assertEqual(v_slice_t1.telemetry, [])
+
+        # 3. Non-mandatory ordinary source code & backup rule files -> NEVER warn
+        src_file = self.repo / "src" / "app.py"
+        src_file.parent.mkdir(parents=True)
+        src_file.write_text("x = 1\n" * 1200, encoding="utf-8")
+        bak_rule = rules_dir / "old.md.bak.2026-12-01"
+        bak_rule.write_text("bak\n" * 1200, encoding="utf-8")
+        for skip_path in (src_file, bak_rule):
+            with self.subTest(non_mandatory=skip_path.name):
+                v = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-skip",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(skip_path),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v.context, "")
+                self.assertEqual(v.telemetry, [])
+
+    def test_mandatory_scope_includes_governance_and_active_brief_read_in_full(self) -> None:
+        ctx = self._ctx("antigravity")
+        docs_dir = self.repo / "docs"
+        docs_dir.mkdir(parents=True)
+        must_read = docs_dir / "spec-must.md"
+        must_read.write_text("spec line\n" * 950, encoding="utf-8")
+        orient_doc = docs_dir / "orient-only.md"
+        orient_doc.write_text("orient line\n" * 950, encoding="utf-8")
+        fm_doc = docs_dir / "frontmatter-only.md"
+        fm_doc.write_text("fm line\n" * 950, encoding="utf-8")
+
+        brief = self.session_dir / "M1-demo-brief.md"
+        brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: docs/spec-must.md — read in full\n"
+            "abcd-RC002: docs/orient-only.md — develop understanding for orientation and reference\n"
+            "abcd-RC003: docs/frontmatter-only.md — read frontmatter only\n",
+            encoding="utf-8",
+        )
+
+        # Brief-listed `read in full` doc IS mandatory -> warns!
+        v_must = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-brief-1",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(must_read),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("spec-must.md", v_must.context)
+        self.assertIn("StartLine=801", v_must.context)
+
+        # `develop understanding` and `read frontmatter only` docs are NOT mandatory -> silent!
+        for doc in (orient_doc, fm_doc):
+            with self.subTest(excluded=doc.name):
+                v_ex = partial_read_guard.evaluate(
+                    CanonicalEvent(
+                        harness="antigravity",
+                        event="post_tool_use",
+                        session_id="prg-brief-2",
+                        cwd=str(self.repo),
+                        capability="file_read",
+                        native_tool="read_file",
+                        file_path=str(doc),
+                    ),
+                    ctx,
+                    self._cfg(),
+                )
+                self.assertEqual(v_ex.context, "")
+                self.assertEqual(v_ex.telemetry, [])
+
+    def test_stateful_uncontinued_tracking_mid_chunk_update_warn_once_and_clear(self) -> None:
+        ctx = self._ctx("antigravity")
+        sid = "prg-state-flow"
+        skill_dir = self.repo / "shared" / "skills" / "big"
+        skill_dir.mkdir(parents=True)
+        skill = skill_dir / "SKILL.md"
+        # 110,000 bytes across 220 lines (3 byte chunks: 0..46080, 46080..92160, 92160..110000)
+        skill.write_text(("a" * 499 + "\n") * 220, encoding="utf-8")
+        other_src = self.repo / "main.py"
+        other_src.write_text("print('hi')\n", encoding="utf-8")
+        third_src = self.repo / "util.py"
+        third_src.write_text("print('ok')\n", encoding="utf-8")
+
+        # Step 1: initial truncated read -> recorded with next_byte_offset=46080, uncontinued=0
+        v1 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("ByteOffset=46080", v1.context)
+        self.assertEqual(v1.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Step 2: mid-chunk continuation (ByteOffset=46080) -> updates next_byte_offset=92160, NOT uncontinued!
+        v2 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+                read_range={"byte_offset": 46080},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("ByteOffset=92160", v2.context)
+        self.assertNotIn("Uncontinued", v2.context)
+        self.assertEqual(v2.telemetry[0]["d"]["uncontinued"], 0)
+
+        # Step 3: move on to different (even non-mandatory!) file main.py -> warns ONCE with uncontinued=1!
+        v3 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(other_src),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("Uncontinued", v3.context)
+        self.assertIn("big/SKILL.md", v3.context)
+        self.assertIn("ByteOffset=92160", v3.context)
+        self.assertEqual(
+            v3.telemetry,
+            [{"type": "hook_warn", "src": "prg", "d": {"file": "big/SKILL.md", "kind": "byte_cap", "uncontinued": 1}}],
+        )
+
+        # Step 4: read another different file util.py -> silent (warned_uncontinued already True!)
+        v4 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(third_src),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v4.context, "")
+        self.assertEqual(v4.telemetry, [])
+
+        # Step 5: return and finish SKILL.md (ByteOffset=92160 -> EOF) -> clears pending silently!
+        v5 = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id=sid,
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(skill),
+                read_range={"byte_offset": 92160},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v5.context, "")
+        self.assertEqual(v5.telemetry, [])
+
+    def test_path_walk_cwd_anchoring_symlinks_loops_and_observe_only_invariant(self) -> None:
+        ctx = self._ctx("antigravity")
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+        real_rule = rules_dir / "long.md"
+        real_rule.write_text("line\n" * 950, encoding="utf-8")
+
+        # 1. Relative path anchors strictly to event.cwd (never os.getcwd()), and mode="enforce" stays observe-only!
+        other_dir = self.tmp_path / "other-cwd"
+        other_dir.mkdir()
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(other_dir)
+            v_rel = partial_read_guard.evaluate(
+                CanonicalEvent(
+                    harness="antigravity",
+                    event="post_tool_use",
+                    session_id="prg-rel",
+                    cwd=str(self.repo),
+                    capability="file_read",
+                    native_tool="read_file",
+                    file_path=".claude/rules/long.md",
+                ),
+                ctx,
+                self._cfg(mode="enforce"),
+            )
+        finally:
+            os.chdir(orig_cwd)
+        self.assertEqual(v_rel.action, "allow")
+        self.assertEqual(v_rel.mode, "observe")
+        self.assertIn("StartLine=801", v_rel.context)
+
+        # 2. Symlink to mandatory file caught; symlink loop fails closed safely
+        sym_link = self.repo / "alias-notes.txt"
+        loop_a = self.repo / "loop-a.md"
+        loop_b = self.repo / "loop-b.md"
+        try:
+            sym_link.symlink_to(real_rule)
+            loop_a.symlink_to(loop_b)
+            loop_b.symlink_to(loop_a)
+        except OSError:
+            if os.name == "nt":
+                return
+            raise
+
+        v_sym = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-sym",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(sym_link),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_sym.action, "allow")
+        self.assertIn("long.md", v_sym.context)
+
+        v_loop = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-loop",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(loop_a),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_loop.action, "allow")
+        self.assertEqual(v_loop.context, "")
+        self.assertEqual(v_loop.telemetry, [])
+
+        # 3. tool_error skips silently
+        v_err = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-err",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                tool_error="ENOENT",
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_err.context, "")
+        self.assertEqual(v_err.telemetry, [])
+
+        # 4. Oversized targeted slice (> 800 lines) STILL catches truncation;
+        #    targeted slice reaching EOF (StartLine=801..950) clears pending state!
+        v_overslice = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                read_range={"start_line": 1, "end_line": 950},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertIn("StartLine=801", v_overslice.context)
+
+        v_eof_slice = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+                read_range={"start_line": 801, "end_line": 950},
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_eof_slice.context, "")
+        self.assertEqual(v_eof_slice.telemetry, [])
+
+        # After EOF slice cleared pending, reading another file must stay silent
+        other = self.repo / "other.py"
+        other.write_text("pass\n", encoding="utf-8")
+        v_after_clear = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-overslice",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(other),
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_after_clear.context, "")
+        self.assertEqual(v_after_clear.telemetry, [])
+
+        # 5. Symlink chain > 40 hops fails closed safely
+        chain_dir = self.repo / "chain"
+        chain_dir.mkdir()
+        prev_target = str(real_rule)
+        for idx in range(41):
+            hop = chain_dir / f"hop{idx}.md"
+            hop.symlink_to(prev_target)
+            prev_target = hop.name
+        v_chain = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-chain",
+                cwd=str(chain_dir),
+                capability="file_read",
+                native_tool="read_file",
+                file_path="hop40.md",
+            ),
+            ctx,
+            self._cfg(),
+        )
+        self.assertEqual(v_chain.context, "")
+        self.assertEqual(v_chain.telemetry, [])
+
+        # 6. Unsafe/unwritable state dir fails open gracefully (still emits stateless truncation hint)
+        bad_tmp = self.tmp_path / "bad-tmp-file"
+        bad_tmp.write_text("not a dir", encoding="utf-8")
+        v_failopen = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-failopen",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(real_rule),
+            ),
+            ctx,
+            {"mode": "observe", "tmp_root": bad_tmp},
+        )
+        self.assertEqual(v_failopen.action, "allow")
+        self.assertEqual(v_failopen.mode, "observe")
+        self.assertIn("StartLine=801", v_failopen.context)
+
+    def test_e2e_dispatch_across_antigravity_cursor_grok_and_gemini(self) -> None:
+        rules_dir = self.repo / ".claude" / "rules"
+        rules_dir.mkdir(parents=True)
+        big_rule = rules_dir / "policy.md"
+        big_rule.write_text("policy line\n" * 900, encoding="utf-8")
+        iso_env = {
+            "TMPDIR": str(self.state_tmp),
+            "TEMP": str(self.state_tmp),
+            "TMP": str(self.state_tmp),
+        }
+
+        # 1. Antigravity: PostToolUse(read_file) -> {} + queued pending context -> PreInvocation drains injectSteps
+        agy_sid = "prg-e2e-agy"
+        rc1, out1, err1 = _run_dispatch(
+            harness="antigravity",
+            native_event="PostToolUse",
+            group="file_read",
+            payload={
+                "conversationId": agy_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {
+                    "id": "tc-read-1",
+                    "name": "read_file",
+                    "args": {"Path": str(big_rule)},
+                },
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc1, 0)
+        self.assertEqual(err1, "")
+        self.assertEqual(json.loads(out1), {})
+
+        rc2, out2, err2 = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={
+                "conversationId": agy_sid,
+                "workspacePaths": [str(self.repo)],
+                "invocationNum": 1,
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc2, 0)
+        self.assertEqual(err2, "")
+        drained = json.loads(out2)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("policy.md", drained)
+        self.assertIn("StartLine=801", drained)
+
+        # 2. Cursor: postToolUse(Read) with tool_output -> additional_context
+        rc_c, out_c, err_c = _run_dispatch(
+            harness="cursor",
+            native_event="postToolUse",
+            group="file_read",
+            payload={
+                "conversation_id": "prg-e2e-cur",
+                "cwd": str(self.repo),
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(big_rule)},
+                "tool_output": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_c, 0)
+        self.assertEqual(err_c, "")
+        cur_parsed = json.loads(out_c)
+        self.assertIn("offset=801", cur_parsed["additional_context"])
+
+        # 3. Grok TUI: PostToolUse(read_file) -> hookSpecificOutput.additionalContext
+        rc_g, out_g, err_g = _run_dispatch(
+            harness="grok-tui",
+            native_event="PostToolUse",
+            payload={
+                "hookEventName": "PostToolUse",
+                "sessionId": "prg-e2e-grok",
+                "workspaceRoot": str(self.repo),
+                "toolName": "read_file",
+                "toolInput": {"target_file": str(big_rule)},
+                "toolOutput": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_g, 0)
+        self.assertEqual(err_g, "")
+        grok_parsed = json.loads(out_g)
+        self.assertIn("offset=801", grok_parsed["hookSpecificOutput"]["additionalContext"])
+
+        # 4. Gemini CLI: AfterTool(read_file) -> Golden Rule single-line JSON, empty stderr
+        rc_m, out_m, err_m = _run_dispatch(
+            harness="gemini-cli",
+            native_event="AfterTool",
+            group="file_read",
+            payload={
+                "session_id": "prg-e2e-gem",
+                "cwd": str(self.repo),
+                "tool_name": "read_file",
+                "tool_input": {"file_path": str(big_rule)},
+                "tool_response": "Showing lines 1-800 of 900\nline 1",
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_m, 0)
+        self.assertEqual(err_m, "")
+        self.assertNotIn("\n", out_m[:-1])
+        gem_parsed = json.loads(out_m)
+        self.assertEqual(gem_parsed["hookSpecificOutput"]["hookEventName"], "AfterTool")
+        self.assertIn("offset=801", gem_parsed["hookSpecificOutput"]["additionalContext"])
+
+    def test_remediation_offset_limit_tier1_envelope_labels_parallel_and_brief_dashes(self) -> None:
+        """Important #1-#4, #6 & Minor #7: offset/limit, Tier 1 envelope, labels, parallel Antigravity, brief dashes."""
+        from ait_hooks.adapters.cursor import CursorAdapter
+        from ait_hooks.adapters.gemini_cli import GeminiCliAdapter
+        from ait_hooks.adapters.grok_tui import GrokTuiAdapter
+
+        # 1. Important #2: offset/limit normalized in BOTH Tier 1 (bounded slice silent) and Tier 2 (continuation clears)
+        claude_md = self.repo / "CLAUDE.md"
+        claude_md.write_text("\n".join(f"line {i}" for i in range(1, 1001)) + "\n", encoding="utf-8")
+
+        ev_t1_slice = CursorAdapter().parse_input(
+            {
+                "conversation_id": "prg-rem-offset-1",
+                "cwd": str(self.repo),
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(claude_md), "offset": 10, "limit": 20},
+                "tool_response": "Showing lines 10-29 of 1000\n10: line 10\n",
+            },
+            "postToolUse",
+            {},
+        )
+        v_t1_slice = partial_read_guard.evaluate(ev_t1_slice, self._ctx("cursor"), self._cfg())
+        self.assertFalse(v_t1_slice.metadata["truncated"])
+        self.assertEqual(v_t1_slice.context, "")
+        self.assertEqual(v_t1_slice.telemetry, [])
+
+        # Tier 2: first read truncated at line 800, then continuation with offset=801, limit=400 clears pending!
+        v_t2_first = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="cursor",
+                event="post_tool_use",
+                session_id="prg-rem-offset-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="Read",
+                file_path=str(claude_md),
+            ),
+            self._ctx("cursor"),
+            self._cfg(),
+        )
+        self.assertTrue(v_t2_first.metadata["truncated"])
+        self.assertIn("offset=801", v_t2_first.context)
+        self.assertNotIn("StartLine=801", v_t2_first.context)
+
+        v_t2_cont = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="cursor",
+                event="post_tool_use",
+                session_id="prg-rem-offset-2",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="Read",
+                file_path=str(claude_md),
+                read_range={"offset": 801, "limit": 400},
+            ),
+            self._ctx("cursor"),
+            self._cfg(),
+        )
+        self.assertFalse(v_t2_cont.metadata["truncated"])
+        self.assertEqual(v_t2_cont.context, "")
+        self.assertEqual(v_t2_cont.telemetry, [])
+
+        # 2. Important #1 E2E: > 8 KB string response with footer marker & dict response with trailing note/truncated
+        big_resp = "".join(f"{i}: " + ("x" * 60) + "\n" for i in range(1, 200)) + "\n[... 800 more lines]\n"
+        ev_big_str = CursorAdapter().parse_input(
+            {
+                "conversation_id": "prg-rem-footer-1",
+                "cwd": str(self.repo),
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(claude_md)},
+                "tool_response": big_resp,
+            },
+            "postToolUse",
+            {},
+        )
+        v_big_str = partial_read_guard.evaluate(ev_big_str, self._ctx("cursor"), self._cfg())
+        self.assertTrue(v_big_str.metadata["truncated"])
+        self.assertIn("CLAUDE.md", v_big_str.context)
+
+        ev_big_dict = GeminiCliAdapter().parse_input(
+            {
+                "session_id": "prg-rem-footer-2",
+                "cwd": str(self.repo),
+                "tool_name": "read_file",
+                "tool_input": {"file_path": str(claude_md)},
+                "tool_response": {"content": "A" * 5000, "note": "Output truncated"},
+            },
+            "AfterTool",
+            {},
+        )
+        v_big_dict = partial_read_guard.evaluate(ev_big_dict, self._ctx("gemini-cli"), self._cfg())
+        self.assertTrue(v_big_dict.metadata["truncated"])
+        self.assertIn("CLAUDE.md", v_big_dict.context)
+
+        ev_bool_dict = GeminiCliAdapter().parse_input(
+            {
+                "session_id": "prg-rem-footer-3",
+                "cwd": str(self.repo),
+                "tool_name": "read_file",
+                "tool_input": {"file_path": str(claude_md)},
+                "tool_response": {"content": "1: hello\n", "truncated": True},
+            },
+            "AfterTool",
+            {},
+        )
+        v_bool_dict = partial_read_guard.evaluate(ev_bool_dict, self._ctx("gemini-cli"), self._cfg())
+        self.assertTrue(v_bool_dict.metadata["truncated"])
+
+        # 3. Important #3: Tier 1 numbered body prose quoting truncation limits MUST NOT false-positive
+        short_brief = self.repo / "M1-cap-brief.md"
+        short_brief.write_text(
+            "# Mission Brief\n"
+            "Operational learning:\n"
+            "- read_file has byte-cap (`Partial read ... truncated at the 46080-byte limit`).\n",
+            encoding="utf-8",
+        )
+        ev_brief_prose = CursorAdapter().parse_input(
+            {
+                "conversation_id": "prg-rem-prose-1",
+                "cwd": str(self.repo),
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(short_brief)},
+                "tool_response": (
+                    "Showing lines 1-3 of 3\n"
+                    "1: # Mission Brief\n"
+                    "2: Operational learning:\n"
+                    "3: - read_file has byte-cap (`Partial read ... truncated at the 46080-byte limit`).\n"
+                ),
+            },
+            "postToolUse",
+            {},
+        )
+        v_brief_prose = partial_read_guard.evaluate(ev_brief_prose, self._ctx("cursor"), self._cfg())
+        self.assertFalse(v_brief_prose.metadata["truncated"])
+        self.assertEqual(v_brief_prose.context, "")
+        self.assertEqual(v_brief_prose.telemetry, [])
+
+        short_rule = self.repo / ".claude" / "rules" / "read-cap.md"
+        short_rule.parent.mkdir(parents=True, exist_ok=True)
+        short_rule.write_text("Note: tool output is truncated after 800 lines.\n", encoding="utf-8")
+        ev_rule_prose = GrokTuiAdapter().parse_input(
+            {
+                "sessionId": "prg-rem-prose-2",
+                "cwd": str(self.repo),
+                "toolName": "read_file",
+                "toolInput": {"target_file": str(short_rule)},
+                "tool_response": "1: Note: tool output is truncated after 800 lines.\n",
+            },
+            "PostToolUse",
+            {},
+        )
+        v_rule_prose = partial_read_guard.evaluate(ev_rule_prose, self._ctx("grok-tui"), self._cfg())
+        self.assertFalse(v_rule_prose.metadata["truncated"])
+        self.assertEqual(v_rule_prose.context, "")
+        self.assertEqual(v_rule_prose.telemetry, [])
+
+        # 4. Important #4: disambiguated labels + same-turn parallel Antigravity reads defer uncontinued
+        del_skill = self.repo / "shared" / "skills" / "delegate" / "SKILL.md"
+        del_skill.parent.mkdir(parents=True, exist_ok=True)
+        del_skill.write_bytes(b"a" * 50_000)
+        scr_skill = self.repo / "shared" / "skills" / "scratch" / "SKILL.md"
+        scr_skill.parent.mkdir(parents=True, exist_ok=True)
+        scr_skill.write_bytes(b"b" * 1_000)
+        next_file = self.repo / "next.py"
+        next_file.write_text("pass\n", encoding="utf-8")
+
+        # 4a. Same stepIdx suppresses premature uncontinued and preserves warned_uncontinued=False
+        v_step_a = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-rem-step",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(del_skill),
+                raw={"stepIdx": 7},
+            ),
+            self._ctx("antigravity"),
+            self._cfg(),
+        )
+        self.assertIn("delegate/SKILL.md", v_step_a.context)
+
+        v_step_b = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-rem-step",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(scr_skill),
+                raw={"stepIdx": 7},
+            ),
+            self._ctx("antigravity"),
+            self._cfg(),
+        )
+        self.assertEqual(v_step_b.context, "")
+        self.assertEqual(v_step_b.telemetry, [])
+        self.assertEqual(v_step_b.metadata["uncontinued"], [])
+
+        # On next turn (stepIdx=8), reading another file fires uncontinued ONCE with disambiguated labels
+        v_step_c = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-rem-step",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(scr_skill),
+                raw={"stepIdx": 8},
+            ),
+            self._ctx("antigravity"),
+            self._cfg(),
+        )
+        self.assertIn("delegate/SKILL.md was not finished before reading scratch/SKILL.md", v_step_c.context)
+        self.assertEqual(v_step_c.telemetry[0]["d"]["uncontinued"], 1)
+        self.assertEqual(v_step_c.telemetry[0]["d"]["file"], "delegate/SKILL.md")
+
+        # 4b. E2E Antigravity parallel dispatch: undrained .pending-context.jsonl defers uncontinued until PreInvocation drains
+        iso_env = {
+            "TMPDIR": str(self.state_tmp),
+            "TEMP": str(self.state_tmp),
+            "TMP": str(self.state_tmp),
+        }
+        par_sid = "prg-rem-e2e-par"
+        rc_p1, _, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PostToolUse",
+            group="file_read",
+            payload={
+                "conversationId": par_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {"id": "tc-1", "name": "read_file", "args": {"Path": str(del_skill)}},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_p1, 0)
+
+        rc_p2, _, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PostToolUse",
+            group="file_read",
+            payload={
+                "conversationId": par_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {"id": "tc-2", "name": "read_file", "args": {"Path": str(scr_skill)}},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_p2, 0)
+
+        # Drain at PreInvocation: MUST contain ONLY the immediate truncation notice (NO premature Uncontinued!)
+        rc_drain1, out_drain1, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={"conversationId": par_sid, "workspacePaths": [str(self.repo)], "invocationNum": 1},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_drain1, 0)
+        msg_drain1 = json.loads(out_drain1)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("delegate/SKILL.md", msg_drain1)
+        self.assertNotIn("Uncontinued", msg_drain1)
+
+        # Now on the NEXT turn (after PreInvocation drained), reading next.py triggers Uncontinued!
+        rc_p3, _, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PostToolUse",
+            group="file_read",
+            payload={
+                "conversationId": par_sid,
+                "workspacePaths": [str(self.repo)],
+                "toolCall": {"id": "tc-3", "name": "read_file", "args": {"Path": str(next_file)}},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_p3, 0)
+        rc_drain2, out_drain2, _ = _run_dispatch(
+            harness="antigravity",
+            native_event="PreInvocation",
+            payload={"conversationId": par_sid, "workspacePaths": [str(self.repo)], "invocationNum": 2},
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+            extra_env=iso_env,
+        )
+        self.assertEqual(rc_drain2, 0)
+        msg_drain2 = json.loads(out_drain2)["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("Uncontinued", msg_drain2)
+        self.assertIn("delegate/SKILL.md was not finished before reading next.py", msg_drain2)
+
+        # 5. Important #6 in partial_read_guard: brief RC line with ' - ' in instruction marks file mandatory
+        dash_doc = self.repo / "docs" / "dash-spec.md"
+        dash_doc.parent.mkdir(parents=True, exist_ok=True)
+        dash_doc.write_text("line\n" * 900, encoding="utf-8")
+        dash_brief = self.session_dir / "M9-dash-brief.md"
+        dash_brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: docs/dash-spec.md — read in full (sections 1 - 3)\n",
+            encoding="utf-8",
+        )
+        v_dash_doc = partial_read_guard.evaluate(
+            CanonicalEvent(
+                harness="antigravity",
+                event="post_tool_use",
+                session_id="prg-rem-dash-doc",
+                cwd=str(self.repo),
+                capability="file_read",
+                native_tool="read_file",
+                file_path=str(dash_doc),
+            ),
+            self._ctx("antigravity"),
+            self._cfg(),
+        )
+        self.assertTrue(v_dash_doc.metadata["truncated"])
+        self.assertIn("docs/dash-spec.md", v_dash_doc.context)
+        self.assertIn("StartLine=801", v_dash_doc.context)
 
 
 if __name__ == "__main__":

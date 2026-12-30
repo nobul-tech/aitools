@@ -6,8 +6,8 @@ Intent:
     TUI's exact wire contracts with zero foreign harness keys, supply native
     tool display names, and generate `~/.grok/hooks/aitools.json` (multiplexing
     `PostToolUse` under a single `matcher: ""` handler when empty-matcher hooks
-    are present so `subagent_skills_list`, `compaction_handoff`, and
-    `sh_file_fixup` run in one Python process with zero double-firing).
+    are present so `subagent_skills_list`, `compaction_handoff`, `sh_file_fixup`,
+    and `partial_read_guard` run in one Python process with zero double-firing).
     Scope: `GrokTuiAdapter` implementation only. NOT adapter registry wiring
     (`adapters/__init__.py`) or other harnesses.
     Audience: `shared/hooks/dispatch.py`, `scripts/register-hooks.py`, and
@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 
@@ -238,12 +238,14 @@ class GrokTuiAdapter(HarnessAdapter):
         transcript_path = _first_non_empty_str(raw_dict, "transcriptPath", "transcript_path")
         tool_use_id = _first_non_empty_str(raw_dict, "toolUseId", "tool_use_id")
         tool_error = _first_non_empty_str(raw_dict, "error", "toolError", "tool_error")
+        tool_response = extract_tool_response(raw_dict)
         subagent_context_type = _extract_subagent_context_type(raw_dict)
 
         native_tool = _first_non_empty_str(raw_dict, "toolName", "tool_name")
         capability: Capability = "other"
         command = ""
         file_path = ""
+        read_range: dict[str, int] = {}
         prompt = ""
         subagent_type = ""
         workflow_script = ""
@@ -255,6 +257,7 @@ class GrokTuiAdapter(HarnessAdapter):
         elif native_tool in _FILE_READ_TOOLS:
             capability = "file_read"
             file_path = _first_non_empty_str(raw_tool_input, "target_file", "file_path", "path")
+            read_range = extract_read_range(raw_tool_input)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(raw_tool_input, "file_path", "path", "target_file")
@@ -322,6 +325,8 @@ class GrokTuiAdapter(HarnessAdapter):
             fully_idle=False,
             tool_use_id=tool_use_id,
             tool_error=tool_error,
+            tool_response=tool_response,
+            read_range=read_range,
             last_assistant_message=last_assistant_message,
             stop_reason=stop_reason,
             subagent_context_type=subagent_context_type,
@@ -570,7 +575,8 @@ class GrokTuiAdapter(HarnessAdapter):
 
             # Multiplex all PostToolUse hooks into a single matcher="" handler (no --group)
             # whenever empty-matcher PostToolUse hooks exist so subagent_skills_list,
-            # compaction_handoff, and sh_file_fixup run in one process with zero double-firing.
+            # compaction_handoff, sh_file_fixup, and partial_read_guard run in one process
+            # with zero double-firing.
             if native_ev == "PostToolUse" and post_tool_has_empty_matcher:
                 if post_tool_emitted:
                     continue

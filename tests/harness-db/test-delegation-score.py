@@ -61,17 +61,34 @@ class DelegationScoreMetrics(unittest.TestCase):
         return hdb.delegation_score_metrics(events)
 
     def test_mixed_totals_are_normalised(self) -> None:
-        # 3 of 6 (old event, no total), 7 of 7, 6 of 8
-        m = self.metrics([ev(score=3, missing="a,b,c"), ev(score=7, total=7), ev(score=6, total=8)])
-        self.assertAlmostEqual(m["delegation.avgScore"], (0.5 + 1.0 + 0.75) / 3)
+        # 3 of 6 (old event, no total), 7 of 7, 6 of 8, 8 of 10 (/delegate v3.8)
+        m = self.metrics([
+            ev(score=3, missing="a,b,c"),
+            ev(score=7, total=7),
+            ev(score=6, total=8),
+            ev(score=8, total=10),
+        ])
+        self.assertAlmostEqual(m["delegation.avgScore"], (0.5 + 1.0 + 0.75 + 0.8) / 4)
         self.assertAlmostEqual(m["delegation.minScore"], 0.5)
-        self.assertEqual(m["delegation.count"], 3.0)
+        self.assertEqual(m["delegation.count"], 4.0)
 
     def test_full_scores_on_every_scale_are_equal(self) -> None:
-        m = self.metrics([ev(score=6), ev(score=6, total=6), ev(score=7, total=7), ev(score=8, total=8)])
+        m = self.metrics([
+            ev(score=6),
+            ev(score=6, total=6),
+            ev(score=7, total=7),
+            ev(score=8, total=8),
+            ev(score=10, total=10),
+        ])
         self.assertEqual(m["delegation.avgScore"], 1.0)
         self.assertEqual(m["delegation.minScore"], 1.0)
-        self.assertEqual(m["delegation.count"], 4.0)
+        self.assertEqual(m["delegation.count"], 5.0)
+
+    def test_ten_element_scale_normalises(self) -> None:
+        m = self.metrics([ev(score=10, total=10, checked=1), ev(score=9, total=10, checked=1)])
+        self.assertAlmostEqual(m["delegation.avgScore"], 0.95)
+        self.assertAlmostEqual(m["delegation.minScore"], 0.9)
+        self.assertEqual(m["delegation.count"], 2.0)
 
     def test_missing_total_defaults_to_six(self) -> None:
         self.assertEqual(hdb.DELEGATION_DEFAULT_TOTAL, 6)

@@ -1813,7 +1813,19 @@ class HarnessDbSessionEndTests(unittest.TestCase):
         self.assertEqual(v_cc.action, "allow")
         self.assertFalse(calls_log.exists())
 
-        # 3. Antigravity Stop with fully_idle=True -> process-events ONLY in event.cwd's git root
+        # 3. Antigravity Stop with fully_idle=True and seeded events.jsonl + harness.db
+        #    -> process-events ONLY in event.cwd's git root
+        sess_scratch = self.repo / ".scratch" / f"session-{sid}"
+        sess_scratch.mkdir(parents=True, exist_ok=True)
+        (sess_scratch / "events.jsonl").write_text(
+            '{"t":"2026-12-29T22:00:00Z","type":"hook_fire","src":"sog"}\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        hdb_path = self.repo / ".aitools" / "harness.db"
+        hdb_path.parent.mkdir(parents=True, exist_ok=True)
+        hdb_path.write_bytes(b"")
+
         ev_idle = CanonicalEvent(
             harness="antigravity",
             event="stop",
@@ -1831,8 +1843,191 @@ class HarnessDbSessionEndTests(unittest.TestCase):
         self.assertEqual(v_idle.hook_id, "harness-db-sessionend")
         self.assertEqual(v_idle.action, "allow")
         self.assertEqual(v_idle.context, "")
+        self.assertEqual(v_idle.log_lines, [])
         calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
         self.assertEqual(calls, [{"argv": ["process-events", "--session", sid], "cwd": str(self.repo.resolve())}])
+
+    def test_harness_db_sessionend_antigravity_stop_checkpoint_skips_missing_prereqs(self) -> None:
+        """Me7bd-002 Obs 1: missing session dir, events.jsonl, or harness.db skips cleanly
+        with zero log lines and zero subprocess spawn; legacy 10-char dir still runs."""
+        calls_log = self.tmp_path / "hdb-stop-skip-calls.jsonl"
+        self._write_fake_harness_db(calls_log)
+        sid = "resumed-conv-1234567890"
+        ev = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=True,
+        )
+        hdb_path = self.repo / ".aitools" / "harness.db"
+        hdb_path.parent.mkdir(parents=True, exist_ok=True)
+        hdb_path.write_bytes(b"")
+
+        # 1. Missing .scratch/session-<sid>/ (resumed/branched session without SessionStart)
+        v_nodir = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_nodir.action, "allow")
+        self.assertEqual(v_nodir.context, "")
+        self.assertEqual(v_nodir.log_lines, [])
+        self.assertFalse(calls_log.exists(), "must not spawn harness-db.py when session dir is missing")
+
+        # 2. Session dir exists, but events.jsonl is absent
+        sess_dir = self.repo / ".scratch" / f"session-{sid}"
+        sess_dir.mkdir(parents=True, exist_ok=True)
+        v_noev = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_noev.action, "allow")
+        self.assertEqual(v_noev.log_lines, [])
+        self.assertFalse(calls_log.exists(), "must not spawn harness-db.py when events.jsonl is missing")
+
+        # 3. events.jsonl exists, but .aitools/harness.db is absent
+        (sess_dir / "events.jsonl").write_text('{"t":"2026-12-29T22:00:00Z","type":"hook_fire","src":"sog"}\n', encoding="utf-8")
+        hdb_path.unlink()
+        v_nodb = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_nodb.action, "allow")
+        self.assertEqual(v_nodb.log_lines, [])
+        self.assertFalse(calls_log.exists(), "must not spawn harness-db.py when harness.db is missing")
+
+        # 4. Legacy 10-char session dir with events.jsonl + harness.db DOES run process-events
+        shutil.rmtree(sess_dir)
+        legacy_dir = self.repo / ".scratch" / f"session-{sid[:10]}"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "events.jsonl").write_text('{"t":"2026-12-29T22:00:00Z","type":"hook_fire","src":"sog"}\n', encoding="utf-8")
+        hdb_path.write_bytes(b"")
+        v_legacy = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_legacy.action, "allow")
+        self.assertEqual(v_legacy.log_lines, [])
+        calls = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(calls, [{"argv": ["process-events", "--session", sid], "cwd": str(self.repo.resolve())}])
+
+    def test_harness_db_sessionend_antigravity_stop_checkpoint_real_harness_db_e2e(self) -> None:
+        """Real scripts/harness-db.py E2E: skips cleanly before init/events, persists KPI rows when present."""
+        real_helper = self.bin_dir / "harness-db.py"
+        shutil.copy2(REPO_ROOT / "scripts" / "harness-db.py", real_helper)
+        real_env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), "DD_API_KEY": ""}
+        sid = "agy-e2e-stop-0001"
+        ev = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=True,
+        )
+
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.outside_dir)
+            # Before init / SessionStart -> clean skip, zero errors
+            v_before = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        finally:
+            os.chdir(orig_cwd)
+        self.assertEqual(v_before.action, "allow")
+        self.assertEqual(v_before.log_lines, [])
+
+        # Initialize real Harness DB and seed events.jsonl
+        subprocess.run(
+            [sys.executable, str(real_helper), "init"],
+            cwd=str(self.repo),
+            env=real_env,
+            check=True,
+            capture_output=True,
+        )
+        sess_scratch = self.repo / ".scratch" / f"session-{sid}"
+        sess_scratch.mkdir(parents=True, exist_ok=True)
+        (sess_scratch / "events.jsonl").write_text(
+            '{"t":"2026-12-29T22:00:00Z","type":"hook_fire","src":"sog"}\n'
+            '{"t":"2026-12-29T22:00:05Z","type":"hook_warn","src":"gsg","d":{"target":"glossary.json"}}\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        try:
+            os.chdir(self.outside_dir)
+            v_after = harness_db_sessionend.evaluate(ev, self._ctx("antigravity", cwd=None), {})
+        finally:
+            os.chdir(orig_cwd)
+        self.assertEqual(v_after.action, "allow")
+        self.assertEqual(v_after.context, "")
+        self.assertEqual(v_after.log_lines, [])
+
+        hdb_file = self.repo / ".aitools" / "harness.db"
+        conn = sqlite3.connect(str(hdb_file))
+        try:
+            rows = {
+                row[0]: row[1]
+                for row in conn.execute(
+                    "SELECT metric_name, metric_value FROM kpi_events WHERE session_id = ?",
+                    (sid,),
+                )
+            }
+        finally:
+            conn.close()
+        self.assertEqual(rows.get("guard.fireCount"), 2.0)
+        self.assertEqual(rows.get("guard.warnCount"), 1.0)
+
+    def test_harness_db_process_events_emits_diagnostic_stderr_on_failure(self) -> None:
+        """Real scripts/harness-db.py cmd_process_events prints diagnostic stderr on exit 1
+        so callers never log opaque 'exited 1: exit 1'."""
+        real_helper = self.bin_dir / "harness-db.py"
+        shutil.copy2(REPO_ROOT / "scripts" / "harness-db.py", real_helper)
+        real_env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), "DD_API_KEY": ""}
+
+        # 1. No session ID and no .current-session
+        r_noid = subprocess.run(
+            [sys.executable, str(real_helper), "process-events"],
+            cwd=str(self.repo),
+            env=real_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_noid.returncode, 1)
+        self.assertIn("No session ID specified", r_noid.stderr)
+
+        # 2. Missing session scratch directory
+        r_nodir = subprocess.run(
+            [sys.executable, str(real_helper), "process-events", "--session", "missing-sid-999"],
+            cwd=str(self.repo),
+            env=real_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_nodir.returncode, 1)
+        self.assertIn("Session directory not found", r_nodir.stderr)
+
+        # 3. Session dir + events.jsonl present, but .aitools/harness.db missing
+        sid = "diag-no-db-1"
+        sdir = self.repo / ".scratch" / f"session-{sid}"
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "events.jsonl").write_text('{"t":"2026-12-29T22:00:00Z","type":"hook_fire","src":"sog"}\n', encoding="utf-8")
+        r_nodb = subprocess.run(
+            [sys.executable, str(real_helper), "process-events", "--session", sid],
+            cwd=str(self.repo),
+            env=real_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(r_nodb.returncode, 1)
+        self.assertIn("Harness DB not found", r_nodb.stderr)
+
+        # 4. Genuine subprocess failure during Stop checkpoint logs diagnostic stderr (not 'exit 1: exit 1')
+        calls_log = self.tmp_path / "hdb-stop-fail.jsonl"
+        self._write_fake_harness_db(calls_log, fail_cmd="process-events")
+        hdb_path = self.repo / ".aitools" / "harness.db"
+        hdb_path.parent.mkdir(parents=True, exist_ok=True)
+        hdb_path.write_bytes(b"")
+        ev_fail = CanonicalEvent(
+            harness="antigravity",
+            event="stop",
+            session_id=sid,
+            cwd=str(self.nested_cwd),
+            fully_idle=True,
+        )
+        v_fail = harness_db_sessionend.evaluate(ev_fail, self._ctx("antigravity", cwd=None), {})
+        self.assertEqual(v_fail.action, "allow")
+        self.assertTrue(any("process-events failed" in line for line in v_fail.log_lines))
+        self.assertFalse(any("exited 1: exit 1" in line for line in v_fail.log_lines))
 
 
 def _mk_skill(skill_dir: Path, *frontmatter_lines: str, crlf: bool = False) -> Path:

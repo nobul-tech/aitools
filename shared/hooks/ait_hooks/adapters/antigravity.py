@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext, drain_pending_context, enqueue_pending_context
 
@@ -233,6 +233,7 @@ class AntigravityAdapter(HarnessAdapter):
             cwd = _first_list_str(raw_dict.get("workspacePaths"))
         transcript_path = _first_non_empty_str(raw_dict, "transcriptPath", "transcript_path")
         tool_error = _first_non_empty_str(raw_dict, "error")
+        tool_response = extract_tool_response(raw_dict)
 
         raw_tool_call = raw_dict.get("toolCall")
         tool_call: Mapping[str, Any] = raw_tool_call if isinstance(raw_tool_call, Mapping) else {}
@@ -246,6 +247,7 @@ class AntigravityAdapter(HarnessAdapter):
         capability: Capability = "other"
         command = ""
         file_path = ""
+        read_range: dict[str, int] = {}
         prompt = ""
         subagent_type = ""
         workflow_script = ""
@@ -257,6 +259,7 @@ class AntigravityAdapter(HarnessAdapter):
         elif native_tool == "read_file":
             capability = "file_read"
             file_path = _first_non_empty_str(args, "Path", "path", "AbsolutePath")
+            read_range = extract_read_range(args)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(args, "Path", "path", "TargetFile")
@@ -307,6 +310,8 @@ class AntigravityAdapter(HarnessAdapter):
             fully_idle=fully_idle,
             tool_use_id=tool_use_id,
             tool_error=tool_error,
+            tool_response=tool_response,
+            read_range=read_range,
             last_assistant_message="",
             stop_reason=stop_reason,
             subagent_context_type="",

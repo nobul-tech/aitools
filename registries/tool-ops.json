@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool_ops_session_audit.py hook (via shared/hooks/dispatch.py), setup scripts"
     },
-    "lastUpdated": "2026-12-13"
+    "lastUpdated": "2026-12-29"
   },
   "tools": {
     "claude-code": {
@@ -29,13 +29,13 @@
           "event": "PreToolUse",
           "matcher": "Agent|Task",
           "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
-          "purpose": "Remind the caller to load /delegate on every Agent/Task call (D-DEL7) and check the delegation prompt for the eight /delegate v2.0 elements (identity, rules and CLAUDE.md, skills with /delegate, operational learning, D-DEL6 conflict priority, WRITE_BLOCKED, access, D-DEL1 Markdown name prefix); per-element guidance on gaps, observe mode"
+          "purpose": "Check the delegation prompt on every Agent/Task call (D-DEL7) for the ten /delegate v3.8 elements (identity, rules [CLAUDE.md+rules or brief RC-IDs], skills with /delegate, operational learning, parent/ancestor transcripts, D-DEL6 conflict priority, WRITE_BLOCKED, D-DEL1 Markdown name prefix, D-DEL10 mission brief, /scratch), #269/#270 advisories, and observe-mode brief audit; quiet-on-pass (#271) on clean 10/10 with zero advisories/warnings, concise zero-path guidance on gaps, observe mode"
         },
         {
           "event": "PreToolUse",
           "matcher": "Workflow|Execute",
           "script": "shared/hooks/dispatch.py (shared/hooks/legacy/workflow-delegation-guard.sh)",
-          "purpose": "Subprocess-dispatched legacy Perl/bash workflow guard: remind the caller to load /delegate on every Workflow/Execute call, parse the workflow script (tool_input.script or scriptPath) and score each static agent() / host.agent() call site for the eight /delegate v2.0 elements; unresolved prompts reported, fallback to whole-script score on parse failure, observe mode"
+          "purpose": "Subprocess-dispatched legacy Perl/bash workflow guard: parse the workflow script (tool_input.script, scriptPath, or Execute tool_input.code) and score each static agent() / host.agent() call site for the ten /delegate v3.8 elements; quiet-on-pass (#271) on clean 10/10 with 0 unresolved, concise zero-path guidance on gaps, unresolved prompts reported, fallback to whole-script score on parse failure, observe mode"
         },
         {
           "event": "PreToolUse",
@@ -59,7 +59,7 @@
           "event": "SessionEnd",
           "matcher": "",
           "script": "shared/hooks/dispatch.py (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
-          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes against dispatch.py from a clean non-git temp CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl (full 23-entry hook catalog in shared/hooks/hooks-manifest.json v2.0)"
+          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes against dispatch.py from a clean non-git temp CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl (full 24-entry hook catalog in shared/hooks/hooks-manifest.json v2.0)"
         }
       ],
       "contextInjection": {
@@ -71,7 +71,7 @@
         { "name": "hookFireRate", "source": "hook logs", "unit": "fires/session" },
         { "name": "guardBlocks", "source": "hook logs", "unit": "blocks/session" },
         { "name": "versionDepDrift", "source": "check script", "unit": "stale items" },
-        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per Agent/Task call) and shared/hooks/legacy/workflow-delegation-guard.sh events (src wdg, one per agent() call site, scope agent; scope script for a whole-script fallback) in session events.jsonl", "unit": "elements present / 8 (7 before 2026-10-26; each event carries its total)" }
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per Agent/Task call) and shared/hooks/legacy/workflow-delegation-guard.sh events (src wdg, one per agent() call site, scope agent; scope script for a whole-script fallback) in session events.jsonl", "unit": "elements present / 10 (8 before 2026-12-29, 7 before 2026-10-26; each event carries its total)" }
       ],
       "verifications": [
         {
@@ -118,16 +118,16 @@
           "target": "delegation-duty-guard",
           "cases": [
             {
-              "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Access: explicit paths only."}},
+              "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
               "expectExit": 0,
-              "expectStdout": "hookSpecificOutput.*additionalContext",
-              "expectStderr": "Load /delegate before every Agent and Workflow call"
+              "expectStdout": null,
+              "expectStderr": null
             },
             {
-              "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Conflict priority (D-DEL6): commander, then prompt, then skills. Write notes to notes.md. If Write is denied, output WRITE_BLOCKED. Access: explicit paths only."}},
+              "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Write notes to notes.md. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
               "expectExit": 0,
               "expectStdout": "hookSpecificOutput.*additionalContext",
-              "expectStderr": "Agent: 7/8 duty elements. Missing: md-prefix"
+              "expectStderr": "Agent: 9/10 duty elements. Missing: md-prefix"
             },
             {
               "input": {"tool_name":"Workflow","tool_input":{"script":"agent('You are S2-Audit. Write notes to notes.md.')"}},
@@ -148,22 +148,22 @@
           "target": "workflow-delegation-guard",
           "cases": [
             {
-              "input": {"tool_name":"Workflow","tool_input":{"script":"const COMMON = 'Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first. Operational learning (carry forward): none. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with your name as the prefix. If Write is denied, output WRITE_BLOCKED. Access: explicit paths only.'\nawait agent(`You are S2-Audit. ${COMMON}`, { label: 'audit' })\nawait agent('Write notes to notes.md.', { label: 'notes' })"}},
+              "input": {"tool_name":"Workflow","tool_input":{"script":"const COMMON = 'Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with your name as the prefix. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch.'\nawait agent(`You are S2-Audit. ${COMMON}`, { label: 'audit' })\nawait agent('Write notes to notes.md.', { label: 'notes' })"}},
               "expectExit": 0,
               "expectStdout": "hookSpecificOutput.*additionalContext",
-              "expectStderr": "Workflow: 2 agent\\(\\) prompts, 1 with all eight, 0 unresolved\\.\\n  notes 0/8 missing identity,rules,skills,OL,conflict,WRITE_BLOCKED,access,md-prefix"
+              "expectStderr": "Workflow: 2 agent\\(\\) prompts, 1 with all ten, 0 unresolved\\.\\n  notes 0/10 missing identity,rules,skills,OL,transcripts,conflict,WRITE_BLOCKED,md-prefix,brief,scratch"
             },
             {
               "input": {"tool_name":"Workflow","tool_input":{"script":"const p = await agent(makePrompt(1), { label: 'built' })"}},
               "expectExit": 0,
               "expectStdout": "hookSpecificOutput.*additionalContext",
-              "expectStderr": "Workflow: 1 agent\\(\\) prompts, 0 with all eight, 1 unresolved\\.\\n  built unresolved \\(call\\)"
+              "expectStderr": "Workflow: 1 agent\\(\\) prompts, 0 with all ten, 1 unresolved\\.\\n  built unresolved \\(call\\)"
             },
             {
               "input": {"tool_name":"Workflow","tool_input":{"script":"agent(`You are S2-Audit."}},
               "expectExit": 0,
               "expectStdout": "hookSpecificOutput.*additionalContext",
-              "expectStderr": "per-agent\\(\\) extraction failed \\(unterminated template\\); the script was checked as one text: 1/8"
+              "expectStderr": "per-agent\\(\\) extraction failed \\(unterminated template\\); the script was checked as one text: 1/10"
             },
             {
               "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit."}},
@@ -509,13 +509,19 @@
           "event": "PreToolUse",
           "matcher": "invoke_subagent",
           "script": "shared/hooks/dispatch.py --harness antigravity --event PreToolUse --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
-          "purpose": "Score invoke_subagent Prompt for the eight /delegate v2.0 elements and queue reminder/gaps for PreInvocation drain; observe mode (HAK-11); live invoke_subagent args shape pending Task 14 canary"
+          "purpose": "Score invoke_subagent Prompt for the ten /delegate v3.8 elements plus #269/#270 advisories and observe-mode brief audit (quiet-on-pass #271 on clean 10/10); queue gaps/advisories for deduplicated PreInvocation drain; observe mode (HAK-11); live invoke_subagent args shape pending Task 14 canary"
         },
         {
           "event": "PostToolUse",
           "matcher": "write_file|edit_file",
           "script": "shared/hooks/dispatch.py --harness antigravity --event PostToolUse --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
           "purpose": "Normalize LF endings, ensure +x, and update git index mode on .sh writes via write_file or edit_file"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "read_file",
+          "script": "shared/hooks/dispatch.py --harness antigravity --event PostToolUse --group file_read (shared/hooks/ait_hooks/hooks/partial_read_guard.py)",
+          "purpose": "Detect truncated read_file calls on mandatory full-read governance and mission-brief files via deterministic disk calculation (800-line / 46,080-byte cap), track uncontinued reads per session with disambiguated labels and same-turn parallel deferral, emit hook_warn telemetry (src prg), and queue observe-only continuation hints for PreInvocation drain (never blocks)"
         },
         {
           "event": "Stop",
@@ -595,8 +601,8 @@
       },
       "kpis": [
         { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
-        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/ddg/gsg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
-        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per invoke_subagent call) in session events.jsonl", "unit": "elements present / 8" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/gsg/prg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per invoke_subagent call) in session events.jsonl", "unit": "elements present / 10" },
         { "name": "stopCheckpointRate", "source": "harness_db_sessionend.py Stop (fullyIdle: true) and session_catchup.py SessionStart logs in ~/.aitools/logs/", "unit": "checkpoints/session" }
       ],
       "verifications": [
@@ -642,6 +648,20 @@
           "cases": [
             {
               "input": {"conversationId":"agy-audit-1","toolCall":{"name":"write_file","args":{"Path":"/tmp/example.py"}}},
+              "expectExit": 0,
+              "expectStdout": "^\\{\\}\\s*$",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "partial-read-guard",
+          "harness": "antigravity",
+          "event": "PostToolUse",
+          "cases": [
+            {
+              "input": {"conversationId":"agy-audit-1","toolCall":{"name":"read_file","args":{"Path":"/tmp/example.py"}}},
               "expectExit": 0,
               "expectStdout": "^\\{\\}\\s*$",
               "expectStderr": null

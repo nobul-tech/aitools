@@ -62,6 +62,7 @@ from ait_hooks.ir import (
     Mode,
     merge_verdicts,
 )
+from ait_hooks.lib.path_walk import resolve_safe_path
 from ait_hooks.registry import load_manifest, run_hooks, select_hooks
 from ait_hooks.runtime import (
     RuntimeContext,
@@ -222,6 +223,134 @@ class TestCoreIRAndRuntime(unittest.TestCase):
         )
         self.assertEqual(m_obs_vs_cont.log_lines, ["would block: &&", "log-c"])
 
+    def test_concurrent_pre_tool_use_deny_and_advise_order_independent(self) -> None:
+        """Me7bd-004 P9: PreToolUse deny + advise yields identical decision in both orders."""
+        v_deny = HookVerdict(
+            hook_id="h-deny",
+            action="deny",
+            mode="enforce",
+            reason="blocked by policy",
+            context="",
+            telemetry=[{"type": "hook_block", "src": "sog", "d": {"check": "and"}}],
+            log_lines=["deny-log"],
+            metadata={"check": "and", "claude_style": "permission_decision"},
+        )
+        v_advise = HookVerdict(
+            hook_id="h-advise",
+            action="allow",
+            mode="observe",
+            reason="",
+            context="advisory notice from sibling guard",
+            telemetry=[{"type": "hook_warn", "src": "ddg", "d": {"score": 9}}],
+            log_lines=["advise-log"],
+            metadata={"score": 9},
+        )
+        v_obs_deny = HookVerdict(
+            hook_id="h-obs-deny",
+            action="deny",
+            mode="observe",
+            reason="would block in observe",
+            context="observe advisory notice",
+            telemetry=[{"type": "hook_warn", "src": "obs", "d": {"check": "or"}}],
+            log_lines=["obs-log"],
+            metadata={"check": "or"},
+        )
+
+        # 1. merge_verdicts: [deny, advise] vs [advise, deny]
+        for label, sibling in (("allow-advise", v_advise), ("observe-deny-advise", v_obs_deny)):
+            with self.subTest(pair=label):
+                m_da = merge_verdicts([v_deny, sibling])
+                m_ad = merge_verdicts([sibling, v_deny])
+                self.assertEqual(m_da.action, "deny")
+                self.assertEqual(m_ad.action, "deny")
+                self.assertEqual(m_da.mode, "enforce")
+                self.assertEqual(m_ad.mode, "enforce")
+                self.assertEqual(m_da.hook_id, "h-deny")
+                self.assertEqual(m_ad.hook_id, "h-deny")
+                self.assertEqual(m_da.reason, "blocked by policy")
+                self.assertEqual(m_ad.reason, "blocked by policy")
+                self.assertEqual(m_da.metadata, v_deny.metadata)
+                self.assertEqual(m_ad.metadata, v_deny.metadata)
+                self.assertEqual(m_da.context, sibling.context)
+                self.assertEqual(m_ad.context, sibling.context)
+                self.assertEqual(len(m_da.telemetry), 2)
+                self.assertEqual(len(m_ad.telemetry), 2)
+                self.assertEqual(
+                    {json.dumps(t, sort_keys=True) for t in m_da.telemetry},
+                    {json.dumps(t, sort_keys=True) for t in m_ad.telemetry},
+                )
+                self.assertEqual(set(m_da.log_lines), set(m_ad.log_lines))
+
+        # 2. End-to-end run_hooks permutation: [deny, advise] vs [advise, deny]
+        def _deny_eval(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_deny
+
+        def _advise_eval(event: CanonicalEvent, ctx: RuntimeContext, config: dict[str, Any]) -> HookVerdict:
+            del event, ctx, config
+            return v_advise
+
+        mod_deny = "_ait_test_p9_deny"
+        mod_advise = "_ait_test_p9_advise"
+        for name, fn in ((mod_deny, _deny_eval), (mod_advise, _advise_eval)):
+            mod = types.ModuleType(name)
+            mod.evaluate = fn  # type: ignore[attr-defined]
+            sys.modules[name] = mod
+            self.addCleanup(sys.modules.pop, name, None)
+
+        e_deny = {
+            "id": "h-deny",
+            "module": mod_deny,
+            "event": "pre_tool_use",
+            "capabilities": ["subagent"],
+            "mode": {"claude-code": "enforce"},
+        }
+        e_advise = {
+            "id": "h-advise",
+            "module": mod_advise,
+            "event": "pre_tool_use",
+            "capabilities": ["subagent"],
+            "mode": {"claude-code": "observe"},
+        }
+        ev = CanonicalEvent(
+            harness="claude-code",
+            event="pre_tool_use",
+            session_id="p9-sess",
+            capability="subagent",
+            native_tool="Agent",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx_da = _make_ctx(root / "da", session_dir=root / "da" / "sess")
+            ctx_ad = _make_ctx(root / "ad", session_dir=root / "ad" / "sess")
+
+            r_da = run_hooks([e_deny, e_advise], ev, ctx_da)
+            r_ad = run_hooks([e_advise, e_deny], ev, ctx_ad)
+
+            self.assertEqual(r_da.action, "deny")
+            self.assertEqual(r_ad.action, "deny")
+            self.assertEqual(r_da.mode, "enforce")
+            self.assertEqual(r_ad.mode, "enforce")
+            self.assertEqual(r_da.hook_id, "h-deny")
+            self.assertEqual(r_ad.hook_id, "h-deny")
+            self.assertEqual(r_da.reason, "blocked by policy")
+            self.assertEqual(r_ad.reason, "blocked by policy")
+            self.assertEqual(r_da.metadata, v_deny.metadata)
+            self.assertEqual(r_ad.metadata, v_deny.metadata)
+            self.assertEqual(r_da.context, "advisory notice from sibling guard")
+            self.assertEqual(r_ad.context, "advisory notice from sibling guard")
+
+            # Both runs persisted both telemetry events
+            for label, sdir in (("da", ctx_da.session_dir), ("ad", ctx_ad.session_dir)):
+                assert sdir is not None
+                recs = [
+                    json.loads(line)
+                    for line in (sdir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual({r["src"] for r in recs}, {"sog", "ddg"}, f"order={label}")
+
     def test_canonical_event_has_pr205_events_and_fields(self) -> None:
         expected_events = {
             "session_start",
@@ -286,6 +415,23 @@ class TestCoreIRAndRuntime(unittest.TestCase):
         self.assertEqual(event.subagent_context_type, "Explore")
         self.assertEqual(event.compact_trigger, "manual")
         self.assertEqual(event.session_source, "compact")
+        self.assertEqual(event.tool_response, "")
+        self.assertEqual(event.read_range, {})
+
+        # tool_response & read_range defaults are independent per instance and accept explicit values
+        ev_read_a = CanonicalEvent(harness="antigravity", event="post_tool_use", capability="file_read")
+        ev_read_b = CanonicalEvent(
+            harness="cursor",
+            event="post_tool_use",
+            capability="file_read",
+            tool_response="Showing lines 1-800 of 1200",
+            read_range={"start_line": 1, "end_line": 800, "byte_offset": 0},
+        )
+        self.assertEqual(ev_read_a.tool_response, "")
+        self.assertEqual(ev_read_a.read_range, {})
+        self.assertIsNot(ev_read_a.read_range, event.read_range)
+        self.assertEqual(ev_read_b.tool_response, "Showing lines 1-800 of 1200")
+        self.assertEqual(ev_read_b.read_range, {"start_line": 1, "end_line": 800, "byte_offset": 0})
 
         # Frozen dataclass invariant
         with self.assertRaises(dataclasses.FrozenInstanceError):
@@ -442,6 +588,24 @@ class TestCoreIRAndRuntime(unittest.TestCase):
                 ["fallback notice"],
             )
             self.assertEqual(drain_pending_context(ctx_no_sess, fallback_dir=fallback), [])
+
+    def test_pending_context_drain_deduplicates_preserving_order(self) -> None:
+        """#271: parallel identical notices deduplicate while preserving first-seen order."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session_dir = root / "session-dedup"
+            ctx = _make_ctx(root, session_dir=session_dir)
+
+            enqueue_pending_context("notice-A", ctx)
+            enqueue_pending_context("notice-B", ctx)
+            enqueue_pending_context("notice-A", ctx)
+            enqueue_pending_context("notice-C", ctx)
+            enqueue_pending_context("notice-B", ctx)
+            enqueue_pending_context("notice-A", ctx)
+
+            drained = drain_pending_context(ctx)
+            self.assertEqual(drained, ["notice-A", "notice-B", "notice-C"])
+            self.assertEqual(drain_pending_context(ctx), [])
 
     def test_log_hook_format_and_rotation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1703,6 +1867,296 @@ class TestDispatcherAndDedup(unittest.TestCase):
             self.assertEqual(m1.reason, m2.reason)
             self.assertEqual(m1.metadata, m2.metadata)
             self.assertEqual(set(m1.context.split("\n\n")), set(m2.context.split("\n\n")))
+
+
+class PathWalkTests(unittest.TestCase):
+    """Unit tests for ait_hooks.lib.path_walk.resolve_safe_path (viewsesh#450/#455)."""
+
+    def test_rejects_empty_and_nul_bytes(self) -> None:
+        self.assertIsNone(resolve_safe_path(""))
+        self.assertIsNone(resolve_safe_path("/tmp/a\x00b"))
+        self.assertIsNone(resolve_safe_path("a.sh", "/tmp/bad\x00cwd"))
+
+    def test_relative_anchored_to_raw_cwd_never_process_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            real_cwd = root / "real_cwd"
+            other_cwd = root / "other_cwd"
+            real_cwd.mkdir()
+            other_cwd.mkdir()
+            real_file = real_cwd / "target.sh"
+            decoy_file = other_cwd / "target.sh"
+            real_file.write_text("real\n", encoding="utf-8")
+            decoy_file.write_text("decoy\n", encoding="utf-8")
+
+            orig = os.getcwd()
+            try:
+                os.chdir(other_cwd)
+                # Relative path with explicit raw_cwd MUST anchor to raw_cwd, not os.getcwd()
+                got = resolve_safe_path("target.sh", str(real_cwd), must_exist=True)
+                self.assertEqual(got, real_file)
+
+                # Relative path with empty raw_cwd MUST NOT consult os.getcwd()
+                self.assertIsNone(resolve_safe_path("target.sh", "", must_exist=True))
+                lex = resolve_safe_path("a/../target.sh", "", must_exist=False)
+                self.assertEqual(lex, Path("target.sh"))
+                self.assertFalse(lex.is_absolute())
+
+                # Leading '..' preserved on lexical relative path with empty raw_cwd
+                self.assertEqual(
+                    resolve_safe_path("../registries/glossary.json", "", must_exist=False),
+                    Path("../registries/glossary.json"),
+                )
+            finally:
+                os.chdir(orig)
+
+    def test_component_wise_symlink_resolved_before_dotdot(self) -> None:
+        """viewsesh#450/#455: linkSrc/../foo.sh where linkSrc -> sub/deep resolves to sub/foo.sh."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            deep = root / "sub" / "deep"
+            deep.mkdir(parents=True)
+            real_target = root / "sub" / "foo.sh"
+            decoy_target = root / "foo.sh"
+            real_target.write_text("real\n", encoding="utf-8")
+            decoy_target.write_text("decoy\n", encoding="utf-8")
+
+            link_src = root / "linkSrc"
+            if not _try_symlink(link_src, Path("sub") / "deep", target_is_directory=True):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            # Relative to cwd (even when process CWD is outside root)
+            outside = root / "outside"
+            outside.mkdir()
+            orig = os.getcwd()
+            try:
+                os.chdir(outside)
+                got_rel = resolve_safe_path("linkSrc/../foo.sh", str(root), must_exist=True)
+                self.assertEqual(got_rel, real_target)
+
+                # Absolute path with intermediate symlink before ..
+                got_abs = resolve_safe_path(str(link_src / ".." / "foo.sh"), str(outside), must_exist=True)
+                self.assertEqual(got_abs, real_target)
+
+                # Symlink inside raw_cwd itself resolved before applying relative ..
+                got_cwd = resolve_safe_path("../foo.sh", str(link_src), must_exist=True)
+                self.assertEqual(got_cwd, real_target)
+
+                # Backslash-separated relative traversal on POSIX & Windows
+                got_bs = resolve_safe_path("linkSrc\\..\\foo.sh", str(root), must_exist=True)
+                self.assertEqual(got_bs, real_target)
+            finally:
+                os.chdir(orig)
+
+    def test_dangling_symlink_with_intermediate_symlink_prefix(self) -> None:
+        """Dangling dang -> linkSub/../registries/glossary.json resolves when must_exist=False, None when True."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "a" / "b").mkdir(parents=True)
+            link_sub = root / "linkSub"
+            if not _try_symlink(link_sub, Path("a") / "b", target_is_directory=True):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            dang = root / "dang"
+            if not _try_symlink(dang, Path("linkSub") / ".." / "registries" / "glossary.json"):
+                self.skipTest("symlinks require privilege on this Windows host")
+
+            expected = root / "a" / "registries" / "glossary.json"
+            self.assertEqual(resolve_safe_path("dang", str(root), must_exist=False), expected)
+            self.assertIsNone(resolve_safe_path("dang", str(root), must_exist=True))
+
+    def test_symlink_loops_and_hop_limit_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            # 1. Self-loop
+            self_loop = root / "self_loop"
+            if not _try_symlink(self_loop, Path("self_loop")):
+                self.skipTest("symlinks require privilege on this Windows host")
+            self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=False))
+            self.assertIsNone(resolve_safe_path(str(self_loop), must_exist=True))
+
+            # 2. Mutual loop A <-> B
+            loop_a = root / "loop_a"
+            loop_b = root / "loop_b"
+            _try_symlink(loop_a, Path("loop_b"))
+            _try_symlink(loop_b, Path("loop_a"))
+            self.assertIsNone(resolve_safe_path(str(loop_a), must_exist=False))
+
+            # 3. Parent-traversal loop: cyc -> sub/back, sub/back -> ../cyc/tail
+            sub = root / "sub"
+            sub.mkdir()
+            cyc = root / "cyc"
+            back = sub / "back"
+            _try_symlink(cyc, Path("sub") / "back", target_is_directory=True)
+            _try_symlink(back, Path("..") / "cyc" / "tail", target_is_directory=True)
+            self.assertIsNone(resolve_safe_path("cyc", str(root), must_exist=False))
+
+            # 4. Non-cyclic re-entry of same symlink is allowed: x/../x/real.txt
+            real_dir = root / "real_dir"
+            real_dir.mkdir()
+            real_file = real_dir / "real.txt"
+            real_file.write_text("ok\n", encoding="utf-8")
+            x_link = root / "x"
+            _try_symlink(x_link, Path("real_dir"), target_is_directory=True)
+            self.assertEqual(resolve_safe_path("x/../x/real.txt", str(root), must_exist=True), real_file)
+
+            # 5. Chain of exactly 40 hops succeeds; 41 hops fails closed
+            chain_dir = root / "chain"
+            chain_dir.mkdir()
+            end_file = chain_dir / "end.txt"
+            end_file.write_text("end\n", encoding="utf-8")
+            prev = "end.txt"
+            for idx in range(41):
+                link_name = f"h{idx}"
+                _try_symlink(chain_dir / link_name, Path(prev))
+                prev = link_name
+            # h39 -> h38 -> ... -> h0 -> end.txt = 40 symlink expansions
+            self.assertEqual(resolve_safe_path("h39", str(chain_dir), must_exist=True), end_file)
+            # h40 -> h39 -> ... -> h0 -> end.txt = 41 symlink expansions (> default 40)
+            self.assertIsNone(resolve_safe_path("h40", str(chain_dir), must_exist=True))
+            self.assertIsNone(resolve_safe_path("h40", str(chain_dir), must_exist=False))
+            # Custom max_hops=3: h2 (3 hops) succeeds, h3 (4 hops) fails closed
+            self.assertEqual(resolve_safe_path("h2", str(chain_dir), max_hops=3, must_exist=True), end_file)
+            self.assertIsNone(resolve_safe_path("h3", str(chain_dir), max_hops=3, must_exist=True))
+
+    def test_synthetic_windows_and_posix_backslash_handling(self) -> None:
+        # Synthetic Windows drive paths (must_exist=False) work cross-platform and ignore POSIX cwd
+        win_got = resolve_safe_path(
+            "C:\\repos\\aitools\\registries\\glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_got)
+        assert win_got is not None
+        self.assertEqual(win_got.as_posix().lower(), "c:/repos/aitools/registries/glossary.json")
+
+        win_dotdot = resolve_safe_path(
+            "C:\\repos\\sub\\..\\registries\\glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_dotdot)
+        assert win_dotdot is not None
+        self.assertEqual(win_dotdot.as_posix().lower(), "c:/repos/registries/glossary.json")
+
+        # Forward-slash Windows drive path on POSIX
+        win_fwd = resolve_safe_path(
+            "C:/repos/aitools/registries/glossary.json",
+            "/some/posix/cwd",
+            must_exist=False,
+        )
+        self.assertIsNotNone(win_fwd)
+        assert win_fwd is not None
+        self.assertEqual(win_fwd.as_posix().lower(), "c:/repos/aitools/registries/glossary.json")
+
+        # Windows drive path with must_exist=True returns None on POSIX (and when missing on Windows)
+        self.assertIsNone(
+            resolve_safe_path("C:\\definitely-nonexistent-dir\\script.sh", "/tmp", must_exist=True)
+        )
+
+        # Synthetic POSIX path with must_exist=False
+        syn = resolve_safe_path("/x/sub/../registries/glossary.json", must_exist=False)
+        self.assertIsNotNone(syn)
+        assert syn is not None
+        self.assertTrue(syn.as_posix().endswith("/x/registries/glossary.json"))
+
+        # Literal backslash in real POSIX filename preserved when file exists
+        if os.name != "nt":
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                literal_bs = root / 'q"uo\\te.sh'
+                literal_bs.write_text("echo ok\n", encoding="utf-8")
+                self.assertEqual(resolve_safe_path(str(literal_bs), must_exist=True), literal_bs)
+
+                # Non-directory intermediate component before '..' fails when must_exist=True
+                plain = root / "plain.txt"
+                plain.write_text("x\n", encoding="utf-8")
+                target = root / "sibling.sh"
+                target.write_text("echo s\n", encoding="utf-8")
+                self.assertIsNone(resolve_safe_path(str(plain / ".." / "sibling.sh"), must_exist=True))
+
+    def test_must_exist_rejects_nonexistent_parent_dotdot_win_clamp_and_shared_hop_budget(self) -> None:
+        """Code Minor #3: reject nonexistent_dir/../real.sh when must_exist=True, clamp Windows
+        relative '..' at drive root on POSIX, and share hop budget cleanly across cwd + raw_path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            real_sh = root / "real.sh"
+            real_sh.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            # 1. Traversing '..' through a non-existent directory MUST fail when must_exist=True
+            self.assertIsNone(
+                resolve_safe_path(f"{root}/nonexistent_dir/../real.sh", str(root), must_exist=True)
+            )
+            self.assertIsNone(
+                resolve_safe_path("nonexistent_dir/../real.sh", str(root), must_exist=True)
+            )
+            self.assertIsNone(
+                resolve_safe_path("../real.sh", str(root / "nonexistent_cwd"), must_exist=True)
+            )
+            # When must_exist=False, lexical traversal of synthetic non-existent segments still works
+            self.assertEqual(
+                resolve_safe_path("nonexistent_dir/../real.sh", str(root), must_exist=False),
+                real_sh,
+            )
+
+            # 2. Synthetic Windows relative '..' against C:\repo clamps at C:/ (never pops C:)
+            win_clamped = resolve_safe_path(
+                r"..\..\..\registries\glossary.json",
+                r"C:\repo",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_clamped)
+            assert win_clamped is not None
+            self.assertEqual(win_clamped.as_posix().lower(), "c:/registries/glossary.json")
+
+            win_clamped_fwd = resolve_safe_path(
+                "../../../registries/glossary.json",
+                "C:/repo",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_clamped_fwd)
+            assert win_clamped_fwd is not None
+            self.assertEqual(win_clamped_fwd.as_posix().lower(), "c:/registries/glossary.json")
+
+            win_drive_root_rel = resolve_safe_path(
+                r"\registries\glossary.json",
+                r"C:\repo\sub",
+                must_exist=False,
+            )
+            self.assertIsNotNone(win_drive_root_rel)
+            assert win_drive_root_rel is not None
+            self.assertEqual(win_drive_root_rel.as_posix().lower(), "c:/registries/glossary.json")
+
+            # 3. Shared single-call hop budget across raw_cwd + raw_path
+            base_dir = root / "budget_base"
+            base_dir.mkdir()
+            target_file = base_dir / "end.txt"
+            target_file.write_text("ok\n", encoding="utf-8")
+
+            cwd_chain = root / "cwd_chain"
+            cwd_chain.mkdir()
+            prev_cwd: Path = base_dir
+            for idx in range(25):
+                link_d = cwd_chain / f"d{idx}"
+                if not _try_symlink(link_d, prev_cwd, target_is_directory=True):
+                    self.skipTest("symlinks require privilege on this Windows host")
+                prev_cwd = link_d
+
+            prev_file = "end.txt"
+            for idx in range(20):
+                link_f = base_dir / f"f{idx}"
+                _try_symlink(link_f, Path(prev_file))
+                prev_file = f"f{idx}"
+
+            # 25 hops in cwd + 20 hops in raw_path = 45 > 40 -> MUST fail closed!
+            self.assertIsNone(resolve_safe_path("f19", str(cwd_chain / "d24"), must_exist=True))
+            # 20 hops in cwd (d19) + 20 hops in raw_path (f19) = 40 <= 40 -> MUST succeed!
+            self.assertEqual(
+                resolve_safe_path("f19", str(cwd_chain / "d19"), must_exist=True),
+                target_file,
+            )
+            # 21 hops in cwd (d20) + 20 hops in raw_path (f19) = 41 > 40 -> MUST fail closed!
+            self.assertIsNone(resolve_safe_path("f19", str(cwd_chain / "d20"), must_exist=True))
 
 
 if __name__ == "__main__":

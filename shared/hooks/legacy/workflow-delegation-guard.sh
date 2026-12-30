@@ -1,33 +1,35 @@
 #!/usr/bin/env bash
 # workflow-delegation-guard.sh — Claude Code and Grok Build PreToolUse hook (matcher: Workflow|Execute)
-# Reminds the caller to load the /delegate skill on EVERY Claude Code
-# Workflow call and on every Grok Build Execute cell that delegates, and
-# checks EACH delegation prompt of the script (a Workflow script's agent()
-# calls; an Execute cell's host.agent() calls) for the eight delegation duty
-# elements of /delegate v2.0 (one score per call site).
+# Checks EACH delegation prompt of a Claude Code Workflow script (agent() calls)
+# or Grok Build Execute cell (host.agent() calls) for the ten delegation duty
+# elements of /delegate v3.8 (one score per call site), staying silent on clean
+# 10/10 passes (#271 quiet-on-pass) while still emitting telemetry.
 #
 # Intent: Detect Claude Code workflow agent() prompts and Grok Build Execute
 # host.agent() prompts that omit delegation-duty elements, and remind the
-# delegating agent of the duty on every Workflow launch and every delegating
-# Execute cell (detection layer for the user rule delegation.md, D-DEL7, and
-# the /delegate skill). It mirrors delegation-duty-guard.sh (the Agent tool;
-# Grok Build's spawn_subagent), adapted to scripts: Claude Code fires ONE
+# delegating agent on gaps, unresolved call sites, or unchecked scripts
+# (detection layer for the user rule delegation.md, D-DEL7, and
+# the /delegate skill). It mirrors delegation_duty_guard.py / delegation_scorer.py
+# (the Agent tool; Grok Build's spawn_subagent), adapted to scripts: Claude Code fires ONE
 # PreToolUse(Workflow) event per Workflow call, carrying the whole script,
 # and no event per agent() call; Grok Build fires ONE PreToolUse(Execute)
 # event per Execute call, carrying the JavaScript cell, and no event per
 # host.agent() call (no Agent or Workflow matcher sees that launch). So the
 # script is parsed here. NOT the duty itself (rule + skill). NOT a prompt
-# rewriter. NOT the Agent / spawn_subagent check (delegation-duty-guard.sh).
+# rewriter. NOT the Agent / spawn_subagent check (delegation_duty_guard.py).
 # Consumed by: Claude Code PreToolUse(Workflow) and Grok Build
 # PreToolUse(Execute), registered via hooks-manifest.json; rollout governed
 # by .claude/rules/hook-rollout.md.
 # Contract: .aitools/channel/handoffs/2026-10-21_10cf255a-c-missions/S3-Hook2/S3-Hook2-spec.md (v1.1);
-# Execute: mission b2eb-6-execguard brief, "duties" (2026-12-10)
+# Execute: mission b2eb-6-execguard brief, "duties" (2026-12-10);
+# 10-element parity & quiet-on-pass: GH #269, #270, #271.
 #
-# OBSERVE mode (MODE_WF_DUTY="observe"): always allows (exit 0). On every
-# Workflow call, and on every Execute call with a call site, it emits the
-# reminder line, a per-call-site summary, the worst prompts and per-element
-# guidance, two ways:
+# OBSERVE mode (MODE_WF_DUTY="observe"): always allows (exit 0). When every
+# checked prompt scores 10/10 with 0 unresolved (or whole-script fallback
+# scores 10/10), it emits telemetry and exits 0 silently (empty stdout and
+# stderr; #271 quiet-on-pass). On any gap, unresolved site, or unchecked
+# Workflow call, it emits the concise zero-path reminder line, a per-call-site
+# summary, the worst prompts and concise zero-path per-element guidance, two ways:
 #   - stdout: {"hookSpecificOutput":{"hookEventName":"PreToolUse",
 #     "additionalContext":"..."}} -- the channel Claude reads on exit 0
 #     (Claude never sees stderr from a hook that exits 0). At most 4,000
@@ -64,9 +66,9 @@
 #   - Label: a string/template "label:" in the second (object) argument,
 #     else agent@L<line> (host.agent@L<line> for a host.agent( site);
 #     sanitised to [A-Za-z0-9 :#._/-], max 60 chars.
-#   - Each resolved prompt is scored on its first 256 KB by the eight-element
-#     block shared verbatim with delegation-duty-guard.sh (between the
-#     "delegation elements block" markers; a test fails when they differ).
+#   - Each resolved prompt is scored on its first 256 KB by the ten-element
+#     block kept in 1:1 parity with ait_hooks/lib/delegation_scorer.py (between
+#     the "delegation elements block" markers; a test fails when they differ).
 #   - Fallback to ONE whole-script score (as delegation-duty-guard did) when
 #     the lexer fails (unterminated string, template or comment; nesting too
 #     deep), when the resolution budget (8 MB of resolved text) is exceeded,
@@ -110,9 +112,9 @@
 #     the tool unknown: the Workflow reminder prints and the event says
 #     "Workflow", for an Execute call too.
 #
-# Eight delegation duty elements (/delegate v2.0; detail and patterns in
-# delegation-duty-guard.sh): identity, rules, skills, OL, conflict,
-# WRITE_BLOCKED, access, md-prefix.
+# Ten delegation duty elements (/delegate v3.8; parity with
+# ait_hooks/lib/delegation_scorer.py): identity, rules, skills, OL,
+# transcripts, conflict, WRITE_BLOCKED, md-prefix, brief, scratch.
 #
 # Hook contract:
 #   - PreToolUse hook, matcher: Workflow|Execute. Claude Code has no tool
@@ -143,7 +145,7 @@
 #
 # KPI definitions (logged to harness DB via session events.jsonl, src "wdg";
 # "delegation" events):
-#   - one event per call site: score, total (8), missing (csv), mode, tool
+#   - one event per call site: score, total (10), missing (csv), mode, tool
 #     ("Workflow" or "Execute"), checked (1 scored, 0 unresolved), scope
 #     "agent", agent (the label); an unresolved one also carries why (the
 #     reason)
@@ -158,13 +160,13 @@
 set -euo pipefail
 
 MODE_WF_DUTY="observe"
-DUTY_TOTAL=8
+DUTY_TOTAL=10
 SCRIPT_MAX_BYTES=524288
 CHECK_MAX_CHARS=262144
 CONTEXT_MAX_CHARS=4000
 
-REMINDER="[workflow-guard] Load /delegate before every Workflow call; every agent() prompt is a delegation prompt and needs all eight elements."
-REMINDER_EXECUTE="[workflow-guard] Load /delegate before every Execute cell that calls host.agent(), as before every Workflow call; every host.agent() prompt, like a Workflow agent() prompt, is a delegation prompt and needs all eight elements."
+REMINDER="[workflow-guard] Load and follow /delegate before every Workflow call; every agent() prompt is a delegation prompt, and pass that duty down recursively."
+REMINDER_EXECUTE="[workflow-guard] Load and follow /delegate before every Execute cell that calls host.agent(); every host.agent() prompt is a delegation prompt, and pass that duty down recursively."
 
 # --- Telemetry: JSONL event emission ---
 # git may be absent or the cwd may not be a repo: both yield no session
@@ -235,7 +237,7 @@ fi
 # --- The checker (Perl, core only) ---
 # Output: line 1 the tool (Workflow | Execute | - for any other tool),
 # printed first so that a checker that dies later still names it; line 2
-# status (skip | agents | fallback:<reason> | none:<reason>), line 3 gap (1
+# status (skip | pass | agents | fallback:<reason> | none:<reason>), line 3 gap (1
 # when a checked text misses an element), line 4 the union of missing
 # elements (csv), then the message lines after the reminder.
 # perl appends the telemetry events itself (WDG_EVENTS, when set): one bash
@@ -253,7 +255,7 @@ sub why_clean { my ($x) = @_; $x = substr($x // "", 0, 80); $x =~ s/[^A-Za-z0-9 
 # (labels and reasons are sanitised to [A-Za-z0-9 :#._/()-]).
 sub ev {
     my ($s, $m, $c, $scope, $label, $why) = @_;
-    my $j = "{\"score\":$s,\"total\":8,\"missing\":\"$m\",\"mode\":\"$MODE\",\"tool\":\"$TOOL\",\"checked\":$c,\"scope\":\"$scope\"";
+    my $j = "{\"score\":$s,\"total\":10,\"missing\":\"$m\",\"mode\":\"$MODE\",\"tool\":\"$TOOL\",\"checked\":$c,\"scope\":\"$scope\"";
     $j .= ",\"agent\":\"$label\"" if defined $label;
     $j .= ",\"why\":\"" . why_clean($why) . "\"" if defined $why;
     push @EV, "$j}";
@@ -362,7 +364,7 @@ $src = substr($src, 0, $MAXB);
 # where the lexer would fail on it.
 out("skip", 0, "") if $EXEC && $src !~ /(?<![\w\$])agent\s*\(/;
 
-# --- Scoring: the eight elements, shared verbatim with delegation-duty-guard.sh ---
+# --- Scoring: the ten elements, kept in 1:1 parity with delegation_scorer.py ---
 sub score_text {
     local $_ = substr($_[0], 0, $CHARS);
     my $score = 0;
@@ -372,26 +374,33 @@ sub score_text {
         if ($ok) { $score++; push @present, $name; } else { push @missing, $name; }
     };
         # --- BEGIN delegation elements block ---
-        # 1. Identity (role name)
+        # 1. Identity (role name or case-sensitive mission code S1-S9)
         $check->("identity", /you\s+are|your\s+identity|your\s+role/i || /(?<![A-Za-z0-9])S[1-9](?![A-Za-z0-9])/);
 
-        # 2. Rules AND CLAUDE.md files (both must be mentioned)
-        $check->("rules", /CLAUDE\.md/i && /\brules?\b/i);
+        # 2. Required context: legacy (CLAUDE.md + rules) OR brief RC-ID delegation form (#270)
+        $check->("rules",
+            (/CLAUDE\.md/i && /\brules?\b/i)
+            || ((/\b[0-9a-f]{4}-RC\d{3}\b/i || /\bRC001\b/i)
+                && /required[\s-]+context|scoped\s+rules|Always-on:/i
+                && /-brief\.md\b|mission\s+brief/i));
 
         # 3. Skills, /delegate first
-        $check->("skills", /\/delegate\b|delegate\s+skill|skills[\/\\]+delegate\b/i);
+        $check->("skills", /delegate/i && /\/delegate\b|delegate\s+skill|skills[\/\\]+delegate\b/i);
 
         # 4. Operational learning
         $check->("OL", /operational\s+learning|carry[\s-]+forward|OL-/i);
 
-        # 5. Conflict priority (D-DEL6)
-        $check->("conflict", /D-DEL6|CONFLICT:/ || /conflict\s+priority/i);
+        # 5. Parent / ancestor transcripts (literal-gated for O(N) Boyer-Moore fast path)
+        $check->("transcripts",
+            (/transcript/i && /(?:parent|ancestor|chain-of-command|session)\s+transcripts?|\btranscripts?\s*:|transcript(?:_full)?\.jsonl|agent-transcripts[\/\\]/i)
+            || /read-session(?:-full)?\.py/i
+            || (/\.jsonl/i && /(?:\.claude[\/\\]projects|\.gemini[\/\\]antigravity[\/\\]brain)[\/\\][^\s"'<>]+\.jsonl/i));
 
-        # 6. WRITE_BLOCKED signal
+        # 6. Conflict priority (D-DEL6)
+        $check->("conflict", /\bD-DEL6\b/ || /CONFLICT:/ || /conflict\s+priority/i);
+
+        # 7. WRITE_BLOCKED signal
         $check->("WRITE_BLOCKED", /WRITE_BLOCKED/);
-
-        # 7. Access: explicit / absolute paths
-        $check->("access", /explicit\s+(?:absolute\s+)?paths|absolute\s+paths?|Glob\/Grep|cross-repo|OL-O12|(?<![\w.])(?:\/Users\/|\/home\/|\/root\/|\/tmp\/|~\/)[\w.-]|\b[A-Za-z]:[\\\/][\w.-]/i);
 
         # 8. Markdown name prefix (D-DEL1)
         my $md = qr/(?:\.md\b|markdown)/i;
@@ -399,7 +408,7 @@ sub score_text {
         # The phrase may also wrap the extension: "Name every .md file with the prefix S2-".
         # Only windows around the first 200 ".md"/"markdown" hits are searched,
         # which bounds the backtracking on adversarial text (review N2, PR #122).
-        my $mdp = /D-DEL1/ ? 1 : 0;
+        my $mdp = /\bD-DEL1\b/ ? 1 : 0;
         my ($hits, $all) = (0, $_);
         while (!$mdp && $hits < 200 && $all =~ /$md/g) {
             $hits++;
@@ -409,6 +418,12 @@ sub score_text {
                 || $w =~ /name.{0,80}?$md.{0,80}?prefix/is || $w =~ /prefix.{0,80}?$md.{0,80}?name/is;
         }
         $check->("md-prefix", $mdp);
+
+        # 9. Mission brief (D-DEL10); literal-gated for O(N) Boyer-Moore fast path
+        $check->("brief", /mission\s+brief/i || (/-brief\.md\b/i && /[^\s"'`<>]-brief\.md\b/i) || /\bD-DEL10\b/);
+
+        # 10. Scratch (/scratch); literal-gated for O(N) Boyer-Moore fast path
+        $check->("scratch", /scratch/i && /\/scratch\b|\.scratch[\/\\]|scratch\s+(?:dir(?:ectory)?|folder|path)|\bscratch\s*:/i);
         # --- END delegation elements block ---
     return ($score, join(",", @missing));
 }
@@ -730,15 +745,16 @@ if ($fail ne "") {
     my ($s, $m) = score_text($src);
     my $why = why_clean($fail);
     ev($s, $m, 1, "script", undef, $why);
+    out("pass", 0, "") if $s >= 10;
     my ($sites_word, $text_word) = $EXEC ? ("per-host.agent()", "the Execute code") : ("per-agent()", "the script");
-    out("fallback:$why", ($s < 8 ? 1 : 0), $m,
-        "[workflow-guard] $sites_word extraction failed ($why); $text_word was checked as one text: $s/8, missing " . ($m eq "" ? "none" : $m) . ".");
+    out("fallback:$why", 1, $m,
+        "[workflow-guard] $sites_word extraction failed ($why); $text_word was checked as one text: $s/10, missing " . ($m eq "" ? "none" : $m) . ".");
 }
 my ($n, $full, $un) = (scalar(@sites), 0, 0);
 my %miss;
 for my $r (@sites) {
     if ($r->{ok}) {
-        $full++ if $r->{score} >= 8;
+        $full++ if $r->{score} >= 10;
         $miss{$_} = 1 for grep { $_ ne "" } split /,/, $r->{missing};
         ev($r->{score}, $r->{missing}, 1, "agent", $r->{label});
     } else {
@@ -746,15 +762,16 @@ for my $r (@sites) {
         ev(0, "", 0, "agent", $r->{label}, $r->{reason});
     }
 }
-my @L = ("[workflow-guard] $TOOL: $n " . ($EXEC ? "host.agent()" : "agent()") . " prompts, $full with all eight, $un unresolved.");
+out("pass", 0, "") if !%miss && $un == 0;
+my @L = ("[workflow-guard] $TOOL: $n " . ($EXEC ? "host.agent()" : "agent()") . " prompts, $full with all ten, $un unresolved.");
 # Worst first: scored prompts with gaps (lowest score first), then unresolved.
-my @worst = sort { $a->{score} <=> $b->{score} } grep { $_->{ok} && $_->{score} < 8 } @sites;
+my @worst = sort { $a->{score} <=> $b->{score} } grep { $_->{ok} && $_->{score} < 10 } @sites;
 push @worst, grep { !$_->{ok} } @sites;
 for my $r (@worst[0 .. ($#worst < 4 ? $#worst : 4)]) {
-    push @L, $r->{ok} ? "  $r->{label} $r->{score}/8 missing $r->{missing}" : "  $r->{label} unresolved ($r->{reason})";
+    push @L, $r->{ok} ? "  $r->{label} $r->{score}/10 missing $r->{missing}" : "  $r->{label} unresolved ($r->{reason})";
 }
 push @L, "  ... and " . (@worst - 5) . " more" if @worst > 5;
-my @order = qw(identity rules skills OL conflict WRITE_BLOCKED access md-prefix);
+my @order = qw(identity rules skills OL transcripts conflict WRITE_BLOCKED md-prefix brief scratch);
 out("agents", (%miss ? 1 : 0), join(",", grep { $miss{$_} } @order), @L);
 WDG_PERL_EOF
 if [ -z "$WDG_PERL" ]; then
@@ -799,7 +816,7 @@ if [ "$rc" -ne 0 ] || [ -z "$status" ] || [ "$status" = "$result" ]; then
 fi
 
 case "$status" in
-    skip)
+    skip|pass)
         exit 0
         ;;
     none:*)
@@ -807,39 +824,47 @@ case "$status" in
         ;;
 esac
 
-# --- Per-element guidance for the elements missing in any prompt ---
+# --- Per-element guidance for the elements missing in any prompt (zero-path #271) ---
 guidance=""
 case ",$union," in
     *,identity,*)
-        guidance="${guidance} Identity: give the delegate a name and role (e.g. 'You are S3-Alpha')." ;;
+        guidance="${guidance} Identity: name the delegate, role, level, and parallel scopes." ;;
 esac
 case ",$union," in
     *,rules,*)
-        guidance="${guidance} Rules and CLAUDE.md: tell the delegate to read in full every user- and project-scope CLAUDE.md and rule (~/.claude/CLAUDE.md, ~/.claude/rules/*.md, <repo>/CLAUDE.md, <repo>/.claude/rules/*.md), by absolute path." ;;
+        guidance="${guidance} Required context: point to the brief required-context RC IDs in execution order." ;;
 esac
 case ",$union," in
     *,skills,*)
-        guidance="${guidance} Skills: tell the delegate to load /delegate first, before any delegate of its own, and to pass that on; then name the task skills." ;;
+        guidance="${guidance} Skills: require /delegate as RC001 and recursive pass-down." ;;
 esac
 case ",$union," in
     *,OL,*)
-        guidance="${guidance} OL: include the operational learning relevant to the task, with sources." ;;
+        guidance="${guidance} OL: include relevant operational learning with sources." ;;
+esac
+case ",$union," in
+    *,transcripts,*)
+        guidance="${guidance} Transcripts: include your transcript and every ancestor transcript path." ;;
 esac
 case ",$union," in
     *,conflict,*)
-        guidance="${guidance} Conflict priority (D-DEL6): commander's words newest first, then the prompt, then skills; report CONFLICT: lines." ;;
+        guidance="${guidance} Conflict priority (D-DEL6): state the 4-tier conflict order and CONFLICT: reporting." ;;
 esac
 case ",$union," in
     *,WRITE_BLOCKED,*)
-        guidance="${guidance} WRITE_BLOCKED: on a denied write or tool call, output 'WRITE_BLOCKED: <what> -- <denial text>' and do not route around it." ;;
-esac
-case ",$union," in
-    *,access,*)
-        guidance="${guidance} Access: give absolute paths to every file and directory, including the delegate's scratch dir." ;;
+        guidance="${guidance} WRITE_BLOCKED: require immediate WRITE_BLOCKED reporting with no retry (D-DEL9)." ;;
 esac
 case ",$union," in
     *,md-prefix,*)
-        guidance="${guidance} Name prefix (D-DEL1): tell the delegate to start every .md file name with its name, e.g. 'S2-report.md'." ;;
+        guidance="${guidance} Name prefix (D-DEL1): require prefixing created markdown files with the mission name." ;;
+esac
+case ",$union," in
+    *,brief,*)
+        guidance="${guidance} Mission brief (D-DEL10): give the brief path and verbatim objectives (D-DEL8)." ;;
+esac
+case ",$union," in
+    *,scratch,*)
+        guidance="${guidance} Scratch: direct the delegate to follow /scratch." ;;
 esac
 
 msg="$REMINDER"$'\n'"${lines%$'\n'}"

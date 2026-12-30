@@ -195,6 +195,37 @@ if $POSIX_MODES; then
     printf '{"cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$NOGIT_NATIVE" "$E" > "$WORK/p.json"
     run_fixup "$WORK/p.json"
     check "raw unescaped ESC in JSON: fail-open silent, exit 0" quiet0
+
+    echo "== symlink parent before .. resolves component-wise against payload cwd =="
+    mkdir -p "$REPOD/sym_sub/deep"
+    printf '#!/usr/bin/env bash\r\necho real\r\n' > "$REPOD/sym_sub/sym_target.sh"
+    printf '#!/usr/bin/env bash\r\necho decoy\r\n' > "$REPOD/sym_target.sh"
+    chmod 644 "$REPOD/sym_sub/sym_target.sh" "$REPOD/sym_target.sh"
+    git -C "$REPOD" add sym_sub/sym_target.sh sym_target.sh
+    git -C "$REPOD" update-index --chmod=-x sym_sub/sym_target.sh sym_target.sh
+    ln -s sym_sub/deep "$REPOD/linkSrc"
+    printf '{"session_id":"s1","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"linkSrc/../sym_target.sh"}}' "$(native_path "$REPOD")" > "$WORK/p.json"
+    run_fixup "$WORK/p.json"
+    check "symlink traversal: exit 0" [ "$RC" -eq 0 ]
+    check "symlink traversal: real sym_sub/sym_target.sh CRLF fixed" has_cr "$REPOD/sym_sub/sym_target.sh"
+    check "symlink traversal: real sym_sub/sym_target.sh index 100755" [ "$(git -C "$REPOD" ls-files -s sym_sub/sym_target.sh | cut -c1-6)" = "100755" ]
+    check "symlink traversal: decoy root sym_target.sh untouched" eval '! has_cr "$REPOD/sym_target.sh"'
+    check "symlink traversal: decoy root sym_target.sh index still 100644" [ "$(git -C "$REPOD" ls-files -s sym_target.sh | cut -c1-6)" = "100644" ]
+
+    printf '#!/usr/bin/env bash\r\necho alias\r\n' > "$REPOD/sym_sub/aliased.sh"
+    chmod 644 "$REPOD/sym_sub/aliased.sh"
+    ln -s sym_sub/aliased.sh "$REPOD/run_alias"
+    printf '{"session_id":"s1","cwd":"%s","hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"run_alias"}}' "$(native_path "$REPOD")" > "$WORK/p.json"
+    run_fixup "$WORK/p.json"
+    check "non-.sh symlink to .sh: exit 0" [ "$RC" -eq 0 ]
+    check "non-.sh symlink to .sh: target CRLF fixed" has_cr "$REPOD/sym_sub/aliased.sh"
+
+    printf 'keep me\r\n' > "$REPOD/notes.txt"
+    ln -s notes.txt "$REPOD/fake.sh"
+    payload "$REPOD/fake.sh" > "$WORK/p.json"
+    run_fixup "$WORK/p.json"
+    check ".sh symlink to .txt: silent, exit 0" quiet0
+    check ".sh symlink to .txt: notes.txt untouched" eval '! has_cr "$REPOD/notes.txt"'
 else
     skip "names with a quote, a backslash or ESC (not valid on NTFS)"
 fi

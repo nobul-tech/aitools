@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 
@@ -210,11 +210,13 @@ class GeminiCliAdapter(HarnessAdapter):
         transcript_path = _first_non_empty_str(raw_dict, "transcript_path", "transcriptPath")
         tool_use_id = _first_non_empty_str(raw_dict, "tool_use_id", "call_id")
         tool_error = _first_non_empty_str(raw_dict, "error", "tool_error")
+        tool_response = extract_tool_response(raw_dict)
 
         native_tool = _first_non_empty_str(raw_dict, "tool_name")
         capability: Capability = "other"
         command = ""
         file_path = ""
+        read_range: dict[str, int] = {}
         prompt = ""
 
         if native_tool in _SHELL_TOOLS:
@@ -223,6 +225,7 @@ class GeminiCliAdapter(HarnessAdapter):
         elif native_tool in _FILE_READ_TOOLS:
             capability = "file_read"
             file_path = _first_non_empty_str(tool_input, "file_path", "path")
+            read_range = extract_read_range(tool_input)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(tool_input, "file_path", "path")
@@ -268,6 +271,8 @@ class GeminiCliAdapter(HarnessAdapter):
             fully_idle=False,
             tool_use_id=tool_use_id,
             tool_error=tool_error,
+            tool_response=tool_response,
+            read_range=read_range,
             last_assistant_message=last_assistant_message,
             stop_reason=stop_reason,
             subagent_context_type="",

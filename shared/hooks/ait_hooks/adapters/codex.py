@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ait_hooks.adapters.base import HarnessAdapter
+from ait_hooks.adapters.base import HarnessAdapter, extract_read_range, extract_tool_response
 from ait_hooks.ir import CanonicalEvent, Capability, EventType, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 
@@ -84,6 +84,7 @@ _DEFAULT_CAPABILITY_MATCHERS: dict[str, str] = {
 }
 
 _SHELL_TOOLS = frozenset({"Bash", "shell", "local_shell", "exec_command"})
+_FILE_READ_TOOLS = frozenset({"Read", "read_file"})
 _FILE_WRITE_TOOLS = frozenset({"apply_patch", "Edit", "Write"})
 _SUBAGENT_TOOLS = frozenset({"spawn_agent", "Agent", "Task"})
 
@@ -318,12 +319,14 @@ class CodexAdapter(HarnessAdapter):
         transcript_path = _first_non_empty_str(raw_dict, "transcript_path")
         tool_use_id = _first_non_empty_str(raw_dict, "tool_use_id", "call_id")
         tool_error = _first_non_empty_str(raw_dict, "error", "tool_error")
+        tool_response = extract_tool_response(raw_dict)
         subagent_context_type = _extract_subagent_context_type(raw_dict)
 
         native_tool = _first_non_empty_str(raw_dict, "tool_name")
         capability: Capability = "other"
         command = ""
         file_path = ""
+        read_range: dict[str, int] = {}
         prompt = ""
         subagent_type = ""
 
@@ -334,6 +337,10 @@ class CodexAdapter(HarnessAdapter):
                 command = raw_cmd
             elif isinstance(raw_cmd, (list, tuple)):
                 command = " ".join(str(part) for part in raw_cmd if isinstance(part, str))
+        elif native_tool in _FILE_READ_TOOLS:
+            capability = "file_read"
+            file_path = _first_non_empty_str(tool_input, "file_path", "path")
+            read_range = extract_read_range(tool_input)
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(tool_input, "file_path", "path")
@@ -384,6 +391,8 @@ class CodexAdapter(HarnessAdapter):
             fully_idle=False,
             tool_use_id=tool_use_id,
             tool_error=tool_error,
+            tool_response=tool_response,
+            read_range=read_range,
             last_assistant_message=last_assistant_message,
             stop_reason=stop_reason,
             subagent_context_type=subagent_context_type,

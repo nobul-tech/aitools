@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # test-delegation-duty-guard.sh -- end-to-end tests for delegation-duty-guard
 # via shared/hooks/dispatch.py (ait_hooks.hooks.delegation_duty_guard;
-# PreToolUse capability subagent; the eight /delegate v2.0 elements).
+# PreToolUse capability subagent; the ten /delegate v3.8 elements).
 #
-# Covers: the reminder line on every Agent/Task call (alone at 8/8),
-# on stderr and as stdout hookSpecificOutput.additionalContext JSON;
-# real-shape payloads whose cwd/transcript_path absolute paths must not count
-# as access; each of the eight elements missing (named in the output, and only
-# it); Grok Build Task launches (tool_name spawn_subagent, camelCase +
-# snake_case payloads under both claude-code compat and native grok-tui: 8/8,
-# a gap, 0/8, telemetry tool spawn_subagent) and Grok Execute (silent);
-# Workflow payloads (silent here; Workflow cases live in
+# Covers: quiet-on-pass at 10/10 (empty stdout & stderr while still emitting
+# telemetry); targeted zero-path gap output on stderr and as stdout
+# hookSpecificOutput.additionalContext JSON; zero-path REMINDER on unchecked
+# prompts without prompt; real-shape payloads whose cwd/transcript_path must
+# not count as prompt transcripts; each of the ten elements missing (named in
+# the output, and only it); brief RC-ID acceptance for rules; Grok Build Task
+# launches (tool_name spawn_subagent, camelCase + snake_case payloads under
+# both claude-code compat and native grok-tui: 10/10 silent, a gap, 0/10,
+# telemetry tool spawn_subagent) and Grok Execute (silent); Workflow payloads
+# (silent here; Workflow cases live in
 # tests/hooks/test-workflow-delegation-guard.sh); other tools (silent);
 # malformed, truncated, empty and pretty-printed JSON (fail-open exit 0,
 # corrupt stdin logged to hook-dispatch.log); zero perl dependency (pure
 # Python stdlib); delegation telemetry events (session-ID-first and
-# .current-session fallback; total 8, tool, checked); enforce mode (claude-code
-# exit 2 on a gap, 0 at 8/8; grok-tui JSON deny); CRLF stdin and PERLIO
-# immunity; timing of large and adversarial prompts (runner-safe bounds,
+# .current-session fallback; total 10, tool, checked); enforce mode (claude-code
+# exit 2 on a gap, 0 silent at 10/10; grok-tui JSON deny); CRLF stdin and
+# PERLIO immunity; timing of large and adversarial prompts (runner-safe bounds,
 # advisory on Windows Git Bash).
 # Platform: macOS, Linux, Windows Git Bash; bash 3.2 compatible. Safe to re-run.
 # Usage: bash tests/hooks/test-delegation-duty-guard.sh
@@ -31,18 +33,20 @@ if [ -z "$PYBIN" ]; then
     exit 1
 fi
 
-REMINDER="[delegation-guard] Load /delegate before every Agent and Workflow call; the prompt must tell the delegate to read every user- and project-scope rule and CLAUDE.md, load /delegate, and pass both on."
+REMINDER="[delegation-guard] Load and follow /delegate before every subagent or workflow launch, and pass that duty down recursively."
 
 # One sentence per element; removing one sentence removes only that element.
-E_identity="You are Alpha-Test, a delegate."
+E_identity="You are Alpha-Test, a delegate (level 1)."
 E_rules="Read every CLAUDE.md and rule file in full."
 E_skills="Load /delegate first."
 E_OL="Operational learning: hooks must be smoke-tested."
+E_transcripts="Parent transcript: /tmp/parent-session.jsonl"
 E_conflict="Conflict priority (D-DEL6): commander first."
 E_WRITE_BLOCKED="On a denial output WRITE_BLOCKED."
-E_access="Access: /Users/test/repo/file.txt"
 E_mdprefix="D-DEL1: prefix every markdown file with your name."
-ELEMENTS="identity rules skills OL conflict WRITE_BLOCKED access mdprefix"
+E_brief="Before any other work, read your mission brief (D-DEL10)."
+E_scratch="Follow /scratch for temporary files."
+ELEMENTS="identity rules skills OL transcripts conflict WRITE_BLOCKED mdprefix brief scratch"
 
 prompt_without() {  # prompt_without <element|none>
     local out="" e v
@@ -73,26 +77,26 @@ agent_payload() {  # agent_payload <tool> <prompt> > file
     printf '{%s,"tool_name":"%s","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"},"tool_use_id":"toolu_01S3abcS9"}' "$COMMON" "$1" "$2"
 }
 
-echo "== Agent and Task: all eight elements =="
+echo "== Agent and Task: all ten elements (quiet-on-pass) =="
 for tool in Agent Task; do
     agent_payload "$tool" "$(prompt_without none)" > "$WORK/p.json"
     run_ddg "$WORK/p.json"
-    check "$tool 8/8: exit 0, reminder line only" eval '[ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER" ]'
-    check "$tool 8/8: stdout additionalContext JSON = reminder" ctx_is PreToolUse "$ERR"
+    check "$tool 10/10: quiet-on-pass (exit 0, empty stdout & stderr)" quiet0
 done
-agent_payload Agent "$(prompt_without access)" > "$WORK/p.json"
+agent_payload Agent "$(prompt_without transcripts)" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "gap: additionalContext carries reminder + guidance" ctx_is PreToolUse "$ERR"
-check "absolute paths in cwd/transcript_path do not count as access" contains "$ERR" "Missing: access."
+check "gap: additionalContext carries targeted guidance" ctx_is PreToolUse "$ERR"
+check "transcript_path in outer JSON does not count as prompt transcripts" contains "$ERR" "Missing: transcripts."
+check "gap: zero hardcoded paths (~/.claude, CLAUDE.md)" eval '! contains "$ERR" "~/.claude" && ! contains "$ERR" "CLAUDE.md"'
 agent_payload Agent "Do the thing." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "bare prompt in a real-shape payload: 0/8" contains "$ERR" "Agent: 0/8 duty elements."
+check "bare prompt in a real-shape payload: 0/10" contains "$ERR" "Agent: 0/10 duty elements."
 agent_payload Agent "" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "explicit empty prompt string: scored 0/8" contains "$ERR" "Agent: 0/8 duty elements."
+check "explicit empty prompt string: scored 0/10" contains "$ERR" "Agent: 0/10 duty elements."
 printf '{"tool_name":"Agent","tool_input":{"description":"You are S3-X","subagent_type":"Explore"}}' > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "Agent without prompt: reminder, not checked" eval '[ "$RC" -eq 0 ] && contains "$ERR" "$REMINDER" && contains "$ERR" "no prompt in the input; duty elements not checked."'
+check "Agent without prompt: zero-path reminder, not checked" eval '[ "$RC" -eq 0 ] && contains "$ERR" "$REMINDER" && contains "$ERR" "no prompt in the input; duty elements not checked."'
 
 echo "== Agent: each element missing =="
 for e in $ELEMENTS; do
@@ -100,15 +104,14 @@ for e in $ELEMENTS; do
     agent_payload Agent "$(prompt_without "$e")" > "$WORK/p.json"
     run_ddg "$WORK/p.json"
     first="$(printf '%s\n' "$ERR" | sed -n '1p')"
-    second="$(printf '%s\n' "$ERR" | sed -n '2p')"
-    case "$second" in
-        "[delegation-guard] Agent: 7/8 duty elements. Missing: ${name}. "*"See the /delegate skill.")
-            if [ "$RC" -eq 0 ] && [ "$first" = "$REMINDER" ]; then
-                ok "missing $name: named, exit 0"
+    case "$first" in
+        "[delegation-guard] Agent: 9/10 duty elements. Missing: ${name}. "*"See the /delegate skill.")
+            if [ "$RC" -eq 0 ]; then
+                ok "missing $name: named, targeted zero-path guidance, exit 0"
             else
                 bad "missing $name: rc=$RC first=[$first]"
             fi ;;
-        *) bad "missing $name: stderr line 2=[$second]" ;;
+        *) bad "missing $name: stderr line 1=[$first]" ;;
     esac
     check "missing $name: stdout additionalContext equals stderr" ctx_is PreToolUse "$ERR"
 done
@@ -123,28 +126,26 @@ grok_payload() {  # grok_payload <tool> <prompt> > file
 }
 grok_payload spawn_subagent "$(prompt_without none)" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "spawn_subagent 8/8 (claude-code compat): exit 0, reminder line only" eval '[ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER" ]'
-check "spawn_subagent 8/8 (claude-code compat): stdout additionalContext JSON = reminder" ctx_is PreToolUse "$ERR"
+check "spawn_subagent 10/10 (claude-code compat): quiet-on-pass" quiet0
 run_ddg_grok "$WORK/p.json"
-check "spawn_subagent 8/8 (grok-tui): exit 0, no stderr" eval '[ "$RC" -eq 0 ] && [ -z "$ERR" ]'
-check "spawn_subagent 8/8 (grok-tui): stdout additionalContext JSON = reminder" ctx_is PreToolUse "$REMINDER"
+check "spawn_subagent 10/10 (grok-tui): quiet-on-pass" quiet0
 
-grok_payload spawn_subagent "$(prompt_without access)" > "$WORK/p.json"
+grok_payload spawn_subagent "$(prompt_without transcripts)" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-second="$(printf '%s\n' "$ERR" | sed -n '2p')"
-case "$second" in
-    "[delegation-guard] spawn_subagent: 7/8 duty elements. Missing: access. "*"See the /delegate skill.")
-        check "spawn_subagent missing access (claude-code compat): named, exit 0 (Grok session paths do not count)" [ "$RC" -eq 0 ] ;;
-    *) bad "spawn_subagent missing access: stderr line 2=[$second]" ;;
+first="$(printf '%s\n' "$ERR" | sed -n '1p')"
+case "$first" in
+    "[delegation-guard] spawn_subagent: 9/10 duty elements. Missing: transcripts. "*"See the /delegate skill.")
+        check "spawn_subagent missing transcripts (claude-code compat): named, exit 0 (Grok session paths do not count)" [ "$RC" -eq 0 ] ;;
+    *) bad "spawn_subagent missing transcripts: stderr line 1=[$first]" ;;
 esac
-check "spawn_subagent gap (claude-code compat): additionalContext carries reminder + guidance" ctx_is PreToolUse "$ERR"
+check "spawn_subagent gap (claude-code compat): additionalContext carries targeted guidance" ctx_is PreToolUse "$ERR"
 run_ddg_grok "$WORK/p.json"
 check "spawn_subagent gap (grok-tui): exit 0, no stderr" eval '[ "$RC" -eq 0 ] && [ -z "$ERR" ]'
-check "spawn_subagent gap (grok-tui): additionalContext names Missing: access." ctx_has PreToolUse "spawn_subagent: 7/8 duty elements. Missing: access."
+check "spawn_subagent gap (grok-tui): additionalContext names Missing: transcripts." ctx_has PreToolUse "spawn_subagent: 9/10 duty elements. Missing: transcripts."
 
 grok_payload spawn_subagent "Do the thing." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "spawn_subagent bare prompt: 0/8" contains "$ERR" "spawn_subagent: 0/8 duty elements."
+check "spawn_subagent bare prompt: 0/10" contains "$ERR" "spawn_subagent: 0/10 duty elements."
 printf '{%s,"toolName":"Execute","tool_name":"Execute","toolInput":{"code":"host.agent(1)"},"tool_input":{"code":"host.agent(1)"}}' "$GROK_COMMON" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "Grok Execute (claude-code compat): silent, exit 0" quiet0
@@ -154,25 +155,25 @@ printf '{%s,"toolName":"spawn_subagentX","tool_name":"spawn_subagentX","tool_inp
 run_ddg "$WORK/p.json"
 check "tool spawn_subagentX: silent" quiet0
 
-echo "== Lenient and strict matching =="
+echo "== Lenient and strict matching (including #270 RC-IDs) =="
 agent_payload Agent "$(prompt_without rules) Read the CLAUDE.md files." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "CLAUDE.md without rules: rules missing" contains "$ERR" "Missing: rules."
 agent_payload Agent "$(prompt_without rules) Read every .claude/rules file." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "rules without CLAUDE.md: rules missing" contains "$ERR" "Missing: rules."
+check "rules without CLAUDE.md or RC-ID: rules missing" contains "$ERR" "Missing: rules."
+agent_payload Agent "$(prompt_without rules) Execute brief required-context list: 3e28-RC001 through 3e28-RC008." > "$WORK/p.json"
+run_ddg "$WORK/p.json"
+check "brief RC-ID + required-context satisfies rules (10/10 quiet-on-pass)" quiet0
 agent_payload Agent "$(prompt_without skills) Load the delegate skill, then scratch." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "'delegate skill' counts as /delegate" [ "$ERR" = "$REMINDER" ]
+check "'delegate skill' counts as /delegate" quiet0
 agent_payload Agent "$(prompt_without skills) Load the skills you need." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "skills without /delegate: skills missing" contains "$ERR" "Missing: skills."
-agent_payload Agent "$(prompt_without access) Repo: C:\\\\Users\\\\jose\\\\repos\\\\x" > "$WORK/p.json"
-run_ddg "$WORK/p.json"
-check "JSON-escaped Windows path counts as access" [ "$ERR" = "$REMINDER" ]
 agent_payload Agent "$(prompt_without mdprefix) Name every .md file you write with the prefix S2-Audit-." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "'Name every .md file ... prefix' counts as md-prefix" [ "$ERR" = "$REMINDER" ]
+check "'Name every .md file ... prefix' counts as md-prefix" quiet0
 agent_payload Agent "$(prompt_without mdprefix) Use a date prefix for log.md files." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "bare 'date prefix' does not count" contains "$ERR" "Missing: md-prefix."
@@ -182,15 +183,15 @@ check "lower-case 's3' does not count as identity" contains "$ERR" "Missing: ide
 agent_payload Agent "$(prompt_without conflict) Do the merge conflict resolution in git." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "'merge conflict resolution' does not count as conflict priority" contains "$ERR" "Missing: conflict."
-agent_payload Agent "$(prompt_without access)"'\n/Users/test/repo/file.txt' > "$WORK/p.json"
-run_ddg "$WORK/p.json"
-check "path right after a JSON \\n counts as access (JSON unescaped)" [ "$ERR" = "$REMINDER" ]
 agent_payload Agent "$(prompt_without rules) Read CLAUDE.md and the"'\n'"rules in full." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "'rules' right after a JSON \\n counts" [ "$ERR" = "$REMINDER" ]
+check "'rules' right after a JSON \\n counts" quiet0
 agent_payload Agent "$(prompt_without conflict) Report each CONFLICT: line." > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "'CONFLICT:' counts as conflict priority" [ "$ERR" = "$REMINDER" ]
+check "'CONFLICT:' counts as conflict priority" quiet0
+agent_payload Agent "$(prompt_without scratch) Start from scratch." > "$WORK/p.json"
+run_ddg "$WORK/p.json"
+check "'start from scratch' does not count as scratch element" contains "$ERR" "Missing: scratch."
 
 echo "== Workflow (checked by shared/hooks/legacy/workflow-delegation-guard.sh) =="
 WF_FULL="export const meta = {}; agent('$(prompt_without WRITE_BLOCKED)')"
@@ -224,8 +225,7 @@ run_ddg "$WORK/p.json"
 check "empty stdin: silent, exit 0" quiet0
 printf '{\n  "tool_name": "Agent",\n  "tool_input": {\n    "prompt": "%s"\n  }\n}\n' "$(prompt_without none)" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
-check "pretty-printed JSON 8/8: reminder only" eval '[ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER" ]'
-check "pretty-printed JSON 8/8: additionalContext JSON = reminder" ctx_is PreToolUse "$ERR"
+check "pretty-printed JSON 10/10: quiet-on-pass" quiet0
 
 echo "== No perl dependency (pure Python stdlib) =="
 case "$(uname -s)" in
@@ -236,7 +236,7 @@ case "$(uname -s)" in
         ln -sf "$(command -v "$PYBIN")" "$WORK/noperl-bin/$PYBIN"
         agent_payload Agent "$(prompt_without none)" > "$WORK/p.json"
         run_ddg "$WORK/p.json" PATH="$WORK/noperl-bin"
-        check "no perl on PATH (8/8): scored cleanly, exit 0" eval '[ "$RC" -eq 0 ] && [ "$ERR" = "$REMINDER" ]'
+        check "no perl on PATH (10/10): quiet-on-pass, exit 0" quiet0
         agent_payload Agent "$(prompt_without OL)" > "$WORK/p.json"
         run_ddg "$WORK/p.json" PATH="$WORK/noperl-bin"
         check "no perl on PATH (gap): Missing: OL. detected" contains "$ERR" "Missing: OL." ;;
@@ -253,6 +253,10 @@ printf '%s\n' "$(native_path "$T_REPO/.scratch/session-fallback")" > "$T_REPO/.s
 printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"}}' \
     "$T_REPO_NATIVE" "$(prompt_without conflict)" > "$WORK/p.json"
 run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
+printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"}}' \
+    "$T_REPO_NATIVE" "$(prompt_without none)" > "$WORK/p.json"
+run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
+check "passing 10/10 in repo: quiet-on-pass output" quiet0
 printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Workflow","tool_input":{"script":"%s"}}' \
     "$T_REPO_NATIVE" "$WF_FULL" > "$WORK/p.json"
 run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
@@ -262,8 +266,9 @@ run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-d
 
 EV="$T_REPO/.scratch/session-t-sid/events.jsonl"
 n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
-check "one event per Agent call, none for Workflow or Bash" [ "$n" = "1" ]
-check "Agent event: score 7, total 8, tool Agent, missing conflict" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":7,"total":8,"missing":"conflict","mode":"observe","tool":"Agent","checked":1}'
+check "one event per Agent call (2), none for Workflow or Bash" [ "$n" = "2" ]
+check "Agent gap event: score 9, total 10, tool Agent, missing conflict" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":9,"total":10,"missing":"conflict","mode":"observe","tool":"Agent","checked":1}'
+check "Agent pass event: score 10, total 10 still logged on quiet-on-pass" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":10,"total":10,"missing":"","mode":"observe","tool":"Agent","checked":1}'
 check "events are valid JSON" "$PYBIN" -c 'import json, sys; [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")]' "$(native_path "$EV")"
 
 # Grok spawn_subagent telemetry into same session-id
@@ -271,17 +276,17 @@ printf '{"sessionId":"t-sid","session_id":"t-sid","cwd":"%s","workspaceRoot":"%s
     "$T_REPO_NATIVE" "$T_REPO_NATIVE" "$(prompt_without OL)" "$(prompt_without OL)" > "$WORK/p.json"
 run_dispatch grok-tui PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
 n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
-check "one event per spawn_subagent call" [ "$n" = "2" ]
-check "spawn_subagent event: score 7, total 8, tool spawn_subagent" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":7,"total":8,"missing":"OL","mode":"observe","tool":"spawn_subagent","checked":1}'
+check "one event per spawn_subagent call" [ "$n" = "3" ]
+check "spawn_subagent event: score 9, total 10, tool spawn_subagent" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":9,"total":10,"missing":"OL","mode":"observe","tool":"spawn_subagent","checked":1}'
 
 # 2. .current-session fallback when session_id is omitted
 printf '{"cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"}}' \
-    "$T_REPO_NATIVE" "$(prompt_without access)" > "$WORK/p.json"
+    "$T_REPO_NATIVE" "$(prompt_without scratch)" > "$WORK/p.json"
 run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
 EV_FB="$T_REPO/.scratch/session-fallback/events.jsonl"
 n_fb="$(sed -n '$=' "$EV_FB" 2>/dev/null || echo 0)"
 check ".current-session fallback when session_id absent: 1 event written" [ "$n_fb" = "1" ]
-check ".current-session fallback event records missing access" contains "$(cat "$EV_FB" 2>/dev/null || echo none)" '"missing":"access"'
+check ".current-session fallback event records missing scratch" contains "$(cat "$EV_FB" 2>/dev/null || echo none)" '"missing":"scratch"'
 
 echo "== Enforce mode =="
 ENFORCE_ROOT="$WORK/enforce-hooks-root"
@@ -305,19 +310,18 @@ check "enforce + gap (claude-code): stderr names Missing: OL." contains "$ERR" "
 
 agent_payload Agent "$(prompt_without none)" > "$WORK/p.json"
 run_ddg "$WORK/p.json" --hooks-root "$ENFORCE_ROOT"
-check "enforce + 8/8 (claude-code): exit 0" [ "$RC" -eq 0 ]
-check "enforce + 8/8 (claude-code): reminder only" [ "$ERR" = "$REMINDER" ]
+check "enforce + 10/10 (claude-code): quiet-on-pass (exit 0, empty stdout & stderr)" quiet0
 
 grok_payload spawn_subagent "$(prompt_without OL)" > "$WORK/p.json"
 run_ddg_grok "$WORK/p.json" --hooks-root "$ENFORCE_ROOT"
 check "enforce + gap (grok-tui): exit 0, JSON deny" eval '[ "$RC" -eq 0 ] && [ -z "$ERR" ] && contains "$OUT" "\"decision\":\"deny\"" && contains "$OUT" "Missing: OL."'
 
 echo "== CRLF stdin and PERLIO=:unix:crlf immunity =="
-printf '{\r\n  "tool_name": "Agent",\r\n  "tool_input": {\r\n    "prompt": "%s"\r\n  }\r\n}\r\n' "$(prompt_without mdprefix)" > "$WORK/p-crlf.json"
+printf '{\r\n  "tool_name": "Agent",\r\n  "tool_input": {\r\n    "prompt": "%s"\r\n  }\r\n}\r\n' "$(prompt_without scratch)" > "$WORK/p-crlf.json"
 run_ddg "$WORK/p-crlf.json" --hooks-root "$ENFORCE_ROOT" PERLIO=:unix:crlf
-check "crlf + PERLIO, enforce + gap: exit 2, 7/8 (not 0/8)" eval '[ "$RC" -eq 2 ] && contains "$ERR" "Agent: 7/8 duty elements. Missing: md-prefix."'
+check "crlf + PERLIO, enforce + gap: exit 2, 9/10 (not 0/10)" eval '[ "$RC" -eq 2 ] && contains "$ERR" "Agent: 9/10 duty elements. Missing: scratch."'
 run_ddg "$WORK/p-crlf.json" PERLIO=:unix:crlf
-check "crlf + PERLIO, observe: guidance for last missing element kept" contains "$ERR" "Name prefix (D-DEL1): tell the delegate"
+check "crlf + PERLIO, observe: guidance for last missing element kept" contains "$ERR" "Scratch: direct the delegate to follow /scratch."
 check "crlf + PERLIO, observe: stdout additionalContext equals stderr" ctx_is PreToolUse "$ERR"
 printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}\r\n' > "$WORK/p-crlf-bash.json"
 run_ddg "$WORK/p-crlf-bash.json" PERLIO=:unix:crlf

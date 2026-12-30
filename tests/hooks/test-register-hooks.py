@@ -124,7 +124,7 @@ class TestManifestV2Schema(unittest.TestCase):
             self.assertIn(h.get("timeoutUnit"), ("seconds", "milliseconds"))
             self.assertIsInstance(h.get("supportsSessionEnd"), bool)
 
-    def test_all_16_python_modules_and_legacy_workflow_registered(self) -> None:
+    def test_all_17_python_modules_and_legacy_workflow_registered(self) -> None:
         hooks = self.manifest["hooks"]
         registered_modules = {
             h["module"] for h in hooks if isinstance(h, dict) and isinstance(h.get("module"), str)
@@ -134,8 +134,9 @@ class TestManifestV2Schema(unittest.TestCase):
             for p in (SHARED_HOOKS_DIR / "ait_hooks" / "hooks").glob("*.py")
             if p.name != "__init__.py"
         }
-        self.assertEqual(len(expected_modules), 16)
+        self.assertEqual(len(expected_modules), 17)
         self.assertEqual(registered_modules, expected_modules)
+        self.assertIn("ait_hooks.hooks.partial_read_guard", registered_modules)
 
         subprocess_entries = [h for h in hooks if h.get("runner") == "subprocess"]
         self.assertEqual(len(subprocess_entries), 1)
@@ -243,17 +244,26 @@ class TestRegisterHooks(unittest.TestCase):
         self.assertRegex(deployed["updated"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
         # Verify Antigravity PreInvocation is registered to drain pending context
+        # and aitools-file_read registers partial-read-guard on PostToolUse(read_file)
         agy_cfg = json.loads(agy_path.read_text(encoding="utf-8"))
         self.assertIn("aitools-pre_model", agy_cfg)
         self.assertIn("PreInvocation", agy_cfg["aitools-pre_model"])
+        self.assertIn("aitools-file_read", agy_cfg)
+        self.assertEqual(agy_cfg["aitools-file_read"]["PostToolUse"][0]["matcher"], "read_file")
 
-        # Verify Cursor postToolUse includes blanket drain entry alongside Write fixup
+        # Verify Cursor postToolUse includes blanket drain entry, Write fixup, and Read partial-read-guard
         cur_cfg = json.loads(cur_path.read_text(encoding="utf-8"))
         self.assertEqual(cur_cfg["version"], 1)
         self.assertIn("postToolUse", cur_cfg["hooks"])
         post_handlers = cur_cfg["hooks"]["postToolUse"]
         self.assertTrue(any("matcher" not in h for h in post_handlers))
         self.assertTrue(any(h.get("matcher") == "Write" for h in post_handlers))
+        self.assertTrue(any(h.get("matcher") == "Read" for h in post_handlers))
+
+        # Verify Claude Code PostToolUse NEVER includes Read (Review Focus #6 preserved!)
+        cc_cfg = json.loads(cc_path.read_text(encoding="utf-8"))
+        cc_post_matchers = [g["matcher"] for g in cc_cfg["hooks"]["PostToolUse"]]
+        self.assertEqual(cc_post_matchers, ["Write|Edit"])
 
     def test_register_antigravity_single_target_never_touches_config_or_mcp(self) -> None:
         """Review Focus #3 / RFI 1d6c-19: write ONLY ~/.gemini/config/hooks.json."""
@@ -825,6 +835,52 @@ class TestRegisterHooks(unittest.TestCase):
             self.assertNotIn(hid, src_text, f"register-hooks.py must not hardcode hook id {hid!r}")
         for fname in manifest["retired"] + manifest["migrated_legacy"]:
             self.assertNotIn(fname, src_text, f"register-hooks.py must not hardcode legacy file {fname!r}")
+
+    def test_partial_read_guard_registration_across_all_harnesses(self) -> None:
+        """partial-read-guard registers on Antigravity, Cursor, Grok TUI, Gemini CLI; NEVER Claude Code."""
+        (self.home / ".gemini" / "config").mkdir(parents=True)
+        (self.home / ".cursor").mkdir(parents=True)
+
+        proc = _run_register(
+            [
+                "--hooks-root",
+                str(self.hooks_root),
+                "--python",
+                self.python_exe,
+                "--harnesses",
+                "claude-code,antigravity,cursor,grok-tui,gemini-cli",
+            ],
+            self.home,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}\nstdout={proc.stdout}")
+
+        # 1. Antigravity: aitools-file_read -> PostToolUse matcher="read_file"
+        agy_cfg = json.loads((self.home / ".gemini" / "config" / "hooks.json").read_text(encoding="utf-8"))
+        self.assertIn("aitools-file_read", agy_cfg)
+        self.assertEqual(agy_cfg["aitools-file_read"]["PostToolUse"][0]["matcher"], "read_file")
+        self.assertIn("--group file_read", agy_cfg["aitools-file_read"]["PostToolUse"][0]["hooks"][0]["command"])
+
+        # 2. Cursor: postToolUse matcher="Read" with --group file_read
+        cur_cfg = json.loads((self.home / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
+        cur_read = [h for h in cur_cfg["hooks"]["postToolUse"] if h.get("matcher") == "Read"]
+        self.assertEqual(len(cur_read), 1)
+        self.assertIn("--group file_read", cur_read[0]["command"])
+
+        # 3. Grok TUI: multiplexed PostToolUse matcher=""
+        grok_cfg = json.loads((self.home / ".grok" / "hooks" / "aitools.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(grok_cfg["hooks"]["PostToolUse"]), 1)
+        self.assertEqual(grok_cfg["hooks"]["PostToolUse"][0]["matcher"], "")
+
+        # 4. Gemini CLI: AfterTool matcher="read_file" with 10000ms timeout
+        gem_cfg = json.loads((self.home / ".gemini" / "settings.json").read_text(encoding="utf-8"))
+        gem_read = [g for g in gem_cfg["hooks"]["AfterTool"] if g.get("matcher") == "read_file"]
+        self.assertEqual(len(gem_read), 1)
+        self.assertEqual(gem_read[0]["hooks"][0]["timeout"], 10000)
+        self.assertIn("--group file_read", gem_read[0]["hooks"][0]["command"])
+
+        # 5. Claude Code: PostToolUse strictly Write|Edit only (Review Focus #6)
+        cc_cfg = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual([g["matcher"] for g in cc_cfg["hooks"]["PostToolUse"]], ["Write|Edit"])
 
 
 def _setup_wrapper_env(
