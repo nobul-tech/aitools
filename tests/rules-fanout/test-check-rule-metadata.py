@@ -823,12 +823,19 @@ class TestPrePushStep11Wiring(unittest.TestCase):
             "scripts/check-pre-push.ps1 contains bare LF line endings",
         )
 
-        # Zero-commits skip range updated to 1-11 in both twins.
-        self.assertIn('step_skip "1-11"', sh_text)
-        self.assertIn('StepSkip "1-11"', ps1_text)
+        # Zero-commits skip range covers at least 1-11 (updated to 1-12) in both twins.
+        self.assertIn('step_skip "1-12"', sh_text)
+        self.assertIn('StepSkip "1-12"', ps1_text)
+        sh_range_m = re.search(r'step_skip "1-(\d+)"', sh_text)
+        ps1_range_m = re.search(r'StepSkip "1-(\d+)"', ps1_text)
+        self.assertIsNotNone(sh_range_m)
+        self.assertIsNotNone(ps1_range_m)
+        assert sh_range_m is not None and ps1_range_m is not None
+        self.assertGreaterEqual(int(sh_range_m.group(1)), 11)
+        self.assertEqual(sh_range_m.group(1), ps1_range_m.group(1))
 
-        sh_sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# Summary \+ exit")
-        ps1_sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# Summary \+ exit")
+        sh_sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# (?:12\. |Summary \+ exit)")
+        ps1_sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# (?:12\. |Summary \+ exit)")
         self.assertIsNotNone(sh_sec11, "Step 11 missing in scripts/check-pre-push.sh")
         self.assertIsNotNone(ps1_sec11, "Step 11 missing in scripts/check-pre-push.ps1")
         assert ps1_sec11 is not None
@@ -877,7 +884,7 @@ class TestPrePushStep11Wiring(unittest.TestCase):
 
         if sys.platform != "win32":
             sh_text = self.SH_SCRIPT.read_text(encoding="utf-8")
-            sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# Summary \+ exit")
+            sec11 = _extract_lines_between(sh_text, r"^# 11\. ", r"^# (?:12\. |Summary \+ exit)")
             self.assertIsNotNone(sec11)
             assert sec11 is not None
             sec_file = work_tmp / "step11-sec.sh"
@@ -909,7 +916,7 @@ class TestPrePushStep11Wiring(unittest.TestCase):
             self.assertIsNotNone(pwsh_exe, "pwsh is required on Windows to test check-pre-push.ps1")
             assert pwsh_exe is not None
             ps1_text = self.PS1_SCRIPT.read_text(encoding="utf-8")
-            sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# Summary \+ exit")
+            sec11 = _extract_lines_between(ps1_text, r"^# 11\. ", r"^# (?:12\. |Summary \+ exit)")
             self.assertIsNotNone(sec11)
             assert sec11 is not None
             runner = work_tmp / "run-step11.ps1"

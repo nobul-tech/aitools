@@ -303,8 +303,19 @@ def _duplicate_auto_loaded_label(
     rel_home_lower = rel_home.lower() if rel_home is not None else ""
 
     if h == "antigravity":
-        if resolved.name.lower() == "aitools-bootstrap.md":
-            return "aitools-bootstrap.md"
+        if rel_home_lower == ".gemini/gemini.md":
+            return "~/.gemini/GEMINI.md"
+        if rel_home_lower == ".gemini/config/agents.md":
+            return "~/.gemini/config/AGENTS.md"
+        if rel_home_lower == ".gemini/config/gemini.md":
+            return "~/.gemini/config/GEMINI.md"
+        if rel_home_lower == ".gemini/config/rules/agents.md":
+            return "~/.gemini/config/rules/AGENTS.md"
+        if rel_home_lower.startswith(".gemini/config/rules/") and rel_home_lower.endswith(".md"):
+            fm = _read_frontmatter_lines(resolved)
+            if any(_TRIGGER_ALWAYS_ON_RE.match(line) for line in fm):
+                return f"~/{rel_home}" if rel_home else resolved.name
+            return None
         if rel_project_lower in ("agents.md", "gemini.md"):
             return resolved.name
         if rel_project_lower.startswith(".agents/rules/") and rel_project_lower.endswith(".md"):

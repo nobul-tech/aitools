@@ -34,7 +34,7 @@ $commitCount = $commits.Count
 
 if ($commitCount -eq 0) {
     Write-Host "No unpushed commits found."
-    StepSkip "1-11" "All steps" "nothing to push"
+    StepSkip "1-12" "All steps" "nothing to push"
     PrintSummary
     exit 0
 }
@@ -349,6 +349,43 @@ if (-not $python11) {
     } else {
         $rmetaOut | ForEach-Object { Write-Host "  $_" }
         StepFail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmetaRc)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 12. Harness matrix freshness (reference/harness-matrix.md)
+# ---------------------------------------------------------------------------
+$python12 = $null
+foreach ($candidate in @("python", "python3")) {
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python12 = $cmd.Source
+            break
+        }
+    }
+    if ($python12) { break }
+}
+if (-not $python12) {
+    StepFail "12" "Harness matrix freshness" "python not found (required to run scripts/generate-harness-matrix.py)"
+} else {
+    $hmatScript = Join-Path $script:RepoRoot "scripts/generate-harness-matrix.py"
+    # The helper exits 0 when up to date, 1 on missing/drifted matrix, 2 on usage/env/input errors; native stderr must not throw.
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $hmatOut = @(& $python12 $hmatScript --root $script:RepoRoot --check 2>&1)
+        $hmatRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($hmatRc -eq 0) {
+        StepPass "12" "Harness matrix freshness" "reference/harness-matrix.md matches generator output"
+    } elseif ($hmatRc -eq 1) {
+        $hmatOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "12" "Harness matrix freshness" "reference/harness-matrix.md is out of date -- run: python scripts/generate-harness-matrix.py --write"
+    } else {
+        $hmatOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "12" "Harness matrix freshness" "generate-harness-matrix.py error (exit $hmatRc)"
     }
 }
 

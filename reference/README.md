@@ -1,8 +1,24 @@
 # Reference
 
-Implementation detail, specs and knowledge base behind the rules in `.claude/rules/`.
-Governed registries (tools, incidents, frameworks, glossary, tool-ops) are reached
-through their skills, not listed here.
+## Intent
+
+### Purpose
+
+Index every reference specification, framework background doc, and operational
+guide under `reference/` so agents and maintainers locate detail behind
+`.claude/rules/`.
+
+### Scope
+
+Directory index for `reference/` grouped by harness and frameworks, scripts
+and deployment, and tools and agents. Governed registries are reached through
+their skills (`/tool-registry`, `/incident`, `/frameworks`, `/glossary`,
+`/tool-ops`).
+
+### Audience
+
+Agents and maintainers looking up implementation detail, operational specs,
+or framework background in `aitools`.
 
 ## Harness and frameworks
 
@@ -31,6 +47,8 @@ through their skills, not listed here.
 | `framework-tool-lifecycle.md` | Tool lifecycle: phases, gates, health flags |
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
+| `harness-matrix.md` | Generated cross-harness capability, event, transport, and qualification matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (`json-config` command and OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |
