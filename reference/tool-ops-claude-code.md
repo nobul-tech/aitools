@@ -1200,8 +1200,9 @@ Grok Build editor, not Claude Code):
 
 - "File locations": the editor loads user subagents from `~/.cursor/agents/`
   and also, as Claude compatibility, from `~/.claude/agents/`; project
-  subagents likewise from `<project>/.claude/agents/`. The Grok Build terminal
-  UI reads `~/.grok/agents/` and `<project>/.grok/agents/` only.
+  subagents likewise from `<project>/.claude/agents/`. For the Grok Build
+  terminal UI the page names `~/.grok/agents/` and `<project>/.grok/agents/`
+  and no other directory.
 - "Model configuration": a definition's `model` field is `inherit` or a
   specific model ID, which the editor uses unless the plan or an admin blocks
   it.

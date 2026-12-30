@@ -388,8 +388,8 @@ defined in RFC 0006 "Amendment 2026-12-30".
 Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
 Code delegates by work type and makes the delegating agent responsible for
 them. The commander's words and the policy table are in RFC 0006 "Amendment
-2026-12-30", A.1; that table is the only copy. This amendment defines how the
-policy is verified.
+2026-12-30", A.1; that table holds the one copy of the models and efforts.
+This amendment defines how the policy is verified.
 
 ### A.2 Implementation
 

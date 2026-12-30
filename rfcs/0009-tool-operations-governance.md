@@ -330,10 +330,10 @@ to #43).
 
 Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
 Code delegates by work type. The commander's words and the policy table are in
-RFC 0006 "Amendment 2026-12-30", A.1; that table is the only copy. The policy
-rests on Claude Code behaviour that changes with its versions and with model
-releases. This amendment says where that behaviour is recorded and how it is
-re-verified.
+RFC 0006 "Amendment 2026-12-30", A.1; that table holds the one copy of the
+models and efforts. The policy rests on Claude Code behaviour that changes
+with its versions and with model releases. This amendment says where that
+behaviour is recorded and how it is re-verified.
 
 ### A.2 Implementation
 

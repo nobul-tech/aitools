@@ -357,9 +357,10 @@ RFC 0006 "Amendment 2026-12-30".
 
 Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
 Code delegates by work type. The commander's words and the policy table are in
-RFC 0006 "Amendment 2026-12-30", A.1; that table is the only copy. The Agent
-tool cannot name a model version, so the policy is carried by subagent
-definitions (D1, E1). This amendment makes them a harness artifact.
+RFC 0006 "Amendment 2026-12-30", A.1; that table holds the one copy of the
+models and efforts. The Agent tool cannot name a model version, so the policy
+is carried by subagent definitions (D1, E1). This amendment makes them a
+harness artifact.
 
 ### A.2 Implementation
 

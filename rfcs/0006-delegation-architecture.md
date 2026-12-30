@@ -637,9 +637,10 @@ session agent's reading, written here for his review after (D-DEL5):
   session uses until the commander answers RFI d8de-7. His answer changes this
   one row of the table. If he confirms Fable 5.2, only the row's status
   changes. If he names another model, the row's agent type changes with it,
-  and three things follow that row: the same line of the launch recipe, the
-  `description` of the two definitions, and the hook's policy data; T2 fails
-  until all agree.
+  and three things follow that row: the same line of the launch recipe and
+  the hook's policy data (T2 fails until both agree with the table), and the
+  `description` of the two definitions, which says which work launches each
+  type.
 - `other`: probes, read-only research, git housekeeping, observation. The
   delegating agent states the model in the mission brief.
 
@@ -786,12 +787,13 @@ say.
 
 One other harness is documented to read that directory. The Cursor / Grok
 Build editor lists `~/.claude/agents/` among its user subagent locations, as
-Claude compatibility, and uses a definition's `model` (D5); the Grok Build
-terminal UI reads only its own directories. This was not observed on this
-machine. If it holds here, the two pinned types would also be offered in the
-editor, outside the scope the commander gave the decision. Whether that is
-acceptable is his call (A.4, RFI e2e0-1). The implementing mission observes
-what the editor does before the definitions are deployed.
+Claude compatibility, and uses a definition's `model` (D5); for the Grok Build
+terminal UI the same page names its own `.grok/agents/` directories and no
+others. None of this was observed on this machine. If it holds here, the two
+pinned types would also be offered in the editor, outside the scope the
+commander gave the decision. Whether that is acceptable is his call (A.4, RFI
+e2e0-1). The implementing mission observes what the editor does before the
+definitions are deployed.
 
 #### A.2.8 State on 2026-12-30
 
