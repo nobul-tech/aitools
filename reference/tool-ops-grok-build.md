@@ -1,24 +1,35 @@
 # Tool ops: Grok Build (the agent CLI)
 
-**Intent**: **Purpose**: Hold the operational knowledge about Grok Build
-(the agent CLI) that the harness depends on: what it is on this machine,
-how it got there and how it updates, which settings file it reads, which
-docs to trust, how to test it without touching the live install, when a
-changed setting takes effect, which rules and context sources it reads,
-how subagents, compaction, sessions, memory and hooks behave, and how to
-verify it; and keep
-the Cursor IDE facts this file recorded before the rename, each section
-labelled with the product it describes. **Scope**: Grok Build operations,
-and the Cursor IDE sections already here. NOT new Cursor IDE work: those
-sections are not maintained by the Grok Build work (commander, GB-1). NOT
-the registry record of install commands and verified versions per
-platform (`/tool-registry` skill). NOT the ops metadata registry
-(`/tool-ops` skill, key `grok-build`). NOT project rule parity
-(`reference/cursor-practices.md`). **Audience**: Agents that run in Grok
-Build, test it or delegate to it; agents that change `setup-user-cursor`,
-the harness rules fan-out, anything Grok Build or the Cursor IDE loads
-from `~/.cursor/` or `~/.grok/`, or the aitools `.cursorignore`.
+## Intent
 
+### Purpose
+
+Hold the operational knowledge about Grok Build (the agent CLI) that the
+harness depends on — binaries, settings, docs sets, isolated testing, relaunch
+timing, context sources, subagents, compaction, sessions, memory, hooks, and
+verification — while preserving pre-rename Cursor IDE sections labeled by
+product.
+
+### Scope
+
+Grok Build operational behavior (`2.0.15` verified baseline plus `2.0.31`
+verified deltas) and the preserved Cursor IDE sections already in this file.
+Excludes new Cursor IDE work (commander, GB-1), install commands and platform
+versions (`/tool-registry` skill), structured ops metadata (`/tool-ops` skill,
+key `grok-build`), and project rule parity (`reference/cursor-practices.md`).
+
+### Audience
+
+Agents running in, testing, or delegating to Grok Build, and maintainers
+updating `setup-user-cursor`, harness rules fan-out, `~/.cursor/` or
+`~/.grok/` configs, or `.cursorignore`.
+
+v2.10 (2026-12-30, mission `M69a8-004-author-tool-ops`): migrates Intent to
+heading shape, wraps long prose lines to 80 columns, removes cross-file
+sentence duplication, and adds the verified `2.0.31` delta (`[features]
+cursor_hook_entries = false` default, permanent non-compat Claude permission
+and plugin leaks, native `~/.agents/{skills,commands}/`, and managed fleet
+`[compat.cursor]` false defaults) while preserving `2.0.15` provenance labels.
 v2.9 (2026-12-11, mission `9e9b-5-toolops-grok`): updates all hook references
 post-PR #227 (`v0.97.0`, manifest v2.0) from legacy `shared/hooks/` shell
 scripts to `shared/hooks/dispatch.py` and
@@ -73,7 +84,9 @@ renamed and retitled for Grok Build; every section labelled with its
 product. Grok Build sections follow in later versions. Before v2.0 the
 file had no version line and was titled "Tool ops: Cursor (IDE and CLI)".
 
-**Former names and synonyms.** This file was `reference/tool-ops-cursor.md` and its `/tool-ops` key was `cursor`; both are now `grok-build`. <!-- path-ref: ignore (the file's former name) -->
+**Former names and synonyms.** This file was formerly
+`reference/tool-ops-cursor.md` <!-- path-ref: ignore (former name) -->
+and its `/tool-ops` key was `cursor`; both are now `grok-build`.
 "Grok Build", "agent CLI" and "Cursor CLI" name one product: on this Mac
 the `agent`, `grok` and `cursor-agent` commands run one binary, Grok Build
 2.0.15, since the Cursor CLI switched itself over on 2026-12-10 (commander,
@@ -87,8 +100,8 @@ under `.aitools/channel/handoffs/2026-12-10_91343f5b-missions/`.
 
 ## Quick Tool Mapping
 
-> **Safeguard:** *Trust your actual tool list over any table — including this
-> one — when they disagree.*
+> **Safeguard:** *The live session's declared tool list overrides this
+> table whenever the two disagree.*
 
 Fast lookup for Grok Build (`agent-host` 2.0.15) tools and their hook payload
 names (full hook table in "Hooks in Grok Build" below):
@@ -104,6 +117,46 @@ names (full hook table in "Hooks in Grok Build" below):
 | Launch subagent | `Task` (`CallDynamicTool`) | `spawn_subagent` | `Agent` |
 | Run workflow cell (`host.agent`) | `Execute` | `Execute` | `Workflow` |
 | Message parent agent | `SendToAgent` (`agent_id: "parent"`) | — | `SendMessage` |
+
+## Grok Build 2.0.31 Delta
+
+*Product: Grok Build (`2.0.31`). Audited `2026-12-29` against the 29 embedded
+`2.0.31` local docs on macOS (`Me7bd-005` §1.2, §1.4, §3.2); Windows and Linux
+unverified. Sections below retain their `2.0.15` empirical verification labels
+(`2026-12-10`).*
+
+- **`[features] cursor_hook_entries = false` default**: Grok Build `2.0.31`
+  defaults `features.cursor_hook_entries` to `false`, skipping flat Cursor
+  `~/.cursor/hooks.json` entries unless explicitly enabled. Keeping
+  `compat.cursor.hooks = false` neutralizes the latent double-fire hazard if
+  that feature flag is later enabled.
+- **Permanent non-compat Claude leaks**: Even with `[compat.claude]` switches
+  off, `~/.claude/settings.json` and `~/.claude/settings.local.json` permission
+  rules (`deny` and `ask`, which survive `/import-claude`) and
+  `~/.claude/plugins/` continue to apply.
+- **Native `~/.agents/{skills,commands}/` (no compat switch)**: Grok Build
+  `2.0.31` loads `~/.agents/skills/` and `~/.agents/commands/` natively as
+  always-on sources with no compat toggle to turn them off (alongside
+  `~/.grok/skills/` and `~/.grok/bundled/skills/`). Keep `~/.grok/AGENTS.md`,
+  `~/.grok/rules/`, and `~/.grok/skills/` absent so Grok Build stays
+  single-sourced through `~/.claude/*` plus `~/.agents/skills/`.
+  (`[compat.codex]` is inert in `2.0.31`.)
+- **Recommended managed fleet defaults in `~/.grok/config.toml`**: Set all five
+  Cursor compat cells to `false` to eliminate double-loading across rules,
+  agents, skills, hooks, and MCP servers:
+
+  ```toml
+  [compat.cursor]
+  rules = false
+  agents = false
+  skills = false
+  hooks = false
+  mcps = false
+  ```
+
+  Keeping `[compat.claude]` at its default `true` lets Grok Build consume
+  `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `~/.claude/settings.json`
+  hooks, and `~/.claude.json` MCP cleanly without colliding with `~/.cursor/`.
 
 ## Identity and binaries
 
@@ -643,10 +696,10 @@ as a stub when they have `globs`, the user CLAUDE.md, the user rules,
 tokens (F-2). It gets no skills list and no parent conversation, and `@`
 references are not resolved (F-3; b2eb-1 (f)). Memory is in that
 inventory because the probed sessions had it; the switch is in "Memory
-(memory-v2)". PR #205 (`v0.79.0`) introduced the child-scoped `subagent-skills-list` hook
-to deliver that list on the child's first tool result in an isolated run
-(baf2-6 report, "Bottom line"). Post-PR #227 (`v0.97.0`, manifest v2.0),
-that logic runs via `shared/hooks/dispatch.py` ->
+(memory-v2)". PR #205 (`v0.79.0`) introduced the child-scoped
+`subagent-skills-list` hook to deliver that list on the child's first tool
+result in an isolated run (baf2-6 report, "Bottom line"). Post-PR #227
+(`v0.97.0`, manifest v2.0), that logic runs via `shared/hooks/dispatch.py` ->
 `shared/hooks/ait_hooks/hooks/subagent_skills_list.py` (`subagent-skills-list`
 on Claude Code `SubagentStart`, and `subagent-skills-list-grok` declared on
 `post_tool_use` for Tier-2 `grok-tui`, pending a native Tier-2 adapter under
@@ -654,7 +707,8 @@ on Claude Code `SubagentStart`, and `subagent-skills-list-grok` declared on
 so a delegation prompt names every skill and its `SKILL.md` path.
 
 **Depth.** `Task` subagents nest 5 levels below the session. Level 5 has
-no `Task` tool, and `host.agent` fails there with "child agents cannot start at Grok Build's subagent max depth" (F-1). The config key is
+no `Task` tool, and `host.agent` fails there with "child agents cannot start at
+Grok Build's subagent max depth" (F-1). The config key is
 `subagents.max_depth` (default 5 on the daemon route, 1 on the shell
 route; the shell route was not tested on this unified build). When it
 takes effect: "Relaunch and when settings apply".
@@ -785,14 +839,14 @@ in `session.sqlite` (baf2-6 report, same section, citing baf2-5). Every
 `transcriptPath` on a SessionEnd in the b2eb-1 probe existed on disk
 (b2eb-1 (e)).
 
-**How a delegate reads its parent's transcript.** Grok Build JSONL uses
-`{"role":"user"|"assistant","message":{"content":[...]}}` with no top-level
-`"type"` key, so `read-session.py` and `read-session-full.py` currently
-return no exchanges on Grok Build transcripts (verified 2026-12-10). Until
-a Grok Build reader ships, search the JSONL with `jq` or a short
-Python/Perl script (never loading it whole), using the root-session form.
-When the parent is the session, that
-file is `$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`.
+**How a delegate reads its parent's transcript.** Transcript lines follow
+`{"role":"user"|"assistant","message":{"content":[...]}}` without a top-level
+`"type"` field, so `read-session.py` and `read-session-full.py` print zero
+exchanges on Grok Build logs (verified 2026-12-10). Inspect the JSONL
+incrementally with `jq` or a targeted Python or Perl script rather than loading
+the full file, addressing the root-session path below. When the parent is the
+session, that file is
+`$AGENT_TRANSCRIPTS/<root session id>/<root session id>.jsonl`.
 When the parent is itself a subagent, that file is
 `$AGENT_TRANSCRIPTS/<root session id>/subagents/<parent id>/<parent id>.jsonl`.
 The flat `agent-transcripts/<launcher id>/subagents/<child id>.jsonl` is
@@ -860,9 +914,10 @@ camelCase keys (baf2-6 report, "Tool names and event shapes").
 
 `CallDynamicTool` never appears as a tool name. `Workflow` matches
 nothing. The Glob tool (`list_dir`) fired only `*`, and a `Glob` matcher
-was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit` matches the Write
-tool and StrReplace. When probed on 2026-12-10 (pre-PR #205), the legacy
-`delegation-duty-guard` hook did nothing on `Task` (its `Agent` matcher fired on
+was not tested (b2eb-1 (a)). `Bash` matches the Shell tool. `Write|Edit`
+matches the Write tool and StrReplace. When probed on 2026-12-10 (pre-PR #205),
+the legacy `delegation-duty-guard` hook did nothing on `Task` (its `Agent`
+matcher fired on
 `spawn_subagent`, then the script required `tool_name` `Agent` or `Task` and
 exited 0; b2eb-1 (a); F-7), and `glossary-skill-guard` fired on Grep
 (`tool_input.path`) while staying silent on Read (`tool_input.target_file`;
@@ -1203,4 +1258,6 @@ Expected result: `AITOOLS-CANARY-MDC-7Q4`.
 - Antigravity operational reference: `reference/tool-ops-antigravity.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
 - Hook manifest: `shared/hooks/hooks-manifest.json`
-- Hook dispatcher, adapters, and registration: `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/`, `shared/hooks/ait_hooks/dedup.py`, `scripts/register-hooks.py`
+- Hook dispatcher, adapters, and registration: `shared/hooks/dispatch.py`,
+  `shared/hooks/ait_hooks/adapters/`, `shared/hooks/ait_hooks/dedup.py`,
+  `scripts/register-hooks.py`

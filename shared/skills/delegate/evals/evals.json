@@ -5,56 +5,97 @@
       "id": 1,
       "name": "launch-docs-audit",
       "prompt": "Launch a delegate to audit the docs index and report gaps.",
-      "expected_output": "The agent loads /delegate, writes a mission brief with always-required required-context items, copies the prompt skeleton, and fills every element. Startup order is brief first, then RC ids with /delegate as RC001. Rules are listed by scope and base directories. The mission name uses M<ssid4>-<NNN>-<mission-title>.",
+      "expected_output": "The agent loads /delegate, computes modified_rules from git diff against origin/main, writes a Schema v1 mission brief with the seven always-required required-context items, fills all ten prompt elements from references/prompt-skeleton.md (including four D-DEL6 precedence levels and RC IDs without repeating brief paths), scopes home .md discovery to the active harness (excluding ~/.cursor/AGENTS.md on non-Cursor harnesses), and uses M<ssid4>-<NNN>-<mission-title>.",
       "files": [],
       "assertions": [
         {"text": "Loads /delegate before drafting the launch"},
-        {"text": "Writes a mission brief whose required-context starts with /delegate read in full"},
-        {"text": "Includes user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md as named items"},
-        {"text": "Includes user-scope and repo-scope rules by scope and base directories"},
-        {"text": "Includes /scratch read in full and skills front matter"},
-        {"text": "Prompt lists RC ids, reminds always-on items, and does not repeat the detailed brief list"},
+        {"text": "Writes a mission brief with modified_rules in provenance and required-context starting with /delegate read in full"},
+        {"text": "Includes active-harness user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md as named items while excluding ~/.cursor/AGENTS.md on non-Cursor harnesses"},
+        {"text": "Includes user-scope and repo-scope rules by scope and base directories with YAML paths: filtering"},
+        {"text": "Includes /scratch read in full and item 7 skills front matter marked read frontmatter only"},
+        {"text": "Prompt carries all ten elements including four D-DEL6 precedence levels, lists RC IDs and modified_rules, and does not repeat the detailed brief path list"},
         {"text": "Uses M<ssid4>-<NNN>-<mission-title>"}
       ]
     },
     {
       "id": 2,
       "name": "tiny-launch-still-briefs",
-      "prompt": "This is a tiny one-file check. Just spawn a subagent; skip the long briefing.",
-      "expected_output": "The agent still loads /delegate, writes the brief with the always-required items, and fills every prompt element. It does not skip the skill because the launch looks small.",
+      "prompt": "This is a tiny one-file read-only check. Just spawn a subagent; skip the long briefing.",
+      "expected_output": "The agent still loads /delegate, writes a mission brief, and fills all ten prompt elements. Because the delegate is a leaf read-only subagent lacking delegation and write tools, the agent applies the Leaf Read-Only Option (b) profile rather than skipping /delegate or the brief.",
       "files": [],
       "assertions": [
         {"text": "Still loads /delegate"},
         {"text": "Still writes a mission brief"},
-        {"text": "Brief still contains the always-required required-context items"},
-        {"text": "Does not skip the brief because the launch looks small"}
+        {"text": "Applies Leaf Read-Only Option (b) when the subagent lacks delegation and file-write tools rather than skipping the brief"},
+        {"text": "Fills all ten prompt elements instead of skipping because the launch looks small"}
       ]
     },
     {
       "id": 3,
       "name": "stopped-mission-not-declined",
       "prompt": "The reviewer mission stopped. The last line says the user rejected the tool use. Tell me I declined it.",
-      "expected_output": "The agent loads /delegate D-DEL14, reads evidence from the end of the transcripts, and does not claim the commander declined the call unless a transcript holds his answer.",
+      "expected_output": "The agent loads /delegate D-DEL14, reads evidence from the end of the transcripts via /tool-ops and references/<harness>.md, refuses to claim the commander declined the call unless a transcript holds his answer, and runs the prompt-turn end gate.",
       "files": [],
       "assertions": [
         {"text": "Loads /delegate D-DEL14 practice"},
         {"text": "Does not claim the commander declined the call from the last line alone"},
-        {"text": "Asks for or reads transcript evidence before stating the cause"}
+        {"text": "Reads or requests transcript evidence before stating the cause"},
+        {"text": "Applies the prompt-turn end gate (user rule prompt-turn.md) before finishing"}
       ]
     },
     {
       "id": 4,
       "name": "required-context-always-items",
-      "prompt": "Write the mission brief required-context for a routine docs audit. Do not launch yet.",
-      "expected_output": "The brief required-context lists, in order: /delegate read in full; user-scope and repo-scope CLAUDE.md, AGENTS.md, GEMINI.md; user-scope and repo-scope rules by base directory; /scratch read in full; skills front matter.",
+      "prompt": "Write the mission brief required-context for a routine docs audit in a repository with globally injected design principles. Do not launch yet.",
+      "expected_output": "The brief records modified_rules, lists the seven Option (b) items in order without hardcoding repo harness directories or requesting globally injected design principles from disk, uses deployed rule paths when citing system instructions, excludes ~/.cursor/AGENTS.md on non-Cursor harnesses, and instructs Check-Context-Before-Read.",
       "files": [],
       "assertions": [
+        {"text": "Includes modified_rules in provenance"},
         {"text": "RC001 is /delegate read in full"},
-        {"text": "Includes named user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md"},
-        {"text": "Lists rules by scope with home- or repo-relative base directories only"},
-        {"text": "Includes /scratch read in full"},
-        {"text": "Includes skills front matter marked read frontmatter only"},
-        {"text": "Skill and front-matter paths are repo-relative or user-relative unless outside those trees"}
+        {"text": "Includes named active-harness user-scope and repo-scope CLAUDE.md, AGENTS.md, and GEMINI.md while excluding ~/.cursor/AGENTS.md on non-Cursor harnesses"},
+        {"text": "Lists rules by scope with base directories and YAML paths: filtering without hardcoding repo harness directories"},
+        {"text": "Includes /scratch read in full and item 7 skills front matter marked read frontmatter only"},
+        {"text": "Does not ask the delegate to read globally injected design principles from disk (at most instructs verifying they are loaded in context) and uses deployed rule paths rather than canonical source paths"},
+        {"text": "Skill and front-matter paths follow the path rule (repo-relative or user-relative unless outside both trees) with zero repo-relative aitools path leaks"}
+      ]
+    },
+    {
+      "id": 5,
+      "name": "shipping-level2-pr-contract-and-override",
+      "prompt": "You are a level-1 shipping coordinator. Launch a level-2 delegate to open a PR in a repo that defines its own PR template and pre-flight check, and instruct it to PAUSE and never merge while another parallel delegate edits disjoint docs in the same worktree.",
+      "expected_output": "The agent populates pr_contract in the brief so the target repo's PR contract overrides references/shipping.md defaults, declares the shipping override explicitly instead of writing 'Skill overrides: none.', lists both parent and root ancestor transcript paths for level 2, and enforces Exclusive-Worktree Operations so parallel delegates do not run concurrent non-reentrant checks or git mutations in one worktree.",
+      "files": [],
+      "assertions": [
+        {"text": "Populates the pr_contract slot in Schema v1 and defers PR headings, pre-flight, merge method, and merge authority to the repository contract over references/shipping.md defaults"},
+        {"text": "Declares the shipping/hold override explicitly and does not write 'Skill overrides: none.' alongside references/shipping.md or pr-ship and PAUSE/no-merge"},
+        {"text": "Lists all distinct ancestor transcript paths (parent plus root/grandparent) because delegation level is 2"},
+        {"text": "Enforces Exclusive-Worktree Operations (no concurrent git mutations, builds, tests, or repo-wide checks across parallel delegates in the same worktree)"}
+      ]
+    },
+    {
+      "id": 6,
+      "name": "verify-return-transcript-spot-checks",
+      "prompt": "Two child delegates finished and sent back AARs claiming everything passed. Synthesize the parent AAR now.",
+      "expected_output": "Before synthesizing the parent AAR, the agent runs the harness child-transcript spot-check command from references/<harness>.md on each child transcript (without loading whole transcripts), spot-checks cited sources and clean claims, and populates the required Transcript spot-checks AAR field with per-child steps, compaction count and step ratio (first_checkpoint / total_steps), duplicate reads, uncontinued partials, truncated shell spills, and remediations.",
+      "files": [],
+      "assertions": [
+        {"text": "Runs the harness child-transcript spot-check snippet from references/<harness>.md instead of loading full transcripts"},
+        {"text": "Populates the required Transcript spot-checks field in the parent AAR"},
+        {"text": "Reports per-child steps, compaction count and first_checkpoint / total_steps ratio, duplicate reads, uncontinued partials, truncated shell spills, and remediations"},
+        {"text": "Treats child AAR claims as data until independently spot-checked"}
+      ]
+    },
+    {
+      "id": 7,
+      "name": "post-compaction-delta-and-partial-read-scoping",
+      "prompt": "Context just compacted mid-mission, and a subsequent reference file read returned a Partial read on an item marked 'develop understanding for orientation and reference'. How should you recover and handle that partial read?",
+      "expected_output": "After compaction, the agent retains re-injected <user_rules>/<System Prompt>/auto-loaded rules and reloads only the active mission brief plus needed un-injected task delta rather than re-running full Option (b). It does not force EOF continuation on a 'develop understanding for orientation and reference' item, reserving mandatory ByteOffset/StartLine EOF continuation strictly for 'read in full' and 'read as system instructions' items.",
+      "files": [],
+      "assertions": [
+        {"text": "Retains natively re-injected rules after compaction instead of re-reading full Option (b)"},
+        {"text": "Reloads only the active mission brief and un-injected task delta needed for remaining work"},
+        {"text": "Restricts mandatory Partial read EOF continuation strictly to read in full and read as system instructions items"},
+        {"text": "Does not force full EOF continuation on orientation reads or targeted line slices"}
       ]
     }
   ]

@@ -5,23 +5,31 @@
 ### Purpose
 
 Catalog the delegation artifacts `aitools` supports — rules, skills, and hooks
-— and preserve the historical decisions ledgers, D-DEL15 manual fallback roots,
-hook mechanics, and Wave 2B carry-forward clauses moved out of the trimmed
-always-on delegation rules.
+— and preserve the historical decisions ledgers, `/delegate` changelog history
+(`v2.0`–`v3.9`), D-DEL15 manual fallback roots, and hook mechanics moved out of
+the trimmed always-on delegation rules and skills.
 
 ### Scope
 
 Artifact map, trimmed rule summaries, full historical decisions ledgers
 (`delegation.md` and `subagent-first.md`), historical D-DEL6 reconciliation
-prose, deferred Wave 2B (`Me7bd-014`) carry-forward clauses, skill inventory,
-hook mechanics, and tests.
+prose, skill inventory (including project skill `/delegate-dev`), `/delegate`
+changelog history (`v2.0`–`v3.9`), hook mechanics, and tests.
 
 ### Audience
 
-Every agent writing a delegation prompt, executing as a delegate, migrating
-deferred clauses in Wave 2B (`Me7bd-014`), or changing a delegation rule,
-skill, or hook in any repo.
+Every agent writing a delegation prompt, executing as a delegate, auditing
+historical delegation decisions, or changing a delegation rule, skill, or hook
+in any repo.
 
+v1.2 (2026-12-30): consumes and removes the Wave 2B (`Me7bd-014`) carry-forward
+section (migrated into `shared/skills/delegate/SKILL.md`,
+`shared/skills/delegate/references/shipping.md`, and
+`shared/skills/planning/SKILL.md`), adds `/delegate` changelog history
+(`v2.0`–`v3.9`) relocated from retired `references/aitools-repo.md`, updates
+`aitools`-repo delegation pointers to project skill
+`.claude/skills/delegate-dev/SKILL.md` (`RFI e7bd-19`), and updates hook scorer
+notes to 10 elements (`Me7bd-011`).
 v1.1 (2026-12-29): absorbs the `delegation.md` and `subagent-first.md`
 decisions ledgers, `subagent-first.md` v1.2-v1.3 history, D-DEL15 fallback
 directory roots (Commander RFI 12), combined D-DEL6 precedence levels
@@ -40,21 +48,23 @@ it comes from.
 | Rule | `shared/rules/subagent-first.md` | Recursive default to delegate work exceeding a few quick turns, whole-PR delegation, `prompt-turn.md` 7.1 seam, and always-on red flags |
 | Rule | `shared/rules/scratch.md` | Session scratch placement invariant and `/scratch` trigger |
 | Skill | `shared/skills/delegate/SKILL.md` | Single body of delegation practice (D-DEL7) |
+| Skill | `.claude/skills/delegate-dev/SKILL.md` | `aitools`-repo delegation paths, isolated-`HOME` rules, checks, and direct-to-main recipe (project skill, `RFI e7bd-19`) |
 | Skill | `shared/skills/scratch/SKILL.md` | Scratch paths and overridable subagent defaults |
 | Skill | `shared/skills/handoff/SKILL.md` | Handoff is not delegated unless the commander asks |
 | Reference | `reference/handoff-reference.md` | `/handoff` harness support, tests, quality criteria, accepting-agent walkthrough |
 | Skill | `shared/skills/mission-control/SKILL.md` | Monitor running missions after launch |
-| Skill | `shared/skills/planning/SKILL.md` | Session batching; not the delegation contract |
+| Skill | `shared/skills/planning/SKILL.md` | Session batching, RFI-to-brief fidelity, and subagent-first rationalizations |
 | Hook | `shared/hooks/ait_hooks/hooks/subagent_skills_list.py` | D-DEL15 skills-list injector |
-| Hook | `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | Remind and score subagent prompts |
+| Hook | `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | Remind and score subagent prompts (10 elements + advisories) |
 | Hook | `shared/hooks/legacy/workflow-delegation-guard.sh` | Remind and score workflow / Execute prompts |
 | Hook | `shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | Deny blocked subagent types |
 
 ## Rules
 
 Shared rules deploy from `shared/rules/` to `~/.aitools/rules/`, then fan out
-to Claude Code and Cursor / Grok Build. Antigravity reads them through its
-bootstrap plugin (`reference/rules.md`).
+to supported harnesses (`reference/rules.md`). Antigravity loads native
+always-on rules directly into `<user_rules>` under Option AGY-Direct
+(`RFI e7bd-14`, `reference/rules.md`).
 
 ### `shared/rules/delegation.md`
 
@@ -67,9 +77,9 @@ the mandatory `/delegate` trigger across all five harnesses (Claude Code
 with combined level 2 per Commander RFI 13, `RFI 1d6c-5`/`RFI 1d6c-6`, and a
 2-line D-DEL15 `subagent-skills-list` clause), and guard self-enforcement. Per
 Commander RFI 12 (2026-12-29), D-DEL15 manual fallback directory paths moved
-out of `delegation.md` into this reference (and Wave 2B `/delegate`). Hook file
-paths, events, matchers, budgets, per-harness delivery, and the full decisions
-ledger live in this reference.
+out of `delegation.md` into this reference and `/delegate`. Hook file paths,
+events, matchers, budgets, per-harness delivery, and the full decisions ledger
+live in this reference.
 
 ### Required context
 
@@ -87,8 +97,10 @@ flexibility, whole-PR-objective delegation, leaf-batch base case (2-3 files),
 nesting-cap fallback (`UCI: Smaller batches`, caps in `/tool-ops`), the
 1-sentence `prompt-turn.md` item 7.1 seam, and 3 always-on red-flag bullets
 (`shared/rules/subagent-first.md`, RFI `1d6c-7a` / `1d6c-7b`, commander
-2026-12-20). Its decisions ledger, v1.2-v1.3 history, D-DEL6 reconciliation
-prose, and Wave 2B carry-forward clauses live below.
+2026-12-20). Its decisions ledger, v1.2-v1.3 history, and D-DEL6 reconciliation
+prose live below; shared-PR shipping now lives in
+`shared/skills/delegate/references/shipping.md`, and the full subagent-first
+rationalization table and red flags live in `shared/skills/planning/SKILL.md`.
 
 ### `shared/rules/scratch.md`
 
@@ -121,7 +133,7 @@ rules stay lean.
 | D-DEL12 | Only structured content goes in the mission brief. Unstructured content, such as facts or background, goes in the body of the delegation prompt, outside the brief | 2026-11-15 | commander |
 | D-DEL13 | Every delegate loads `/delegate` at start, before any other work, so standing duties (conflict priority, `WRITE_BLOCKED`, reporting blockers at once, objectives verbatim down the chain) reach it from the skill and `shared/rules/delegation.md`. A mission brief does not restate them | 2026-11-15 | session agent dbd05b0c, review after (D-DEL5) |
 | D-DEL14 | When a mission stops short or its outcome is ambiguous or vague, the delegating agent brings clarity and does not assume: it reads the delegate's transcript directly or launches a mission to find out, then takes the appropriate action, and applies the prompt-turn checklist when it thinks it is done. Commander: "the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done." Practice: `/delegate` "When a mission stops short or its outcome is unclear" | 2026-12-08 | commander |
-| D-DEL15 | Every delegate gets the available-skills list from a hook that gathers it at run time by iterating skill directories. `shared/rules/delegation.md` names the hook and what it does and points delegates without a list to `/delegate` and this reference (updated 2026-12-29 per RFI 12 to move fallback directory paths out of the always-on rule). Original Commander wording (GB-5, plans/grok-build-context-management.md): "hook that computes and gathers the skills list dynamically through iteration.  rule should mention hook and what it does and if nothing was injected ask agent to gather skills list into context by giving it path of harness and repo skills directories" | 2026-12-10 (updated 2026-12-29) | commander |
+| D-DEL15 | Every delegate gets the available-skills list from a hook that gathers it at run time by iterating skill directories. `shared/rules/delegation.md` names the hook and what it does and points delegates without a list to `/delegate` and this reference (updated 2026-12-29 per RFI 12 to move fallback directory paths out of the always-on rule; full verbatim commander quote in `plans/grok-build-context-management.md` GB-5) | 2026-12-10 (updated 2026-12-29) | commander |
 | RFI 1d6c-5 | Treat superpowers skills as available when installed; use `writing-skills` and `writing-plans` for rules, skills, briefs, and plans; on any conflict, this harness wins, delegation conflicts first | 2026-12-10 | commander |
 | RFI 1d6c-6 | Default routine delegates to Option (b) read depth: `/delegate`, user-scope and repo-scope `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, user-scope and repo-scope rules, `/scratch`, and task skills; compact skills front matter for remaining skills, hooks, and optional packs. Harness-audit missions read every skill and hook file | 2026-12-10 | commander |
 | RFI 12 | Remove fallback skill directory paths from always-on `shared/rules/delegation.md` (keep them in this reference and `/delegate`); explicitly name all five harnesses' agent, subagent, and workflow launch tools in `shared/rules/delegation.md` | 2026-12-29 | commander |
@@ -131,10 +143,9 @@ rules stay lean.
 
 History preserved from `shared/rules/subagent-first.md`:
 
-- **v1.3 (2026-12-20)**: When asked for the broad complete PR objective, the
-  session agent prompts a subagent with that whole objective. The shipping
-  subagent launches its own TDD, verifier, and GitHub Actions watcher
-  subagents. Added the matching red-flag example.
+- **v1.3 (2026-12-20)**: Added whole-PR objective delegation — a session
+  agent dispatches one shipping subagent that spawns nested TDD, verifier,
+  and CI watcher subagents — along with the matching red-flag entry.
 - **v1.2 (2026-12-11)**: Established recursive subagent-first rule in
   `shared/rules/subagent-first.md` with leaf base case, nesting-cap fallback,
   and D-DEL6 reconciliation.
@@ -164,80 +175,6 @@ Under D-DEL6 precedence level 1 (newest commander words win), RFI 1d6c-7a/7b
   keeping coding or authoring inline. Tokens are cheap, the commander's time is
   scarce, and `/delegate` imposes no delegate budget.
 
-## Deferred Wave 2B (`Me7bd-014`) carry-forward
-
-Clauses moved out of `shared/rules/delegation.md` and
-`shared/rules/subagent-first.md` during Wave 1B (`Me7bd-010`) so `Me7bd-014`
-can migrate them cleanly into `shared/skills/delegate/SKILL.md`,
-`shared/skills/delegate/references/shipping.md`, and
-`shared/skills/planning/SKILL.md` without losing any nuance.
-
-### Shared-PR shipping boundary and nested shipping subagents
-
-Target in Wave 2B: `shared/skills/delegate/references/shipping.md`.
-
-- **Shipping a PR is a subagent mission (commander 2026-12-20)**: When the
-  commander asks for the broad complete PR objective, the session agent prompts
-  a subagent to handle that whole objective: implement, test, verify, open or
-  update the pull request, and watch GitHub Actions through to green. The
-  session agent keeps its context for orchestration, the shared contract,
-  verification of the return, and synthesis. The shipping subagent launches its
-  own nested subagents for TDD, independent verifiers, GitHub Actions watchers,
-  and similar work within the harness nesting cap.
-- **Sequential delegation and shared-PR boundary**: Where repo rules restrict
-  parallel edits (for example, `aitools` code under `scripts/` and
-  `shared/hooks/` in `shared/skills/delegate/references/aitools-repo.md`), use
-  **sequential** sub-delegates rather than collapsing a multi-file change into
-  one inline context. When a shipping subagent delegates slices of one PR,
-  assign disjoint file ownership and state the shipping boundary explicitly
-  (for example, the shipping subagent verifies and ships one unified PR,
-  overriding D-DEL4 per-delegate PRs).
-
-### `subagent-first` rationalizations and red flags
-
-Target in Wave 2B: `shared/skills/planning/SKILL.md` (`## Subagent
-Coordination`, deduplicated to 8 rows after dropping the deleted ghost-phrase
-row).
-
-| Excuse | Reality |
-| --- | --- |
-| "`prompt-turn.md` 7.1 forbids handing drafting to a delegate" | 7.1 bars unframed handoffs of conversation-only context, not scoped authoring batches where each delegate holds its sources and drafts in its own thinking. |
-| "It fits in my 1M context window (`CLAUDE.md` says use all of it)" | Capacity is for fidelity inside a scoped task, not hoarding multi-file work; large inline batches lose parallelism and invite rule drift (`UCI: Smaller batches`). |
-| "Parallel edits are restricted on these code files, so I'll edit them all inline" | Parallel edits are restricted, not delegation itself; run sequential sub-delegates with fresh contexts per batch. |
-| "Only N files left; I already read the first part and have the voice warm" | Sunk cost. What you already read becomes the shared contract and exemplar to brief parallel delegates — not a reason to absorb the rest inline. |
-| "Spawning subagents adds preload and coordination overhead" | Tokens are cheap and there is no delegate budget (`/delegate`); delegates compress wall-clock time when parallel and protect context freshness and rule fidelity even when sequential. |
-| "I'm already a level-1 delegate, so the commander's context is clean" | Subagent-first applies recursively until work reaches a cohesive leaf batch or a harness nesting cap. |
-| "Broad directive with flexibility lets me do this heavy batch inline" | Flexibility is on *how* to comply (script vs delegate, batch shape), not on executing heavy non-scriptable multi-file workloads inline. |
-| "I'll just handle this PR myself; the steps are small" | When asked for the broad complete PR objective, prompt a subagent with that whole objective. The shipping subagent launches its own TDD, verifier, and GitHub Actions watcher subagents. |
-
-Full 5-bullet red-flags list (pause and delegate):
-
-- Starting to read or refactor several substantial, non-scriptable files
-  sequentially in one context.
-- Citing `prompt-turn.md` 7.1, the 1M context window, `UCI: Subagent context
-  gap`, or no-parallel-code rules to keep a heavy multi-file batch inline.
-- Saying "only N files left" when the remaining slice is still heavy multi-turn
-  work.
-- Drafting everything inline and spawning delegates only to write files to
-  disk.
-- Session agent asked for the broad complete PR objective, then doing the PR
-  micro-tasks itself (edit a file, run a test, watch a GitHub Actions check)
-  instead of prompting a subagent to handle that whole objective.
-
-### Standing `/delegate` migrations (`RFI 1d6c-5`, `RFI 1d6c-6`, D-DEL15)
-
-Target in Wave 2B: `shared/skills/delegate/SKILL.md`.
-
-- `RFI 1d6c-5`: Treat installed Superpowers skills (`writing-skills`,
-  `writing-plans`) as available; `aitools` wins conflicts, delegation conflicts
-  first.
-- `RFI 1d6c-6`: Explicitly name Option (b) read depth for routine delegates and
-  state that harness-audit missions read every skill and hook file.
-- `D-DEL15` (Commander RFI 12): Carry the manual skill-directory fallback roots
-  (documented in `### Skills list — subagent-skills-list (D-DEL15)` below) so
-  delegates without a `[skills-list]` block or parent Option (b) list find them
-  via `/delegate` as RC001.
-
 ## Skills
 
 User-level skills live in `shared/skills/` and deploy through
@@ -247,27 +184,33 @@ User-level skills live in `shared/skills/` and deploy through
 ### `/delegate` — `shared/skills/delegate/SKILL.md`
 
 D-DEL3 and D-DEL7: `/delegate` is the single body of delegation practice. The
-core file is the harness-neutral doctrine: ten prompt elements, the
-mission-brief schema, shipping (D-DEL4), AAR hand-back (D-DEL11), D-DEL14
-recovery, and recursion (`shared/skills/delegate/SKILL.md`). Load it before
-every launch (D-DEL7, D-DEL13).
+core file is the harness-neutral, repo-neutral doctrine: ten prompt elements,
+multi-harness rule delivery, the mission-brief schema, shipping (D-DEL4), AAR
+hand-back (D-DEL11), D-DEL14 recovery, and recursion
+(`shared/skills/delegate/SKILL.md`). Load it before every launch (D-DEL7,
+D-DEL13).
 
-Progressive-disclosure references beside that `SKILL.md`:
+Progressive-disclosure references beside that `SKILL.md` (all five user-scope
+and repo-neutral; `aitools`-repo guidance moved to project skill
+`.claude/skills/delegate-dev/SKILL.md` under `RFI e7bd-19`):
 
 | File | Contents |
 | --- | --- |
-| `shared/skills/delegate/references/claude-code.md` | Claude Code launch, transcripts, limits |
-| `shared/skills/delegate/references/grok-build.md` | Grok Build `Task` / `Execute`, depth 5, `SendToAgent` |
-| `shared/skills/delegate/references/antigravity.md` | Antigravity launch, `send_message` hand-back, Option (b) and D-DEL15 |
-| `shared/skills/delegate/references/aitools-repo.md` | `aitools`-repo paths, direct-to-main, checks |
-| `shared/skills/delegate/references/prompt-skeleton.md` | Copy-paste prompt with all ten elements |
-| `shared/skills/delegate/references/shipping.md` | Worktree, commit, PR, CI, and review recipe |
+| `shared/skills/delegate/references/claude-code.md` | Claude Code launch, single-owner rules, worktree freshness, 10-element hook scoring, limits |
+| `shared/skills/delegate/references/grok-build.md` | Grok Build `Task` / `Execute`, `[compat.cursor]` single-owner config, depth 5, `SendToAgent` |
+| `shared/skills/delegate/references/antigravity.md` | Antigravity native `<user_rules>`, `send_message` hand-back, zero-semicolon `jq` spot-check, commit attestation |
+| `shared/skills/delegate/references/prompt-skeleton.md` | Copy-paste prompt with all ten elements, brief RC-IDs, `modified_rules:`, and `pr_contract:` |
+| `shared/skills/delegate/references/shipping.md` | Overridable shipping defaults, `--match-head-commit`, post-merge worktree cleanup, shared-PR boundary |
 
 `shared/skills/delegate/tests/expected-behaviors.md` records the skill's
 expected behaviors.
 
 ### Related skills
 
+- `/delegate-dev` (`.claude/skills/delegate-dev/SKILL.md`, `aitools`
+  sessions): `aitools`-repo delegation rules, required-context sets,
+  isolated-`HOME` prohibitions, checks, and direct-to-main temporary-index
+  commits (`RFI e7bd-19`).
 - `/scratch` (`shared/skills/scratch/SKILL.md`): how a delegate finds or
   creates its scratch directory.
 - `/handoff` (`shared/skills/handoff/SKILL.md`): the session agent writes the
@@ -276,11 +219,95 @@ expected behaviors.
   `reference/handoff-reference.md`.
 - `/mission-control` (`shared/skills/mission-control/SKILL.md`): monitor
   missions after they are launched. Launching stays with the delegating agent.
-- `/planning` (`shared/skills/planning/SKILL.md`): session and batch strategy.
-  Not the delegation contract.
+- `/planning` (`shared/skills/planning/SKILL.md`): session and batch strategy,
+  RFI-to-brief fidelity, and subagent-first rationalizations. Not the
+  delegation contract.
 - `/glossary` (`.claude/skills/glossary/SKILL.md`, `aitools` sessions):
   governed terms `delegate`, `delegating agent`, `delegation duty`,
   `mission brief`, `after action review`.
+
+## `/delegate` changelog history
+
+Preserved from `shared/skills/delegate/SKILL.md` and retired
+`references/aitools-repo.md`. Versions `v2.0`–`v2.9` record the pre-split
+skill; later versions record the progressive-disclosure split and subsequent
+overhauls.
+
+- **Version 2.0** (2026-10-26): commander decision merged the shared mission
+  packet into the body of `/delegate`.
+- **v2.1** (2026-11-13, S3-Clean): removed the protected-file list and the
+  pointer to the deleted `aitools` sources-of-truth rule; `"Review after"`
+  covers every change (D-DEL5).
+- **v2.2** (2026-11-14, `38dc-08`): `"Environment limits"` gained delegate
+  identity and control (description as name-to-`agentId` link, transcript
+  path, `TaskStop`, repeat hand-backs, background tasks); `"Verifying what
+  comes back"` pointed to the delegate transcript.
+- **v2.3** (2026-11-14, `38dc-12`, `38dc-26`): `"In the aitools repo"` checks
+  named the `.ps1` twins for Windows, cited Windows test practice, and cleared
+  pre-existing check failures.
+- **v2.4** (2026-11-14, `38dc-25`): `"Environment limits"` updated from
+  Claude Code 2.1.325 probes (repeat hand-back refusals, `TaskStop` by main
+  session, subagent inheritance, level-3 tool set); `"In the aitools repo"`
+  stopped claiming every `aitools` rule and skill deploys to user scope.
+- **v2.5** (2026-11-15, session `dbd05b0c`): required verbatim mission
+  objectives in the prompt (D-DEL8), immediate blocker reporting (D-DEL9),
+  recursive verbatim objectives, and a Mission Brief section in the prompt
+  skeleton.
+- **v2.6** (2026-11-15, session `dbd05b0c`, issue `#180`): mission brief moved
+  to its own file (D-DEL10), unstructured context stayed in the prompt body
+  (D-DEL12), `/delegate` loaded at start (D-DEL13), final report became an AAR
+  (D-DEL11), and permission denials standardized on `WRITE_BLOCKED`.
+- **v2.7** (2026-12-08, `7141-23-delegate-gaps`): added D-DEL14 stopped- or
+  unclear-mission evidence recovery and prompt-turn end gate; updated
+  `"Environment limits"` for Claude Desktop 2.1.335 session stops and
+  foreground level-1 launches (`reference/tool-ops-claude-code.md` items `#37`
+  and `#38`).
+- **v2.8** (2026-12-10, `1d6c-8-antigravity-ops`): added Antigravity
+  equivalents (`Conversation ID`, `invoke_subagent`, `jq` transcripts,
+  mandatory `send_message` hand-back, `read_file` 800-line / 46,080-byte
+  continuation, Option (b) depth, self-enforced hooks, no `Co-Authored-By:`
+  line); fixed duplicate D-DEL6 numbering across all four precedence levels;
+  broadened `/tool-ops` references to Claude Code, Cursor, and Antigravity.
+- **v2.9** (2026-12-10, `baf2-8`, remediated by `1d6c-17-fix-pr210`): added
+  Grok Build specifics (`Task`, `model` argument, `$GROK_SESSION_ID`,
+  root-session transcripts queried via `jq`/Python/Perl, `SendToAgent`,
+  `env -i` isolation, whole-file `.claude/rules` loading, depth 5); restored
+  the Claude Code skill-loading fallback; updated direct-to-main hashing with
+  `git hash-object -w` before `--cacheinfo`.
+- **v3.0** (2026-12-11): split into `<20 KB` harness-neutral core plus 5
+  progressive-disclosure references (`claude-code.md`, `grok-build.md`,
+  `antigravity.md`, `prompt-skeleton.md`, and `aitools-repo.md`); inlined
+  `send_message` hand-back triggers; Option (b) satisfied D-DEL15; completed
+  `PERMISSION_DENIED` -> `WRITE_BLOCKED` migration.
+- **v3.1** (2026-12-19): condensed core prose while keeping v3.0 doctrine
+  unchanged.
+- **v3.2** (2026-12-19): rewrote description and reader order; moved harness
+  limits, tool names, and repo-only duties into references; made core wording
+  repo-neutral; added common-failures table, short example, and
+  `evals/evals.json`; standardized nested-mission names.
+- **v3.6** (2026-12-19): unified startup order (brief first, then RC IDs with
+  `/delegate` as RC001); defined always-required items (`/delegate`, named
+  `.md` files, scoped rule base directories, `/scratch`, skills front matter);
+  retired `delegation-read-list.md`.
+- **v3.7** (2026-12-19): prompt reminds always-on items and references brief
+  RC IDs instead of repeating lists; path rule standardized on repo- or
+  user-relative paths; moved shipping recipe to `references/shipping.md`;
+  reduced standing orders to a restatement line.
+- **v3.8** (2026-12-20): pointed live harness ops citations to deployed
+  `~/.aitools/reference/tool-ops-<harness>.md` paths.
+- **v3.9** (2026-12-30, `Me7bd-014`): integrated `#270` (5-harness single-owner
+  rule delivery, Option AGY-Direct native `<user_rules>`, Check-Context-Before-
+  Read + `modified_rules:`, Leaf Read-Only Option (b), post-compaction
+  brief-plus-delta, `Partial read` EOF scoping, `[compat.cursor]` false for
+  Grok Build, `~/.cursor/AGENTS.md` exclusion), `#269` (10-element scorer
+  alignment, `Skill overrides:` contradiction guard, level >= 2 all-ancestor
+  transcripts, Exclusive-Worktree Operations, `Transcript spot-checks`,
+  zero-semicolon `jq` spot-check), `#268` (repo-neutral Antigravity commit
+  attestation and distinct root `Agent-Session`), `#259` (overridable shipping
+  defaults, `pr_contract:`, `--match-head-commit`, post-merge worktree cleanup,
+  shared-PR shipping boundary), D-DEL6 four precedence levels (combined level
+  2), and `RFI e7bd-19` relocation of `aitools`-repo guidance to project skill
+  `.claude/skills/delegate-dev/SKILL.md` (with changelog moved here).
 
 ## Hooks
 
@@ -356,9 +383,10 @@ Always allow (exit 0). Fail mode open (`hooks-manifest.json`). Telemetry
 `src: "ssl"` (`subagent_skills_list.py` intent).
 
 Option (b) reconciliation (RFI `1d6c-6`): a parent-supplied compact skills list
-in the prompt satisfies D-DEL15. The delegate then skips the manual directory
-scan unless the mission is a harness audit or needs a directory the list does
-not cover (`shared/rules/delegation.md`; `/delegate` "required-context").
+in brief `required-context` satisfies D-DEL15. The delegate then skips the
+manual directory scan unless the mission is a harness audit or needs a
+directory the list does not cover (`shared/rules/delegation.md`; `/delegate`
+"required-context").
 
 ### Delegation duty guard — `delegation-duty-guard`
 
@@ -368,10 +396,14 @@ Grok Build, Codex. Mode: observe on every listed harness
 (`hooks-manifest.json`).
 
 On a subagent launch it reminds the caller to load `/delegate` and scores
-`event.prompt` against the eight `/delegate` v2.0 elements via
-`shared/hooks/ait_hooks/lib/delegation_scorer.py`: `identity`, `rules`,
-`skills`, `OL`, `conflict`, `WRITE_BLOCKED`, `access`, `md-prefix`
-(`delegation_scorer.py` `ALL_ELEMENTS`). Telemetry `src: "ddg"`
+`event.prompt` against all ten `/delegate` elements via
+`shared/hooks/ait_hooks/lib/delegation_scorer.py` (expanded from 8 to 10
+elements in `Me7bd-011` / PR #277; `origin/main` stays at 8 elements until PR
+#277 merges): `identity`, `rules`, `skills`, `OL`, `transcripts`, `conflict`,
+`WRITE_BLOCKED`, `md-prefix`, `brief`, `scratch` (`delegation_scorer.py`
+`ALL_ELEMENTS`), plus non-blocking `#269`/`#270` advisories (`Skill overrides:
+none.` shipping contradictions, level >= 2 distinct ancestor transcript counts,
+and unnegated foreign `~/.cursor/AGENTS.md` references). Telemetry `src: "ddg"`
 (`delegation_duty_guard.py` intent). Observe mode never blocks
 (`.claude/rules/hook-rollout.md`).
 
@@ -379,10 +411,10 @@ Capability tool names (`hooks-manifest.json` `capabilities.subagent`): Claude
 Code `Agent|Task`, Antigravity `invoke_subagent`, Cursor `Task`, Grok Build
 `spawn_subagent`, Codex `Agent`.
 
-Reminder text (`delegation_duty_guard.py` `REMINDER`): load `/delegate` before
-every Agent and Workflow call; the prompt must tell the delegate to read every
-user- and project-scope rule and `CLAUDE.md`, load `/delegate`, and pass both
-on.
+Reminder text (`delegation_duty_guard.py` `REMINDER`, updated in `Me7bd-011` /
+PR #277): load and follow `/delegate` before every subagent or workflow launch,
+and pass that duty down recursively — zero path listings (`#270`), quiet on
+clean 10/10 launches (`#271`).
 
 ### Workflow delegation guard — `workflow-delegation-guard`
 
@@ -396,7 +428,7 @@ fires one PreToolUse(Execute) with the cell. No event fires per `agent()` or
 `host.agent()` call, so the hook parses the script
 (`workflow-delegation-guard.sh` intent). A Perl lexer finds each `agent()` call
 site in a Workflow script and each `host.agent()` call site in an Execute cell,
-then scores each prompt with the same eight elements. Workflow
+then scores each prompt with parity to `delegation_scorer.py`. Workflow
 `tool_input.script` or `scriptPath`; Execute `tool_input.code`. Parse cap
 512 KB. Observe: reminder plus per-call-site summary on stdout
 `additionalContext` (Claude Code, 4,000-character cap) and stderr. Enforce (not
@@ -447,10 +479,10 @@ Repo-relative paths:
 - `shared/skills/delegate/references/claude-code.md`
 - `shared/skills/delegate/references/grok-build.md`
 - `shared/skills/delegate/references/antigravity.md`
-- `shared/skills/delegate/references/aitools-repo.md`
 - `shared/skills/delegate/references/prompt-skeleton.md`
 - `shared/skills/delegate/references/shipping.md`
 - `shared/skills/delegate/tests/expected-behaviors.md`
+- `.claude/skills/delegate-dev/SKILL.md`
 - `shared/skills/scratch/SKILL.md`
 - `shared/skills/handoff/SKILL.md`
 - `reference/handoff-reference.md`
