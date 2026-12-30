@@ -553,12 +553,13 @@ the five check-suite ports (`tests/check-pre-push/test-pre-push-step7.ps1`,
 `tests/check-pre-commit/test-pre-commit-steps3-10.ps1`),
 `tests/lib/test-platform-lib.ps1` (the harness helpers) and
 `tests/os-guards/test-os-guards.ps1` (every POSIX-guarded `.sh` refuses Git
-Bash). Eleven more `.ps1` suites landed since PR #166:
+Bash). Twelve more `.ps1` suites landed since PR #166:
 `tests/antigravity/test-setup-antigravity.ps1`,
 `tests/antigravity/test-antigravity-fanout.ps1` (renamed from the retired
 Antigravity plugin suite under Option AGY-Direct),
 `tests/agents/test-setup-user-agents.ps1`,
 `tests/brew/test-setup-brew.ps1`,
+`tests/markdown/test-setup-markdownlint-cli2.ps1`,
 `tests/cross-platform/test-environment-detection.ps1`,
 `tests/install-order/test-install-order.ps1`,
 `tests/python/test-setup-python.ps1`,
@@ -573,15 +574,16 @@ Run each one as a PowerShell script:
 pwsh -NoProfile -File tests/menus/test-menu-choice.ps1
 ```
 
-Also native on Windows: the 11 Python suites
+Also native on Windows: the 12 Python suites
 (`python tests/harness-db/test-delegation-score.py`,
 `python tests/harness-db/test-schema.py`,
-`python tests/harvest/test-ait-harvest.py`, the 6 Python hook and registration
+`python tests/harvest/test-ait-harvest.py`, the 7 Python hook and registration
 suites `python tests/hooks/test-ait-hooks-core.py`,
 `test-ait-hooks-adapters.py`, `test-ait-hooks-tier2.py`,
 `test-ait-hooks-guards.py`, `test-ait-hooks-lifecycle.py`,
-`test-register-hooks.py`, plus `python tests/markdown/test-check-markdown.py`
-and `python tests/rules-fanout/test-check-rule-metadata.py`) and the check
+`test-ait-hooks-pre-emit.py`, `test-register-hooks.py`, plus
+`python tests/markdown/test-check-markdown.py` and
+`python tests/rules-fanout/test-check-rule-metadata.py`) and the check
 scripts (`pwsh -NoProfile -File scripts/check-pre-commit.ps1`,
 `scripts/check-pre-push.ps1`; their `.sh` twins refuse Windows by their OS
 guard). `check-pre-commit.sh/.ps1` also runs Step `4b` (`.ps1` UTF-8 BOM
@@ -679,20 +681,21 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
 
 ### What CI runs on Windows today
 
-The `windows` job of `.github/workflows/check.yml` has 67 test-suite steps, one
-suite each: 44 `.ps1` suites run with `pwsh -NoProfile -File` (the 11 remaining
-pre-PR-#166 suites, 22 PR #166 ports, and 11 suites added since PR #166
+The `windows` job of `.github/workflows/check.yml` has 69 test-suite steps, one
+suite each: 45 `.ps1` suites run with `pwsh -NoProfile -File` (the 11 remaining
+pre-PR-#166 suites, 22 PR #166 ports, and 12 suites added since PR #166
 including `tests/antigravity/test-setup-antigravity.ps1`,
 `tests/antigravity/test-antigravity-fanout.ps1`,
 `tests/agents/test-setup-user-agents.ps1`,
+`tests/markdown/test-setup-markdownlint-cli2.ps1`,
 `tests/cross-platform/test-environment-detection.ps1`,
 `tests/mcp/test-setup-user-mcp-antigravity.ps1`,
 `tests/grok-config/test-grok-config.ps1`, and
-`tests/check-script-compliance/test-logging-spec.ps1`), 11 Python suites run
-natively with `python` (the 3 harness-db/harvest suites, 6
+`tests/check-script-compliance/test-logging-spec.ps1`), 12 Python suites run
+natively with `python` (the 3 harness-db/harvest suites, 7
 `tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
-Tier-1 and Tier-2 adapters, guards, lifecycle/audit, and `register-hooks.py`,
-plus `tests/markdown/test-check-markdown.py` and
+Tier-1 and Tier-2 adapters, guards, lifecycle/audit, pre-emission validation,
+and `register-hooks.py`, plus `tests/markdown/test-check-markdown.py` and
 `tests/rules-fanout/test-check-rule-metadata.py`), and 12 `.sh` suites run with
 `shell: bash` (Git Bash). Steps that run no suite file: one tests inline in
 pwsh ("Profile resolver (PowerShell, native machine id and hostname)"), the
