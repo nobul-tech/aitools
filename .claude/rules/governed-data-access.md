@@ -1,10 +1,19 @@
 ## Governed Data Access (this repo)
 
-**Intent**: **Purpose**: Govern how governed JSON registries are
-accessed — skill-gated, never direct. **Scope**: The access
-principle and its enforcement. NOT which registries exist (the
-`/frameworks` skill lists them). NOT the framework
-theory (`reference/framework-governed-data-access.md`). **Audience**:
+### Intent
+
+#### Purpose
+
+Govern how governed JSON registries are accessed — skill-gated, never direct.
+
+#### Scope
+
+The access principle and its enforcement. NOT which registries exist (the
+`/frameworks` skill lists them). NOT the framework theory
+(`reference/framework-governed-data-access.md`).
+
+#### Audience
+
 Every agent, every session.
 
 ### Governing principle
@@ -25,7 +34,6 @@ defeating the skill gate.
 
 - `.claude/rules/*.md` — reference the skill instead
 - `shared/rules/*.md` — reference the skill instead
-- `shared/antigravity/rules/*.md` — reference the skill instead
 - `CLAUDE.md` — reference the skill instead
 - `reference/*.md` — reference the skill instead
 - `.cursor/rules/*.mdc` — reference the skill instead
@@ -35,8 +43,8 @@ defeating the skill gate.
 
 - **Prevention**: this rule (always in context)
 - **Detection**: pre-commit step 16 (capability bypass audit)
-- **Scope**: pre-commit step 16 scans `.claude/rules/`, `.cursor/rules/`,
-  `shared/rules/`, `shared/antigravity/rules/`, and `CLAUDE.md` for direct
+- **Scope**: pre-commit step 16 scans `.claude/rules/*.md`,
+  `.cursor/rules/*.mdc`, `shared/rules/*.md`, and `CLAUDE.md` for direct
   governed-JSON paths (Markdown table rows are exempt; `@`-referenced files
   of `CLAUDE.md` are not scanned)
 

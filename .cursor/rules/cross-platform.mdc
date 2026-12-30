@@ -14,8 +14,9 @@ Cursor / Grok Build], Claude Code web, Cursor cloud; authoritative list:
 ### Dual-script rule
 
 - Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
-  `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
-  Windows `%USERPROFILE%\.gemini\config` is `# UNVERIFIED` until tested on Windows 11)
+  `scripts/setup-antigravity.sh/.ps1`, `scripts/setup-user-antigravity.sh/.ps1`,
+  and `scripts/setup-user-agents.sh/.ps1`; Windows `%USERPROFILE%\.gemini\config`
+  is `# UNVERIFIED` until tested on Windows 11)
 - Use forward slashes in paths; `$HOME`/`~` for user directory references
 - One script per tool (D-ENV0): one `.sh` for every POSIX platform and
   environment, paired with one `.ps1`; divergence goes into library helpers.
@@ -24,18 +25,22 @@ Cursor / Grok Build], Claude Code web, Cursor cloud; authoritative list:
 ### Environment branches
 
 Platform = operating system; environment = where and how the agent runs
-(`local`, `claude-code-web`, or `cursor-cloud` — P-2 ratified via RFI `e7bd-17`).
-Branch on the environment only where a recorded decision names it. Detect only
-via the library API (`is_claude_code_web` / `Test-ClaudeCodeWeb`,
-`is_cursor_cloud` / `Test-CursorCloud`, `AITOOLS_ENVIRONMENT`,
-`AITOOLS_PLATFORM`), never by reading `CLAUDE_CODE_REMOTE` or
-`CURSOR_AGENT_SOCKET` directly. `.ps1` scripts behind the Windows guard never
-branch on the environment. Canonical Python hooks (`shared/hooks/dispatch.py`,
-`shared/hooks/ait_hooks/`) read env directly; only legacy bash hooks
-(`shared/hooks/**/*.sh`) copy the library's environment block verbatim.
-Not applicable: `OK` row `n/a (<environment>)` via `write_environment_skip` /
-`Write-EnvironmentSkip`. Test all values under an isolated `HOME`. Details:
-`.claude/rules/cross-platform.md` "Environment branches".
+(`local`, `claude-code-web`, or `cursor-cloud` — P-2 ratified via RFI `e7bd-17`,
+detected on Linux when `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` is a
+Unix-domain socket). Branch on the environment only where a recorded decision
+names it (e.g., RFI `e7bd-17`: `~/.cursor/skills/` fan-out in
+`setup-user-cursor` / `setup-user-skills` is gated strictly to
+`is_cursor_cloud` / `Test-CursorCloud`, while local machines emit
+`OK "cursor skills" "n/a (uses ~/.agents/skills)"`). Detect only via the library
+API (`is_claude_code_web` / `Test-ClaudeCodeWeb`, `is_cursor_cloud` /
+`Test-CursorCloud`, `AITOOLS_ENVIRONMENT`, `AITOOLS_PLATFORM`), never by reading
+`CLAUDE_CODE_REMOTE` or `CURSOR_AGENT_SOCKET` directly. `.ps1` scripts behind
+the Windows guard never branch on the environment. Canonical Python hooks
+(`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`) read env directly; only
+legacy bash hooks (`shared/hooks/**/*.sh`) copy the library's environment block
+verbatim. Not applicable: `OK` row `n/a (<environment>)` via
+`write_environment_skip` / `Write-EnvironmentSkip`. Test all values under an
+isolated `HOME`. Details: `.claude/rules/cross-platform.md` "Environment branches".
 
 ### Windows managed bash (Git Bash, not WSL)
 
@@ -123,4 +128,4 @@ Details: `reference/cross-platform-detail.md`
 
 ### Rule loading across harnesses
 
-Cursor loads this `.mdc` (`alwaysApply: true`); Claude Code loads `.claude/rules/cross-platform.md` at session start; Grok Build loads every `.claude/rules/*.md` whole (`reference/tool-ops-grok-build.md`); Antigravity does not auto-load `.claude/rules/` or `.cursor/rules/` and instead auto-loads `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md` (`trigger: always_on`, deployed by `scripts/setup-user-antigravity.sh/.ps1`), which instructs agents to `read_file` all user and project rules up front (`reference/tool-ops-antigravity.md`, `reference/rules.md` "How the tools load rules").
+Cursor loads this `.mdc` (`alwaysApply: true`) plus user rules in `~/.cursor/rules/*.mdc` (including `user-preferences.mdc` with `alwaysApply: true`, RFI `e7bd-16`); Claude Code loads `.claude/rules/cross-platform.md` at session start; Grok Build loads every `.claude/rules/*.md` whole (`reference/tool-ops-grok-build.md`; `setup-user-cursor` step 6 sets `[compat.cursor] = false` defaults in `~/.grok/config.toml`); Antigravity natively auto-loads user-scope `~/.gemini/config/AGENTS.md` and `trigger: always_on` rules in `~/.gemini/config/rules/*.md` (deployed by `scripts/setup-user-antigravity.sh/.ps1`; Option AGY-Direct, RFIs `e7bd-14`, `e7bd-15`) and skills in `~/.agents/skills/` (deployed by `scripts/setup-user-agents.sh/.ps1`), while repo-scope `.claude/rules/` and `.cursor/rules/` are not auto-loaded and are read explicitly via `read_file` (`reference/tool-ops-antigravity.md`, `reference/rules.md` "How the tools load rules").

@@ -25,6 +25,13 @@ Detail and background for `.claude/rules/cross-platform.md`. This file is
 referenced by `@` links from the rules file — it loads on demand, not every
 session.
 
+v1.3 (2026-12-30): updates `setup-user-antigravity` for Option AGY-Direct
+(retiring the Antigravity bootstrap plugin; deploying native `AGENTS.md`,
+`rules/*.md`, and `skills.json` `"exclude"`), adds `setup-user-agents`
+(`~/.agents/skills/`), and updates Windows CI test-suite inventory (renames
+the Antigravity suite to `tests/antigravity/test-antigravity-fanout.ps1`,
+adds `tests/agents/test-setup-user-agents.ps1`, and updates `.ps1` / Python
+suite counts).
 v1.2 (2026-12-29, mission `M9638-002-lib-p2-toml-deploy-harness`): ratifies P-2
 `cursor-cloud` environment detection (commander RFI `e7bd-17`) via
 `AITOOLS_ENVIRONMENT=cursor-cloud` or Linux `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}`
@@ -251,14 +258,22 @@ shell, handled per adapter in `shared/hooks/ait_hooks/adapters/` when
 and reject Windows Store / system shims (`WindowsApps`, `System32`,
 `Sysnative`, case-insensitive on both the provided path and `os.path.realpath`).
 
-**Antigravity setup pairs:** `scripts/setup-antigravity.sh/.ps1` manages the
-Antigravity CLI (`agy`), Agents UI, and IDE surfaces;
-`scripts/setup-user-antigravity.sh/.ps1` deploys `shared/antigravity/`
-(`plugin.json`, `rules/aitools-bootstrap.md`) and non-colliding shared skills
-into `~/.gemini/config/plugins/aitools/` (presence-guarded on `~/.gemini/config`;
-never creates `~/.gemini/config` on non-Antigravity machines and never modifies
-`config.json` or `mcp_config.json`; Windows `%USERPROFILE%\.gemini\config` is
-`# UNVERIFIED` until empirically tested on Windows 11).
+**Antigravity and universal-skills setup pairs:**
+`scripts/setup-antigravity.sh/.ps1` manages the Antigravity CLI (`agy`),
+Agents UI, and IDE surfaces. `scripts/setup-user-agents.sh/.ps1` fans shared
+skills into `~/.agents/skills/` (presence-guarded via
+`agents_skills_applicable` / `Test-AgentsSkillsApplicable`; never creates
+`~/.agents/rules/` or `~/.agents/AGENTS.md`).
+`scripts/setup-user-antigravity.sh/.ps1` (Option AGY-Direct; presence-guarded
+on `~/.gemini/config`, never creating it and never modifying `config.json` or
+`mcp_config.json`) cleans up legacy `~/.gemini/config/plugins/aitools/`
+(verified backup outside `plugins/`), deploys `~/.gemini/config/AGENTS.md`
+from `~/.aitools/instructions/USER.md`, fans `~/.aitools/rules/*.md` into
+`~/.gemini/config/rules/*.md` (`trigger: always_on`), and reconciles
+`~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<skill-name>"`,
+3-state read-only `config.json.plugins` guard, omitting `"entries"`). Windows
+`%USERPROFILE%\.gemini\config` is `# UNVERIFIED` until empirically tested on
+Windows 11.
 
 ## PowerShell pipeline encoding (advisory)
 
@@ -538,9 +553,16 @@ the five check-suite ports (`tests/check-pre-push/test-pre-push-step7.ps1`,
 `tests/check-pre-commit/test-pre-commit-steps3-10.ps1`),
 `tests/lib/test-platform-lib.ps1` (the harness helpers) and
 `tests/os-guards/test-os-guards.ps1` (every POSIX-guarded `.sh` refuses Git
-Bash). Five more `.ps1` suites landed since PR #166:
+Bash). Eleven more `.ps1` suites landed since PR #166:
 `tests/antigravity/test-setup-antigravity.ps1`,
-`tests/antigravity/test-antigravity-plugin.ps1`,
+`tests/antigravity/test-antigravity-fanout.ps1` (renamed from the retired
+Antigravity plugin suite under Option AGY-Direct),
+`tests/agents/test-setup-user-agents.ps1`,
+`tests/brew/test-setup-brew.ps1`,
+`tests/cross-platform/test-environment-detection.ps1`,
+`tests/install-order/test-install-order.ps1`,
+`tests/python/test-setup-python.ps1`,
+`tests/uv/test-setup-uv.ps1`,
 `tests/mcp/test-setup-user-mcp-antigravity.ps1`,
 `tests/grok-config/test-grok-config.ps1`, and
 `tests/check-script-compliance/test-logging-spec.ps1`.
@@ -551,18 +573,24 @@ Run each one as a PowerShell script:
 pwsh -NoProfile -File tests/menus/test-menu-choice.ps1
 ```
 
-Also native on Windows: the 8 Python suites (`python tests/harness-db/test-delegation-score.py`,
-`python tests/harness-db/test-schema.py`, `python tests/harvest/test-ait-harvest.py`,
-and the 5 Python hook & registration suites `python tests/hooks/test-ait-hooks-core.py`,
-`test-ait-hooks-adapters.py`, `test-ait-hooks-guards.py`,
-`test-ait-hooks-lifecycle.py`, `test-register-hooks.py`) and the check scripts
-(`pwsh -NoProfile -File scripts/check-pre-commit.ps1`, `scripts/check-pre-push.ps1`;
-their `.sh` twins refuse Windows by their OS guard). `check-pre-commit.sh/.ps1`
-also runs Step `4b` (`.ps1` UTF-8 BOM guard), Step 17 (recursive
-`shared/hooks/**/*.sh` portability audit), and Step 18 (`py_compile` on staged
-`.py` files). Since PR #167 their only Git Bash call is `check-pre-push.ps1`
-step 7, which runs `build-deploy.sh`. The Windows CI job's last step runs one
-more check the same way, `scripts/check-script-compliance.ps1` (PR #160).
+Also native on Windows: the 11 Python suites
+(`python tests/harness-db/test-delegation-score.py`,
+`python tests/harness-db/test-schema.py`,
+`python tests/harvest/test-ait-harvest.py`, the 6 Python hook and registration
+suites `python tests/hooks/test-ait-hooks-core.py`,
+`test-ait-hooks-adapters.py`, `test-ait-hooks-tier2.py`,
+`test-ait-hooks-guards.py`, `test-ait-hooks-lifecycle.py`,
+`test-register-hooks.py`, plus `python tests/markdown/test-check-markdown.py`
+and `python tests/rules-fanout/test-check-rule-metadata.py`) and the check
+scripts (`pwsh -NoProfile -File scripts/check-pre-commit.ps1`,
+`scripts/check-pre-push.ps1`; their `.sh` twins refuse Windows by their OS
+guard). `check-pre-commit.sh/.ps1` also runs Step `4b` (`.ps1` UTF-8 BOM
+guard), Step 17 (recursive `shared/hooks/**/*.sh` portability audit), Step 18
+(`py_compile` on staged `.py` files), and Step 22 (`scripts/check-markdown.py`
+on staged `.md` files). Since PR #167 their only Git Bash call is
+`check-pre-push.ps1` step 7, which runs `build-deploy.sh`. The Windows CI job's
+last step runs one more check the same way,
+`scripts/check-script-compliance.ps1` (PR #160).
 
 From Claude Code (or Antigravity `run_command` / Cursor):
 
@@ -651,21 +679,26 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
 
 ### What CI runs on Windows today
 
-Post-PR-#227, the `windows` job of `.github/workflows/check.yml` has 59
-test-suite steps, one suite each: 39 `.ps1` suites run with
-`pwsh -NoProfile -File` (including `tests/antigravity/test-setup-antigravity.ps1`,
-`tests/antigravity/test-antigravity-plugin.ps1`,
+The `windows` job of `.github/workflows/check.yml` has 67 test-suite steps, one
+suite each: 44 `.ps1` suites run with `pwsh -NoProfile -File` (the 11 remaining
+pre-PR-#166 suites, 22 PR #166 ports, and 11 suites added since PR #166
+including `tests/antigravity/test-setup-antigravity.ps1`,
+`tests/antigravity/test-antigravity-fanout.ps1`,
+`tests/agents/test-setup-user-agents.ps1`,
+`tests/cross-platform/test-environment-detection.ps1`,
 `tests/mcp/test-setup-user-mcp-antigravity.ps1`,
 `tests/grok-config/test-grok-config.ps1`, and
-`tests/check-script-compliance/test-logging-spec.ps1` added since PR #166's 34),
-8 Python suites run natively with `python` (the 3 harness-db/harvest suites
-plus 5 `tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
-Tier-1 adapters, guards, lifecycle/audit, and `register-hooks.py`), and 12 `.sh`
-suites run with `shell: bash` (Git Bash). Steps that run no suite file: one
-tests inline in pwsh ("Profile resolver (PowerShell, native machine id and
-hostname)"), the last runs `scripts/check-script-compliance.ps1`, and the
-others set up and probe the runner (git line endings, checkout, Python 3.12,
-pywinpty, the runner probe, the Git Bash version), validate syntax across bash
+`tests/check-script-compliance/test-logging-spec.ps1`), 11 Python suites run
+natively with `python` (the 3 harness-db/harvest suites, 6
+`tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
+Tier-1 and Tier-2 adapters, guards, lifecycle/audit, and `register-hooks.py`,
+plus `tests/markdown/test-check-markdown.py` and
+`tests/rules-fanout/test-check-rule-metadata.py`), and 12 `.sh` suites run with
+`shell: bash` (Git Bash). Steps that run no suite file: one tests inline in
+pwsh ("Profile resolver (PowerShell, native machine id and hostname)"), the
+last runs `scripts/check-script-compliance.ps1`, and the others set up and
+probe the runner (git line endings, checkout, Python 3.12, pywinpty, the
+runner probe, the Git Bash version), validate syntax across bash
 (`bash -n`, recursively matching `shared/hooks/**/*.sh` via git pathspecs),
 PowerShell (`[Parser]::ParseFile`), and Python (`python -m py_compile` across
 `scripts/` and `shared/hooks/` including `shared/hooks/ait_hooks/`), build
@@ -705,11 +738,11 @@ What moved out of Git Bash in PR #166:
 
 The bash AI merge (`_invoke_ai_merge`, reached from the `[m]` choice of
 `deploy_managed_file` in `scripts/aitools-lib.sh`) has no Windows runtime path.
-Its callers (`setup-user-claude.sh`, `setup-user-cursor.sh`,
-`setup-user-antigravity.sh`, `setup-user-skills.sh`, `deploy-harness.sh`, and
-their generated dotprofile `deploy/` copies) carry the POSIX guard, and on
-Windows `scripts/aitools` forwards to `aitools.ps1` (PR #162), which runs the
-`.ps1` deploy scripts, whose merge is `Invoke-AiMerge`. Since PR #166 no
-Windows CI step reaches it: the `.sh` suites that did
+Its callers (`setup-user-claude.sh`, `setup-user-agents.sh`,
+`setup-user-cursor.sh`, `setup-user-antigravity.sh`, `setup-user-skills.sh`,
+`deploy-harness.sh`, and their generated dotprofile `deploy/` copies) carry the
+POSIX guard, and on Windows `scripts/aitools` forwards to `aitools.ps1` (PR
+#162), which runs the `.ps1` deploy scripts, whose merge is `Invoke-AiMerge`.
+Since PR #166 no Windows CI step reaches it: the `.sh` suites that did
 (`tests/menus/test-menu-choice.sh`, `tests/managed-files/test-managed-files.sh`,
 `tests/managed-files/test-adopt-push.sh`) refuse Git Bash.

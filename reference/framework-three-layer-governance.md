@@ -1,12 +1,21 @@
 # Three-Layer Governance
 
-**Intent**: **Purpose**: Document the organizing principle for all
-aitools governance: prevention, detection, and audit as layered
-defense. **Scope**: What the layers are, why three, how they interact,
-and how new governance capabilities are assigned to layers. NOT the
-operational details of any specific layer (those live in the
-implementing artifacts). **Audience**: Agents designing new governance
-features, framework adoption work.
+## Intent
+
+### Purpose
+
+Document the organizing principle for all aitools governance: prevention,
+detection, and audit as layered defense.
+
+### Scope
+
+What the layers are, why three, how they interact, and how new governance
+capabilities are assigned to layers. NOT the operational details of any
+specific layer (those live in the implementing artifacts).
+
+### Audience
+
+Agents designing new governance features, framework adoption work.
 
 ## Source Discipline
 
@@ -27,17 +36,17 @@ implement it. Rules are always in context (governance rules carry no
 `paths:` frontmatter) and contain trigger directives
 stating WHEN to invoke their corresponding skill. Claude Code honours
 `paths:`: a rule with `paths:` loads only once a matching file is read
-(`@reference/tool-ops-claude-code.md` item #28). Grok Build loads every `.claude/rules` `*.md` whole; `paths:` does not
-scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
-loading only as a description stub (never auto-attaching the body on file
-edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
-and `@reference/rules.md` "How the tools load rules"). Antigravity does
-not auto-load `.claude/rules/` or `.cursor/rules/`; it auto-loads the
-`<2 KB` `trigger: always_on` plugin rule
-`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md` (subject to
-Antigravity's 24 KB per-file cap and 20k-token rules budget), which
-instructs agents to `read_file` all user and project rules up front
-(`paths:` does not scope loading; `@reference/tool-ops-antigravity.md`).
+(`@reference/tool-ops-claude-code.md` item #28). Grok Build loads every
+`.claude/rules` `*.md` whole; `paths:` does not scope that load. In Grok Build,
+`.cursor/rules` `.mdc` `globs:` scope loading only as a description stub (never
+auto-attaching the body on file edit; `@reference/tool-ops-grok-build.md`
+"Context sources and switches" and `@reference/rules.md` "How the tools load
+rules"). Antigravity does not auto-load `.claude/rules/` or `.cursor/rules/`;
+instead, `setup-user-antigravity` deploys `~/.gemini/config/AGENTS.md` (from
+`~/.aitools/instructions/USER.md`) and fans `shared/rules/*.md` into
+`~/.gemini/config/rules/*.md` with `trigger: always_on` (subject to
+Antigravity's 24,000-byte per-file cap and 60,000-byte advisory aggregate
+check; `@reference/tool-ops-antigravity.md`).
 The skill provides the governed process (loaded on demand). This is the
 primary enforcement mechanism in the prevention layer. Hook messages
 reference skills to close the detection-to-prevention remediation loop,
@@ -75,7 +84,8 @@ Most capabilities start as prevention (rule), graduate to detection
 - New rules/skills/hooks are assigned to layers at creation time
 - `@.claude/rules/hook-rollout.md` governs how detection hooks
   graduate from observe to enforce
-- Verify that all three layers are functioning <!-- TODO(incident): no owner since /audit was removed -->
+- Verify that all three layers are functioning
+  <!-- TODO(incident): no owner since /audit was removed -->
 - `@plans/governance-and-compliance-framework.md` tracks the
   implementation roadmap
 
@@ -95,20 +105,21 @@ pattern that mirrors the governance layers:
 intent: what the registry is, why it matters, when to check it.
 References the JSON and skill. Contains no data that can drift.
 
-**Structured data** (`registries/<name>.json`) — single source of
-truth. Machine-readable, so it can be validated. <!-- TODO(incident): no owner since /audit was removed -->
-Schema documented in the rule. Must include `meta.intent` with
-purpose, scope, and audience fields.
+**Structured data** (`registries/<name>.json`) — single source of truth.
+Machine-readable, so it can be validated.
+<!-- TODO(incident): no owner since /audit was removed -->
+Schema documented in the rule. Must include `meta.intent` with purpose, scope,
+and audience fields.
 
 **Skill** — loads the JSON on demand and presents it with its process
 (`/incident`, `/frameworks`, `/glossary`, `/tool-registry`, `/tool-ops`).
-Sub-agents may not receive every skill or rule (in Claude Code, they get
-what loads from the session's working directory, not their worktree:
-`@reference/tool-ops-claude-code.md` item #5; in Antigravity, `self`
-subagents automatically inherit deployed global/plugin `<user_rules>`
-including `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`,
-while Claude-scope rules and skills still require explicit absolute-path
-instructions: `@reference/tool-ops-antigravity.md`); delegation prompts
+Sub-agents may not receive every skill or rule (in Claude Code, they get what
+loads from the session's working directory, not their worktree:
+`@reference/tool-ops-claude-code.md` item #5; in Antigravity, `self` subagents
+automatically inherit deployed global `<user_rules>`
+(`~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md`), while project
+`.claude/rules/` and Claude-scope skills still require explicit paths in the
+delegation prompt: `@reference/tool-ops-antigravity.md`); delegation prompts
 name them (user rule `delegation.md`). Each registry skill both reads and
 writes.
 
@@ -144,7 +155,8 @@ get a reference file.
 - `lastUpdated` in meta updated on every change
 - Rule references the skill for access and the JSON for data
 - Skill reads the JSON at invocation time (no stale cache)
-- Validate schema compliance and cross-reference integrity <!-- TODO(incident): no owner since /audit was removed -->
+- Validate schema compliance and cross-reference integrity
+  <!-- TODO(incident): no owner since /audit was removed -->
 - Write skills validate before writing
 
 ### Current registries
@@ -196,9 +208,12 @@ When adopting or reviewing a framework, verify three-layer coverage:
 ## Implementing Artifacts
 
 - `@reference/harness.md` and this file (define the model)
-- `@.claude/rules/*.md`, `@shared/rules/`, and `@shared/antigravity/rules/aitools-bootstrap.md` (prevention layer)
+- `@.claude/rules/*.md` and `@shared/rules/` (prevention layer; `shared/rules/`
+  fans out to Claude Code, Cursor, and Antigravity)
 - `@shared/skills/` and `@.claude/skills/` (prevention + audit)
-- `@shared/hooks/dispatch.py`, `@shared/hooks/hooks-manifest.json`, `@shared/hooks/ait_hooks/`, and `@shared/hooks/legacy/workflow-delegation-guard.sh` (detection layer)
+- `@shared/hooks/dispatch.py`, `@shared/hooks/hooks-manifest.json`,
+  `@shared/hooks/ait_hooks/`, and
+  `@shared/hooks/legacy/workflow-delegation-guard.sh` (detection layer)
 - `@plans/governance-and-compliance-framework.md` (implementation)
 
 ## Cross-References

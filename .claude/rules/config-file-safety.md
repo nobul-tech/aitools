@@ -16,11 +16,28 @@ paths:
 
 ## Config File Write Safety (this repo)
 
+### Intent
+
+#### Purpose
+
+Prevent silent data loss when setup scripts write JSON, TOML, or Markdown
+config files or manage user config directories.
+
+#### Scope
+
+Read-then-merge defaults, managed vs preserved headers, overwrite exceptions,
+read-only/presence-guarded targets, backup/diff/validation requirements, and
+additive directory deployment across `scripts/`.
+
+#### Audience
+
+Agents and maintainers writing or auditing config-writing scripts in `scripts/`.
+
 Scripts that write JSON config files (`~/.aitools/config.json`,
 `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`,
-`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`) must follow
-read-then-merge by default. Blind overwrites silently drop user data and
-non-managed fields.
+`~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`,
+`~/.gemini/config/skills.json`) must follow read-then-merge by default. Blind
+overwrites silently drop user data and non-managed fields.
 
 ### Default: read-then-merge
 
@@ -34,7 +51,7 @@ non-managed fields.
 Every config-writing script must document in its header comment which fields it
 owns (manages) and which it preserves. Example:
 
-```
+```text
 # Managed fields: mcpServers.chrome-devtools, mcpServers.vercel, mcpServers.webflow
 # Preserved: all other mcpServers entries, all other top-level keys
 ```
@@ -53,17 +70,29 @@ document: `# Overwrites: yes (sole owner of this file)`.
   `antigravity_check_plugin_version_lag()` / `Test-AntigravityPluginVersionLag`
   for the 3-state plugin guard, and **NEVER modified** by
   `setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks`, or
-  `register-hooks.py` (local Antigravity plugins under
-  `~/.gemini/config/plugins/` auto-enable without editing `config.json`).
-- **`~/.gemini/config` directory**: **NEVER created** on non-Antigravity
-  machines (presence-guarded in `setup-user-antigravity`, `setup-user-mcp`,
-  `setup-user-hooks`, and `register-hooks.py`).
-- **`~/.gemini/config/plugins/aitools/hooks.json`**: **NEVER written** (kept
-  absent; `~/.gemini/config/hooks.json` is the single global Antigravity hooks
-  target per RFI `1d6c-19`).
+  `register-hooks.py` (Option AGY-Direct deploys native `AGENTS.md`,
+  `rules/*.md`, and `skills.json` `"exclude"` without editing `config.json`).
+- **Presence-guarded harness directories**: **NEVER created** on machines
+  without the corresponding harness — `~/.gemini/config`
+  (`setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks`,
+  `register-hooks.py`), `~/.cursor` (`setup-user-cursor` steps 4-5),
+  `${GROK_HOME:-~/.grok}` (`setup-user-cursor` step 6), and `~/.agents`
+  (`setup-user-agents` via `agents_skills_applicable` /
+  `Test-AgentsSkillsApplicable`; never creates `~/.agents/rules/` or
+  `~/.agents/AGENTS.md`).
+- **Retired `~/.gemini/config/plugins/aitools/`**: retired under Option
+  AGY-Direct (`RFI e7bd-14`); `setup-user-antigravity` backs up recognizable
+  retiring copies OUTSIDE `plugins/` to
+  `~/.aitools/backups/antigravity-plugin-aitools.bak.<UTC>/` before removal
+  (never creates plugin `hooks.json`; `~/.gemini/config/hooks.json` is the
+  single global Antigravity hooks target per RFI `1d6c-19`).
 - **`~/.cursor/cli-config.json`**: **retired / not written**
   (`setup-user-cursor` step 3 leaves existing files untouched; step 6 merges
-  `~/.grok/config.toml`).
+  managed fleet defaults `[compat.cursor]` = `false` + `profile.json`
+  `grok.config` into `~/.grok/config.toml`).
+- **`~/.cursor/AGENTS.md`**: `setup-user-cursor` step 4 backs up and strips
+  only the zombie `## Agent relay channel` section, deleting the file only if
+  empty and preserving all user content.
 
 ### Empty `catch {}` anti-pattern
 
@@ -96,12 +125,14 @@ or deployment type. This applies equally to all managed file types:
   `backup_file` internally — callers need not call it separately
 - **JSON config files**: caller MUST call `backup_file` / `Backup-File`
   before the merge write
-- **TOML config files**: `grok_config_merge()` in `@scripts/aitools-lib.sh` /
-  `Invoke-GrokConfigMerge` in `@scripts/aitools-lib.ps1` calls `backup_file` /
-  `Backup-File` internally before writing and restores the previous file (or
-  removes a new one) on validation failure
+- **TOML config files**: `toml_config_merge()` in `@scripts/aitools-lib.sh` /
+  `Invoke-TomlConfigMerge` in `@scripts/aitools-lib.ps1` (backwards-compatible
+  aliases `grok_config_merge()` / `Invoke-GrokConfigMerge`) calls
+  `backup_file` / `Backup-File` internally before writing and restores the
+  previous file (or removes a new one) on validation failure
 
 Retention:
+
 - **Single files**: `<file>.bak.<TIMESTAMP>`, keep at most 20, auto-prune oldest
 - **Directories**: `<dir>.bak.<TIMESTAMP>/`, keep at most 5, auto-prune oldest
 - Skip if target doesn't exist (first run — nothing to back up)
@@ -134,18 +165,17 @@ pattern — deploy managed files, preserve everything else:
 2. Back up target directory (see "Backup before overwrite")
 3. For each source file: compare with target, add new, update changed (with diff
    logging), skip unchanged
-4. Preserve unmanaged files (in target but not in source), log each. Two
-   exceptions:
-   - a rule, skill directory, or hook file the source retires (a `retired` line
-     in `.aitools-rules-manifest`, `.aitools-skills-manifest`, or
-     `.aitools-hooks-manifest`) is backed up and removed when it is the
-     script's own copy (its content matches a harness copy or its backup); any
-     other file or directory of that name is kept with a warning and an ACTION
-     row;
-   - in Antigravity skills fan-out (`setup-user-antigravity`), a skill owned by
-     another enabled plugin (3-state read-only `config.json.plugins` guard) is
-     skipped and any previously deployed harness copy of it is backed up and
-     removed (user-modified copies are kept).
+4. Preserve unmanaged files (in target but not in source), log each. Exception:
+   a rule, skill directory, or hook file the source retires (a `retired` line
+   in `.aitools-rules-manifest`, `.aitools-skills-manifest`, or
+   `.aitools-hooks-manifest`) is backed up and removed when it is the script's
+   own copy (its content matches a harness copy or its backup, or carries the
+   fan-out marker); any other file or directory of that name is kept with a
+   warning and an ACTION row. For Antigravity retired rules, backups go OUTSIDE
+   `~/.gemini/config/rules/` into `~/.aitools/backups/antigravity-rules/`.
+   Antigravity skill collision guarding uses read-then-merge on
+   `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<name>"`)
+   rather than deleting skills from `~/.agents/skills/`.
 5. Validate each deployed file (non-empty)
 6. Log counts: added, updated, unchanged, preserved
 7. If source directory is empty or missing: log info, leave target untouched
@@ -200,31 +230,52 @@ JSON object + required keys (`["hooks"]` for Claude Code, `["version", "hooks"]`
 for Cursor, generated `aitools-*` keys for Antigravity), restoring the backup
 on validation failure.
 
-#### Markdown configs (`CLAUDE.md`, `aitools-bootstrap.md`)
+#### Markdown configs (`CLAUDE.md`, `AGENTS.md`, rules)
 
-Check non-empty file and required sections (e.g., `## Machine-Specific` for
-`CLAUDE.md`; `---` YAML frontmatter `trigger: always_on` and `< 2048`-byte
-budget for `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`).
+Check non-empty file and required structure (e.g., `## Machine-Specific` for
+`CLAUDE.md`; no YAML frontmatter and `< 24,000`-byte cap for
+`~/.gemini/config/AGENTS.md`; `---` YAML frontmatter `trigger: always_on`,
+`< 24,000`-byte per-file cap, and `60,000`-byte advisory aggregate warning for
+`~/.gemini/config/rules/*.md`; `---` frontmatter check for
+`~/.cursor/rules/*.mdc`).
 
 #### TOML configs (`config.toml`)
 
-`grok_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-GrokConfigMerge`
-in `@scripts/aitools-lib.ps1` validates immediately after writing by
-re-rendering the written file and requiring status `unchanged`; on failure it
-rolls back (restores the previous file or removes a newly created file) and
-returns `error-validate`.
+`toml_config_merge()` in `@scripts/aitools-lib.sh` / `Invoke-TomlConfigMerge`
+in `@scripts/aitools-lib.ps1` (backwards-compatible with `grok_config_merge()`
+/ `Invoke-GrokConfigMerge`) validates immediately after writing by re-rendering
+the written file and requiring status `unchanged`; on failure it rolls back
+(restores the previous file or removes a newly created file) and returns
+`error-validate`.
 
 ### Reference examples
 
 These scripts demonstrate the patterns above. Do not assume they are
 violation-free -- always verify copied code against these rules.
 
-- Single config writer: `@scripts/setup-user-config.sh` / `.ps1` (config.json; bootstrap + derived keys)
-- TOML config merge: `@scripts/setup-user-cursor.sh` / `.ps1` step 6 via `grok_config_merge()` / `Invoke-GrokConfigMerge` (read-then-merges `profile.json` `grok.config` into `~/.grok/config.toml`; does not write `~/.cursor/cli-config.json`, leaving the user's file unchanged)
-- Settings sync (field-level review): `@scripts/setup-user-settings.sh` / `.ps1` via `sync_managed_json` / `Sync-ManagedJson` (settings.json <-> profile.json)
-- Multi-harness hook merge (Python atomic write + validation): `@scripts/register-hooks.py`, invoked by `@scripts/setup-user-hooks.sh` / `.ps1` (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`)
-- Antigravity bootstrap plugin (presence-guarded, no-touch `config.json`): `@scripts/setup-user-antigravity.sh` / `.ps1` (`plugin.json`, `rules/aitools-bootstrap.md`, collision-guarded skills fan-out)
-- Antigravity MCP merge (3-state read-only `config.json.plugins` guard): `antigravity_reconcile_mcp()` in `@scripts/aitools-lib.sh` / `Invoke-AntigravityMcpReconcile` in `@scripts/aitools-lib.ps1`, invoked by `@scripts/setup-user-mcp.sh` / `.ps1` (`~/.gemini/config/mcp_config.json`)
+- Single config writer: `@scripts/setup-user-config.sh` / `.ps1`
+  (`config.json`; bootstrap + derived keys)
+- TOML config merge: `@scripts/setup-user-cursor.sh` / `.ps1` step 6 via
+  `toml_config_merge()` / `Invoke-TomlConfigMerge` (presence-guarded on
+  `${GROK_HOME:-~/.grok}`; merges managed fleet defaults `[compat.cursor]` =
+  `false` + `profile.json` `grok.config` into `~/.grok/config.toml`; leaves
+  `~/.cursor/cli-config.json` unchanged)
+- Settings sync (field-level review): `@scripts/setup-user-settings.sh` / `.ps1`
+  via `sync_managed_json` / `Sync-ManagedJson` (`settings.json` <->
+  `profile.json`)
+- Multi-harness hook merge (Python atomic write + validation):
+  `@scripts/register-hooks.py`, invoked by `@scripts/setup-user-hooks.sh` /
+  `.ps1` (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`,
+  `~/.cursor/hooks.json`)
+- Antigravity Option AGY-Direct (presence-guarded, no-touch `config.json`):
+  `@scripts/setup-user-antigravity.sh` / `.ps1` (legacy plugin cleanup,
+  `AGENTS.md`, `rules/*.md` with `trigger: always_on`, read-then-merge
+  `skills.json` `"exclude"` guard with POSIX `python3` fallback)
+- Antigravity MCP merge (3-state read-only `config.json.plugins` guard):
+  `antigravity_reconcile_mcp()` in `@scripts/aitools-lib.sh` /
+  `Invoke-AntigravityMcpReconcile` in `@scripts/aitools-lib.ps1`, invoked by
+  `@scripts/setup-user-mcp.sh` / `.ps1` (`~/.gemini/config/mcp_config.json`)
 - Bash `validate_json_config`: `@scripts/aitools-install.sh`
 - PS1 `ValidateJsonConfig`: `@scripts/aitools-install.ps1`
-- Inline Node.js validation: `@scripts/setup-cursor-ide-mcp.sh` (`~/.cursor/mcp.json`)
+- Inline Node.js validation: `@scripts/setup-cursor-ide-mcp.sh`
+  (`~/.cursor/mcp.json`)

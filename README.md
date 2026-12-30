@@ -17,17 +17,17 @@ Top-level repository overview, directory guide, install/deploy quick start,
 
 Developers, maintainers, and agents encountering or operating the aitools repo.
 
-Cross-machine AI tooling hub — shared configs, rules, and scripts for Claude
-Code, Cursor, and MCP on macOS, Windows, Linux (Ubuntu), Claude Code web and
-Cursor cloud. Supported list: `reference/cross-platform-detail.md` "Supported
-platforms and environments".
+Cross-machine AI tooling hub — shared configs, rules, skills, hooks, and
+scripts for Claude Code, Antigravity, Cursor / Grok Build, and MCP on macOS,
+Windows, Linux (Ubuntu), Claude Code web, and Cursor cloud. Supported list:
+`reference/cross-platform-detail.md` "Supported platforms and environments".
 
 ## What's here
 
 | Directory | Purpose |
 |-----------|---------|
 | `shared/` | Source of truth for user-level content: `claude-shared.md` (CLAUDE.md template), `skills/`, `hooks/`, `rules/`, `cursor-rules/`, `shell/` aliases, `mcp/` docs |
-| `shared/hooks/` | Claude Code hooks; registration in `hooks-manifest.json` (SessionStart/SessionEnd harvest + archive + catch-up, PreToolUse guards, PostToolUse fixups, Stop hooks) |
+| `shared/hooks/` | Cross-harness Python hook engine (`dispatch.py`, `ait_hooks/`, `hooks-manifest.json` v2.0 for Claude Code, Antigravity, Cursor, and Tier-2 harnesses; SessionStart/SessionEnd/Stop/PreToolUse/PostToolUse) |
 | `scripts/` | `aitools` CLI, installers, setup scripts, `deploy-harness`, `build-deploy.sh` and `build-package.sh` pipelines |
 | `deploy/` | Frozen historical shared baseline. `build-deploy.sh` now generates each user's MDM-ready scripts into their **dotprofile repo** (`aitools-<user>/deploy/`), not here |
 | `registries/` | Governed JSON registries (tool registry, tool-ops, incidents, glossary, frameworks), accessed through their skills |
@@ -127,45 +127,52 @@ aitools dashboard [--stop|--status|--snapshot|--background]  # Mission control d
 
 `build-deploy.sh` generates self-contained, MDM-ready scripts in your dotprofile
 repo's `deploy/` (`aitools-<user>/deploy/`). Copy that directory to the
-endpoint and run `deploy-harness` **first**: it fills `~/.aitools` (rules,
-reference, registries, hooks, skills, bin, config.json). The other scripts read
-from it: the rules and skills fan-outs in `setup-user-claude` and
-`setup-user-cursor` read `~/.aitools/rules` and `~/.aitools/skills`. Run before
-it, the rules fan-outs report `n/a (no harness rules)` and deploy no rules, and
-`setup-user-skills` deploys skills as the fallback (with `~/.aitools/skills`
-present it deploys nothing and reports `n/a (fanned out)`).
+endpoint and run `deploy-harness` **first**: it fills `~/.aitools` (`rules`,
+`reference`, `registries`, `hooks`, `skills`, `bin`, `instructions/USER.md`,
+`config.json`). Downstream scripts read from it: `setup-user-claude`,
+`setup-user-agents`, `setup-user-cursor`, and `setup-user-antigravity` fan
+`~/.aitools/{rules,skills,instructions/USER.md}` into each installed harness
+(presence-guarded where applicable). Run before it, rules fan-outs report
+`n/a (no harness rules)` and deploy no rules, and `setup-user-skills` deploys
+skills as the fallback (with `~/.aitools/skills` present it deploys nothing and
+reports `n/a (fanned out)`).
 
 macOS/Linux:
 
 ```bash
-bash deploy/deploy-harness.sh          # ~/.aitools harness files (run first)
+bash deploy/deploy-harness.sh          # ~/.aitools harness files + instructions/USER.md (run first)
 bash deploy/setup-user-claude.sh       # Claude Code CLAUDE.md + rules + skills fan-out
-bash deploy/setup-user-settings.sh     # settings.json <-> profile.json
-bash deploy/setup-user-hooks.sh        # Claude Code hooks
-bash deploy/setup-user-skills.sh       # skills fallback (no ~/.aitools/skills) + reverse discovery
-bash deploy/setup-user-mcp.sh          # Claude Code MCP servers
-bash deploy/setup-user-cursor.sh       # Cursor CLI config + rules + skills fan-out
+bash deploy/setup-user-agents.sh       # Universal ~/.agents/skills/ fan-out (presence-guarded)
+bash deploy/setup-user-cursor.sh       # Cursor rules/prefs + skills (cursor-cloud) + Grok config.toml
+bash deploy/setup-user-antigravity.sh  # Antigravity AGENTS.md + rules + skills.json guard (presence-guarded)
+bash deploy/setup-user-mcp.sh          # Claude Code + Antigravity MCP servers
 bash deploy/setup-cursor-ide-mcp.sh    # Cursor MCP servers
-bash deploy/setup-<tool>.sh            # one per managed tool (gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
+bash deploy/setup-user-skills.sh       # Skills fallback (no ~/.aitools/skills) + reverse discovery
+bash deploy/setup-user-settings.sh     # settings.json <-> profile.json
+bash deploy/setup-user-hooks.sh        # Cross-harness hooks (Claude Code, Antigravity, Cursor)
+bash deploy/setup-<tool>.sh            # one per managed tool (antigravity, gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
 ```
 
 Windows (PowerShell):
 
 ```powershell
-.\deploy\deploy-harness.ps1            # ~/.aitools harness files (run first)
+.\deploy\deploy-harness.ps1            # ~/.aitools harness files + instructions/USER.md (run first)
 .\deploy\setup-user-claude.ps1         # Claude Code CLAUDE.md + rules + skills fan-out
-.\deploy\setup-user-settings.ps1       # settings.json <-> profile.json
-.\deploy\setup-user-hooks.ps1          # Claude Code hooks
-.\deploy\setup-user-skills.ps1         # skills fallback (no ~/.aitools/skills) + reverse discovery
-.\deploy\setup-user-mcp.ps1            # Claude Code MCP servers
-.\deploy\setup-user-cursor.ps1         # Cursor CLI config + rules + skills fan-out
+.\deploy\setup-user-agents.ps1         # Universal ~/.agents/skills/ fan-out (presence-guarded)
+.\deploy\setup-user-cursor.ps1         # Cursor rules/prefs + Grok config.toml (local uses ~/.agents/skills)
+.\deploy\setup-user-antigravity.ps1    # Antigravity AGENTS.md + rules + skills.json guard (presence-guarded)
+.\deploy\setup-user-mcp.ps1            # Claude Code + Antigravity MCP servers
 .\deploy\setup-cursor-ide-mcp.ps1      # Cursor MCP servers
+.\deploy\setup-user-skills.ps1         # Skills fallback (no ~/.aitools/skills) + reverse discovery
+.\deploy\setup-user-settings.ps1       # settings.json <-> profile.json
+.\deploy\setup-user-hooks.ps1          # Cross-harness hooks (Claude Code, Antigravity, Cursor)
 .\deploy\setup-<tool>.ps1              # one per managed tool
 ```
 
-On an endpoint where `aitools-install` never ran, `deploy-harness` deploys the
-harness files but reports `ERROR config.json not generated` (it needs the
-bootstrap keys `reposPath`/`repoPath`).
+On an endpoint where `aitools-install` never ran, the MDM `deploy-harness`
+still deploys the harness files and skips the config writer cleanly with
+`OK "config.json" "n/a (no bootstrap)"` (it needs the bootstrap keys
+`reposPath`/`repoPath`).
 
 ### Honest harness (`hh`)
 
@@ -214,25 +221,26 @@ Run before commit, push, and after push -- replaces ad-hoc commands:
 macOS/Linux:
 
 ```bash
-bash scripts/check-pre-commit.sh         # 21 steps (3 and 10 retired); --fix repairs line endings and exec bits
-bash scripts/check-pre-push.sh           # 10 steps, read-only (step 7 rebuilds into a temp copy of the dotprofile)
+bash scripts/check-pre-commit.sh         # 22 steps (3, 10, 13 retired); --fix repairs line endings, .ps1 BOM, and exec bits
+bash scripts/check-pre-push.sh           # 11 steps, read-only (step 7 rebuilds into a temp copy of the dotprofile)
 bash scripts/check-post-push.sh          # all post-push steps (1-32; 2, 7, 15 and 28 always SKIP)
 ```
 
 Windows (PowerShell):
 
 ```powershell
-.\scripts\check-pre-commit.ps1           # 21 steps (3 and 10 retired); -Fix repairs line endings and exec bits
-.\scripts\check-pre-push.ps1             # 10 steps, read-only
+.\scripts\check-pre-commit.ps1           # 22 steps (3, 10, 13 retired); -Fix repairs line endings, .ps1 BOM, and exec bits
+.\scripts\check-pre-push.ps1             # 11 steps, read-only
 .\scripts\check-post-push.ps1            # all post-push steps (1-32; 2, 7, 15 and 28 always SKIP)
 ```
 
 `--fix` / `-Fix` never runs `build-deploy.sh` (incident #136): it only repairs
-line endings of staged `.sh` files (step 4) and exec bits of tracked `.sh`
-files outside the frozen aitools `deploy/` (step 6). The dotprofile `deploy/`
-is checked by `check-pre-push` step 7, which rebuilds into a temporary copy
-when a dotprofile is configured (it SKIPs without one). No step of the
-`check-*` scripts reads the frozen aitools `deploy/` (incidents #136, #176).
+line endings of staged `.sh` files (step 4), leading UTF-8 BOMs on staged
+`.ps1` files (step 4b), and exec bits of tracked `.sh` files outside the frozen
+aitools `deploy/` (step 6). The dotprofile `deploy/` is checked by
+`check-pre-push` step 7, which rebuilds into a temporary copy when a dotprofile
+is configured (it SKIPs without one). No step of the `check-*` scripts reads
+the frozen aitools `deploy/` (incidents #136, #176).
 
 See `reference/` for deeper setup notes and practices.
 

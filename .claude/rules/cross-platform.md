@@ -37,9 +37,9 @@ Do not restate the list elsewhere; point to that section.
 When writing scripts or paths **in this repo**:
 
 - Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
-  `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
-  Windows `%USERPROFILE%\.gemini\config` is marked `# UNVERIFIED` until
-  empirically verified on Windows 11)
+  `scripts/setup-antigravity.sh/.ps1`, `scripts/setup-user-agents.sh/.ps1`, and
+  `scripts/setup-user-antigravity.sh/.ps1`; Windows `%USERPROFILE%\.gemini\config`
+  is marked `# UNVERIFIED` until empirically verified on Windows 11)
 - Use forward slashes in paths when possible (works on both platforms)
 - Repos live under `~/repos/` (macOS, Linux) / `%USERPROFILE%\repos\` (Windows)
 - Use `$HOME` or `~` for user directory references, not hardcoded paths
@@ -368,9 +368,10 @@ This project rule has no `paths:` frontmatter. Claude Code loads
 `.claude/rules/cross-platform.md` automatically at session start in aitools
 sessions; Grok Build loads every `.claude/rules/*.md` whole
 (`@reference/tool-ops-grok-build.md`); Cursor loads
-`@.cursor/rules/cross-platform.mdc` (`alwaysApply: true`); Antigravity does not
-auto-load `.claude/rules/` or `.cursor/rules/` — its `<2 KB` `trigger: always_on`
-plugin rule `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
-(deployed by `scripts/setup-user-antigravity.sh/.ps1`) instructs agents to
-`read_file` all user and project rules up front (`@reference/tool-ops-antigravity.md`,
+`@.cursor/rules/cross-platform.mdc` (`alwaysApply: true`). Antigravity
+auto-loads user-level `~/.gemini/config/AGENTS.md` and
+`~/.gemini/config/rules/*.md` (`trigger: always_on`, deployed by
+`scripts/setup-user-antigravity.sh/.ps1` under Option AGY-Direct), but does not
+auto-load project `.claude/rules/` or `.cursor/rules/` — read project rules
+explicitly via `read_file` (`@reference/tool-ops-antigravity.md`,
 `@reference/rules.md` "How the tools load rules").

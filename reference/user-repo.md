@@ -1,18 +1,29 @@
 # User Repo Pattern
 
-**Intent**: **Purpose**: Define the dotprofile repo -- where it lives on every platform,
-the schema of its `profile.json`, the schema of the per-machine `~/.aitools/config.json`
-derived from it, and the order in which aitools resolves "which dotprofile" and "which
-machine profile". **Scope**: Location convention, directory layout, profile.json and
-config.json schemas, resolution order and failure behaviour, writers of each file,
-template tokens, session-archive layout. NOT the settings.json sync algorithm
-(`@reference/managed-file-deployment.md`). NOT tool exception semantics
-(`@reference/tool-support-decision-tree.md` section 8; this file fixes only their
-storage shape). NOT hook lifecycle.
-**Audience**: Agents and scripts that read or write profile.json or config.json:
-`aitools-profile.sh` / `aitools-profile.ps1`, `setup-user-config`, `aitools user init`,
-`setup-user-*`, the tool exception helpers in `aitools-lib`, `build-deploy.sh`,
-`ait-harvest.py`.
+## Intent
+
+### Purpose
+
+Define the dotprofile repo -- where it lives on every platform, the schema of
+its `profile.json`, the schema of the per-machine `~/.aitools/config.json`
+derived from it, and the order in which aitools resolves "which dotprofile"
+and "which machine profile".
+
+### Scope
+
+Location convention, directory layout, `profile.json` and `config.json`
+schemas, resolution order and failure behaviour, writers of each file,
+template placeholders, and session-archive layout. NOT the `settings.json`
+sync algorithm (`@reference/managed-file-deployment.md`). NOT tool exception
+semantics (`@reference/tool-support-decision-tree.md` section 8; this file
+fixes only their storage shape). NOT hook lifecycle.
+
+### Audience
+
+Agents and scripts that read or write `profile.json` or `config.json`:
+`aitools-profile.sh` / `aitools-profile.ps1`, `deploy-harness`,
+`setup-user-config`, `aitools user init`, `setup-user-*`, the tool exception
+helpers in `aitools-lib`, `build-deploy.sh`, and `ait-harvest.py`.
 
 Private per-user companion repo for session archives and profile data.
 
@@ -26,56 +37,60 @@ Private per-user companion repo for session archives and profile data.
 | Linux | `~/repos` | `~/repos/aitools-nobul-jose` |
 | Windows | `%USERPROFILE%\repos` | `%USERPROFILE%\repos\aitools-nobul-jose` |
 
-`reposPath` is the value the installer stored in config.json (Step 3), else the default.
-The convention is implemented once per shell, in the native resolver:
-`scripts/aitools-profile.sh` (macOS/Linux) and `scripts/aitools-profile.ps1` (Windows),
-which implement the same commands, options and output (P-Q3; parity tested by
-`tests/profile/test-profile.sh`). Consumers call it through the shared-lib wrappers
-`resolve_user_repo_path` (`@scripts/aitools-lib.sh`) / `Resolve-UserRepoPath`
-(`@scripts/aitools-lib.ps1`), or run `aitools-profile.sh user-repo-path` directly.
-`build-deploy.sh` takes the dotprofile from `AITOOLS_USER_REPO_PATH` when the caller
-sets it (check-pre-push step 7 does); otherwise it asks `resolve_user_repo_path` in a
-child bash.
+`reposPath` is the value the installer stored in config.json (Step 3), else
+the default. The convention is implemented once per shell, in the native
+resolver: `scripts/aitools-profile.sh` (macOS/Linux) and
+`scripts/aitools-profile.ps1` (Windows), which implement the same commands,
+options and output (P-Q3; parity tested by `tests/profile/test-profile.sh`).
+Consumers call it through the shared-lib wrappers `resolve_user_repo_path`
+(`@scripts/aitools-lib.sh`) / `Resolve-UserRepoPath`
+(`@scripts/aitools-lib.ps1`), or run `aitools-profile.sh user-repo-path`
+directly. `build-deploy.sh` takes the dotprofile from
+`AITOOLS_USER_REPO_PATH` when the caller sets it (check-pre-push step 7
+does); otherwise it asks `resolve_user_repo_path` in a child bash.
 
-Path forms: config.json stores the native OS form; a leading `~` in its `userRepoPath`
-or `reposPath` is expanded to the home directory by both resolvers. The exported
-`AITOOLS_USER_REPO_PATH` uses forward slashes (`C:/...` on Windows), valid in Git Bash,
-PowerShell and node (`@reference/logging.md` §2). `aitools-profile.ps1 --path-form mixed`
-prints that form.
+Path forms: config.json stores the native OS form; a leading `~` in its
+`userRepoPath` or `reposPath` is expanded to the home directory by both
+resolvers. The exported `AITOOLS_USER_REPO_PATH` uses forward slashes
+(`C:/...` on Windows), valid in Git Bash, PowerShell and node
+(`@reference/logging.md` §2). `aitools-profile.ps1 --path-form mixed` prints
+that form.
 
-JSON: both resolvers keep key order and write the node `JSON.stringify(v, null, 2)`
-layout (LF, no BOM), so every writer of the shared `profile.json` produces the same
-bytes. The bash side uses `scripts/aitools-json.pl` (core perl, no modules); the
-PowerShell side uses `scripts/aitools-json.ps1`. A UTF-16 config.json or profile.json is
-rejected with `<file> is UTF-16 encoded, not UTF-8 -- save it as UTF-8` (config.json: a
-warning, resolution continues without it; profile.json: an error).
+JSON: both resolvers keep key order and write the node
+`JSON.stringify(v, null, 2)` layout (LF, no BOM), so every writer of the
+shared `profile.json` produces the same bytes. The bash side uses
+`scripts/aitools-json.pl` (core perl, no modules); the PowerShell side uses
+`scripts/aitools-json.ps1`. A UTF-16 config.json or profile.json is rejected
+with `<file> is UTF-16 encoded, not UTF-8 -- save it as UTF-8` (config.json:
+a warning, resolution continues without it; profile.json: an error).
 
 ## Directory Structure
 
-```
+```text
 aitools-<username>/
-├── profile.json          # Source of truth: identity, preferences, every machine
-├── claude/
-│   ├── CLAUDE.md          # Personal CLAUDE.md template ({{PLACEHOLDER}} tokens)
-│   ├── hooks/             # User-created hooks adopted from ~/.claude/hooks/ (reverse discovery); never deployed — manifest hooks deploy from aitools shared/hooks only (SD-2, incident #80)
-│   ├── rules/             # Legacy / not a harness source (R-8, commander 2026-11-06); deploy-harness reads aitools shared/rules/ only
-│   └── skills/            # Personal skills adopted via reverse discovery; not a harness source (S-7, commander 2026-11-06; only the setup-user-skills fallback reads it when ~/.aitools/skills is absent). A name colliding with aitools shared/skills or .claude/skills fails pre-commit step 21
-├── deploy/               # Generated by build-deploy.sh; gitignored, machine-local (commander, 2026-11-13)
-├── deploy.bak.<UTC>/     # build-deploy.sh's backup of the previous deploy/ (at most 5; ignored by `*.bak.*`)
-├── sessions/             # Archived session transcripts (Claude Code, Antigravity, Cursor), one directory per project
-└── README.md
+|-- profile.json          # Source of truth: identity, preferences, every machine
+|-- claude/
+|   |-- CLAUDE.md          # Personal CLAUDE.md template ({{PLACEHOLDER}} tokens)
+|   |-- hooks/             # User-created hooks adopted from ~/.claude/hooks/ (reverse discovery); never deployed -- manifest hooks deploy from aitools shared/hooks only (SD-2, incident #80)
+|   |-- rules/             # Legacy / not a harness source (R-8, commander 2026-11-06); deploy-harness reads aitools shared/rules/ only
+|   `-- skills/            # Personal skills adopted via reverse discovery; not a harness source (S-7, commander 2026-11-06; setup-user-skills deploys shared/skills/ only). A name colliding with aitools shared/skills or .claude/skills fails pre-commit step 21
+|-- deploy/               # Generated by build-deploy.sh; gitignored, machine-local (commander, 2026-11-13)
+|-- deploy.bak.<UTC>/     # build-deploy.sh's backup of the previous deploy/ (at most 5; ignored by `*.bak.*`)
+|-- sessions/             # Archived session transcripts (Claude Code, Antigravity, Cursor), one directory per project
+`-- README.md
 ```
 
 ## Profile Schema (v2, revision 2.2)
 
-`profile.json` holds every user-specific and user-customizable value, including every
-machine the user has. It stays `"version": 2`: aitools releases before revision 2.1
-treat any version other than 2 as v1 and offer a destructive migration. Revision 2.1
-added optional fields (`meta`, `identity.name` / `company`, `machine.id`,
-`toolExceptions`); revision 2.2 keys each machine profile by its machine id and adds the
-`alias` field. Removing a field that older releases read (a profile's `company`, or
-`machine.id` inside an id-keyed profile) waits until every machine runs revision-2.2
-code.
+`profile.json` holds every user-specific and user-customizable value,
+including every machine the user has. It stays `"version": 2`: aitools
+releases before revision 2.1 treat any version other than 2 as v1 and offer a
+destructive migration. Revision 2.1 added optional fields (`meta`,
+`identity.name` / `company`, `machine.id`, `toolExceptions`); revision 2.2
+keys each machine profile by its machine id and adds the `alias` field.
+Removing a field that older releases read (a profile's `company`, or
+`machine.id` inside an id-keyed profile) waits until every machine runs
+revision-2.2 code.
 
 ```json
 {
@@ -142,73 +157,107 @@ code.
 }
 ```
 
-- **`identity`** -- shared across all machines. `name` and `company` (2.1) are the
-  defaults for every profile; a profile's own `name`/`company` overrides them. Without
-  `identity.name` the resolver uses `identity.git.name`.
-- **`cursor`** -- Cursor CLI preferences (`vimMode`, `model`). `build-deploy.sh` still substitutes them as build-time defaults. `setup-user-cursor` does not write them to `cli-config.json`.
-- **`grok.config`** -- the `config` object under top-level `grok`. It mirrors Grok Build `config.toml` (GB-18). Nested objects are TOML tables. Example leaves: `compat.cursor.rules` false, `session.auto_compact_threshold_percent` 100, `compaction.pruning.enabled` false, `models.default` `"claude-opus-5-5[fast=false,context=1m]"`. `setup-user-cursor` step 6 read-then-merges every leaf into `~/.grok/config.toml` (`$GROK_HOME/config.toml` when `GROK_HOME` is set and non-empty). It does not write `~/.cursor/cli-config.json`. An existing file is left unchanged. Absent `grok.config` is `n/a`, not an error. `schemaRevision` stays `2.2`.
-- **`claude.settings`** -- the source of truth for `~/.claude/settings.json` (verbatim
-  keys, EXCEPT `hooks`, which the manifest owns via `setup-user-hooks`). Synced by
-  `setup-user-settings` via `sync_managed_json` (`@reference/managed-file-deployment.md`).
-- **`overrides`** -- intentional deviations from upstream tool defaults. Informational
-  only; mirrors the `overrides` section of the tool registry (`/tool-registry` skill).
-- **`profiles`** (2.2) -- one machine profile per machine, keyed by the raw machine id,
-  lower-cased; `machine.id` repeats the key until every machine runs 2.2 code. A hosted
-  environment without a stable id uses the key `environment:<name>`, e.g.
-  `environment:claude-code-web` (no platform id contains `:`). Key lookups ignore case.
-  A profile is id-keyed when its key equals its `machine.id` (ignoring case) or starts
-  with `environment:`; any other profile is a 2.1 profile keyed by alias ("legacy"),
-  which is still read and is re-keyed by `migrate` (see "Migration to id keys").
-- **`alias`** (2.2) -- the machine profile's human-readable name (governed term
-  "machine alias"), shown in logs and in the CLAUDE.md footer, and selectable with
-  `--alias` / `AITOOLS_MACHINE_ALIAS`. It is a label, not the key: letters, digits, `_`
-  and `-`, starting with a letter or digit, and never shaped like a machine id.
-  `alias` lookups are case-sensitive. A legacy profile without `alias` uses its key.
-- **`machine.id`** (2.1) -- the platform's stable id, stored raw (P-Q2): macOS
-  `IOPlatformUUID` (`ioreg -rd1 -c IOPlatformExpertDevice`; hardware-bound, survives an
-  OS reinstall), Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (read on the
-  GitHub Windows runner; UNVERIFIED on the commander's workstation; changes on an OS
-  reinstall, duplicated on clones that were not sysprepped), Linux `/etc/machine-id`
-  then `/var/lib/dbus/machine-id` (duplicated on cloned images). Compared
-  case-insensitively. Written only by registration (`aitools user init`, through
-  `aitools-profile register`). Claude Code web profiles have no id (containers are
-  ephemeral) and use `machine.environment`.
-- **`machine.hostname`** -- the short hostname at registration. It selects a profile
-  only as the legacy fallback (resolution step 5); on an id match a different live
-  hostname is reported (a rename, or a clone that shares the id). Registration updates
-  it unless it or `machine.hostnames` already matches.
-- **`toolExceptions`** (2.1) -- per-machine `[k]eep` decisions of the tool support
-  decision tree, at `profiles.<machineId>.toolExceptions.<slug>`. The shape is fixed
-  here; when an entry is written, read and matched is
-  `@reference/tool-support-decision-tree.md` section 8. Entries are read and written
-  only through `aitools-profile.sh` / `.ps1` (`exception-get` / `exception-set`,
-  wrapped by `tool_exception_get` / `tool_exception_record` and `Get-ToolException` /
-  `Set-ToolException`), and only in this machine's own profile. `exception-set` writes
-  in place (temp -> validate -> backup -> move), then commits only `profile.json` and
-  pushes (N-Q2). `detected.platform` uses the `$AITOOLS_PLATFORM` values (`macos`,
-  `linux`, `windows`), not `machine.os` (`darwin`, `linux`, `win32`). Distinct from
-  top-level `overrides`: an exception keeps a whole install; an override changes a
-  setting.
-- **v1 migration** -- v1 (flat schema) is detected by the absence of `"version": 2`;
-  `aitools` offers the migration to v2.
+- **`identity`** -- shared across all machines. `name` and `company` (2.1)
+  are the defaults for every profile; a profile's own `name`/`company`
+  overrides them. Without `identity.name` the resolver uses
+  `identity.git.name`.
+- **`cursor`** -- legacy Cursor CLI preferences (`vimMode`, `model`).
+  `setup-user-cursor` does not write `~/.cursor/cli-config.json` (retired,
+  GB-19), and `build-deploy.sh` pure-extracts `setup-user-cursor` without
+  substituting `cursor.cli`.
+- **`grok.config`** -- the `config` object under top-level `grok`. It
+  mirrors Grok Build `config.toml` (GB-18). Nested objects are TOML tables.
+  Example leaves: `compat.cursor.rules` false,
+  `session.auto_compact_threshold_percent` 100, `compaction.pruning.enabled`
+  false, `models.default` `"claude-opus-5-5[fast=false,context=1m]"`.
+  `setup-user-cursor` step 6 (presence-guarded on `${GROK_HOME:-~/.grok}`,
+  never creating an absent directory) read-then-merges managed fleet defaults
+  (`[compat.cursor] {rules,agents,skills,hooks,mcps} = false`) plus every
+  leaf of `grok.config` (profile overrides defaults) into
+  `~/.grok/config.toml` via generic `toml_config_merge` /
+  `Invoke-TomlConfigMerge` (backwards-compatible with `grok_config_merge` /
+  `Invoke-GrokConfigMerge`). Managed fleet defaults apply even without a
+  dotprofile or `grok.config` key. It does not write
+  `~/.cursor/cli-config.json`; an existing file is left unchanged.
+  `schemaRevision` stays `2.2`.
+- **`claude.settings`** -- the source of truth for `~/.claude/settings.json`
+  (verbatim keys, EXCEPT `hooks`, which the manifest owns via
+  `setup-user-hooks`). Synced by `setup-user-settings` via
+  `sync_managed_json` (`@reference/managed-file-deployment.md`).
+- **`overrides`** -- intentional deviations from upstream tool defaults.
+  Informational only; mirrors the `overrides` section of the tool registry
+  (`/tool-registry` skill).
+- **`profiles`** (2.2) -- one machine profile per machine, keyed by the raw
+  machine id, lower-cased; `machine.id` repeats the key until every machine
+  runs 2.2 code. A hosted environment without a stable id uses the key
+  `environment:<name>`, e.g. `environment:claude-code-web` (no platform id
+  contains `:`). Key lookups ignore case. A profile is id-keyed when its key
+  equals its `machine.id` (ignoring case) or starts with `environment:`; any
+  other profile is a 2.1 profile keyed by alias ("legacy"), which is still
+  read and is re-keyed by `migrate` (see "Migration to id keys").
+- **`alias`** (2.2) -- the machine profile's human-readable name (governed
+  term "machine alias"), shown in logs and in the CLAUDE.md footer, and
+  selectable with `--alias` / `AITOOLS_MACHINE_ALIAS`. It is a label, not the
+  key: letters, digits, `_` and `-`, starting with a letter or digit, and
+  never shaped like a machine id. `alias` lookups are case-sensitive. A
+  legacy profile without `alias` uses its key.
+- **`machine.id`** (2.1) -- the platform's stable id, stored raw (P-Q2):
+  macOS `IOPlatformUUID` (`ioreg -rd1 -c IOPlatformExpertDevice`;
+  hardware-bound, survives an OS reinstall), Windows
+  `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (read on the GitHub
+  Windows runner; UNVERIFIED on the commander's workstation; changes on an OS
+  reinstall, duplicated on clones that were not sysprepped), Linux
+  `/etc/machine-id` then `/var/lib/dbus/machine-id` (duplicated on cloned
+  images). Compared case-insensitively. Written only by registration
+  (`aitools user init`, through `aitools-profile register`). Claude Code web
+  profiles have no id (containers are ephemeral) and use
+  `machine.environment`.
+- **`machine.hostname`** -- the short hostname at registration. It selects a
+  profile only as the legacy fallback (resolution step 5); on an id match a
+  different live hostname is reported (a rename, or a clone that shares the
+  id). Registration updates it unless it or `machine.hostnames` already
+  matches.
+- **`toolExceptions`** (2.1) -- per-machine `[k]eep` decisions of the tool
+  support decision tree, at `profiles.<machineId>.toolExceptions.<slug>`. The
+  shape is fixed here; when an entry is written, read and matched is
+  `@reference/tool-support-decision-tree.md` section 8. Entries are read and
+  written only through `aitools-profile.sh` / `.ps1` (`exception-get` /
+  `exception-set`, wrapped by `tool_exception_get` / `tool_exception_record`
+  and `Get-ToolException` / `Set-ToolException`), and only in this machine's
+  own profile. `exception-set` writes in place (temp -> validate -> backup ->
+  move), then commits only `profile.json` and pushes (N-Q2).
+  `detected.platform` uses the `$AITOOLS_PLATFORM` values (`macos`, `linux`,
+  `windows`), not `machine.os` (`darwin`, `linux`, `win32`). Distinct from
+  top-level `overrides`: an exception keeps a whole install; an override
+  changes a setting.
+- **v1 migration** -- v1 (flat schema) is detected by the absence of
+  `"version": 2`; `aitools` offers the migration to v2.
 
 ## Resolution
 
 ### Which dotprofile
 
-`user-repo-path` (`resolve_user_repo_path` / `Resolve-UserRepoPath`), first match wins:
+`user-repo-path` (`resolve_user_repo_path` / `Resolve-UserRepoPath`), first
+match wins:
 
-1. `AITOOLS_USER_REPO_PATH` (explicit; set by tests and by check-pre-push step 7 for build-deploy). Missing directory = error.
-2. `--user-repo-path` argument (user init's choice). Missing directory = error.
-3. config.json `userRepoPath`, when the directory exists (otherwise a warning, and continue).
-4. Convention `<reposPath>/aitools-<githubUser>` (githubUser from the caller or config.json).
-5. The only `aitools-*` directory under reposPath that contains `profile.json` (migration aid for configs without `githubUser`; logged as a warning).
-6. None -- shared-only mode (`shared/` content, no personal values). Not an error.
+1. `AITOOLS_USER_REPO_PATH` (explicit; set by tests and by check-pre-push
+   step 7 for build-deploy). Missing directory = error.
+2. `--user-repo-path` argument (user init's choice). Missing directory =
+   error.
+3. config.json `userRepoPath`, when the directory exists (otherwise a
+   warning, and continue).
+4. Convention `<reposPath>/aitools-<githubUser>` (githubUser from the caller
+   or config.json).
+5. The only `aitools-*` directory under reposPath that contains
+   `profile.json` (migration aid for configs without `githubUser`; logged as
+   a warning).
+6. None -- shared-only mode (`shared/` content, no personal values). Not an
+   error.
 
 ### Which machine profile
 
-`resolve` (`resolve_machine_profile` / `Resolve-MachineProfile`), first decisive step
-wins; every result carries `via`:
+`resolve` (`resolve_machine_profile` / `Resolve-MachineProfile`), first
+decisive step wins; every result carries `via`:
 
 | # | Step | via | On a miss |
 |---|---|---|---|
@@ -220,108 +269,123 @@ wins; every result carries `via`:
 | 5 | Hostname: text before the first dot, trimmed, ASCII lower-cased, against `machine.hostname` / `machine.hostnames`. One source per platform (P-Q5): macOS `scutil --get LocalHostName` (the kernel hostname comes from DNS/DHCP and is never used), Windows `COMPUTERNAME`, Linux `uname -n` | `hostname` (warning: register) | two matches = error |
 | 6 | None | `none` | **error**; no other profile's values are used |
 
-Every result also reports `key` (the profiles key that matched), `alias` (its `alias`
-field, else its key), `owner` (`this`, `other`, `unregistered` = no `machine.id`,
-`unknown` = it has a `machine.id` but this machine's id cannot be detected, `absent` =
-no match) and `legacy` (`true` for a profile still keyed by alias). A match is not the
-same as "this machine's profile": writers of per-machine data require `owner` = `this`.
+Every result also reports `key` (the profiles key that matched), `alias`
+(its `alias` field, else its key), `owner` (`this`, `other`,
+`unregistered` = no `machine.id`, `unknown` = it has a `machine.id` but this
+machine's id cannot be detected, `absent` = no match) and `legacy` (`true`
+for a profile still keyed by alias). A match is not the same as "this
+machine's profile": writers of per-machine data require `owner` = `this`.
 
-Warnings: a 2.1 profile matched by id or environment asks for `migrate`; a profile
-selected by an override or the cache that has no `machine.id` asks for registration; a
-profile registered to another machine is reported; an alias used by two profiles is
-reported on every resolve of that alias; on an id match, a stored hostname that differs
-from the live one is reported (renamed machine, or a clone sharing the id -- the only
-clone signal); a config `machineId` or `machineAlias` that disagrees with the id match
-is reported (the id wins); a key that disagrees with its own `machine.id` is reported.
+Warnings: a 2.1 profile matched by id or environment asks for `migrate`; a
+profile selected by an override or the cache that has no `machine.id` asks
+for registration; a profile registered to another machine is reported; an
+alias used by two profiles is reported on every resolve of that alias; on an
+id match, a stored hostname that differs from the live one is reported
+(renamed machine, or a clone sharing the id -- the only clone signal); a
+config `machineId` or `machineAlias` that disagrees with the id match is
+reported (the id wins); a key that disagrees with its own `machine.id` is
+reported.
 
-On `none`, consumers still receive identity-level values (identity name, company, git);
-machine-specific tokens stay unresolved and the run reports ERROR `machine profile`
-`no machine match` (from setup-user-config and from each consumer) and an ACTION to run
-`aitools user init`.
+On `none`, consumers still receive identity-level values (identity name,
+company, git); machine-specific placeholders stay unresolved and the run
+reports ERROR `machine profile` `no machine match` (from setup-user-config
+and from each consumer) and an ACTION to run `aitools user init`.
 
-Every consumer logs one detail line, e.g. `machine profile: alias=nobul-mac via=id
-key=<id> owner=this legacy=false company=nobul-tech host=nobul-mac id=<IOPlatformUUID>`.
+Every consumer logs one detail line, e.g. `machine profile: alias=nobul-mac
+via=id key=<id> owner=this legacy=false company=nobul-tech host=nobul-mac
+id=<IOPlatformUUID>`.
 
-Exit codes of `aitools-profile`: 0 resolved, 1 nothing found (expected states, e.g.
-before `aitools user init`), 2 error, 3 refused (`exception-set` without a profile
-registered to this machine; `register` without a detectable machine id; any write to an
-`AITOOLS_PROFILE_FILE` snapshot), 4 refused (`register`: the alias is used by another
-profile, or `--claim` names another machine's profile). The lib wrappers never return 2: they map 2, 3 and 4 to their own codes
-(`@scripts/aitools-lib.sh` "Resolver exit codes"). A setup script never passes 2 through
-as its own exit code (exit 2 means a user abort, D-TS13).
+Exit codes of `aitools-profile`: 0 resolved, 1 nothing found (expected
+states, e.g. before `aitools user init`), 2 error, 3 refused (`exception-set`
+without a profile registered to this machine; `register` without a detectable
+machine id; any write to an `AITOOLS_PROFILE_FILE` snapshot), 4 refused
+(`register`: the alias is used by another profile, or `--claim` names another
+machine's profile). The lib wrappers never return 2: they map 2, 3 and 4 to
+their own codes (`@scripts/aitools-lib.sh` "Resolver exit codes"). A setup
+script never passes 2 through as its own exit code (exit 2 means a user
+abort, D-TS13).
 
 Logging contract: the resolver is a library-style tool (`@reference/logging.md`
-"Library-style tools"). It returns every warning and error as a `warn` / `error` output
-line and logs it at `detail`; the caller logs each at its level and owns the summary
-rows.
+"Library-style tools"). It returns every warning and error as a `warn` /
+`error` output line and logs it at `detail`; the caller logs each at its
+level and owns the summary rows.
 
 ### Registration (`aitools user init`)
 
-`aitools-profile register` writes only this machine's profile -- `profiles[<this id>]`,
-or `profiles["environment:<name>"]` on Claude Code web -- to a temp file (`--out`); it
-never writes, renames or deletes another machine's profile. user init validates the
-temp file, backs up `profile.json`, moves it into place, then commits only
-`profile.json` and pushes best-effort (N-Q2). The fields written: `alias`,
-`machine.id` (the lower-cased key), `machine.hostname` (unless it or `hostnames` already
-matches), `os`, `arch`, `shell`; `name` / `company` only when neither the profile nor
-`identity` has one.
+`aitools-profile register` writes only this machine's profile --
+`profiles[<this id>]`, or `profiles["environment:<name>"]` on Claude Code web
+-- to a temp file (`--out`); it never writes, renames or deletes another
+machine's profile. user init validates the temp file, backs up `profile.json`,
+moves it into place, then commits only `profile.json` and pushes best-effort
+(N-Q2). The fields written: `alias`, `machine.id` (the lower-cased key),
+`machine.hostname` (unless it or `hostnames` already matches), `os`, `arch`,
+`shell`; `name` / `company` only when neither the profile nor `identity` has
+one.
 
-- **Alias**: `--alias`, else the profile's current alias, else the short hostname.
-- **This machine's 2.1 profile** (alias-keyed, `machine.id` = this id) is re-keyed under
-  this id in the same write (position kept; `alias` = the old key unless `--alias`).
-- **A new id** creates the profile: `aitools user init --alias <new>` registers this
-  machine without a terminal (P-Q12; commander decision 1).
-- **An alias already used by another profile** (its alias or key, ignoring case) is
-  refused with exit 4 and that profile's `owner` / `ownerKey`. Interactive user init
-  may ask the user to confirm and then pass `--allow-duplicate-alias`; the other
-  profile is not touched and every resolve of that alias then warns (when the two
-  aliases are identical; one that differs only in case does not warn).
-- **A 2.1 profile with no `machine.id`** (unclaimed) is moved under this id only with
-  `--claim <key>`, which user init passes after the user picks that profile at a
-  terminal. `--claim` of another machine's profile is refused (exit 4).
-- **No detectable machine id** (not Claude Code web): refused, exit 3 -- a machine
-  profile is keyed by the id.
+- **Alias**: `--alias`, else the profile's current alias, else the short
+  hostname.
+- **This machine's 2.1 profile** (alias-keyed, `machine.id` = this id) is
+  re-keyed under this id in the same write (position kept; `alias` = the old
+  key unless `--alias`).
+- **A new id** creates the profile: `aitools user init --alias <new>`
+  registers this machine without a terminal (P-Q12; commander decision 1).
+- **An alias already used by another profile** (its alias or key, ignoring
+  case) is refused with exit 4 and that profile's `owner` / `ownerKey`.
+  Interactive user init may ask the user to confirm and then pass
+  `--allow-duplicate-alias`; the other profile is not touched and every
+  resolve of that alias then warns (when the two aliases are identical; one
+  that differs only in case does not warn).
+- **A 2.1 profile with no `machine.id`** (unclaimed) is moved under this id
+  only with `--claim <key>`, which user init passes after the user picks that
+  profile at a terminal. `--claim` of another machine's profile is refused
+  (exit 4).
+- **No detectable machine id** (not Claude Code web): refused, exit 3 -- a
+  machine profile is keyed by the id.
 - **Without a terminal and without `--alias`**: ERROR `machine profile` `not
-  registered` + ACTION `Run: aitools user init --alias <alias>`; nothing is guessed.
-- **No profile.json** (user init Path 1 without one, Path 3 new repo): `register
-  --create` scaffolds `version 2`, `meta.schemaRevision "2.2"`, `identity` and this
-  machine's profile; user init commits and pushes it (commander decision 6).
+  registered` + ACTION `Run: aitools user init --alias <alias>`; nothing is
+  guessed.
+- **No profile.json** (user init Path 1 without one, Path 3 new repo):
+  `register --create` scaffolds `version 2`, `meta.schemaRevision "2.2"`,
+  `identity` and this machine's profile; user init commits and pushes it
+  (commander decision 6).
 
 The interactive menu lists every profile, `[n]ew`, `[s]kip`, identically in
 bash and PowerShell.
 
 ### Migration to id keys (`aitools-profile migrate`)
 
-`aitools-profile.sh` / `.ps1 migrate [--profile F] [--dry-run]` re-keys every 2.1
-profile that has a `machine.id` to that id, lower-cased, and every 2.1 profile with
-`machine.environment` to `environment:<name>`; `alias` is set to the old key when the
-profile has none. Positions and contents are otherwise unchanged. Profiles with neither
-stay as they are and are reported as unclaimed (registration claims them). Two profiles
-that would get one key, or an id-shaped key that disagrees with its `machine.id`, are
-an error and nothing is written. Write path: temp -> validate (every re-keyed profile's
-key = its `machine.id`) -> backup -> move, then commit only `profile.json` ("Migrate
-machine profiles to id keys") and push. Outcomes: `migrated`, `unchanged`, `dry-run`,
-`refused` (an `AITOOLS_PROFILE_FILE` snapshot), `failed`. It is the one command that
-changes profiles other than this machine's: a mechanical rename of keys, never of their
-contents.
+`aitools-profile.sh` / `.ps1 migrate [--profile F] [--dry-run]` re-keys every
+2.1 profile that has a `machine.id` to that id, lower-cased, and every 2.1
+profile with `machine.environment` to `environment:<name>`; `alias` is set to
+the old key when the profile has none. Positions and contents are otherwise
+unchanged. Profiles with neither stay as they are and are reported as
+unclaimed (registration claims them). Two profiles that would get one key, or
+an id-shaped key that disagrees with its `machine.id`, are an error and
+nothing is written. Write path: temp -> validate (every re-keyed profile's
+key = its `machine.id`) -> backup -> move, then commit only `profile.json`
+("Migrate machine profiles to id keys") and push. Outcomes: `migrated`,
+`unchanged`, `dry-run`, `refused` (an `AITOOLS_PROFILE_FILE` snapshot),
+`failed`. It is the one command that changes profiles other than this
+machine's: a mechanical rename of keys, never of their contents.
 
 `aitools user init` runs `migrate` when 2.1 profiles exist.
 
-No flag day for the resolver: a resolver that predates revision 2.2 still matches an
-id-keyed profile through its `machine.id` (step 3) or its hostname, with one extra
-warning. (setup-user-claude before PR #83 looked up `profiles[config machineAlias]`,
-then the hostname, then the first profile; #83 and #86 are merged, so a machine on
-current main is safe to migrate. A machine still on a pre-#83 checkout must pull before
-`migrate` runs.)
+No flag day for the resolver: a resolver that predates revision 2.2 still
+matches an id-keyed profile through its `machine.id` (step 3) or its
+hostname, with one extra warning. (setup-user-claude before PR #83 looked up
+`profiles[config machineAlias]`, then the hostname, then the first profile;
+#83 and #86 are merged, so a machine on current main is safe to migrate. A
+machine still on a pre-#83 checkout must pull before `migrate` runs.)
 
-A commit is skipped when `profile.json` already had uncommitted changes before the
-write: the file is written, a warning asks the
-user to review and commit it by hand.
+A commit is skipped when `profile.json` already had uncommitted changes
+before the write: the file is written, a warning asks the user to review and
+commit it by hand.
 
 ## Config Schema (v3)
 
-`~/.aitools/config.json` is per machine, untracked, and **derived**: its only writer is
-`setup-user-config.sh` / `setup-user-config.ps1`. Do not edit it by hand.
+`~/.aitools/config.json` is per machine, untracked, and **derived**: its only
+writer is `setup-user-config.sh` / `setup-user-config.ps1`. Do not edit it by
+hand.
 
 ```json
 {
@@ -352,39 +416,47 @@ user to review and commit it by hand.
 | `machineAlias` | derived | the matched profile's alias: display only, kept for one release for readers of 2.1 code; the cache for a 2.1 alias-keyed profile (step 4L). Not saved from `AITOOLS_MACHINE_ALIAS` or a hostname match | every run |
 | `meta` | self-description | writer | -- |
 
-Callers: installer Step 5 (bootstrap values), `aitools user init` (GitHub user,
-dotprofile path, chosen profile: `--machine-id <key>` / `-MachineId <key>`; the old
-`--machine-alias` / `-MachineAlias` is accepted for one release, both together = ERROR
-`bad arguments`), and `deploy-harness` (first entry of every `aitools` deploy list,
-re-derivation; skipped with `--skip-config` when installer Step 5 already ran it).
-Write path: read-then-merge (every other
-key kept in place) -> temp -> validate -> `backup_file` -> move; outcomes created /
-updated / verified (no write) / recovered (invalid JSON rebuilt from salvaged keys,
-WARN). The writer needs no node (P-Q3) and never prompts; exit 0 done (warnings
-possible) or 1, never 2. Resolver warnings about the cached config.json are corrected
-by the write and logged as info. Advice that needs the user is one ACTION row, written
-after the config row with one counted `log_warn`: `Run: aitools user init (registers
-this machine)`, `(re-keys machine profiles by machine id)` or `(updates this machine's
-profile)`, in that precedence.
+Callers: installer Step 5 (bootstrap values), `aitools user init` (GitHub
+user, dotprofile path, chosen profile: `--machine-id <key>` / `-MachineId
+<key>`; the old `--machine-alias` / `-MachineAlias` is accepted for one
+release, both together = ERROR `bad arguments`), and `deploy-harness` (first
+entry of every `aitools` deploy list, re-derivation; skipped with
+`--skip-config` when installer Step 12 already ran it). Write path:
+read-then-merge (every other key kept in place) -> temp -> validate ->
+`backup_file` -> move; outcomes created / updated / verified (no write) /
+recovered (invalid JSON rebuilt from salvaged keys, WARN). The writer needs
+no node (P-Q3) and never prompts; exit 0 done (warnings possible) or 1,
+never 2. Resolver warnings about the cached config.json are corrected by the
+write and logged as info. Advice that needs the user is one ACTION row,
+written after the config row with one counted `log_warn`: `Run: aitools user
+init (registers this machine)`, `(re-keys machine profiles by machine id)` or
+`(updates this machine's profile)`, in that precedence.
 
-v1 and v2 files are read as-is (all their keys keep their meaning); the first writer run
-upgrades them to v3 by adding `githubUser` and `meta` and re-deriving the rest.
+v1 and v2 files are read as-is (all their keys keep their meaning); the first
+writer run upgrades them to v3 by adding `githubUser` and `meta` and
+re-deriving the rest.
 
 ## Session Naming
 
 `<YYYY-MM-DD>_<session-id-prefix-8>.jsonl`
 
-- Date: session creation date (from transcript file birth time, fallback to today)
-- Session ID prefix: first 8 characters of the session ID (Claude Code session ID, Antigravity Conversation ID, or Cursor session ID / transcript stem)
+- Date: session creation date (from transcript file birth time, fallback to
+  today)
+- Session ID prefix: first 8 characters of the session ID (Claude Code
+  session ID, Antigravity Conversation ID, or Cursor session ID / transcript
+  stem)
 
 ## Project Derivation
 
 Sessions are filed under a project name derived from the working directory:
 
 1. If cwd is inside a git repo: `basename $(git rev-parse --show-toplevel)`
-2. Otherwise: sanitized basename of cwd (lowercased, non-alphanumeric replaced with `-`)
+2. Otherwise: sanitized basename of cwd (lowercased, non-alphanumeric
+   replaced with `-`)
 
-**Known limitation:** cwd may not match the project being worked on (e.g., running Claude Code from `~/scratch` while working on `mbx-ext`). Use `aitools sessions move` to refile.
+**Known limitation:** cwd may not match the project being worked on (e.g.,
+running Claude Code from `~/scratch` while working on `mbx-ext`). Use
+`aitools sessions move` to refile.
 
 ## Archiving Mechanism
 
@@ -396,14 +468,16 @@ to **`~/.aitools/bin/ait-harvest.py`** by `scripts/deploy-harness.sh/.ps1`
 (`#196` / `HAK-6`: hooks resolve `ait-harvest.py` only from `~/.aitools/bin/`,
 never from `<project>/scripts/` or `~/.claude/hooks/`).
 
-- **`session_archive.py`** (`SessionEnd`, detached) → `~/.aitools/bin/ait-harvest.py archive`:
-  on Claude Code, `archive_claude_session()` copies the session transcript
-  **and its subagent transcripts** to `sessions/<project>/<date>_<prefix>.jsonl`;
-  on Cursor (`--harness cursor`), `archive_cursor_session()` copies the Cursor
-  transcript (rejecting symlinks) to `sessions/<project>/<date>_<prefix><ext>`.
-  Commits only those specific paths and pushes best-effort (`git pull --rebase`
-  first when clean), warns on failure, never blocks `SessionEnd`, and skips
-  Grok Build child sessions (`subagent_context_type`).
+- **`session_archive.py`** (`SessionEnd`, detached) →
+  `~/.aitools/bin/ait-harvest.py archive`: on Claude Code,
+  `archive_claude_session()` copies the session transcript **and its subagent
+  transcripts** to `sessions/<project>/<date>_<prefix>.jsonl`; on Cursor
+  (`--harness cursor`), `archive_cursor_session()` copies the Cursor
+  transcript (rejecting symlinks) to
+  `sessions/<project>/<date>_<prefix><ext>`. Commits only those specific
+  paths and pushes best-effort (`git pull --rebase` first when clean), warns
+  on failure, never blocks `SessionEnd`, and skips Grok Build child sessions
+  (`subagent_context_type`).
 - **`session_catchup.py`** (`SessionStart`, all supported harnesses) →
   `~/.aitools/bin/ait-harvest.py catchup --deadline 10`: recovers transcripts
   and `.scratch/` artifacts that an abrupt, offline, or slept `SessionEnd`
@@ -433,44 +507,62 @@ and `@reference/artifact-harvesting.md`.
 
 ## Template Resolution (CLAUDE.md)
 
-Setup scripts read CLAUDE.md templates in priority order -- on the dev path
-(`scripts/setup-user-claude.*`) and the MDM path (`<dotprofile>/deploy/setup-user-claude.*`) alike:
+Setup scripts read `CLAUDE.md` templates in priority order -- on the dev path
+(`scripts/deploy-harness.*`, `scripts/setup-user-claude.*`) and the MDM path
+(`<dotprofile>/deploy/deploy-harness.*`,
+`<dotprofile>/deploy/setup-user-claude.*`) alike:
 
-1. `<userRepoPath>/claude/CLAUDE.md` -- personal template (syncs across machines via git)
-2. `aitools/shared/claude-shared.md` -- fallback for users without a companion repo
+1. `<userRepoPath>/claude/CLAUDE.md` -- personal template (syncs across
+   machines via git)
+2. `aitools/shared/claude-shared.md` -- fallback for users without a
+   companion repo
 
-A dotprofile that cannot be resolved (a resolver error, not "no dotprofile") deploys
-nothing: ERROR `claude.md` `not deployed: dotprofile unresolved`, so the shared
-template never replaces the personal CLAUDE.md.
+A dotprofile that cannot be resolved (a resolver error, not "no dotprofile")
+deploys nothing personal: ERROR `claude.md` `not deployed: dotprofile
+unresolved` (and `deploy-harness` skips `instructions/USER.md`), so the
+shared template never replaces the personal `CLAUDE.md`.
 
-Tokens, resolved **at run time on the target machine** from the
-`resolve_machine_profile` / `Resolve-MachineProfile` results (never another machine's
-values): `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`, `{{IDENTITY_GIT_NAME}}`,
-`{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}` (display form: `~/...` on macOS/Linux,
-`%USERPROFILE%\...` on Windows). Substitution is one pass and literal (`&`, `$`, `\1` in
-a value stay as written; a value containing token text is not substituted again). An
-empty value leaves its token in place. On `[a]ccept & adopt` the adopt filter strips the
-footer and turns values back into tokens in one pass, longest value first; for equal
-text `{{PROFILE_NAME}}` wins (P-Q13).
+Placeholders, resolved **at run time on the target machine** from the
+`resolve_machine_profile` / `Resolve-MachineProfile` results (never another
+machine's values): `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`,
+`{{IDENTITY_GIT_NAME}}`, `{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}`
+(display form: `~/...` on macOS/Linux, `%USERPROFILE%\...` on Windows).
+Substitution is one pass and literal (`&`, `$`, `\1` in a value stay as
+written; a value containing placeholder text is not substituted again). An
+empty value leaves its placeholder in place. On `[a]ccept & adopt` the adopt
+filter strips the footer and turns values back into placeholders in one pass,
+longest value first; for equal text `{{PROFILE_NAME}}` wins (P-Q13).
+
+`deploy-harness` renders the exact same template + footer once via
+`render_user_instructions` / `Get-RenderedUserInstructions` into staged
+`~/.aitools/instructions/USER.md` (`MANAGED_NO_REVIEW=true` / `-NoReview`).
+Downstream fan-outs consume that staged copy: `setup-user-antigravity`
+deploys `~/.gemini/config/AGENTS.md` (RFI `e7bd-15`), and
+`setup-user-cursor` step 4 deploys `~/.cursor/rules/user-preferences.mdc`
+(`alwaysApply: true`, RFI `e7bd-16`).
 
 The generated deploy scripts (`setup-user-claude`, `setup-user-settings`,
 `setup-user-cursor`) embed the resolver (`aitools-profile`, `aitools-lib`,
-`aitools-json`, `.sh` and `.ps1`), write it to a temp directory when they run, and
-point `AITOOLS_PROFILE_SH` / `AITOOLS_PROFILE_PS1` at it. `setup-user-claude` also
-embeds the build-time template and a snapshot of `profile.json` (`aitools-json.pl
-snapshot`: version, identity, cursor, profiles; no `claude.settings`) and uses the live
-dotprofile when it exists on the machine and the embedded copies otherwise;
-`build-deploy.sh` still substitutes `setup-user-cursor`'s build-time
-`cursor.cli` defaults into a profile-preferences span that is not executed;
-step 6 reads `grok.config` and does not write `cli-config.json`;
-`setup-user-settings` skips the sync without a dotprofile. So one deploy/, built on any
-machine, is correct for every machine. (The dotprofile gitignores `deploy/` since
-2026-11-13, commander: it is build output, rebuilt locally, not committed.)
+`aitools-json`, `.sh` and `.ps1`), write it to a temp directory when they
+run, and point `AITOOLS_PROFILE_SH` / `AITOOLS_PROFILE_PS1` at it.
+`setup-user-claude` also embeds the build-time template and a snapshot of
+`profile.json` (`aitools-json.pl snapshot`: version, identity, cursor,
+profiles; no `claude.settings`) and uses the live dotprofile when it exists
+on the machine and the embedded copies otherwise. `deploy-harness.payload`
+packs `shared/claude-shared.md` as the fallback template for staged
+`instructions/USER.md`. `setup-user-cursor` is pure-extracted (step 6 merges
+managed `[compat.cursor] = false` fleet defaults plus `grok.config` into
+`~/.grok/config.toml` when `${GROK_HOME:-~/.grok}` exists, and never writes
+`cli-config.json`); `setup-user-settings` skips the sync without a
+dotprofile. So one `deploy/`, built on any machine, is correct for every
+machine. (The dotprofile gitignores `deploy/` since 2026-11-13, commander: it
+is build output, rebuilt locally, not committed.)
 
-The deployed `~/.claude/CLAUDE.md` ends with a `## Machine-Specific` footer:
-`- Machine: <OS> <arch> (<hostname>; profile <alias, or unresolved>)` and `- Shell:
-<shell>`. The hostname uses the resolver's source and form. The PowerShell footer has no
-arch yet (PR #83 follow-up n3).
+The deployed `~/.claude/CLAUDE.md` (and staged
+`~/.aitools/instructions/USER.md`) ends with a `## Machine-Specific` footer:
+`- Machine: <OS> <arch> (<hostname>; profile <alias, or unresolved>)` and
+`- Shell: <shell>`. The hostname uses the resolver's source and form. The
+PowerShell footer has no arch yet (PR #83 follow-up n3).
 
 ## User Rules Deployment
 
@@ -478,48 +570,83 @@ arch yet (PR #83 follow-up n3).
 `@reference/rules.md` R-8). User rules reach the tools in two steps:
 `deploy-harness` copies aitools `shared/rules/*.md` (its only rules source)
 into `~/.aitools/rules/` and writes the rules manifest there;
-`setup-user-claude` and `setup-user-cursor` then fan out `~/.aitools/rules/`
-to `~/.claude/rules/` (and `~/.cursor/rules/*.mdc`). Neither reads
+`setup-user-claude`, `setup-user-cursor`, and `setup-user-antigravity` then
+fan out `~/.aitools/rules/` to `~/.claude/rules/`, `~/.cursor/rules/*.mdc`,
+and `~/.gemini/config/rules/*.md` (`trigger: always_on`). None of them reads
 `<userRepoPath>/claude/rules/`. Rules an earlier run deployed from the
 dotprofile (manifest source `dotprofile`) are retired on the next run and
 removed by the fan-outs. A personal rule meant for every repo belongs in
-aitools `shared/rules/`. Below: the Claude Code fan-out (Cursor:
-`@reference/rules.md` section 6).
+aitools `shared/rules/`. Below: the Claude Code fan-out (Cursor and
+Antigravity: `@reference/rules.md` section 6).
 
-**Semantics**: additive deploy — managed files are added/updated, unmanaged files in the target are preserved; the copy of a rule the manifest retires is backed up and removed.
+**Semantics**: additive deploy -- managed files are added/updated, unmanaged
+files in the target are preserved; the copy of a rule the manifest retires is
+backed up and removed.
 
-- **Source**: every `*.md` in `~/.aitools/rules/` (case-insensitive; `*.bak.*` and hidden files skipped) except the names the rules manifest retires
+- **Source**: every `*.md` in `~/.aitools/rules/` (case-insensitive;
+  `*.bak.*` and hidden files skipped) except the names the rules manifest
+  retires
 - **Target**: `~/.claude/rules/<same name>`
-- **Adopt target**: the rule's source file named by the manifest (the aitools `shared/rules/<name>`, a working-tree change), when it is on the machine; none without a manifest
-- **Retired**: the copy is removed (backup kept) only when it matches the harness copy or a backup deploy-harness made when it retired the rule; any other file of that name is kept with a warning and an ACTION row
-- **No `~/.aitools/rules/`** (deploy-harness has not run): `claude rules` `n/a (no harness rules)`, the target is left untouched
-- **Backup**: full directory copy (`rules.bak.<TIMESTAMP>/`), max 5, auto-prune
-- **Diff logging**: unified diff of changes logged to deploy log; console shows summary
-- **Managed vs preserved**: files fanned out this run are managed; all other rule files in the target are preserved and logged
+- **Adopt target**: the rule's source file named by the manifest (aitools
+  `shared/rules/<name>`, a working-tree change), when it is on the machine;
+  none without a manifest
+- **Retired**: the copy is removed (backup kept) only when it matches the
+  harness copy or a backup deploy-harness made when it retired the rule; any
+  other file of that name is kept with a warning and an ACTION row
+- **No `~/.aitools/rules/`** (deploy-harness has not run): `claude rules`
+  `n/a (no harness rules)`, the target is left untouched
+- **Backup**: full directory copy (`rules.bak.<TIMESTAMP>/`), max 5,
+  auto-prune
+- **Diff logging**: unified diff of changes logged to deploy log; console
+  shows summary
+- **Managed vs preserved**: files fanned out this run are managed; all other
+  rule files in the target are preserved and logged
 
-**Scope guidance**: only aitools `shared/rules/` and `shared/skills/` reach user scope (commander, 2026-11-06, superseding the 2026-10-26 decision that also deployed aitools' own `.claude/rules/`, `.claude/skills/` and the dotprofile's). aitools `.claude/` loads only in sessions inside the aitools repo. Antigravity does not consume `~/.claude/rules/` or `~/.cursor/rules/` directly; instead, `deploy-harness` stages `shared/antigravity/` to `~/.aitools/antigravity/` and `scripts/setup-user-antigravity.sh/.ps1` deploys the `<2 KB` `trigger: always_on` bootstrap plugin (`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`) which directs Antigravity agents to read the deployed rules and skills (`@reference/tool-ops-antigravity.md`, `@reference/rules.md`).
+**Scope guidance**: only aitools `shared/rules/` and `shared/skills/` reach
+user scope (commander, 2026-11-06, superseding the 2026-10-26 decision that
+also deployed aitools' own `.claude/rules/`, `.claude/skills/`, and the
+dotprofile's). aitools `.claude/` loads only in sessions inside the aitools
+repo. Under Option AGY-Direct (RFIs `e7bd-14`, `e7bd-15`, `e7bd-28`),
+`deploy-harness` stages `shared/rules/`, `shared/skills/`, and rendered
+`instructions/USER.md` to `~/.aitools/` (backing up and removing legacy
+`~/.aitools/antigravity/`). `setup-user-antigravity` deploys
+`~/.gemini/config/AGENTS.md`, converts rules to `~/.gemini/config/rules/*.md`
+(`trigger: always_on`), and reconciles `~/.gemini/config/skills.json`
+`"exclude"` (cleaning legacy `~/.gemini/config/plugins/aitools/`), while
+`setup-user-agents` fans `~/.aitools/skills/` to `~/.agents/skills/`
+(`@reference/tool-ops-antigravity.md`, `@reference/rules.md`).
 
-**MDM**: the generated `deploy/setup-user-claude.*` embed no rules. `deploy/deploy-harness.*`
-embeds aitools `shared/rules/` and `shared/skills/` (nothing from the dotprofile) in its
-snapshot and fills `~/.aitools/`; run it before `setup-user-claude` and `setup-user-cursor`.
+**MDM**: the generated `deploy/setup-user-claude.*` embed no rules.
+`deploy/deploy-harness.*` embeds aitools `shared/rules/`, `shared/skills/`,
+and `shared/claude-shared.md` (nothing from the dotprofile) in its snapshot
+and fills `~/.aitools/`; run it before `setup-user-claude`,
+`setup-user-agents`, `setup-user-cursor`, and `setup-user-antigravity`.
 
 ## User Skills Deployment
 
-The dotprofile's `claude/skills/<name>/` are not a harness source
-(commander, 2026-11-06; `@reference/skills.md` S-7): `deploy-harness`
-copies aitools `shared/skills/` only into `~/.aitools/skills/` and writes
-the skills manifest; `setup-user-claude` fans them out to `~/.claude/skills/`
-and `setup-user-cursor` to `~/.cursor/skills/` (no adopt). Skills an earlier
-run deployed from the dotprofile are retired. Without `~/.aitools/skills`,
-`setup-user-skills` (the fallback, SKILL.md only, not changed by S-7) still
-deploys the dotprofile's skills directly, and it keeps reverse discovery: a skill directory the user
+The dotprofile's `claude/skills/<name>/` are not a harness source (commander,
+2026-11-06; `@reference/skills.md` S-7): `deploy-harness` copies aitools
+`shared/skills/` only into `~/.aitools/skills/` and writes the skills
+manifest; `setup-user-claude` fans them out to `~/.claude/skills/`,
+`setup-user-agents` fans them out to `~/.agents/skills/` (universal hub for
+Antigravity, Cursor, Grok Build, Codex, and OpenCode), and
+`setup-user-cursor` fans them out to `~/.cursor/skills/` strictly in
+`cursor-cloud` (`n/a (uses ~/.agents/skills)` on local machines, RFI
+`e7bd-17`). Skills an earlier run deployed from the dotprofile are retired.
+Without `~/.aitools/skills`, `setup-user-skills` (the fallback, `SKILL.md`
+only) deploys from `shared/skills/` only (gating `~/.cursor/skills/` to
+`cursor-cloud`), and keeps reverse discovery: a skill directory the user
 created in `~/.claude/skills/` is offered for adoption into
-`<userRepoPath>/claude/skills/`, never a name the harness has. Detail:
-`@reference/skills.md`.
+`<userRepoPath>/claude/skills/`, never a name the harness has or a retired
+aitools skill (`aitool-continue`, `aitool-eval`, `aitool-ops`, `tool-adopt`).
+Detail: `@reference/skills.md`.
 
 ## Relationship to aitools
 
-The user repo is a companion to `aitools`, not a submodule. It contains personal data (session transcripts, profile) that shouldn't be in the shared repo. The `aitools` repo provides the hook engine, registration scripts, and CLI commands that operate on the user repo.
+The user repo is a companion to `aitools`, not a submodule. It contains
+personal data (session transcripts, profile) that shouldn't be in the shared
+repo. The `aitools` repo provides the hook engine, registration scripts, and
+CLI commands that operate on the user repo.
 
 ## What Stays in aitools/shared/
 
@@ -528,12 +655,11 @@ User repos hold personal data only. This boundary is intentional:
 
 | aitools/shared/ | Purpose | Why not user repo |
 |--------------------|---------|-------------------|
-| `claude-shared.md` | Fallback CLAUDE.md template | Bootstrap for new users; user repo takes priority |
-| `antigravity/` (`plugin.json`, `rules/aitools-bootstrap.md`) | Local Antigravity bootstrap plugin (staged to `~/.aitools/antigravity/`, deployed to `~/.gemini/config/plugins/aitools/` by `setup-user-antigravity.sh/.ps1`) | Harness bootstrap pointer; shared across users |
+| `claude-shared.md` | Fallback template for `~/.claude/CLAUDE.md` and staged `~/.aitools/instructions/USER.md` | Bootstrap for new users; user repo takes priority |
 | `hooks/` (`dispatch.py`, `ait_hooks/`, `legacy/`, `hooks-manifest.json`) | Cross-harness Python v2.0 hook engine, manifest, and legacy fallback (staged as a tree to `~/.aitools/hooks/` by `deploy-harness`, registered into native harness configs by `scripts/register-hooks.py` via `setup-user-hooks`) | Framework code; one version (SD-2) |
 | `shell/aliases.sh` + `.ps1` | Cross-platform shell aliases | Shared tooling, not personal |
-| `skills/` | User-level skills: the harness's own (`/delegate`, `/scratch`, `/harvest`, `/tool-registry`, ...) and two vendored from upstream (`chrome-devtools`, `a11y-debugging`); project-only governance skills (`/incident`, `/frameworks`, `/glossary`) live in `.claude/skills/` (S-8) | Useful in every repo |
-| `rules/` | Shared user-level rules (`scratch.md`, `delegation.md`, `prompt-turn.md`, ...), deployed through `deploy-harness` to `~/.aitools/rules` and fanned out from there to `~/.claude/rules` and `~/.cursor/rules` (project-only rules such as `hook-lifecycle.md` stay in `.claude/rules/`, R-8) | Harness rules for every agent |
+| `skills/` | User-level skills (21 total: 13 aitools-authored, companion `chrome-devtools-aitools`, and 7 vendored `chrome-devtools-mcp` skills); project-only governance skills (`/frameworks`, `/glossary`, `/governed-data`, `/incident`, `/tool-adopt`) live in `.claude/skills/` (`aitool-continue` retired) | Useful in every repo |
+| `rules/` | Shared user-level rules (`scratch.md`, `delegation.md`, `prompt-turn.md`, ...), deployed through `deploy-harness` to `~/.aitools/rules` and fanned out to `~/.claude/rules`, `~/.cursor/rules/*.mdc`, and `~/.gemini/config/rules/*.md` (project-only rules stay in `.claude/rules/`, R-8) | Harness rules for every agent |
 | `mcp/` | MCP server config docs | Reference docs |
 | `cursor-rules/` | Template Cursor rules | Project-level, not personal |
 
@@ -550,20 +676,22 @@ User repos hold personal data only. This boundary is intentional:
 
 ### `sessions move` is archive-only
 
-`aitools sessions move` refiles the archived transcript in the user repo's `sessions/`
-directory. It does **not** affect Claude Code's internal session resolution, which is
-tied to the sanitized CWD path in `~/.claude/projects/`. A session started from
-`/Users/pepe/repos/ai-tooling` will always resolve to the `-Users-pepe-repos-ai-tooling/`
-directory -- `sessions move` only changes where the archive copy lives.
+`aitools sessions move` refiles the archived transcript in the user repo's
+`sessions/` directory. It does **not** affect Claude Code's internal session
+resolution, which is tied to the sanitized CWD path in `~/.claude/projects/`.
+A session started from `/Users/pepe/repos/ai-tooling` will always resolve to
+the `-Users-pepe-repos-ai-tooling/` directory -- `sessions move` only changes
+where the archive copy lives.
 
 ### Cloned machines share one profile
 
-Cloned Linux images (and Windows clones that were not sysprepped) share a machine id, so
-they share one id-keyed profile; this cannot be detected from the id. The hostname
-warning on an id match is the only signal.
+Cloned Linux images (and Windows clones that were not sysprepped) share a
+machine id, so they share one id-keyed profile; this cannot be detected from
+the id. The hostname warning on an id match is the only signal.
 
 ### Resolver parity limits
 
-The PowerShell JSON reader treats property names case-insensitively (keys differing only
-in case, or an empty key, are rejected) and re-formats non-integer number literals;
-profile.json holds neither. Details: the headers of `aitools-profile.sh` / `.ps1`.
+The PowerShell JSON reader treats property names case-insensitively (keys
+differing only in case, or an empty key, are rejected) and re-formats
+non-integer number literals; profile.json holds neither. Details: the headers
+of `aitools-profile.sh` / `.ps1`.

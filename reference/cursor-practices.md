@@ -4,27 +4,37 @@
 
 ### Purpose
 
-Document Cursor IDE configuration, rule and skill loading behavior, project
-rule correspondence, and cross-harness interop boundaries for aitools
-workspaces.
+Document Cursor IDE and CLI configuration, rule and skill loading behavior,
+MCP setup, project rule correspondence, and cross-harness interop boundaries
+for aitools workspaces.
 
 ### Scope
 
-Cursor IDE `.mdc` rules, MCP setup, pre-switch Cursor CLI (`agent`) notes,
-`CLAUDE.md` interop behavior (`3.36.4`), project rule correspondence,
-`~/.agents/skills/` and `~/.cursor/skills/` skill discovery, and machine MCP
-locations. Excludes Grok Build (`agent` CLI) operational details
-(`reference/tool-ops-grok-build.md`) and Antigravity operational details
-(`reference/tool-ops-antigravity.md`).
+Cursor IDE `.mdc` rules, `user-preferences.mdc`, zombie `~/.cursor/AGENTS.md`
+relay cleanup, MCP setup, pre-switch Cursor CLI (`agent`) notes,
+`~/.grok/config.toml` merge, `CLAUDE.md` interop behavior (`3.36.4`), project
+rule correspondence, `~/.agents/skills/` and `cursor-cloud`-gated
+`~/.cursor/skills/` skill discovery, and machine MCP locations. Excludes full
+Grok Build (`agent` CLI) operational details (`@reference/tool-ops-grok-build.md`),
+Antigravity operational details (`@reference/tool-ops-antigravity.md`), and
+rule-system design (`@reference/rules.md`).
 
 ### Audience
 
-Agents and maintainers configuring Cursor IDE rules, MCP servers, or skills
-across aitools and user workspaces.
+Agents and maintainers configuring Cursor IDE, `setup-user-cursor`,
+`.cursor/rules/*.mdc` twins, MCP servers, or skills across aitools and user
+workspaces.
 
 Reference notes for Cursor IDE configuration. For project instructions, see the
 root `CLAUDE.md`.
 
+v1.3 (2026-12-30, Batches 1-3b): documents shipped
+`~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, RFI `e7bd-16`),
+zombie `~/.cursor/AGENTS.md` relay cleanup, the `cursor-cloud` skill gate
+(`~/.cursor/skills/` cloud-only; local uses `~/.agents/skills/`, RFI
+`e7bd-17`), presence guards on `~/.cursor` and `~/.grok`, `[compat.cursor] =
+false` fleet defaults via `toml_config_merge` / `Invoke-TomlConfigMerge`, and
+the `~/.aitools/instructions/USER.md` Rule Correspondence row.
 v1.2 (2026-12-30, mission `M69a8-004-author-tool-ops`): adds heading-shape
 Intent and wraps prose to 80 columns; corrects falsified `CLAUDE.md` interop
 (Cursor IDE `3.36.4` never reads `~/.claude/CLAUDE.md` or `~/.cursor/AGENTS.md`
@@ -44,12 +54,13 @@ separation, and cross-references `@reference/tool-ops-grok-build.md` and
 
 ## Rules System
 
-Cursor uses `.mdc` files (Markdown with YAML frontmatter) for AI rules. Three scopes:
+Cursor uses `.mdc` files (Markdown with YAML frontmatter) for AI rules. Three
+scopes:
 
 | Scope | Location | Synced? |
 |-------|----------|---------|
 | Project rules | `.cursor/rules/*.mdc` | Yes (via git) |
-| User rule files | `~/.cursor/rules/*.mdc` (written by the `setup-user-cursor` fan-out from `~/.aitools/rules`; loaded because `~` is an ancestor of the workspace) | No (per machine) |
+| User rule files | `~/.cursor/rules/*.mdc` (written by `setup-user-cursor` step 4 when `~/.cursor` exists: harness rules from `~/.aitools/rules/*.md` plus `user-preferences.mdc` from `~/.aitools/instructions/USER.md`; loaded because `~` is an ancestor of the workspace) | No (per machine) |
 | User Rules (UI) | Customize → Rules; stored on the Cursor account | Account |
 | Team rules | `.cursor/rules/*.mdc` (shared) | Yes (via git) |
 
@@ -65,7 +76,8 @@ alwaysApply: true    # true = always active, false = on-demand
 
 ### Best Practices
 
-- Keep rules focused and actionable — concrete instructions, not vague guidelines
+- Keep rules focused and actionable — concrete instructions, not vague
+  guidelines
 - Use `alwaysApply: true` for conventions that apply everywhere
 - Use `globs` to scope rules to specific file types (e.g., `"*.py"` for Python)
 - Cursor injects matching rules into the AI context automatically
@@ -93,7 +105,7 @@ Cursor has its own MCP configuration, **separate from Claude Code**.
 # Windows
 .\scripts\setup-cursor-ide-mcp.ps1
 
-# macOS
+# macOS / Linux
 bash scripts/setup-cursor-ide-mcp.sh
 ```
 
@@ -109,7 +121,8 @@ F-12); the macOS installation command below now reinstalls the Node Cursor
 CLI and relinks `agent` and `cursor-agent` (baf2-4 report, observation 1;
 the Windows command: not tested).*
 
-Cursor has a standalone CLI, separate from the IDE. The command is `agent` (not `cursor`).
+Cursor has a standalone CLI, separate from the IDE. The command is `agent` (not
+`cursor`).
 
 ### Prerequisites
 
@@ -125,11 +138,12 @@ Cursor has a standalone CLI, separate from the IDE. The command is `agent` (not 
 # Windows
 irm 'https://cursor.com/install?win32=true' | iex
 
-# macOS
+# macOS / Linux
 curl https://cursor.com/install -fsS | bash
 ```
 
-Or use `scripts/setup-user-cursor.ps1` / `.sh` which handles this automatically.
+Or use `scripts/setup-user-cursor.ps1` / `.sh` which handles this
+automatically.
 
 ### CLI Config
 
@@ -137,16 +151,19 @@ Or use `scripts/setup-user-cursor.ps1` / `.sh` which handles this automatically.
 An existing file is left unchanged (GB-19). Grok Build reads
 `~/.grok/config.toml` and never that file.
 
-Step 6 read-then-merges `profile.json` `grok.config` into
-`~/.grok/config.toml`, or into `$GROK_HOME/config.toml` when `GROK_HOME`
-is set and non-empty. Every leaf of `grok.config` is managed. Every other
-byte of the file is preserved. With no `grok.config` in the profile, the
-file is not merged.
+Step 6 is presence-guarded on `${GROK_HOME:-~/.grok}` (never creates it; emits
+`OK "grok config" "n/a (not installed)"` when absent). When present, it
+read-then-merges managed fleet defaults (`[compat.cursor]` `{rules, agents,
+skills, hooks, mcps} = false`) plus every leaf of `profile.json` `grok.config`
+(profile overrides defaults) into `~/.grok/config.toml` (or
+`$GROK_HOME/config.toml`) via `toml_config_merge` / `Invoke-TomlConfigMerge`
+(kept backwards-compatible with `grok_config_merge` /
+`Invoke-GrokConfigMerge`). Every other byte of the file is preserved. Even
+without a dotprofile, managed fleet defaults are applied when `~/.grok` exists.
 
-`cursor.cli` stays in `profile.json`, because `build-deploy.sh` still
-substitutes those defaults into the generated `<userRepoPath>/deploy/`
-scripts. The profile-preferences span that holds them is not executed, so
-the substitution does not write `cli-config.json`:
+Legacy `cursor.cli` in `profile.json` is unused since GB-19 (PR `#211` retired
+`cursor.cli` substitution in `build-deploy.sh` and pure-extracts
+`setup-user-cursor`):
 
 ```json
 "cursor": {
@@ -170,38 +187,42 @@ the substitution does not write `cli-config.json`:
 *Product: the Cursor CLI before the switch to Grok Build (Node bundle
 2026.05.21). Grok Build, the agent CLI since 2026-12-10, loads a different
 set: `~/.claude/CLAUDE.md`, `~/.claude/rules` and project `.claude/rules`
-(whole), `~/.cursor/rules`, `~/.cursor/AGENTS.md`, its native `~/.grok`
-sources, and skills (`plans/grok-build-context-management.md` F-2, F-4,
-F-10; `@reference/tool-ops-grok-build.md`).*
+(whole), its native `~/.grok` sources, and `~/.agents/skills/` plus
+`~/.claude/skills/` (managed fleet defaults set `[compat.cursor] = false` in
+`~/.grok/config.toml` so Grok Build does not double-load `~/.cursor/`
+alongside `~/.claude/` and `~/.agents/skills/`;
+`plans/grok-build-context-management.md` F-2, F-4, F-10;
+`@reference/tool-ops-grok-build.md`).*
 
 The Cursor CLI before the switch read rules and context from these locations:
 
 | Source | Location | Notes |
 |--------|----------|-------|
-| User rule files | `~/.cursor/rules/**/*.mdc`, found by the ancestor walk (workspaces under `~` only) | `@reference/tool-ops-grok-build.md` (Cursor IDE sections) |
-| `AGENTS.md` | `<workspace or ancestor>/AGENTS.md` | |
+| User rule files | `~/.cursor/rules/**/*.mdc`, found by the ancestor walk (workspaces under `~` only) | `@reference/tool-ops-grok-build.md` (Cursor IDE sections); includes `user-preferences.mdc` |
+| `AGENTS.md` | `<workspace or ancestor>/AGENTS.md` | `setup-user-cursor` step 4a strips retired `## Agent relay channel` sections from `~/.cursor/AGENTS.md` |
 | `CLAUDE.md`, `CLAUDE.local.md` | per ancestor, only with third-party extensibility on | |
 | Project rules | `.cursor/rules/*.mdc` | Cursor-specific rules |
-| User skills | `~/.cursor/skills/*/SKILL.md` | The `setup-user-cursor` skills fan-out writes here (every skill in `~/.aitools/skills` minus retired) |
+| User skills | `~/.cursor/skills/*/SKILL.md` (`cursor-cloud` only); `~/.agents/skills/*/SKILL.md` (local) | `setup-user-cursor` step 5 writes `~/.cursor/skills/` ONLY in `cursor-cloud` (RFI `e7bd-17`); local machines use `~/.agents/skills/` (`setup-user-agents`) |
 | Built-in skills | `~/.cursor/skills-cursor/*/SKILL.md` | 5 Cursor-provided skills |
 
 **Not read by the Cursor CLI before the switch (Node bundle 2026.05.21):**
 `~/.claude/CLAUDE.md`, `.claude/rules/`. Grok Build, the agent CLI since
-2026-12-10, reads both (F-2, F-4). For
-skills, Cursor's docs (cursor.com/docs/skills, read with chrome-devtools
-2026-10-27) say "For compatibility, Cursor also loads skills from Claude and
-Codex directories: .claude/skills/, .codex/skills/, ~/.claude/skills/, and
-~/.codex/skills/"; the page does not separate the IDE and the agent CLI.
-Whether the Cursor CLI before the switch read `~/.claude/skills/` (this file
-said it did not; date of that check unknown): unknown. Grok Build lists
-`~/.claude/skills` in the main session's skills block; a subagent gets no
-skills list (F-3; b2eb-1 report (f)).
+2026-12-10, reads both (F-2, F-4). For skills, Cursor's docs
+(`cursor.com/docs/skills`, read with chrome-devtools 2026-10-27) say "For
+compatibility, Cursor also loads skills from Claude and Codex directories:
+.claude/skills/, .codex/skills/, ~/.claude/skills/, and ~/.codex/skills/"; the
+page does not separate the IDE and the agent CLI. Whether the Cursor CLI before
+the switch read `~/.claude/skills/` is unknown. Grok Build lists
+`~/.claude/skills` and `~/.agents/skills` in the main session's skills block; a
+subagent gets no skills list (F-3; b2eb-1 report (f)).
 
 ### User Rules (deprecated workflow)
 
 UI "User Rules" (Customize → Rules) are stored on the Cursor account
-(`@reference/tool-ops-grok-build.md`). The harness does not write them; it writes
-file-based user rules to `~/.cursor/rules/*.mdc` instead (`setup-user-cursor`).
+(`@reference/tool-ops-grok-build.md`). The harness does not write them; when
+`~/.cursor` exists, `setup-user-cursor` step 4 writes file-based user rules to
+`~/.cursor/rules/*.mdc` and emits `~/.cursor/rules/user-preferences.mdc`
+(`alwaysApply: true`) from `~/.aitools/instructions/USER.md`.
 
 The automated clipboard-copy workflow (via `setup-user-cursor`) was removed in
 v3.11. Cursor project rules (`.cursor/rules/*.mdc`) are auto-loaded and cover
@@ -212,8 +233,9 @@ the same ground. If manual User Rules are still needed, copy from
 
 Shipped **Cursor IDE `3.36.4`** JS bundles prove Cursor IDE **never reads
 `~/.claude/CLAUDE.md`** or **`~/.cursor/AGENTS.md`**, even when **"Include
-third party skills, subagents and other configs"** is enabled (`Me7bd-005`).
-Instead, at user scope Cursor IDE loads:
+third party skills, subagents and other configs"** is enabled (`Me7bd-005`
+section 1.4; an earlier version of this file incorrectly claimed Cursor IDE
+read `~/.claude/CLAUDE.md`). Instead, at user scope Cursor IDE loads:
 
 - Account **UI User Rules** (**Customize -> Rules**, stored on the account)
 - Ancestor-walk `~/AGENTS.md`, and `~/CLAUDE.md` / `~/CLAUDE.local.md` (with
@@ -225,21 +247,35 @@ Instead, at user scope Cursor IDE loads:
   `~/.claude/settings.json` hooks and `~/.claude/plugins/`, while ignoring
   `~/.claude.json` MCP)
 
+To deliver user-level instructions to Cursor IDE:
+
+- `deploy-harness` renders `<dotprofile>/claude/CLAUDE.md` (else
+  `shared/claude-shared.md`) once into `~/.aitools/instructions/USER.md`
+  (`MANAGED_NO_REVIEW=true`).
+- `setup-user-cursor` step 4 (presence-guarded on `~/.cursor`, never creating
+  it) emits `~/.cursor/rules/user-preferences.mdc` with `alwaysApply: true`
+  from `~/.aitools/instructions/USER.md` (RFI `e7bd-16`).
+- `setup-user-cursor` step 4a safely backs up and strips zombie
+  `## Agent relay channel` sections from `~/.cursor/AGENTS.md` (deleting the
+  file if empty after stripping, preserving any user-authored content).
+
 **Important:** The **Cursor Agent CLI** (`agent`) before it became Grok Build
 (Node bundle `2026.05.21`) likewise never read `~/.claude/CLAUDE.md`; it used
 the rules loader in `@reference/tool-ops-grok-build.md` "Loading behaviour"
 (`.cursor/rules/**/*.mdc`, `AGENTS.md`, and `CLAUDE.md` with third-party
 extensibility for the workspace and ancestors). Grok Build, the agent CLI since
 `2026-12-10`, **does** read `~/.claude/CLAUDE.md` and `~/.claude/rules/*.md`
-(`plans/grok-build-context-management.md` F-2, F-10).
+(`plans/grok-build-context-management.md` F-2, F-10); managed fleet defaults
+set `[compat.cursor] = false` in `~/.grok/config.toml` so Grok Build does not
+also load `~/.cursor/rules/user-preferences.mdc` or `~/.cursor/rules/*.mdc`.
 
 Cursor does **not** resolve `@import` / `@"path"` directives — it reads the
 file as-is. Content must be inlined for Cursor to see it.
 
-The generated `<userRepoPath>/deploy/setup-user-claude.sh/.ps1` scripts embed
-the build-time template as a fallback and use the live dotprofile when present.
-Re-run `scripts/build-deploy.sh` after editing the template (an agent runs it
-under an isolated `HOME` only).
+The generated `<userRepoPath>/deploy/setup-user-claude.sh/.ps1` and
+`deploy-harness.sh/.ps1` scripts embed the build-time template as a fallback
+and use the live dotprofile when present. Re-run `scripts/build-deploy.sh`
+after editing the template (an agent runs it under an isolated `HOME` only).
 
 ## Rule Correspondence
 
@@ -260,12 +296,13 @@ when changing rules.
 | `.claude/rules/script-standards.md` | `.cursor/rules/script-standards.mdc` | Condensed; absorbed the former error-handling rule |
 | `.claude/rules/smoke-test-pattern.md` | `.cursor/rules/smoke-test-pattern.mdc` | Identical |
 | `.claude/rules/tool-lifecycle.md` | — | No project `.mdc` twin; moved back to project scope (2026-12-29, RFI 1 / `#261` Opt 3) with no user-scope fan-out |
-| `shared/rules/web-sources.md` | — | No project `.mdc` twin (retired 2026-11-13); Cursor gets it at user scope as `~/.cursor/rules/web-sources.mdc` through the setup-user-cursor rules fan-out |
+| `shared/rules/web-sources.md` | — | No project `.mdc` twin (retired 2026-11-13); Cursor gets it at user scope as `~/.cursor/rules/web-sources.mdc` through `setup-user-cursor` (Antigravity gets `~/.gemini/config/rules/web-sources.md`) |
 | `.claude/rules/hook-lifecycle.md` | — | No `.mdc` twin; project rule scoped by `paths:` to the hook sources and their deploy scripts |
-| `shared/rules/scratch.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/scratch.mdc` through the setup-user-cursor rules fan-out (`reference/rules.md` section 6.1) |
-| `shared/rules/prompt-turn.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/prompt-turn.mdc` through the setup-user-cursor rules fan-out |
-| `shared/rules/delegation.md` | — | No project `.mdc` twin; Cursor gets it at user scope as `~/.cursor/rules/delegation.mdc` through the setup-user-cursor rules fan-out |
-| `shared/rules/subagent-first.md`, `shared/rules/tool-ops.md` | — | No project `.mdc` twin; shared user rules fanned out to `~/.cursor/rules/*.mdc` by `setup-user-cursor` |
+| `shared/rules/scratch.md` | — | No project `.mdc` twin; fanned to `~/.cursor/rules/scratch.mdc` (`reference/rules.md` section 6.1) and `~/.gemini/config/rules/scratch.md` |
+| `shared/rules/prompt-turn.md` | — | No project `.mdc` twin; fanned to `~/.cursor/rules/prompt-turn.mdc` and `~/.gemini/config/rules/prompt-turn.md` |
+| `shared/rules/delegation.md` | — | No project `.mdc` twin; fanned to `~/.cursor/rules/delegation.mdc` and `~/.gemini/config/rules/delegation.md` |
+| `shared/rules/subagent-first.md`, `shared/rules/tool-ops.md` | — | No project `.mdc` twin; shared user rules fanned to `~/.cursor/rules/*.mdc` and `~/.gemini/config/rules/*.md` |
+| `~/.aitools/instructions/USER.md` | `~/.cursor/rules/user-preferences.mdc` | User-scope preferences (`alwaysApply: true`, RFI `e7bd-16`), rendered from `<dotprofile>/claude/CLAUDE.md` (else `shared/claude-shared.md`) |
 | (Antigravity user rules: `~/.gemini/config/AGENTS.md`, `~/.gemini/config/rules/*.md`) | — | Native Antigravity user-scope auto-load (`trigger: always_on` added on fan-out, retiring the `aitools-bootstrap.md` plugin rule under Option AGY-Direct); kept separate from `~/.cursor/rules/*.mdc` |
 | (CLAUDE.md Code Conventions) | `.cursor/rules/general.mdc` | Python style, multi-harness hub overview, and governed-data-access alignment |
 | (none) | `.cursor/rules/cursor-rule-parity.mdc` | Cursor-only: keeps the twins in step |
@@ -301,17 +338,23 @@ are enabled (default on), Cursor IDE also loads `~/.claude/skills/`,
 
 Every shared harness skill (`shared/skills/` only since S-7; project
 `.claude/skills/` and dotprofile `claude/skills/` are not deployed) fans out
-from `~/.aitools/skills` (`@reference/skills.md`). The 7 upstream
+from `~/.aitools/skills/` to `~/.claude/skills/` (`setup-user-claude`) and
+`~/.agents/skills/` (`setup-user-agents`, presence-guarded via
+`agents_skills_applicable`), and to `~/.cursor/skills/` ONLY in `cursor-cloud`
+(`setup-user-cursor` step 5 gated on `is_cursor_cloud` / `Test-CursorCloud`,
+RFI `e7bd-17`; local machines emit `OK "cursor skills" "n/a (uses
+~/.agents/skills)"`; `@reference/skills.md`). The 7 upstream
 `chrome-devtools-mcp` `v1.16.0` MCP skills are vendored verbatim in
 `shared/skills/` via `scripts/sync-vendored-skills.sh` alongside the
 non-colliding `chrome-devtools-aitools` companion skill.
 
 | Tool | User skills location |
 |------|----------------------|
-| Claude Code | `~/.claude/skills/` (refuses `~/.agents/skills/`) |
-| Cursor IDE (`3.36.4`) | `~/.agents/skills/` (always-on native, `thirdParty: false`) and `~/.cursor/skills/` (always-on native; Hosted Cloud Agent sync root); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
-| Grok Build (`2.0.31`) | `~/.agents/skills/` (always-on native, no compat switch), plus `~/.claude/skills/` via compat (`compat.cursor.skills = false` recommended to avoid double-scanning `~/.cursor/skills/`) |
-| Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (native rank 4 below `~/.gemini/config/skills/`, with `~/.gemini/config/skills.json` `"exclude"` collision guard against enabled plugins; replaces plugin skills retiring in Wave 2A; `@reference/tool-ops-antigravity.md`) |
+| Claude Code | `~/.claude/skills/` (`setup-user-claude`; refuses `~/.agents/skills/`) |
+| Cursor IDE (`3.36.4`, local) | `~/.agents/skills/` (`setup-user-agents`; always-on native, `thirdParty: false`); `~/.cursor/skills/` is skipped on local machines (`n/a (uses ~/.agents/skills)`); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
+| Cursor Cloud Agents (`cursor-cloud`) | `~/.cursor/skills/` (`setup-user-cursor` step 5; Hosted Cloud Agent sync root) and `~/.agents/skills/` |
+| Grok Build (`2.0.31`) | `~/.agents/skills/` (`setup-user-agents`; always-on native, no compat switch), plus `~/.claude/skills/` via compat (fleet default `[compat.cursor].skills = false` avoids double-scanning `~/.cursor/skills/`) |
+| Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (`setup-user-agents`; native rank 4 below `~/.gemini/config/skills/`), with `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<skill-name>"`) guarding enabled non-aitools plugin collisions (`setup-user-antigravity` step 5, RFI `e7bd-28`; replaces retired plugin skills under Option AGY-Direct; `@reference/tool-ops-antigravity.md`) |
 
 Cursor also has 5 built-in skills at `~/.cursor/skills-cursor/` (not managed by
 us).
@@ -323,15 +366,16 @@ us).
 | Windows workstation | `~/.cursor/mcp.json` |
 | Mac laptop | `~/.cursor/mcp.json` |
 
-Both machines need their own MCP setup (run
-`scripts/setup-cursor-ide-mcp.sh` / `.ps1` on the dev path, or
-`<userRepoPath>/deploy/setup-cursor-ide-mcp.*` on MDM, on each machine).
+Both machines need their own MCP setup: run
+`bash scripts/setup-cursor-ide-mcp.sh` (macOS/Linux) or
+`pwsh -File scripts/setup-cursor-ide-mcp.ps1` (Windows) on the dev path, or
+`<userRepoPath>/deploy/setup-cursor-ide-mcp.*` (MDM), on each machine.
 
 ## Cross-References
 
 - Grok Build (`agent` CLI) and Cursor IDE operational behavior:
   `@reference/tool-ops-grok-build.md`
-- Antigravity operational behavior and native user-scope delivery:
+- Antigravity operational behavior and native user-scope fan-out:
   `@reference/tool-ops-antigravity.md`
 - Rules scopes, loading, and fan-out: `@reference/rules.md`
 - Skills scopes, loading, vendoring, and fan-out: `@reference/skills.md`

@@ -16,6 +16,23 @@ paths:
 
 ## Hook Rollout Practice (this repo)
 
+### Intent
+
+#### Purpose
+
+Require every `PreToolUse` hook and newly onboarded harness to complete an
+observe-then-enforce cycle and pre-deploy verification before blocking.
+
+#### Scope
+
+Rollout phases (observe, review, enforce), pre-deploy smoke/violation/exemption
+verification, observe-reset triggers, 1+ week review checklist, current
+per-harness enforcement table, telemetry paths, and cross-harness rule loading.
+
+#### Audience
+
+Agents and maintainers adding, modifying, or promoting hooks in `shared/hooks/`.
+
 All `PreToolUse` hooks — and every newly onboarded harness (`HAK-11`) — must go
 through an observe-then-enforce cycle before blocking.
 
@@ -57,32 +74,40 @@ matching logic fix), run all applicable checks (use `python3` on macOS/Linux,
 2. **Claude Code smoke & violation test** (run each pipeline separately; check
    exit code and stderr/stdout):
    - Clean input (expected: exit `0`, empty stdout and stderr):
+
      ```bash
      echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse
      ```
+
    - Violation input (expected: exit `2` with USO reason on stderr in `enforce`;
      in `observe`, exit `0`, `hookSpecificOutput.additionalContext` JSON on
      stdout, and `[WOULD-BLOCK]` entry in `~/.aitools/logs/standing-order-guard.log`):
+
      ```bash
      echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse
      ```
+
 3. **Antigravity `exit 0` protojson smoke & violation test** (Antigravity hooks
    MUST ALWAYS exit `0` — a non-zero exit fails open; output must be strict
    camelCase protojson with zero foreign keys; set `AITOOLS_LOG_DIR` to a temp
    dir when testing):
    - Clean input (expected: exit `0`, stdout `{"decision":"allow"}`, empty stderr):
+
      ```bash
      echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}' | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse
      ```
+
    - Violation input (expected: exit `0`, empty stderr; in `observe` — current
      manifest default — stdout `{"decision":"allow"}`, `[WOULD-BLOCK]` logged to
      `~/.aitools/logs/standing-order-guard.log` with `run_command` tool name,
      and context queued in `.pending-context.jsonl` to drain once on the next
      `PreInvocation` as `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}`;
      in `enforce` — stdout `{"decision":"deny","reason":"..."}`):
+
      ```bash
      echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status && git log"}}}' | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse
      ```
+
 4. **Exemption test** (when a change adds an exemption): run the exempted form
    and verify allow with no log entry, and run each near-miss write form and
    verify it is still caught (e.g. `#82`: single-line `sed -n '60,75p' file`
@@ -150,7 +175,8 @@ Per-harness hook modes live in `@shared/hooks/hooks-manifest.json`
 `@shared/hooks/ait_hooks/registry.py`). When hook-level mode is `"observe"`,
 observe safety overrides per-check modes so the hook never blocks.
 
-**Current per-harness enforcement state (`PreToolUse` hooks in `hooks-manifest.json` v2.0):**
+**Current per-harness enforcement state (`PreToolUse` hooks in
+`hooks-manifest.json` v2.0):**
 
 | Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
 |---|---|---|---|---|---|---|---|
@@ -166,13 +192,14 @@ All 13 checks default to `"enforce"` (active on `claude-code`; downgraded to
 overridable via `config.check_modes`): `scratch` (4+ lines / 3+ newlines),
 `and` (`&&`), `or` (`||`), `semicolon` (`;`, exempt for commands starting with
 `pwsh`, `powershell`, or `perl`), `subshell` (`$(`, `event.command` only),
-`backtick` (backtick command substitution, `event.command` only), `glob-rm` (`*`/`?` in `rm`), `cat`,
-`head`, `tail`, `sed` (outside a pipeline; single-line read-only
-`sed -n '<N[,M]>p' <file>` exempt per `#82`), `awk` (outside a pipeline), and
-`echo-redirect` (`echo`/`printf` `>` on first line). `grep`, `find`, `glob`,
-and `ls` are explicitly allowed (`#51`).
+`backtick` (backtick command substitution, `event.command` only), `glob-rm`
+(`*`/`?` in `rm`), `cat`, `head`, `tail`, `sed` (outside a pipeline;
+single-line read-only `sed -n '<N[,M]>p' <file>` exempt per `#82`), `awk`
+(outside a pipeline), and `echo-redirect` (`echo`/`printf` `>` on first line).
+`grep`, `find`, `glob`, and `ls` are explicitly allowed (`#51`).
 
 **Logs and telemetry:**
+
 - Observe logs: `~/.aitools/logs/<hook-name>.log` (e.g.
   `~/.aitools/logs/standing-order-guard.log`, 5 MB x 5 rotation, UTC Z; absent
   while no observe check has fired; inspect with the file-read tool).
@@ -185,15 +212,16 @@ and `ls` are explicitly allowed (`#51`).
 The hook lifecycle beyond rollout (source, deploy, adopt, user-created hooks,
 retirement) is governed by the project rule `@.claude/rules/hook-lifecycle.md`
 (loaded in aitools sessions only). Claude Code honours `paths:` and loads
-that rule only once a file matching its `paths:` frontmatter is read. Grok Build loads every `.claude/rules` `*.md` whole; `paths:` does not
-scope that load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope
-loading only as a description stub (never auto-attaching the body on file
-edit; `@reference/tool-ops-grok-build.md` "Context sources and switches"
-and `@reference/rules.md` "How the tools load rules"). Antigravity does not
-auto-load `.claude/rules/` or `.cursor/rules/`; it auto-loads the `<2 KB`
-`trigger: always_on` plugin rule
-`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, which instructs
-agents to `read_file` all user and project rules up front (`paths:` does not
-scope loading; `@reference/tool-ops-antigravity.md`). Since 2026-11-06
-deploy-harness deploys `shared/rules/` only, so the rule no longer reaches
-`~/.claude/rules/` or `~/.cursor/rules/`.
+that rule only once a file matching its `paths:` frontmatter is read. Grok
+Build loads every `.claude/rules` `*.md` whole; `paths:` does not scope that
+load. In Grok Build, `.cursor/rules` `.mdc` `globs:` scope loading only as a
+description stub (never auto-attaching the body on file edit;
+`@reference/tool-ops-grok-build.md` "Context sources and switches" and
+`@reference/rules.md` "How the tools load rules"). Antigravity auto-loads
+user-level `~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md`
+(`trigger: always_on`, Option AGY-Direct), but does not auto-load project
+`.claude/rules/` or `.cursor/rules/`; read project rules explicitly via
+`read_file` (`paths:` does not scope loading;
+`@reference/tool-ops-antigravity.md`). Since 2026-11-06 `deploy-harness`
+deploys `shared/rules/` only, so this project rule no longer reaches
+`~/.claude/rules/`, `~/.cursor/rules/`, or `~/.gemini/config/rules/`.

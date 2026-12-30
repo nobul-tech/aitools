@@ -1,14 +1,23 @@
 # aitools
 
-**Intent**: **Purpose**: Orient every agent to aitools — Jose's central hub for
-managing and leveraging AI tooling (CLI tools, Antigravity, Claude Code, Cursor
-/ Grok Build, MCP servers) consistently across all his repositories and
-machines. **Scope**: What aitools is, how the harness is organized, and the
-operating discipline every session follows. NOT tool install/config detail
-(`/tool-registry` skill). NOT the governance rules themselves (`.claude/rules/`).
-NOT the failure-mode work that seeded the harness
-(`reference/do-what-feels-right.md`). **Audience**: Every agent working in the
-aitools repo, every session.
+## Intent
+
+### Purpose
+
+Orient every agent to aitools — Jose's central hub for managing and leveraging
+AI tooling (CLI tools, Antigravity, Claude Code, Cursor / Grok Build, MCP
+servers) consistently across all his repositories and machines.
+
+### Scope
+
+What aitools is, how the harness is organized, and the operating discipline
+every session follows. NOT tool install/config detail (`/tool-registry` skill).
+NOT the governance rules themselves (`.claude/rules/`). NOT the failure-mode
+work that seeded the harness (`reference/do-what-feels-right.md`).
+
+### Audience
+
+Every agent working in the aitools repo, every session.
 
 ## What aitools is
 
@@ -54,17 +63,21 @@ When you're uncertain, ask — and suggest an answer with the question.
 ## How the harness is organized
 
 - `.claude/rules/` — behavioral rules, always in context. Check them before assuming.
-- `shared/` — source for the aitools harness artifacts (skills, hooks, rules,
-  `shared/antigravity/` bootstrap plugin, claude-shared) that `aitools install`
-  deploys to `~/.aitools/` (`deploy-harness`). `setup-user-claude`,
-  `setup-user-cursor`, and `setup-user-antigravity` then fan rules, skills, and
-  the `<2 KB` Antigravity bootstrap plugin out from `~/.aitools/` into
-  `~/.claude/`, `~/.cursor/`, and `~/.gemini/config/plugins/aitools/` (with a
-  dynamic enabled-plugin skill collision guard for Antigravity);
-  `setup-user-skills` is the fallback when `~/.aitools/skills` is absent.
+- `shared/` — source for aitools harness artifacts (`skills/`, `hooks/`,
+  `rules/`, `claude-shared.md`, `shell/`) that `aitools install` deploys to
+  `~/.aitools/` (`deploy-harness`, which also stages
+  `~/.aitools/instructions/USER.md`). Downstream fan-outs deploy from
+  `~/.aitools/`: `setup-user-claude` (`~/.claude/{CLAUDE.md,rules,skills}`),
+  `setup-user-agents` (`~/.agents/skills/`, presence-guarded),
+  `setup-user-cursor` (`~/.cursor/rules/{*.mdc,user-preferences.mdc}`,
+  `~/.cursor/skills/` in `cursor-cloud` only, `~/.grok/config.toml` fleet
+  defaults), and `setup-user-antigravity` (Option AGY-Direct:
+  `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` exclude guard,
+  presence-guarded); `setup-user-skills` is the fallback when
+  `~/.aitools/skills` is absent.
 - `scripts/` — the `aitools` CLI, `hh`, setup scripts (incl.
-  `setup-antigravity`, `setup-user-antigravity`, `setup-user-mcp`),
-  `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
+  `setup-antigravity`, `setup-user-agents`, `setup-user-antigravity`,
+  `setup-user-mcp`), `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
 - `registries/` — governed JSON registries (tool registry, tool-ops, incidents,
   glossary, frameworks); read and write them only through their skills.
 - `tests/` — test suites, one directory per area. CI

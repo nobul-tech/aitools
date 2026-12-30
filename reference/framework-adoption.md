@@ -1,15 +1,25 @@
 # Framework Adoption
 
-**Intent**: **Purpose**: Document the process for adopting concepts
-from established disciplines into the harness, and the cross-reference
-convention for connecting framework artifacts. **Scope**: The
-discovery-to-continuation cycle (DTCC), its trigger, guidance for
-recognizing disciplines, and the cross-reference convention. NOT the
-harness definition (see `@reference/harness.md`). NOT the registry
-convention governed by (see `@reference/framework-three-layer-governance.md`).
-NOT the framework registry state (governed by `/frameworks` skill).
-**Audience**: Agents encountering ambiguities, agents adopting new
-frameworks, agents creating framework artifacts, the `/incident` skill.
+## Intent
+
+### Purpose
+
+Document the process for adopting concepts from established disciplines into
+the harness, and the cross-reference convention for connecting framework
+artifacts.
+
+### Scope
+
+The discovery-to-continuation cycle (DTCC), its trigger, guidance for
+recognizing disciplines, and the cross-reference convention. NOT the harness
+definition (see `@reference/harness.md`). NOT the registry convention governed
+by (see `@reference/framework-three-layer-governance.md`). NOT the framework
+registry state (governed by `/frameworks` skill).
+
+### Audience
+
+Agents encountering ambiguities, agents adopting new frameworks, agents
+creating framework artifacts, the `/incident` skill.
 
 ## The Discovery-to-Continuation Cycle
 
@@ -46,6 +56,7 @@ established discipline.
 Before investigating the ambiguity, capture what you were doing when
 it surfaced. This becomes the `discoveryContext` field in the incident
 entry:
+
 - What plan step or task were you executing?
 - What goal were you working toward?
 - What specific action or decision triggered the ambiguity?
@@ -59,13 +70,16 @@ the situation that revealed the incident, not just the incident itself.
 Search the harness for anything that addresses this decision point.
 The ambiguity may be real (nothing covers it) or apparent (something
 covers it but you didn't find it, or it's unclear). Check:
+
 - `@.claude/rules/frameworks.md` — does an existing framework govern
   this class of decision?
 - `/frameworks` skill — check existing frameworks
 - `/incident` skill — has this already been filed?
 - Rules that might address it — search `.claude/rules/`, `shared/rules/`,
-  `shared/antigravity/rules/`, `~/.aitools/rules/`, and `~/.claude/rules/`
-- Reference files and plan sections (`reference/`, `plans/`); CLAUDE.md has no design-principles section
+  `~/.aitools/rules/`, `~/.claude/rules/`, `~/.cursor/rules/`, and
+  `~/.gemini/config/rules/`
+- Reference files and plan sections (`reference/`, `plans/`); `CLAUDE.md` has
+  no design-principles section
 
 Record every artifact you checked and what it said (or didn't say).
 This becomes the `expected` field. If you find a spec that addresses
@@ -75,6 +89,7 @@ addresses it, write: "No spec exists for: [topic]."
 ### 3. Characterize the deficiency
 
 Separate what you observed from what you interpret:
+
 - **Observation** (`observation` field): concrete facts only. Quote
   specific text, cite file:line, name specific behaviors. "Agent
   proposed pulling step 7 forward" — not "the process is broken."
@@ -93,10 +108,12 @@ Check whether this deficiency maps to an established field of
 practice — one where significant prior work exists. Consult the
 framework registry (via `/frameworks` skill) for
 disciplines already recognized. If a discipline matches:
+
 - Name it in the `discipline` field
 - Proceed to step 5
 
 If no discipline matches:
+
 - The deficiency may be novel, or you may not recognize the discipline
 - Ask the user — they may recognize the field
 - If truly novel, proceed to step 6 with a harness-native solution
@@ -109,6 +126,7 @@ skip steps 4-6 entirely — file the incident with steps 1-3 and move on.
 
 For the recognized discipline, identify specific frameworks, models,
 or practices that address this class of problem:
+
 - Name them specifically (e.g., "double-loop learning (Argyris)",
   not "some learning theory")
 - Describe what they say in enough detail that the consumer can
@@ -125,6 +143,7 @@ context to be actionable.
 Propose how the relevant frameworks would map into our harness.
 This is the creative step — translating external concepts into
 concrete artifacts:
+
 - Which harness level? (environment, configuration, orchestration,
   managed tools, frameworks — see `@reference/harness.md`)
 - Which artifact type? (rule, skill, hook, reference file, design
@@ -144,6 +163,7 @@ plans, commits, and pull requests — not the incident entry. The
 incident's `linked` field points to the tracking item.
 
 Follow existing conventions:
+
 - Write changes as versions in their final location and commit them;
   the commit or PR body lists each old -> new under "Review after",
   and the commander reviews after (D-DEL5, user rule `delegation.md`)
@@ -160,8 +180,8 @@ together — never one without the others:
 2. **Trigger directive** in the governing rule — when to invoke
 3. **Detection hook spec** — what to detect when the process is bypassed,
    targeting the multi-harness Python hook engine
-   (`@shared/hooks/hooks-manifest.json` v2.0 + `@shared/hooks/dispatch.py`
-   + capability-based modules in `@shared/hooks/ait_hooks/hooks/`) and
+   (`@shared/hooks/hooks-manifest.json` v2.0, `@shared/hooks/dispatch.py`,
+   and capability-based modules in `@shared/hooks/ait_hooks/hooks/`) and
    honoring per-harness constraints (for example, Antigravity lacks
    `SessionEnd` and a `PreToolUse` context-injection channel, and requires
    `exit 0` + protojson rather than `exit 2`)
@@ -173,9 +193,11 @@ unbuilt hooks via `/incident` skill.
 ### 8. Integrate
 
 Wire the new artifacts into the three-layer governance:
-- **Prevention**: add rules (keeping `.cursor/rules/*.mdc` twins and
-  `@shared/antigravity/rules/aitools-bootstrap.md` aligned when applicable),
-  update skills, update project claude
+
+- **Prevention**: add rules (keeping `.cursor/rules/*.mdc` project twins
+  aligned when applicable; `shared/rules/*.md` fan out automatically to
+  Claude Code, Cursor, and Antigravity), update skills, update project
+  claude
 - **Detection**: add or update capability-based hooks in
   `@shared/hooks/ait_hooks/hooks/` and `@shared/hooks/hooks-manifest.json`
   with per-harness observe-mode rollout
@@ -188,6 +210,7 @@ Update the framework registry if a new framework was created.
 
 Resume the work that was interrupted by the discovery. Before
 continuing, assess whether the discovery changed the plan:
+
 - Does the plan's sequencing still hold?
 - Were any assumptions invalidated?
 - Do other plan steps need amendment?
@@ -211,6 +234,7 @@ entire class
 of decisions — map to disciplines.
 
 How to recognize a discipline:
+
 - The problem class has a name in industry or academia
 - Multiple frameworks, models, or practices exist for it
 - People have written books, standards, or methodologies about it
@@ -236,6 +260,7 @@ and bidirectional:
 - **Hook** → references its framework in header comment
 
 Naming:
+
 - Framework reference files use concept names:
   `framework-<concept>.md` (e.g., `framework-incident-investigation.md`)
 - Skills use user mental model names:

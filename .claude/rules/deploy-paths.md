@@ -60,11 +60,11 @@ MDM paths stay as they are; the package path is added beside them
 
 For the same git ref, platform, environment and profile, the package path runs
 the same setup scripts in the same order as `aitools install` (by construction),
-so it leaves the same files under `~/.aitools`, `~/.claude`, `~/.cursor`,
-`~/.grok`, and `~/.gemini/config/plugins/aitools/` (plus Antigravity MCP and
-global `hooks.json` when `~/.gemini/config` exists) and the same managed-tool
-states, except for these differences. Each is reported as a summary row, never
-silent (`@plans/build-package/design.md` section 3(d)):
+so it leaves the same files under `~/.aitools`, `~/.claude`, `~/.agents/skills`,
+`~/.cursor`, `~/.grok`, and `~/.gemini/config` (`AGENTS.md`, `rules/*.md`,
+`skills.json`, MCP, and global `hooks.json` when `~/.gemini/config` exists) and
+the same managed-tool states, except for these differences. Each is reported as
+a summary row, never silent (`@plans/build-package/design.md` section 3(d)):
 
 1. `repoPath` in `~/.aitools/config.json` is the read-only payload, not a git
    checkout.
@@ -79,22 +79,40 @@ silent (`@plans/build-package/design.md` section 3(d)):
 
 ### MDM run order
 
-`deploy/deploy-harness.sh/.ps1` runs first: it fills `~/.aitools` (rules,
-reference, registries, hooks, skills, antigravity, bin, config.json) and writes
-`.aitools-rules-manifest`, `.aitools-skills-manifest`, and
-`.aitools-hooks-manifest`. Downstream scripts depend on it:
+`deploy/deploy-harness.sh/.ps1` runs first: it fills `~/.aitools` (`rules`,
+`reference`, `registries`, `hooks`, `skills`, `bin`, `instructions/USER.md`,
+`config.json`), writes `.aitools-rules-manifest`, `.aitools-skills-manifest`,
+and `.aitools-hooks-manifest`, and backs up then removes retired legacy
+`~/.aitools/antigravity/`. Downstream scripts depend on it (orchestrator order:
+`deploy-harness`, `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`,
+`setup-user-antigravity`, `setup-user-mcp`, `setup-cursor-ide-mcp`,
+`setup-user-skills`, `setup-user-settings`, `setup-user-hooks`):
 
-- `setup-user-claude` and `setup-user-cursor` read `~/.aitools/rules` and
-  `~/.aitools/skills` (rules and skills come from aitools `shared/` only;
-  commander, 2026-11-06). Run out of order, the rules fan-outs report
-  `n/a (no harness rules)` and deploy no rules; the skills fan-outs write no
-  row, and `setup-user-skills` deploys skills (`SKILL.md` only) as the fallback
-  and owns the `claude skills` / `cursor skills` rows (FD-9 of
-  `@plans/skills-and-rules-fanout.md`).
-- `setup-user-antigravity` reads `~/.aitools/antigravity` (for `plugin.json`
-  and `rules/aitools-bootstrap.md`) and `~/.aitools/skills` (for
-  collision-guarded skills fan-out into `~/.gemini/config/plugins/aitools/skills/`),
-  presence-guarded on `~/.gemini/config`.
+- `setup-user-claude` reads `~/.aitools/rules` and `~/.aitools/skills`;
+  `setup-user-agents` (presence-guarded via `agents_skills_applicable` /
+  `Test-AgentsSkillsApplicable`) fans `~/.aitools/skills` into
+  `~/.agents/skills/` only (row `agents skills`; never creates
+  `~/.agents/rules/` or `~/.agents/AGENTS.md`); `setup-user-cursor` (steps 4-5
+  presence-guarded on `~/.cursor`, step 6 on `${GROK_HOME:-~/.grok}`) reads
+  `~/.aitools/rules`, `~/.aitools/instructions/USER.md`
+  (`~/.cursor/rules/user-preferences.mdc`, `alwaysApply: true`), and
+  `~/.aitools/skills` (`~/.cursor/skills/` in `cursor-cloud` only; local emits
+  `n/a (uses ~/.agents/skills)`). Rules and skills come from aitools `shared/`
+  only (commander, 2026-11-06). Run before `deploy-harness`, rules fan-outs
+  report `n/a (no harness rules)` and deploy no rules, `setup-user-agents`
+  reports `n/a (no harness skills)`, and `setup-user-skills` deploys skills
+  (`SKILL.md` only; `~/.cursor/skills/` gated to `cursor-cloud`) as the
+  fallback (FD-9 of `@plans/skills-and-rules-fanout.md`).
+- `setup-user-antigravity` (Option AGY-Direct, presence-guarded on
+  `~/.gemini/config`; never creates it or edits `config.json`) cleans legacy
+  `~/.gemini/config/plugins/aitools/` (backed up to
+  `~/.aitools/backups/antigravity-plugin-aitools.bak.<UTC>/`), deploys
+  `~/.gemini/config/AGENTS.md` from `~/.aitools/instructions/USER.md`, fans
+  `~/.aitools/rules/*.md` into `~/.gemini/config/rules/*.md`
+  (`trigger: always_on`, retired backups outside `rules/`), checks
+  `chrome-devtools-plugin` version lag, and read-then-merges
+  `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<name>"`) using
+  `~/.aitools/skills` and the 3-state read-only `config.json.plugins` guard.
 - `setup-user-hooks` enforces deterministic fail-fast order (`Q-HAK-4`): it
   requires `~/.aitools/hooks/`, `~/.aitools/hooks/hooks-manifest.json`, and
   `~/.aitools/bin/register-hooks.py`. If `deploy-harness` has not run,
@@ -160,10 +178,11 @@ Since PR `#227` (`HAK-9`, deleting legacy `build-deploy.sh` hook embedding and
 These pairs are **pure extract** (body/exit markers + `inline_lib_*`) — zero
 duplicated logic:
 
-- `setup-user-mcp.sh/.ps1`, `setup-user-antigravity.sh/.ps1`, and
-  `setup-user-hooks.sh/.ps1` (`HAK-9` / `Q-HAK-2`: `setup-user-hooks` invokes
-  `~/.aitools/bin/register-hooks.py` over `~/.aitools/hooks/` staged by
-  `deploy-harness`; `setup-user-mcp` no longer writes `settings.json`).
+- `setup-user-agents.sh/.ps1`, `setup-user-mcp.sh/.ps1`,
+  `setup-user-antigravity.sh/.ps1`, and `setup-user-hooks.sh/.ps1` (`HAK-9` /
+  `Q-HAK-2`: `setup-user-hooks` invokes `~/.aitools/bin/register-hooks.py` over
+  `~/.aitools/hooks/` staged by `deploy-harness`; `setup-user-mcp` no longer
+  writes `settings.json`).
 - `setup-user-settings.sh/.ps1`, `setup-user-claude.sh/.ps1` (M3 B5: template
   interpolation, footer, managed-file deploy and the rules and skills fan-outs
   are extracted from `scripts/`; `build-deploy.sh` adds only the profile/template
@@ -201,12 +220,13 @@ duplicated, and a missing or malformed pin fails the build.
 - Every `scripts/deploy-harness.*` source (`reference/`, `registries/`,
   `shared/hooks` [`tree`, incl. `hooks-manifest.json` v2.0, `dispatch.py`,
   `ait_hooks/**`, `legacy/workflow-delegation-guard.sh`], `shared/skills`,
-  `shared/rules`, `shared/antigravity`, and the 5 bin CLIs: `harness-db.py`,
-  `read-session.py`, `read-session-full.py`, `ait-harvest.py`,
-  `register-hooks.py`) → its `git ls-files` list and contents, embedded as
-  base64 with per-record and whole-payload sha256 into `deploy-harness.payload`
-  at build time (preflight also verifies the v2.0 hook manifest and every
-  module/script on disk). Nothing from the dotprofile is in the harness snapshot
+  `shared/rules`, `shared/claude-shared.md` for `instructions/USER.md`, and the
+  5 bin CLIs: `harness-db.py`, `read-session.py`, `read-session-full.py`,
+  `ait-harvest.py`, `register-hooks.py`) → its `git ls-files` list and
+  contents, embedded as base64 with per-record and whole-payload sha256 into
+  `deploy-harness.payload` at build time (preflight also verifies the v2.0 hook
+  manifest and every module/script on disk). Nothing from the dotprofile is in
+  the harness snapshot
 - `shared/skills/*/SKILL.md` → read at build time into `deploy/setup-user-skills.*`,
   the fallback deployer that runs only when `~/.aitools/skills` does not exist
   (FD-9); on an endpoint the skills normally arrive through

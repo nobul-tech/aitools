@@ -32,3 +32,8 @@ reference/tool-support-decision-tree.md|generated/|planned: generated, tracked d
 # Conventions, not repo paths
 reference/cursor-practices.md|.cursor/skills/|describes Cursor's project skill directory convention
 reference/tool-ops-claude-code.md|.claude/settings.json|describes Claude Code's project-scope settings file in any folder (item #33 contrast with ~/.claude/settings.json; one line is a verbatim docs quote)
+
+# Follow-up (owned by parallel mission Me7bd-014)
+reference/tool-ops-antigravity.md|shared/antigravity/|follow-up: owned by parallel mission Me7bd-014
+reference/tool-ops-antigravity.md|shared/antigravity/plugin.json|follow-up: owned by parallel mission Me7bd-014
+reference/tool-ops-antigravity.md|shared/antigravity/rules/aitools-bootstrap.md|follow-up: owned by parallel mission Me7bd-014
