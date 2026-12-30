@@ -380,6 +380,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/brew/test-setup-brew.sh
 
+      - name: setup-markdownlint-cli2 tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/markdown/test-setup-markdownlint-cli2.sh
+
+      - name: setup-markdownlint-cli2 tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/markdown/test-setup-markdownlint-cli2.sh
+
       - name: Installer Phases A-E order & H3/H5/H6/H7 tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/install-order/test-install-order.sh
@@ -898,6 +906,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/brew/test-setup-brew.sh
 
+      - name: setup-markdownlint-cli2 tests
+        if: ${{ !cancelled() }}
+        run: bash tests/markdown/test-setup-markdownlint-cli2.sh
+
       - name: Installer Phases A-E order & H3/H5/H6/H7 tests
         if: ${{ !cancelled() }}
         run: bash tests/install-order/test-install-order.sh
@@ -1332,6 +1344,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/brew/test-setup-brew.ps1
+
+      - name: setup-markdownlint-cli2 tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/markdown/test-setup-markdownlint-cli2.ps1
 
       - name: Installer Phases A-E order & H5/H7 tests (PowerShell, native)
         if: ${{ !cancelled() }}

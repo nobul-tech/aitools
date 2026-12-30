@@ -678,6 +678,8 @@ TOOL_CMDS = {
     'bash':             ['bash', '--version'],
     # Managed library (tool-lifecycle.md "Managed libraries"): version from package metadata
     'pywinpty':         ['python3', '-c', "import importlib.metadata as m; print(m.version('pywinpty'))"],
+    # markdownlint-cli2 has no --version flag; --help prints the version banner on line 1 and exits 2 by design
+    'markdownlint-cli2': ['markdownlint-cli2', '--help'],
 }
 if platform.system() == 'Darwin' and os.path.exists('/usr/libexec/PlistBuddy'):
     if os.path.exists('/Applications/Antigravity.app/Contents/Info.plist'):
@@ -701,7 +703,10 @@ for key, tool in data['tools'].items():
             continue
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-            all_lines = (r.stdout or r.stderr or '').strip().split('\n')
+            # Non-zero exit codes (e.g. markdownlint-cli2 --help exits 2 by design)
+            # are accepted cleanly; search stdout + stderr lines for the version string.
+            combined = "\n".join(p for p in ((r.stdout or "").strip(), (r.stderr or "").strip()) if p)
+            all_lines = combined.split("\n") if combined else [""]
             # Search all output lines for version (handles tools that emit
             # warnings/deprecation notices before the version line)
             if any(plat_ver in line for line in all_lines):

@@ -702,6 +702,8 @@ if (-not (Test-Path $versionsJson)) {
         'perl'             = @('perl', '--version')
         # Managed library (tool-lifecycle.md "Managed libraries"): version from package metadata
         'pywinpty'         = @('python3', '-c', "import importlib.metadata as m; print(m.version('pywinpty'))")
+        # markdownlint-cli2 has no --version flag; --help prints the version banner on line 1 and exits 2 by design
+        'markdownlint-cli2' = @('markdownlint-cli2', '--help')
     }
     foreach ($entry in $toolData.tools.PSObject.Properties) {
         $key = $entry.Name
@@ -735,11 +737,18 @@ if (-not (Test-Path $versionsJson)) {
                 # (perl warnings, modal deprecation notices) doesn't throw.
                 # Pattern: same as InvokeGit in check-lib.ps1.
                 $prevEAP = $ErrorActionPreference
+                $hadNativeVar = Test-Path Variable:\PSNativeCommandUseErrorActionPreference
+                $prevNativeEAP = if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference } else { $false }
                 $ErrorActionPreference = "Continue"
+                if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $false }
                 try {
+                    # Non-zero exit codes (e.g. markdownlint-cli2 --help exits 2 by design)
+                    # are accepted cleanly; version matching inspects captured output lines.
                     $allOutput = @(& $cmd[0] $cmd[1..($cmd.Length-1)] 2>&1)
                 } finally {
                     $ErrorActionPreference = $prevEAP
+                    if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $prevNativeEAP }
+                    $global:LASTEXITCODE = 0
                 }
                 # Search ALL output lines for version string (not just first).
                 # Handles tools that emit warnings before the version line

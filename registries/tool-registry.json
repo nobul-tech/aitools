@@ -7,7 +7,7 @@
       "scope": "Tool data only. NOT lifecycle gates or onboarding checklists (shared/rules/tool-lifecycle.md). NOT evaluation process (/tool-eval skill). NOT per-tool ops metadata (tool-ops.json)",
       "audience": "/tool-registry skill, /tool-eval skill, setup scripts, check scripts, aitools-install"
     },
-    "lastUpdated": "2026-12-29",
+    "lastUpdated": "2026-12-30",
     "repositories": {
       "primary": "https://github.com/nobul-tech/aitools",
       "userTemplate": "https://github.com/nobul-jose/aitools-{username}"
@@ -2424,7 +2424,7 @@
       },
       "versionCheck": "markdownlint-cli2 --help (exits 2 by design; parse first stdout line 'markdownlint-cli2 vX.Y.Z (markdownlint vA.B.C)' -- NEVER use --version, which is not a flag and is treated as a glob)",
       "systemRequirements": "Node.js >= 22 (engines.node >=22 in markdownlint-cli2 0.25.0 and markdownlint 0.42.2). Pure JavaScript (0 native .node addons, 0 install scripts, 0 os/cpu restrictions); runs on macOS (arm64/x64), Windows 11 (x64/arm64), and Ubuntu 24.04/22.04 (x64/arm64, local, claude-code-web, cursor-cloud).",
-      "notes": "Under Evaluation (Phase 2 Hard Stop -- 2026-12-29). Latest upstream 0.25.0 (2026-12-18) pins markdownlint 0.42.2 (which pins re2js 2.9.1, resolving high advisory GHSA-gg6h-894w-4m9c). One low-severity unreachable transitive advisory remains in katex 0.16.47 (GHSA-238p-pmpm-9mq7 via micromark-extension-math 3.1.0; markdownlint 0.42.2 imports only the math syntax extension, never KaTeX HTML rendering). MIT license; --no-modules added in 0.25.0 blocks untrusted JS configs/custom rules. Pass double-quoted globs and '#' for negations cross-platform.",
+      "notes": "Phase 2 approved by Commander on 2026-12-29 (RFI e7bd-26 = Yes: macOS Homebrew, Windows 11 & Linux global npm; yellow flags accepted). Adopted via /tool-adopt on 2026-12-30 (scripts/setup-markdownlint-cli2.{sh,ps1}, aitools-install Step 21b, .markdownlint-cli2.jsonc). Latest upstream 0.25.0 (2026-12-18) pins markdownlint 0.42.2 (which pins re2js 2.9.1, resolving high advisory GHSA-gg6h-894w-4m9c). One low-severity unreachable transitive advisory remains in katex 0.16.47 (GHSA-238p-pmpm-9mq7 via micromark-extension-math 3.1.0; markdownlint 0.42.2 imports only the math syntax extension, never KaTeX HTML rendering). MIT license; --no-modules added in 0.25.0 blocks untrusted JS configs/custom rules. Pass double-quoted globs and '#' for negations cross-platform.",
       "delivery": {
         "macos": {
           "packageMaintainer": "Homebrew/homebrew-core (BrewTestBot, Michael Cho)",
@@ -2449,7 +2449,7 @@
         "macos": {
           "flag": "yellow",
           "reasons": [
-            "Under Evaluation (Phase 2 Hard Stop): live brew install markdownlint-cli2 not yet executed on nobul-mac (0.25.0 empirically verified in isolated npm prefix; Homebrew formula verified read-only)",
+            "Phase 2 approved 2026-12-29 (RFI e7bd-26); live brew install markdownlint-cli2 pending post-PR propagation on nobul-mac (0.25.0 empirically verified in isolated npm prefix; Homebrew formula verified read-only)",
             "Sole human maintainer on a personal GitHub account (DavidAnson: 750 commits vs next human 4; npm maintainer davidanson only)",
             "No npm SLSA provenance attestation on markdownlint-cli2 or markdownlint, and no SECURITY.md in either repository",
             "Package maintainer (Homebrew/homebrew-core) differs from upstream author (though explicitly listed in README)",
@@ -2478,23 +2478,32 @@
       "evaluation": {
         "status": "current",
         "provenance": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md",
-        "pendingChanges": "Phase 2 Hard Stop: awaiting Commander Jose's explicit go/no-go decision (and macOS Homebrew vs single-manager npm confirmation) after hands-on testing. Pending live installs on macOS (Homebrew), Windows 11, and Linux (Ubuntu 24.04/22.04 and cloud). Yellow-flag 90-day review due 2027-03-29."
+        "pendingChanges": "Phase 2 approved 2026-12-29 (RFI e7bd-26 = Yes: macOS Homebrew, Windows 11 & Linux global npm). Setup scripts, installer Step 21b, build-deploy, check-post-push TOOL_CMDS, CI suites, and .markdownlint-cli2.jsonc shipped 2026-12-30. Pending live real-HOME propagation on macOS (Homebrew) and empirical verification on Windows 11 and Linux (Ubuntu 24.04/22.04 and cloud) to populate versions.windows/linux and verify knownPaths. Yellow-flag 90-day review due 2027-03-29."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-markdownlint-cli2.sh + .ps1 (aitools-install Step 21b, between Step 21 Datadog CLI and Step 22 Google Chrome)",
+        "platforms": {
+          "macos": "Installs/upgrades via Homebrew (`brew install markdownlint-cli2` / `brew upgrade markdownlint-cli2`), migrating non-preferred global npm copies safely (handling the /opt/homebrew/bin symlink collision via `brew list --formula` + `readlink`) and verifying version via `markdownlint-cli2 --help` (accepting exit 2)",
+          "windows": "Guards Node.js >= 22 and npm; installs/upgrades via `npm install -g markdownlint-cli2@latest`; verifies version via `markdownlint-cli2 --help` (accepting exit 2), shadow detection, and persistent PATH presence",
+          "linux": "Guards Node.js >= 22 and npm; installs/upgrades via `npm install -g markdownlint-cli2@latest` (never sudo npm; EACCES surfaces user-prefix ACTION); verifies version via `markdownlint-cli2 --help` (accepting exit 2) and shadow detection"
+        }
       },
       "lifecycle": {
+        "setupScript": "setup-markdownlint-cli2",
         "platformStatus": {
-          "macos": "evaluating",
-          "windows": "evaluating",
-          "linux": "evaluating"
+          "macos": "supported",
+          "windows": "supported",
+          "linux": "supported"
         },
         "environments": {
           "claude-code-web": {
-            "status": "evaluating",
-            "decision": "npm install -g markdownlint-cli2@latest (Node.js >= 22 required; pending Phase 2 approval and live container test)",
+            "status": "supported",
+            "decision": "npm install -g markdownlint-cli2@latest via scripts/setup-markdownlint-cli2.sh (Node.js >= 22 required; Phase 2 approved 2026-12-29 RFI e7bd-26; live container verification pending)",
             "reference": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md"
           },
           "cursor-cloud": {
-            "status": "evaluating",
-            "decision": "npm install -g markdownlint-cli2@latest (Node.js >= 22 required; pending Phase 2 approval and live container test)",
+            "status": "supported",
+            "decision": "npm install -g markdownlint-cli2@latest via scripts/setup-markdownlint-cli2.sh (Node.js >= 22 required; Phase 2 approved 2026-12-29 RFI e7bd-26; live container verification pending)",
             "reference": "reference/evaluations/markdownlint-cli2-multiplatform-2026-12-29.md"
           }
         },
@@ -2535,7 +2544,7 @@
         "notes": "macOS 0.25.0 (engine markdownlint 0.42.2) empirically verified 2026-12-29 on nobul-mac (Darwin 27.0.0 arm64, Node v26.15.0, npm 11.21.3) in isolated temp prefix /private/tmp/ait-eval-mdlint-20261229 (6-row upgrade matrix, npm audit, npm audit signatures, CLI --help/--version/--no-modules); live Homebrew install deferred to Phase 2 gate. minVersion 0.25.0 requires --no-modules and markdownlint 0.42.2 (resolves high re2js advisory GHSA-gg6h-894w-4m9c). Windows and Linux unverified (null)."
       },
       "maintenance": {
-        "harness": "Under Evaluation (Phase 2 Hard Stop -- zero setup scripts, installer steps, build-deploy blocks, shell aliases, or Managed CLI Tools rows until Phase 2 approval)",
+        "harness": "scripts/setup-markdownlint-cli2.sh + .ps1 (aitools-install Step 21b, build-deploy.sh); check-post-push Step 21 TOOL_CMDS (markdownlint-cli2 --help, exit 2 accepted); CI tests/markdown/test-setup-markdownlint-cli2.{sh,ps1}; repo config .markdownlint-cli2.jsonc",
         "lastRun": {
           "macos": null,
           "windows": null,

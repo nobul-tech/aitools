@@ -73,6 +73,7 @@ $expectedSteps = @(
     'Step 19: Typst',
     'Step 20: Modal CLI',
     'Step 21: Datadog CLI',
+    'Step 21b: markdownlint-cli2',
     'Step 22: Google Chrome',
     'Step 23: Deployed harness',
     'Step 24: Deploy configurations',
@@ -103,6 +104,9 @@ try {
 
     $rSh = Test-StepOrder $instSh '^log "(Step [^"]+)"'
     Check "order: scripts/aitools-install.sh matches exact Phases A-E step sequence" $rSh.Ok $rSh.Detail
+
+    Check "order: Get-InstallTool and install_tool map setup-markdownlint-cli2 -> markdownlint-cli2" `
+        (($instPs1 -match '"setup-markdownlint-cli2"\s*\{\s*return\s+"markdownlint-cli2"\s*\}') -and ($instSh -match "setup-markdownlint-cli2\)\s*printf\s+'markdownlint-cli2'"))
 
     $wantDeploy = @(
         "setup-user-claude",
@@ -216,7 +220,7 @@ try {
     Check "usage: scripts/aitools.ps1 -Help cites Step 25 (not Step 22) for relay sync" ($usageOut.Contains("install Step 25") -and (-not $usageOut.Contains("install Step 22"))) "out=$usageOut"
 
     # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\aitools-lib.ps1", "tests\install-order\test-install-order.ps1")) {
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "tests\install-order\test-install-order.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

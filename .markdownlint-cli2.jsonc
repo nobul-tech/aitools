@@ -1,0 +1,57 @@
+// Markdown lint configuration for aitools (used by global markdownlint-cli2
+// directly and by scripts/check-markdown.py under --engine auto|cli2).
+{
+  "config": {
+    "default": true,
+    // MD013 skips tables, fenced code blocks, and lines with no whitespace
+    // past column 80 (strict: false and stern: false are explicit here).
+    "MD013": {
+      "line_length": 80,
+      "tables": false,
+      "code_blocks": false,
+      "strict": false,
+      "stern": false
+    },
+    // Allow repeated headings under different parent sections.
+    "MD024": {
+      "siblings_only": true
+    },
+    // Allow unpadded GFM tables under markdownlint >= 0.42 (aligned with check-markdown.py).
+    "MD060": false
+  },
+  "overrides": [
+    {
+      // CLAUDE.md and ##-titled rule files do not start with a top-level H1.
+      "filter": [
+        "**/CLAUDE.md",
+        "shared/rules/*.md",
+        ".claude/rules/*.md",
+        ".cursor/rules/*.mdc"
+      ],
+      "config": {
+        "MD041": false
+      },
+      "combine": "merge"
+    }
+  ],
+  "ignores": [
+    "**/.git/**",
+    "**/.scratch/**",
+    "**/.aitools/**",
+    "**/node_modules/**",
+    "deploy/**",
+    "harvesting/**",
+    // macOS Finder and AppleDouble metadata files.
+    "**/._*",
+    "**/.DS_Store",
+    // Vendored upstream skills synced by scripts/sync-vendored-skills.sh
+    // (listed in scripts/vendored-skills.json; never hand-edit).
+    "shared/skills/a11y-debugging/**",
+    "shared/skills/chrome-devtools/**",
+    "shared/skills/cookie-debugging/**",
+    "shared/skills/debug-optimize-lcp/**",
+    "shared/skills/inspect-in-devtools/**",
+    "shared/skills/memory-leak-debugging/**",
+    "shared/skills/troubleshooting/**"
+  ]
+}

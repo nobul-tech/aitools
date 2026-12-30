@@ -1,5 +1,26 @@
 # Script Standards -- Detail Reference
 
+## Intent
+
+### Purpose
+
+Hold exact specifications, canonical code patterns, tool name tables, and
+exemptions backing `.claude/rules/script-standards.md`.
+
+### Scope
+
+Log line format, exit footers, shared library helpers, library-style tools,
+end-of-run summary, config/file reporting, external command error handling,
+Python uv-first installs, post-install auth checks, anti-patterns, check script
+requirements, grep/pipefail portability, build prerequisites, agentic invocation
+patterns, and exemptions. NOT the high-level behavioral rule
+(`.claude/rules/script-standards.md`).
+
+### Audience
+
+Agents and maintainers authoring, reviewing, or auditing reusable scripts in the
+aitools repository.
+
 Comprehensive reference for `.claude/rules/script-standards.md`.
 Defines exact specifications, code patterns, and exemptions.
 
@@ -7,11 +28,12 @@ Defines exact specifications, code patterns, and exemptions.
 
 Every log line must follow this format:
 
-```
+```text
 [timestamp] [script-name] [level] message
 ```
 
-- **Timestamp**: UTC with Z suffix -- `date -u +%Y-%m-%dT%H:%M:%SZ` (bash) / `.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")` (PS1)
+- **Timestamp**: UTC with Z suffix -- `date -u +%Y-%m-%dT%H:%M:%SZ` (bash) /
+  `.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")` (PS1)
 - **Script name**: set by `logging_init` / `Initialize-Logging`
 - **Level**: one of `info`, `ok`, `warn`, `error`, `detail`
 
@@ -26,17 +48,19 @@ Every log line must follow this format:
 
 ### Log file
 
-Log file output is plain text only -- no ANSI escape codes. The `log()` function writes
-plain text to `$LOG_FILE` and colored text to the console separately.
+Log file output is plain text only -- no ANSI escape codes. The `log()`
+function writes plain text to `$LOG_FILE` and colored text to the console
+separately.
 
 ## Exit footer
 
-Every reusable script ends with an exit footer that checks both error and warning counters.
-The counts are the script's own (`@reference/logging.md` 8.3, 8.6): `WARNINGS` /
-`$warnings` holds only the warnings the script logged itself (a relayed child's warnings
-stay the child's), and `ERRORS` / `$errors` holds its own errors plus one for every
-relayed child that failed. When a relay prints a child's footer line (`COMPLETED with
-...`, `FAILED with ...`), it does not count it.
+Every reusable script ends with an exit footer that checks both error and
+warning counters. The counts are the script's own (`@reference/logging.md` 8.3,
+8.6): `WARNINGS` / `$warnings` holds only the warnings the script logged itself
+(a relayed child's warnings stay the child's), and `ERRORS` / `$errors` holds
+its own errors plus one for every relayed child that failed. When a relay
+prints a child's footer line (`COMPLETED with ...`, `FAILED with ...`), it does
+not count it.
 
 ### Bash
 
@@ -111,55 +135,61 @@ Check scripts source `check-lib.sh`/`.ps1` which in turn sources `aitools-lib.sh
 **Setup scripts** (standard):
 
 Bash:
+
 ```bash
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
 logging_init "setup-toolname"
 ```
 
 PowerShell:
+
 ```powershell
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "aitools-lib.ps1")
 Initialize-Logging "setup-toolname"
 ```
 
-**Entry points** load the lib as early as they can. `scripts/aitools` / `aitools.ps1`
-source it once `repoPath` is known (only `--help`, `--version` and a missing-repo clone
-run before it) and use its logging unchanged; warnings found before it loads are logged
-right after (`@reference/logging.md` 8.1). `aitools-install` sources the lib first and
-sets its jsonl option, so every `log` / `Log` line also becomes a `deploy.jsonl` record
-through the lib's `jsonl_record` / `Write-JsonlRecord` (escaped; one `AITOOLS_RUN_ID` for
-the installer and its relayed children; an unwritable file is one warning, audit A-16;
-`@reference/logging.md` section 3). `build-deploy.sh` sources the lib and calls
-`logging_init "build-deploy"` like any setup script.
+**Entry points** load the lib as early as they can. `scripts/aitools` /
+`aitools.ps1` source it once `repoPath` is known (only `--help`, `--version`
+and a missing-repo clone run before it) and use its logging unchanged; warnings
+found before it loads are logged right after (`@reference/logging.md` 8.1).
+`aitools-install` sources the lib first and sets its jsonl option, so every
+`log` / `Log` line also becomes a `deploy.jsonl` record through the lib's
+`jsonl_record` / `Write-JsonlRecord` (escaped; one `AITOOLS_RUN_ID` for the
+installer and its relayed children; an unwritable file is one warning, audit
+A-16; `@reference/logging.md` section 3). `build-deploy.sh` sources the lib and
+calls `logging_init "build-deploy"` like any setup script.
 
 ### Logging overrides (none: library options)
 
-No script overrides the lib's logging functions, defines logging functions of its own,
-or appends to a log or run summary file directly (`@reference/logging.md` 8.1, which
-lists the writers that keep their own logging until the unified-logging roadmap item,
-GitHub issue #187, is implemented). A script that needs other logging behaviour sets a
-library option, documented with `logging_init` / `Initialize-Logging` in
-`scripts/aitools-lib.sh` / `.ps1`. `tests/logging/` checks that the entry points define
-no log functions.
+No script overrides the lib's logging functions, defines logging functions of
+its own, or appends to a log or run summary file directly
+(`@reference/logging.md` 8.1, which lists the writers that keep their own
+logging until the unified-logging roadmap item, GitHub issue #187, is
+implemented). A script that needs other logging behaviour sets a library
+option, documented with `logging_init` / `Initialize-Logging` in
+`scripts/aitools-lib.sh` / `.ps1`. `tests/logging/` checks that the entry
+points define no log functions.
 
 | Script | Option | Effect | Reason |
 |--------|--------|--------|--------|
 | `scripts/aitools-install` | jsonl option | every `log` / `Log` line is also one `deploy.jsonl` record | JSONL dual-format (human-readable + structured JSON); `@reference/logging.md` section 3 |
 | `scripts/aitools-profile` | stderr console option | console lines go to stderr; the file line is unchanged | Library-style tool: stdout carries data only (see "Library-style tools"; `@reference/logging.md` section 7) |
 
-`build-deploy.sh` sets no option: it logs through the lib like a setup script, and the
-entry points run it through the relay (`run_child_relayed`, `Invoke-NativeRelayed`)
-instead of appending its output to deploy.log.
+`build-deploy.sh` sets no option: it logs through the lib like a setup script,
+and the entry points run it through the relay (`run_child_relayed`,
+`Invoke-NativeRelayed`) instead of appending its output to deploy.log.
 
-**`log_detail` / `LogDetail`**: File-only logging for diagnostic content (rejected merge
-output, verbose debugging, the output `error_reason` / `Get-AitErrorReason` reads). It
-always writes to `$LOG_FILE` / `$logFile`, whatever the console option.
+**`log_detail` / `LogDetail`**: File-only logging for diagnostic content
+(rejected merge output, verbose debugging, the output `error_reason` /
+`Get-AitErrorReason` reads). It always writes to `$LOG_FILE` / `$logFile`,
+whatever the console option.
 
-**`_ai_log` / `Write-AiLog`**: File-only telemetry for `invoke_ai` / `Invoke-AI`. Uses
-the same format as `log` / `Log` but writes only to `$LOG_FILE` / `$logFile` (no console)
-and counts no error or warning. In bash this prevents stdout pollution when `invoke_ai`
-output is captured via `$()`; in both it keeps telemetry out of the AI-merge spinner row.
-The console options do not affect them -- they always write directly to the log file.
+**`_ai_log` / `Write-AiLog`**: File-only telemetry for `invoke_ai` /
+`Invoke-AI`. Uses the same format as `log` / `Log` but writes only to
+`$LOG_FILE` / `$logFile` (no console) and counts no error or warning. In bash
+this prevents stdout pollution when `invoke_ai` output is captured via `$()`;
+in both it keeps telemetry out of the AI-merge spinner row. The console options
+do not affect them -- they always write directly to the log file.
 
 ### Library-style tools
 
@@ -183,9 +213,9 @@ A library-style tool:
 - MUST NOT call `write_summary` / `Write-Summary`, `write_warn`, `write_action`
   or `write_error` (or their PowerShell twins), and has no exit footer: it
   returns every warning and error to its caller as a `warn` / `error` protocol
-  line, and the caller logs each at its level (`write_warn` / `log_warn`, or `write_error` with the returned line as
-  the reason; `@reference/logging.md` section 7) and owns the records and the
-  ERRORS / WARNINGS counters.
+  line, and the caller logs each at its level (`write_warn` / `log_warn`, or
+  `write_error` with the returned line as the reason; `@reference/logging.md`
+  section 7) and owns the records and the ERRORS / WARNINGS counters.
 - MUST log every warning, error and exit code to deploy.log at `detail` level
   (`log_detail` / `LogDetail`), including paths that exit before the protocol
   is written (usage errors, internal engine errors, `snapshot`, `machine-id`,
@@ -211,37 +241,40 @@ rather than a bash/PS1 script sourcing `aitools-lib`, so it has no OS guard or
 
 ### Function definition
 
-The canonical definitions of `write_summary` / `Write-Summary` and of the warning and
-error helpers (`write_warn`, `write_action`, `write_error`, `error_reason` /
-`Write-AitWarn`, `Write-AitAction`, `Write-AitError`, `Get-AitErrorReason`) live in
-`scripts/aitools-lib.sh` / `.ps1`. All scripts source the lib -- no inline copies. What
-each helper writes to deploy.log, counts and records is specified in
-`@reference/logging.md` 8.2; this section says when to use which.
+The canonical definitions of `write_summary` / `Write-Summary` and of the
+warning and error helpers (`write_warn`, `write_action`, `write_error`,
+`error_reason` / `Write-AitWarn`, `Write-AitAction`, `Write-AitError`,
+`Get-AitErrorReason`) live in `scripts/aitools-lib.sh` / `.ps1`. All scripts
+source the lib -- no inline copies. What each helper writes to deploy.log,
+counts and records is specified in `@reference/logging.md` 8.2; this section
+says when to use which.
 
-`write_summary` / `Write-Summary` write OK, DETAIL and ACTION records only, exactly as
-given: an OK record is never turned into a WARN, whatever the script has counted.
-`write_summary WARN` / `ERROR` are retired: a warning is written with `write_warn`,
-`write_action` or `log_warn`, an error with `write_error` or `log_error`, and each of
-these logs, counts and records it in one call. The order of a script's records changes
-no colour: a tool with a WARN or ERROR record under its name is shown in yellow or red,
-and not in green (`@reference/logging.md` 8.5).
+`write_summary` / `Write-Summary` write OK, DETAIL and ACTION records only,
+exactly as given: an OK record is never turned into a WARN, whatever the script
+has counted. `write_summary WARN` / `ERROR` are retired: a warning is written
+with `write_warn`, `write_action` or `log_warn`, an error with `write_error` or
+`log_error`, and each of these logs, counts and records it in one call. The
+order of a script's records changes no colour: a tool with a WARN or ERROR
+record under its name is shown in yellow or red, and not in green
+(`@reference/logging.md` 8.5).
 
 ### Summary file format
 
-The run summary file, its record kinds (`OK`, `DETAIL`, `WARN`, `ERROR`, `ACTION`), their
-fields and the reader rules are specified in `@reference/logging.md` 8.4, and the panel
-drawn from it in 8.5. Scripts never write the file directly: the helpers do. Legacy
-3-field `ERROR|<name>|<text>` records are still read, with an empty reason (8.4 reader
-rules).
+The run summary file, its record kinds (`OK`, `DETAIL`, `WARN`, `ERROR`,
+`ACTION`), their fields and the reader rules are specified in
+`@reference/logging.md` 8.4, and the panel drawn from it in 8.5. Scripts never
+write the file directly: the helpers do. Legacy 3-field `ERROR|<name>|<text>`
+records are still read, with an empty reason (8.4 reader rules).
 
 ### Tool name table
 
 These are the canonical names for the `<tool>` / `<name>` field of a record
-(`@reference/logging.md` 8.0, 8.4). Always use these exact strings. When no tool is
-known, the record's name is the logging script's script name, the name it passed to
-`logging_init` / `Initialize-Logging`: `log_warn` / `log_error` record under it, and a
-helper given an empty TOOL uses it. Tool names and script names share one namespace: a
-script whose name equals a tool name is that tool.
+(`@reference/logging.md` 8.0, 8.4). Always use these exact strings. When no
+tool is known, the record's name is the logging script's script name, the name
+it passed to `logging_init` / `Initialize-Logging`: `log_warn` / `log_error`
+record under it, and a helper given an empty TOOL uses it. Tool names and
+script names share one namespace: a script whose name equals a tool name is
+that tool.
 
 | Tool name | Script(s) |
 |-----------|-----------|
@@ -278,6 +311,7 @@ script whose name equals a tool name is that tool.
 | `uv` | setup-uv |
 | `go` | setup-go |
 | `datadog cli` | setup-datadog |
+| `markdownlint-cli2` | setup-markdownlint-cli2 |
 | `cursor cli` | setup-user-cursor |
 | `aitools config` | setup-user-config (relayed by aitools-install Step 5 and `aitools user init`) |
 | `profile.json` | setup-user-config |
@@ -313,54 +347,63 @@ script whose name equals a tool name is that tool.
 
 The panel's tags, colours and line format: `@reference/logging.md` 8.5.
 
-**Key distinction**: a warning means the tool itself works; an error means it doesn't.
-A tool that installed but isn't on persistent PATH is an error (AI agents and shell sessions can't find it).
-A tool where `brew upgrade` returned unexpected output but the existing version works is a
-warning. A step the user explicitly asked for in this run that completed as asked (an
-overwrite under `--force`) is neither: log it at info (`@reference/logging.md` 8.3 "What is
-a warning").
+**Key distinction**: a warning means the tool itself works; an error means it
+doesn't. A tool that installed but isn't on persistent PATH is an error (AI
+agents and shell sessions can't find it). A tool where `brew upgrade` returned
+unexpected output but the existing version works is a warning. A step the user
+explicitly asked for in this run that completed as asked (an overwrite under
+`--force`) is neither: log it at info (`@reference/logging.md` 8.3 "What is a
+warning").
 
 ### Severity decision guide
 
 - `log_ok` + `write_summary OK` -- tool verified present and functional
-- `write_warn TOOL TEXT` -- tool works but with a caveat; TEXT discloses the caveat
-- `write_action TOOL TEXT ACTION` -- user action required; TEXT says what needs to be done
-  (for a login: `not authenticated -- run: vercel login`), ACTION is the command or step.
-  The same advice in the yellow line and the ACTION line is expected
-- `write_error TOOL WHAT REASON` -- tool not functional (install failed, not on PATH,
-  dependency broken); WHAT is the step that failed, REASON why (for an external command,
-  `error_reason` over its captured output: "External command error handling")
-- `log_warn` / `log_error` -- only when no tool is known (recorded under the script name);
-  `log_error` only when its text already states the cause, since it records an empty reason
-- `log` -- a step the user explicitly asked for that completed as asked (not a warning)
-- SHADOWED (a managed tool is installed, but the command resolves to another copy) is an
-  error, `write_error TOOL "shadowed" REASON` with REASON naming the copy the command
-  resolves to, plus an ACTION, although a copy runs: supported means the command resolves
-  to the managed copy (D-TS11, `@reference/tool-support-decision-tree.md`)
+- `write_warn TOOL TEXT` -- tool works but with a caveat; TEXT discloses the
+  caveat
+- `write_action TOOL TEXT ACTION` -- user action required; TEXT says what needs
+  to be done (for a login: `not authenticated -- run: vercel login`), ACTION is
+  the command or step. The same advice in the yellow line and the ACTION line
+  is expected
+- `write_error TOOL WHAT REASON` -- tool not functional (install failed, not on
+  PATH, dependency broken); WHAT is the step that failed, REASON why (for an
+  external command, `error_reason` over its captured output: "External command
+  error handling")
+- `log_warn` / `log_error` -- only when no tool is known (recorded under the
+  script name); `log_error` only when its text already states the cause, since
+  it records an empty reason
+- `log` -- a step the user explicitly asked for that completed as asked (not a
+  warning)
+- SHADOWED (a managed tool is installed, but the command resolves to another
+  copy) is an error, `write_error TOOL "shadowed" REASON` with REASON naming
+  the copy the command resolves to, plus an ACTION, although a copy runs:
+  supported means the command resolves to the managed copy (D-TS11,
+  `@reference/tool-support-decision-tree.md`)
 
-A working tool with a warning still writes its OK record; the panel then shows it in
-yellow only.
+A working tool with a warning still writes its OK record; the panel then shows
+it in yellow only.
 
 ### Summary coverage rule
 
-Every code path through a setup script -- success, partial failure, and full failure --
-must report its tool: an OK record when the tool works (with its warnings, if any), and an
-error through `write_error` when it fails. A tool that fails to install must appear in the
-end-of-run panel as an error, not be silently absent.
+Every code path through a setup script -- success, partial failure, and full
+failure -- must report its tool: an OK record when the tool works (with its
+warnings, if any), and an error through `write_error` when it fails. A tool
+that fails to install must appear in the end-of-run panel as an error, not be
+silently absent.
 
-Library-style tools (`scripts/aitools-profile.sh` / `.ps1`) are not setup scripts: they
-write no summary records and no exit footer, and return their warnings and errors to the
-caller, which logs and records them at level (`@reference/logging.md` "Library-style
-tools").
+Library-style tools (`scripts/aitools-profile.sh` / `.ps1`) are not setup
+scripts: they write no summary records and no exit footer, and return their
+warnings and errors to the caller, which logs and records them at level
+(`@reference/logging.md` "Library-style tools").
 
 ### ACTION items
 
-ACTION records appear in a separate block at the bottom of the summary panel with the
-header "ACTION REQUIRED -- run before tools are ready:". The tool field is empty for
-ACTION records. Write an ACTION that comes with a warning through `write_action` /
-`Write-AitAction` (one WARN record whose text says what needs to be done, and one ACTION
-record). Write `write_summary ACTION ""` alone only for an instruction with no warning of
-its own, for example the remedy after an error. Identical ACTION lines are shown once
+ACTION records appear in a separate block at the bottom of the summary panel
+with the header "ACTION REQUIRED -- run before tools are ready:". The tool
+field is empty for ACTION records. Write an ACTION that comes with a warning
+through `write_action` / `Write-AitAction` (one WARN record whose text says
+what needs to be done, and one ACTION record). Write `write_summary ACTION ""`
+alone only for an instruction with no warning of its own, for example the
+remedy after an error. Identical ACTION lines are shown once
 (`@reference/logging.md` 8.5).
 
 ```bash
@@ -395,17 +438,18 @@ Every file write in a setup script must distinguish one of three outcomes:
 
 ### Summary detail text rules
 
-These rules apply to the status text of OK records. DETAIL text (an item of the outcome,
-such as `key: old -> new`) is not held to the 30-character limit and is not cut
-(`@reference/logging.md` 8.5). Warning and error text is not held to them either: it says
-what is wrong, or what failed and why, and the panel cuts yellow and red lines at 70
-characters (`@reference/logging.md` 8.5).
+These rules apply to the status text of OK records. DETAIL text (an item of the
+outcome, such as `key: old -> new`) is not held to the 30-character limit and
+is not cut (`@reference/logging.md` 8.5). Warning and error text is not held to
+them either: it says what is wrong, or what failed and why, and the panel cuts
+yellow and red lines at 70 characters (`@reference/logging.md` 8.5).
 
 - Max 30 characters
 - No file paths (those go in log lines)
 - Present tense: "updated", "verified", "failed", "created"
 - Multi-item tools: counts (`"2 added, 1 updated"`)
-- JSON configs: 0 keys changed -> `"verified"` / 1 key -> key + short value / 2-3 -> comma-joined names / 4+ -> `"N keys updated"`
+- JSON configs: 0 keys changed -> `"verified"` / 1 key -> key + short value /
+  2-3 -> comma-joined names / 4+ -> `"N keys updated"`
 
 ### Governed summary outcomes
 
@@ -434,13 +478,13 @@ are free-text and not subject to this table.
 
 ### DETAIL lines in summary panel
 
-When a config update changes keys, scripts write `DETAIL` entries after the main entry.
-They render under their tool's line, indented by 26 spaces (`@reference/logging.md` 8.5
-`detail-line`).
+When a config update changes keys, scripts write `DETAIL` entries after the
+main entry. They render under their tool's line, indented by 26 spaces
+(`@reference/logging.md` 8.5 `detail-line`).
 
 **Summary file format** -- new `DETAIL` category:
 
-```
+```text
 OK|claude settings|2 keys updated
 DETAIL|claude settings|effortLevel: medium -> high
 DETAIL|claude settings|autoMemoryEnabled: false -> true
@@ -448,7 +492,7 @@ DETAIL|claude settings|autoMemoryEnabled: false -> true
 
 **Rendered output:**
 
-```
+```text
 ────────────────────────────────────────────────────────
   [ok]  claude settings   2 keys updated
                           effortLevel: medium -> high
@@ -459,6 +503,7 @@ DETAIL|claude settings|autoMemoryEnabled: false -> true
 ```
 
 DETAIL lines:
+
 - Follow their tool's first panel line (same tool name)
 - Indented by 26 spaces
 - Inherit that line's color
@@ -469,24 +514,27 @@ DETAIL lines:
 **write_summary / Write-Summary** -- no API change. DETAIL is a new category value:
 
 Bash:
+
 ```bash
 write_summary DETAIL "claude settings" "effortLevel: medium -> high"
 ```
 
 PowerShell:
+
 ```powershell
 Write-Summary "DETAIL" "claude settings" "effortLevel: medium -> high"
 ```
 
 ### Canonical patterns by file type
 
-Diff lines go to deploy.log fail-safe (`@reference/logging.md` section 5): bash with
-`>> "$LOG_FILE" 2>&1 || true`, PowerShell through the lib's `Add-AitLibLogText`
-(never a bare `Add-Content -Path $logFile`).
+Diff lines go to deploy.log fail-safe (`@reference/logging.md` section 5): bash
+with `>> "$LOG_FILE" 2>&1 || true`, PowerShell through the lib's
+`Add-AitLibLogText` (never a bare `Add-Content -Path $logFile`).
 
 **Text files (.md, .mdc, SKILL.md):**
 
 Bash:
+
 ```bash
 if [ ! -f "$dest" ]; then
     cp "$src" "$dest"
@@ -503,6 +551,7 @@ fi
 ```
 
 PowerShell:
+
 ```powershell
 if (-not (Test-Path $dest)) {
     Copy-Item -Path $src -Destination $dest -Force
@@ -553,6 +602,7 @@ if (changed.length) {
 Shell wrapper reads `CHANGED:` lines and writes DETAIL entries:
 
 Bash:
+
 ```bash
 MERGE_OUTPUT=$(node -e "..." "$@" 2>&1)
 MERGE_RESULT=$(echo "$MERGE_OUTPUT" | tail -1)
@@ -567,6 +617,7 @@ fi
 ```
 
 PowerShell:
+
 ```powershell
 foreach ($change in $changedKeys) {
     Log "  $change"
@@ -576,12 +627,24 @@ foreach ($change in $changedKeys) {
 
 **Hook engine & registration (two-stage deployment):**
 
-1. **`deploy-harness`** stages the entire `shared/hooks/` tree (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`, `shared/hooks/hooks-manifest.json`, and `shared/hooks/legacy/workflow-delegation-guard.sh`) into `~/.aitools/hooks/` and stages `scripts/register-hooks.py` into `~/.aitools/bin/register-hooks.py`.
-2. **`setup-user-hooks.sh` / `.ps1`** enforces `deploy-harness`-first (`Q-HAK-4`: exits 1 via `write_error` if `~/.aitools/hooks/`, `hooks-manifest.json`, or `register-hooks.py` is missing), invokes `~/.aitools/bin/register-hooks.py --hooks-root ~/.aitools/hooks --python <abs-python310> --harnesses <arg> --summary-file <tmp>`, and parses the JSON summary to emit per-harness `OK` (`added` / `updated` / `verified` / `n/a (skipped)`), `DETAIL` (`removed legacy: <file>`), `WARN`, `ERROR`, and `ACTION` records.
+1. **`deploy-harness`** stages the entire `shared/hooks/` tree
+   (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`,
+   `shared/hooks/hooks-manifest.json`, and
+   `shared/hooks/legacy/workflow-delegation-guard.sh`) into `~/.aitools/hooks/`
+   and stages `scripts/register-hooks.py` into `~/.aitools/bin/register-hooks.py`.
+2. **`setup-user-hooks.sh` / `.ps1`** enforces `deploy-harness`-first
+   (`Q-HAK-4`: exits 1 via `write_error` if `~/.aitools/hooks/`,
+   `hooks-manifest.json`, or `register-hooks.py` is missing), invokes
+   `~/.aitools/bin/register-hooks.py` with `--hooks-root ~/.aitools/hooks`,
+   `--python <abs-python310>`, `--harnesses <arg>`, and `--summary-file <tmp>`,
+   and parses the JSON summary to emit per-harness `OK` (`added` / `updated` /
+   `verified` / `n/a (skipped)`), `DETAIL` (`removed legacy: <file>`), `WARN`,
+   `ERROR`, and `ACTION` records.
 
 For standalone shell scripts deployed directly (diff-and-copy pattern):
 
 Bash:
+
 ```bash
 if [ -f "$hook_dst" ] && diff -q "$hook_src" "$hook_dst" >/dev/null 2>&1; then
     log_ok "Unchanged: $hook_name"
@@ -598,6 +661,7 @@ fi
 ```
 
 PowerShell:
+
 ```powershell
 $srcContent = Get-Content $src -Raw -ErrorAction Stop
 $dstContent = if (Test-Path $dst) { Get-Content $dst -Raw -ErrorAction Stop } else { $null }
@@ -619,21 +683,23 @@ if ($srcContent -eq $dstContent) {
 
 ### Logging-summary pairing rule
 
-A warning or an error is reported with one call, which logs, counts and records it
-(`@reference/logging.md` 8.2). Never log an event and then write a record for the same
-event: it would be counted or shown twice. A file write failure is
+A warning or an error is reported with one call, which logs, counts and records
+it (`@reference/logging.md` 8.2). Never log an event and then write a record
+for the same event: it would be counted or shown twice. A file write failure is
 `write_error TOOL "Failed: <filepath>" "<the write error>"` /
 `Write-AitError TOOL "Failed: <filepath>" "<the write error>"`.
 
 ## External command error handling
 
-Setup scripts invoke external package managers (pip, npm, winget, brew, cargo, apt-get,
-curl). These commands can fail silently if output and exit codes are not checked.
+Setup scripts invoke external package managers (pip, npm, winget, brew, cargo,
+apt-get, curl). These commands can fail silently if output and exit codes are
+not checked.
 
 ### Standard 1: Capture output from install/upgrade commands
 
-Never fire-and-forget an install command. Capture output and the exit code, then check
-the result. The captured output is where the error's reason comes from (Standard 2).
+Never fire-and-forget an install command. Capture output and the exit code,
+then check the result. The captured output is where the error's reason comes
+from (Standard 2).
 
 **Bash:**
 
@@ -650,15 +716,17 @@ $installRc = $LASTEXITCODE
 ```
 
 Log the output on success (`log` per line). On failure `error_reason` /
-`Get-AitErrorReason` logs the whole output as detail lines (`@reference/logging.md` 8.2),
-so it is not logged twice. Output streamed through `| while read` is not captured, and
-leaves nothing to take a reason from: capture it, or tee it to a temporary file and pass
-the file's content to `error_reason`.
+`Get-AitErrorReason` logs the whole output as detail lines
+(`@reference/logging.md` 8.2), so it is not logged twice. Output streamed
+through `| while read` is not captured, and leaves nothing to take a reason
+from: capture it, or tee it to a temporary file and pass the file's content to
+`error_reason`.
 
 ### Standard 2: Check exit codes after external commands
 
-**Bash** -- `set -euo pipefail` kills the script on failure before any record is written.
-Capture the exit code (Standard 1) and report a failure with its reason:
+**Bash** -- `set -euo pipefail` kills the script on failure before any record
+is written. Capture the exit code (Standard 1) and report a failure with its
+reason:
 
 ```bash
 if [ "$INSTALL_RC" -ne 0 ]; then
@@ -679,8 +747,8 @@ if ($installRc -ne 0) {
 }
 ```
 
-How the reason is derived: `@reference/logging.md` 8.3 "Every error has a reason". The
-panel shows `<what>: <reason>`; deploy.log keeps the full output.
+How the reason is derived: `@reference/logging.md` 8.3 "Every error has a
+reason". The panel shows `<what>: <reason>`; deploy.log keeps the full output.
 
 ### Standard 3: Distinguish "already up to date" from real failures
 
@@ -717,9 +785,10 @@ Write-Summary "OK" "tool" "$version"
 
 ### Standard 4: PATH verification is an error, not a warning
 
-If a tool installs but isn't in persistent PATH, AI agents (Claude Code, Antigravity,
-Cursor / Grok Build, which read PATH from the registry/shell profile) will never find it.
-This is a functional failure: one error, plus the remedy as an ACTION.
+If a tool installs but isn't in persistent PATH, AI agents (Claude Code,
+Antigravity, Cursor / Grok Build, which read PATH from the registry/shell
+profile) will never find it. This is a functional failure: one error, plus the
+remedy as an ACTION.
 
 ```bash
 write_error "tool" "installed but not on PATH" "$dir is not in the persistent PATH"
@@ -733,8 +802,8 @@ Write-Summary "ACTION" "" "Add $dir to PATH -- tool not accessible"
 
 ## Python package install pattern (uv-first)
 
-When installing Python packages, check for `uv` first, fall back to `pip`. This provides
-faster installs when uv is available while maintaining compatibility.
+When installing Python packages, check for `uv` first, fall back to `pip`. This
+provides faster installs when uv is available while maintaining compatibility.
 
 ### Bash
 
@@ -792,13 +861,15 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
 
 ## Post-install authentication check
 
-Setup scripts for tools requiring authentication must check auth status on every run,
-not just fresh installs. This surfaces the ACTION line whenever auth is missing —
-including after reinstalls, credential expiry, or machine migrations.
+Setup scripts for tools requiring authentication must check auth status on
+every run, not just fresh installs. This surfaces the ACTION line whenever auth
+is missing — including after reinstalls, credential expiry, or machine
+migrations.
 
 ### Pattern: command exit code
 
-Use when the tool's status command returns non-zero when not authenticated (e.g., `vercel whoami`).
+Use when the tool's status command returns non-zero when not authenticated
+(e.g., `vercel whoami`).
 
 **Bash:**
 
@@ -864,7 +935,8 @@ if ((Get-Command toolname -ErrorAction SilentlyContinue) -and $errors -eq 0) {
 
 ### Pattern: config file presence
 
-Use when the tool stores auth in a known file (e.g., `~/.modal.toml`) and has no status command.
+Use when the tool stores auth in a known file (e.g., `~/.modal.toml`) and has
+no status command.
 
 **Bash:**
 
@@ -896,11 +968,13 @@ if ((Get-Command toolname -ErrorAction SilentlyContinue) -and $errors -eq 0) {
 
 - Runs AFTER install/upgrade, BEFORE exit footer
 - Only runs when `$ERRORS -eq 0` / `$errors -eq 0` (skip if install itself failed)
-- One call: `write_action` / `Write-AitAction` -- one warning whose text says what needs
-  to be done (`not authenticated -- run: <command>`), and one ACTION with the command
-  (`@reference/logging.md` 8.2)
-- Prefer command exit code over file presence when the tool provides a status command
-- Auth check method documented per-tool in the tool registry (`/tool-registry` skill, `authentication` field)
+- One call: `write_action` / `Write-AitAction` -- one warning whose text says
+  what needs to be done (`not authenticated -- run: <command>`), and one ACTION
+  with the command (`@reference/logging.md` 8.2)
+- Prefer command exit code over file presence when the tool provides a status
+  command
+- Auth check method documented per-tool in the tool registry (`/tool-registry`
+  skill, `authentication` field)
 
 ## Anti-pattern examples
 
@@ -976,34 +1050,42 @@ fi
 
 Scripts following the `check-*.sh/.ps1` pattern have additional requirements:
 
-- Step functions (`StepPass`/`StepFail`/`StepWarn`) must handle internal errors -- a step
-  that fails to execute is NOT a pass
-- `Get-ChildItem`/`Get-Content` failures must produce `StepFail` or `StepWarn`, never a
-  silent skip that counts as a pass
-- When a step queries a directory or file, test for existence before processing; on failure,
-  report it as the step result
+- Step functions (`StepPass`/`StepFail`/`StepWarn`) must handle internal errors
+  -- a step that fails to execute is NOT a pass
+- `Get-ChildItem`/`Get-Content` failures must produce `StepFail` or `StepWarn`,
+  never a silent skip that counts as a pass
+- When a step queries a directory or file, test for existence before
+  processing; on failure, report it as the step result
 - `StepPass` must accept and display a `$Detail` parameter, same as
-  `StepFail`/`StepWarn`/`StepSkip`. Callers passing detail context must have that
-  context displayed.
+  `StepFail`/`StepWarn`/`StepSkip`. Callers passing detail context must have
+  that context displayed.
 
 ## Logging architecture: setup vs check
 
-The project maintains **two deliberately separated logging systems**. They must not
-be unified -- each serves a distinct purpose with different semantics and audiences.
+The project maintains **two deliberately separated logging systems**. They must
+not be unified -- each serves a distinct purpose with different semantics and
+audiences.
 
 ### Setup/deploy logging (aitools-lib)
 
 - **Init**: `logging_init "name"` / `Initialize-Logging "name"`
-- **Functions**: `log`/`log_ok`/`log_error`/`log_warn`, `write_warn`/`write_action`/`write_error` (bash), `Log`/`LogOk`/`LogError`/`LogWarn`, `Write-AitWarn`/`Write-AitAction`/`Write-AitError` (PS1)
+- **Functions**: `log`/`log_ok`/`log_error`/`log_warn`,
+  `write_warn`/`write_action`/`write_error` (bash),
+  `Log`/`LogOk`/`LogError`/`LogWarn`,
+  `Write-AitWarn`/`Write-AitAction`/`Write-AitError` (PS1)
 - **Destination**: `deploy.log` (and `deploy.jsonl` with the jsonl option)
-- **Semantics**: Tool status (OK), one record per warning (WARN) and per error (ERROR)
-- **Counters**: `ERRORS`/`WARNINGS` (bash), `$script:errors`/`$script:warnings` (PS1)
-- **Summary**: the helpers and `write_summary`/`Write-Summary` → run summary file → end-of-run panel (`@reference/logging.md` 8)
+- **Semantics**: Tool status (OK), one record per warning (WARN) and per error
+  (ERROR)
+- **Counters**: `ERRORS`/`WARNINGS` (bash), `$script:errors`/`$script:warnings`
+  (PS1)
+- **Summary**: the helpers and `write_summary`/`Write-Summary` → run summary
+  file → end-of-run panel (`@reference/logging.md` 8)
 
 ### Check/audit logging (check-lib)
 
 - **Init**: `check_log_init "name"` / `CheckLogInit "name"`
-- **Functions**: `step_pass`/`step_fail`/`step_warn`/`step_skip` (bash), `StepPass`/`StepFail`/`StepWarn`/`StepSkip` (PS1)
+- **Functions**: `step_pass`/`step_fail`/`step_warn`/`step_skip` (bash),
+  `StepPass`/`StepFail`/`StepWarn`/`StepSkip` (PS1)
 - **Destination**: `checks.log` + `checks.jsonl`
 - **Semantics**: Validation results (PASS/FAIL/WARN/SKIP)
 - **Counters**: `PASS_COUNT`/`FAIL_COUNT`/`WARN_COUNT`/`SKIP_COUNT` (separate namespace)
@@ -1113,8 +1195,9 @@ SIGPIPE (exit status 141, 128 + 13), or, where SIGPIPE is ignored (the GitHub
 Actions linux runner), its write fails and it exits non-zero (`seq`: 1). With
 `pipefail` the pipeline's status is
 that of the last command that exited non-zero (Bash manual, "Pipelines"), so
-`if writer | grep -q P` is false although P matched, and `if ! writer | grep -q P`
-is true. Whether the writer is still writing is a race: the same commit can pass
+`if writer | grep -q P` is false although P matched, and
+`if ! writer | grep -q P` is true. Whether the writer is still writing is a
+race: the same commit can pass
 and fail. CI runs 43640967140 and 43642017937 (check-script-compliance steps 4
 and 5, fixed in v0.77.11) failed this way. On the linux runner (GNU grep
 3.11) `seq 1 300000 | grep -qx 1` under `pipefail` failed 20 runs of 20 with
@@ -1124,8 +1207,8 @@ status 1 (`tests/check-script-compliance/test-step7-grepq.sh` case D, CI run
 there proves nothing about BSD grep; the BSD evidence below is a reading of the
 source, not a reproduction.
 
-**The fix.** Keep the pattern and the other flags, drop `q`, and send the output to
-`/dev/null`:
+**The fix.** Keep the pattern and the other flags, drop `q`, and send the
+output to `/dev/null`:
 
 ```bash
 # Wrong -- the writer can die of SIGPIPE
@@ -1143,8 +1226,9 @@ read the whole input in this form:
   `drain_input` on a pipe).
 - **BSD grep** (macOS): it has no `/dev/null` special case; without `-q`, `-l`,
   `-L` or `-m` its read loop runs to end of input (Apple `text_cmds`
-  `grep/util.c`, `procfile()`: `for (lines = 0; lines == 0 || !(lflag || qflag); )`;
-  source reading only, not reproduced).
+  `grep/util.c`, `procfile()`:
+  `for (lines = 0; lines == 0 || !(lflag || qflag); )`; source reading only,
+  not reproduced).
 
 `grep -c` (count) also reads its whole input. A grep that reads a file
 (`grep -q P "$f"`) has no writer and is safe.
@@ -1172,9 +1256,9 @@ works but needs a second statement. Evidence (Windows Git Bash 5.3, GNU sed,
 perl 5.42.3, 2026-11-15): under `pipefail`, `seq 1 300000 | head -n 1` exited 141
 in 20 of 20 runs and `seq 1 300000 | grep -qx 1` in 20 of 20, while `sed -n '1p'`,
 `perl -ne 'next if $done; ...'` and `perl -ne '... END { exit(...) }'` exited 0
-in 20 of 20 each. BSD sed: not read and not reproduced here; case D of the step 7
-suite records the macOS runs, with the same caveat as for BSD grep above (a fix
-form that passes where the bad form also passes proves nothing).
+in 20 of 20 each. BSD sed: not read and not reproduced here; case D of the
+step 7 suite records the macOS runs, with the same caveat as for BSD grep above
+(a fix form that passes where the bad form also passes proves nothing).
 
 Perl's `END` and `exit`: perl runs `END` blocks after `exit`, and an `exit` inside
 `END` sets the final status. So `exit 0 if /RE/; END { exit 1 }` always exits 1;
@@ -1188,10 +1272,10 @@ process), `perl -0777` (it reads the whole input before the program runs), an
 without `pipefail` (the pipeline's status is the reader's; `scripts/aitools`
 has no `pipefail` and keeps its `head` and `grep -q` readers).
 
-**Enforcement.** `check-script-compliance` step 7 ("Grep pipefail safety") fails on
-any line in `scripts/*.sh`, `scripts/githooks/*`, `shared/hooks/**/*.sh`
-(recursively via `find`), `tests/*.sh` or `tests/*/*.sh` (pipefail files and the
-five libraries above)
+**Enforcement.** `check-script-compliance` step 7 ("Grep pipefail safety")
+fails on any line in `scripts/*.sh`, `scripts/githooks/*`,
+`shared/hooks/**/*.sh` (recursively via `find`), `tests/*.sh` or
+`tests/*/*.sh` (pipefail files and the five libraries above)
 where a single `|` feeds one of the readers in the table: a `grep` whose options
 include `q`, `l`, `L` or `m` (or the long forms), `head`, or a perl `-n` / `-p`
 whose quoted program has `exit` or `last` outside `END { }` (not with `-0777`).
@@ -1221,6 +1305,7 @@ that the template portion is non-empty, not just that the footer exists.
 Setup scripts that compile from source must validate prerequisites before building:
 
 **Layer 1 — preventive (fast, pre-flight):**
+
 ```powershell
 # PowerShell
 $missingPrereqs = Check-BuildPrereqs "cargo"
@@ -1250,8 +1335,9 @@ fi
 
 **Layer 2 — diagnostic (after failure):** the reason comes from `error_reason` /
 `Get-AitErrorReason`, which tries the known signatures first and returns
-`<NAME>: <REMEDY>` (`@reference/logging.md` 8.3). Call the diagnoser yourself only to
-write the remedy as an ACTION.
+`<NAME>: <REMEDY>` (`@reference/logging.md` 8.3). Call the diagnoser yourself
+only to write the remedy as an ACTION.
+
 ```powershell
 # PowerShell
 $cargoRc = $LASTEXITCODE
@@ -1280,9 +1366,9 @@ Layer 2 only fires after minutes of wasted compilation.
 
 When a user reports a new build failure:
 
-1. **Read the tool's official documentation** (download page, install guide) to identify
-   supported install methods. Choose method per `reference/tool-evaluation-playbook.md`.
-   Do not choose from memory.
+1. **Read the tool's official documentation** (download page, install guide) to
+   identify supported install methods. Choose method per
+   `reference/tool-evaluation-playbook.md`. Do not choose from memory.
 2. **File a GitHub issue** with the full error output
 3. **Identify the error pattern** — the grep-able string from the build output
 4. **Add to `aitools-lib.ps1`:**
@@ -1304,6 +1390,7 @@ detection: PATH check -> registry/cache refresh -> known filesystem paths fallba
 similar command where the tool may not be immediately visible on PATH.
 
 **PowerShell** (`Ensure-ToolOnPath` in `aitools-lib.ps1`):
+
 ```powershell
 $knownPaths = @("$env:LOCALAPPDATA\bin\NASM\nasm.exe", "$env:ProgramFiles\NASM\nasm.exe")
 if (Ensure-ToolOnPath -ToolName "nasm" -KnownPaths $knownPaths) {
@@ -1314,6 +1401,7 @@ if (Ensure-ToolOnPath -ToolName "nasm" -KnownPaths $knownPaths) {
 ```
 
 **Bash** (`ensure_tool_on_path` in `aitools-lib.sh`):
+
 ```bash
 if ensure_tool_on_path "nasm" /usr/local/bin/nasm /opt/homebrew/bin/nasm; then
     log_ok "NASM installed and on PATH"
@@ -1337,6 +1425,7 @@ of absolute paths) and `ToolName` (executable name). `Check-BuildPrereqs` runs t
 then uses `ensure_tool_on_path` with known paths if `command -v` fails.
 
 **Adding known paths for a new prerequisite:**
+
 1. Determine the standard install location(s) for the tool on each platform
 2. PS1: add `ToolName` and `KnownPaths` to the `$script:BuildPrereqs` entry
 3. Bash: add paths to the `ensure_tool_on_path` call in `check_build_prereqs()`
@@ -1368,12 +1457,14 @@ of Rust/cargo, not a directly managed tool -- same verification standard applies
 ### Telemetry code patterns
 
 Bash (`invoke_ai` uses `_ai_log` for file-only telemetry):
+
 ```bash
 _ai_log "AI invocation: speed=$speed backend=$cli_cmd attempt=$attempt result=accepted"
 ```
 
-PowerShell (`Invoke-AI` uses `Write-AiLog` for file-only telemetry, so nothing prints into
-the AI-merge spinner row):
+PowerShell (`Invoke-AI` uses `Write-AiLog` for file-only telemetry, so nothing
+prints into the AI-merge spinner row):
+
 ```powershell
 Write-AiLog "AI invocation: speed=$Speed backend=$cliCmd attempt=$attempt result=accepted"
 ```
@@ -1381,12 +1472,14 @@ Write-AiLog "AI invocation: speed=$Speed backend=$cliCmd attempt=$attempt result
 ### Example deploy.log output
 
 Successful merge:
-```
+
+```text
 [2026-03-12T15:32:36Z] [setup-user-claude] [info] AI invocation: speed=balanced backend=claude attempt=1 result=accepted
 ```
 
 Failed merge with retry:
-```
+
+```text
 [2026-03-12T15:32:30Z] [setup-user-claude] [warn] AI invocation: speed=balanced backend=claude attempt=1 result=rejected reason=AI wrapped output in code fences -- need raw content
 [2026-03-12T15:32:30Z] [setup-user-claude] [detail] ai-rejected: ```markdown
 [2026-03-12T15:32:30Z] [setup-user-claude] [detail] ai-rejected: # Shared Claude Code Preferences
