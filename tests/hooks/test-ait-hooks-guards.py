@@ -3513,8 +3513,8 @@ class DelegationDutyGuardTests(unittest.TestCase):
         (user_claude / "CLAUDE.md").write_text("# User CLAUDE\n", encoding="utf-8")
         (user_claude / "rules" / "delegation.md").write_text("# User delegation rule\n", encoding="utf-8")
 
-        # 1. Antigravity: flags AGENTS.md, GEMINI.md, aitools-bootstrap.md, trigger: always_on, own reviewer.md;
-        #    NEVER flags trigger: model_decision, ~/.claude/*, or other.md
+        # 1. Antigravity: flags AGENTS.md, GEMINI.md, trigger: always_on, own reviewer.md;
+        #    NEVER flags retired aitools-bootstrap.md (#282), trigger: model_decision, ~/.claude/*, or other.md
         brief_agy = self.repo / ".scratch" / "M10-agy-brief.md"
         brief_agy.parent.mkdir(parents=True, exist_ok=True)
         brief_agy.write_text(
@@ -3540,9 +3540,9 @@ class DelegationDutyGuardTests(unittest.TestCase):
             home=self.home,
         )
         joined_agy = "\n".join(res_agy.warnings)
-        for must_flag in ("AGENTS.md", "GEMINI.md", "aitools-bootstrap.md", "always.md", "reviewer.md"):
+        for must_flag in ("AGENTS.md", "GEMINI.md", "always.md", "reviewer.md"):
             self.assertIn(must_flag, joined_agy, f"Expected {must_flag} flagged: {joined_agy!r}")
-        for must_not_flag in ("cond.md", "CLAUDE.md", "delegation.md", "other.md"):
+        for must_not_flag in ("aitools-bootstrap.md", "cond.md", "CLAUDE.md", "delegation.md", "other.md"):
             self.assertNotIn(must_not_flag, joined_agy, f"Must not flag {must_not_flag}: {joined_agy!r}")
 
         # 2. modified_rules: suppresses flagged paths (inline + bullet list)
@@ -3659,6 +3659,146 @@ class DelegationDutyGuardTests(unittest.TestCase):
             ).warnings,
             [],
         )
+
+    def test_audit_mission_brief_antigravity_option_agy_direct_native_rules(self) -> None:
+        """Post-#282 Option AGY-Direct: recognize ~/.gemini/GEMINI.md and ~/.gemini/config/{AGENTS.md,GEMINI.md,rules/*}."""
+        gem_root = self.home / ".gemini"
+        gem_cfg = gem_root / "config"
+        gem_rules = gem_cfg / "rules"
+        gem_plugin_rules = gem_cfg / "plugins" / "aitools" / "rules"
+        gem_rules.mkdir(parents=True)
+        gem_plugin_rules.mkdir(parents=True)
+
+        user_gem_md = gem_root / "GEMINI.md"
+        user_gem_md.write_text("# Global GEMINI\n", encoding="utf-8")
+        cfg_agents_md = gem_cfg / "AGENTS.md"
+        cfg_agents_md.write_text("# Option AGY-Direct AGENTS\n", encoding="utf-8")
+        cfg_gemini_md = gem_cfg / "GEMINI.md"
+        cfg_gemini_md.write_text("# Option AGY-Direct GEMINI\n", encoding="utf-8")
+        rules_agents_md = gem_rules / "AGENTS.md"
+        rules_agents_md.write_text("# Rules AGENTS (no frontmatter)\n", encoding="utf-8")
+        rules_always_md = gem_rules / "user-always.md"
+        rules_always_md.write_text("---\ntrigger: always_on\n---\nAlways-on rule\n", encoding="utf-8")
+        rules_plain_md = gem_rules / "user-plain.md"
+        rules_plain_md.write_text("# Plain rule without frontmatter\n", encoding="utf-8")
+        rules_model_md = gem_rules / "user-model.md"
+        rules_model_md.write_text("---\ntrigger: model_decision\n---\nConditional rule\n", encoding="utf-8")
+        retired_boot_md = gem_plugin_rules / "aitools-bootstrap.md"
+        retired_boot_md.write_text("---\ntrigger: always_on\n---\nRetired bootstrap\n", encoding="utf-8")
+
+        resolved_home = self.home.resolve()
+        resolved_repo = self.repo.resolve()
+
+        # 1. Exact label checks on _duplicate_auto_loaded_label()
+        expected_labels = [
+            (user_gem_md, "~/.gemini/GEMINI.md"),
+            (cfg_agents_md, "~/.gemini/config/AGENTS.md"),
+            (cfg_gemini_md, "~/.gemini/config/GEMINI.md"),
+            (rules_agents_md, "~/.gemini/config/rules/AGENTS.md"),
+            (rules_always_md, "~/.gemini/config/rules/user-always.md"),
+            (rules_plain_md, None),
+            (rules_model_md, None),
+            (retired_boot_md, None),
+        ]
+        for path, expected in expected_labels:
+            actual = delegation_duty_guard._duplicate_auto_loaded_label(
+                path.resolve(),
+                harness="antigravity",
+                subagent_type="self",
+                project_root=resolved_repo,
+                home=resolved_home,
+            )
+            self.assertEqual(actual, expected, f"path={path}")
+
+        # 1b. Unresolved alias path vs resolved home (reproduces Windows 8.3 RUNNER~1 vs runneradmin mismatch)
+        alias_home = self.repo.parent / "home-alias"
+        try:
+            os.symlink(self.home, alias_home, target_is_directory=True)
+        except OSError as exc:
+            if os.name != "nt":
+                raise
+            if getattr(exc, "winerror", None) != 1314 and not isinstance(exc, PermissionError):
+                raise
+            alias_home = None
+        if alias_home is not None:
+            alias_gem = alias_home / ".gemini" / "GEMINI.md"
+            self.assertEqual(
+                delegation_duty_guard._duplicate_auto_loaded_label(
+                    alias_gem,
+                    harness="antigravity",
+                    subagent_type="self",
+                    project_root=resolved_repo,
+                    home=resolved_home,
+                ),
+                "~/.gemini/GEMINI.md",
+                "alias path vs resolved home must still resolve relative to home",
+            )
+
+        # 2. End-to-end audit_mission_brief flags all 5 Option AGY-Direct paths and skips non-always_on & retired bootstrap
+        brief = self.repo / ".scratch" / "M15-agy-direct-brief.md"
+        brief.parent.mkdir(parents=True, exist_ok=True)
+        brief.write_text(
+            "# Brief\n\n## required-context\n"
+            "abcd-RC001: ~/.gemini/GEMINI.md — read as system instructions\n"
+            "abcd-RC002: ~/.gemini/config/AGENTS.md — read as system instructions\n"
+            "abcd-RC003: ~/.gemini/config/GEMINI.md — read as system instructions\n"
+            "abcd-RC004: ~/.gemini/config/rules/AGENTS.md — read as system instructions\n"
+            "abcd-RC005: ~/.gemini/config/rules/user-always.md — read as system instructions\n"
+            "abcd-RC006: ~/.gemini/config/rules/user-plain.md — read as system instructions\n"
+            "abcd-RC007: ~/.gemini/config/rules/user-model.md — read as system instructions\n"
+            "abcd-RC008: ~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md — read in full\n",
+            encoding="utf-8",
+        )
+        res = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief}",
+            harness="antigravity",
+            subagent_type="self",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        joined = "\n".join(res.warnings)
+        for must_flag in (
+            "~/.gemini/GEMINI.md",
+            "~/.gemini/config/AGENTS.md",
+            "~/.gemini/config/GEMINI.md",
+            "~/.gemini/config/rules/AGENTS.md",
+            "~/.gemini/config/rules/user-always.md",
+        ):
+            self.assertIn(must_flag, joined, f"Expected {must_flag} flagged: {joined!r}")
+        for must_not_flag in ("user-plain.md", "user-model.md", "aitools-bootstrap.md"):
+            self.assertNotIn(must_not_flag, joined, f"Must not flag {must_not_flag}: {joined!r}")
+
+        # 3. modified_rules: suppresses flagged Option AGY-Direct paths
+        brief_mod = self.repo / ".scratch" / "M16-agy-direct-mod-brief.md"
+        brief_mod.write_text(
+            "# Brief\n\n## provenance\n"
+            "- modified_rules: ~/.gemini/config/AGENTS.md, ~/.gemini/config/rules/user-always.md\n"
+            "\n## required-context\n"
+            "abcd-RC001: ~/.gemini/config/AGENTS.md — read as system instructions\n"
+            "abcd-RC002: ~/.gemini/config/rules/user-always.md — read as system instructions\n",
+            encoding="utf-8",
+        )
+        res_mod = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief_mod}",
+            harness="antigravity",
+            subagent_type="self",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        self.assertEqual(res_mod.warnings, [])
+
+        # 4. On Claude Code, ~/.gemini/config/* paths are NOT flagged as auto-loaded duplicates
+        res_cc = delegation_duty_guard.audit_mission_brief(
+            f"Mission brief: {brief}",
+            harness="claude-code",
+            subagent_type="general-purpose",
+            project_root=self.repo,
+            cwd=self.repo,
+            home=self.home,
+        )
+        self.assertEqual(res_cc.warnings, [])
 
     def test_enforce_mode_never_blocks_advisories_when_score_is_ten(self) -> None:
         """#269/#270: Advisories (Skill overrides, level>=2) are strictly non-blocking even in enforce mode."""
@@ -4587,7 +4727,7 @@ class PartialReadGuardTests(unittest.TestCase):
             loop_b.symlink_to(loop_a)
         except OSError:
             if os.name == "nt":
-                return
+                self.skipTest("symlinks require privilege on this Windows host")
             raise
 
         v_sym = partial_read_guard.evaluate(

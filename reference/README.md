@@ -4,19 +4,22 @@
 
 ### Purpose
 
-Index every implementation reference, framework document, deployment spec, and
-per-tool operational reference under `reference/`.
+Index every reference specification, framework background doc, deployment
+spec, operational guide, and per-tool operational reference under
+`reference/` so agents and maintainers locate detail behind `.claude/rules/`.
 
 ### Scope
 
-Directory index of `reference/*.md` and `reference/evaluations/`. Excludes
-governed registries (reached through `/tool-registry`, `/tool-ops`,
-`/incident`, `/glossary`, and `/frameworks`) and behavioral rules
+Directory index of `reference/*.md` and `reference/evaluations/`, grouped by
+harness and frameworks, scripts and deployment, and tools and agents. Excludes
+governed registries (reached through their skills: `/tool-registry`,
+`/tool-ops`, `/incident`, `/glossary`, `/frameworks`) and behavioral rules
 (`.claude/rules/`).
 
 ### Audience
 
-Agents and maintainers locating authoritative detail behind `.claude/rules/`.
+Agents and maintainers looking up implementation detail, operational specs,
+per-tool operations, or framework background in `aitools`.
 
 ## Harness and frameworks
 
@@ -45,6 +48,8 @@ Agents and maintainers locating authoritative detail behind `.claude/rules/`.
 | `framework-tool-lifecycle.md` | Tool lifecycle: phases, gates, health flags |
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
+| `harness-matrix.md` | Generated cross-harness capability, event, transport, and empirical status matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command and planned Wave 4 OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |

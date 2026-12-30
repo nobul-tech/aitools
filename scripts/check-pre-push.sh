@@ -37,7 +37,7 @@ fi
 
 if [ "$COMMIT_COUNT" -eq 0 ]; then
     echo "No unpushed commits found."
-    step_skip "1-11" "All steps" "nothing to push"
+    step_skip "1-12" "All steps" "nothing to push"
     print_summary
     exit 0
 fi
@@ -298,6 +298,32 @@ else
     else
         echo "$rmeta_out"
         step_fail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmeta_rc)"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# 12. Harness matrix freshness (reference/harness-matrix.md)
+# ---------------------------------------------------------------------------
+PYTHON12=""
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON12="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON12="python"
+fi
+if [ -z "$PYTHON12" ]; then
+    step_fail "12" "Harness matrix freshness" "python3 not found (required to run scripts/generate-harness-matrix.py)"
+else
+    # The helper exits 0 when up to date, 1 on missing/drifted matrix, 2 on usage/env/input errors.
+    hmat_rc=0
+    hmat_out=$("$PYTHON12" "$REPO_ROOT/scripts/generate-harness-matrix.py" --root "$REPO_ROOT" --check 2>&1) || hmat_rc=$?
+    if [ "$hmat_rc" -eq 0 ]; then
+        step_pass "12" "Harness matrix freshness" "reference/harness-matrix.md matches generator output"
+    elif [ "$hmat_rc" -eq 1 ]; then
+        echo "$hmat_out"
+        step_fail "12" "Harness matrix freshness" "reference/harness-matrix.md is out of date -- run: python3 scripts/generate-harness-matrix.py --write"
+    else
+        echo "$hmat_out"
+        step_fail "12" "Harness matrix freshness" "generate-harness-matrix.py error (exit $hmat_rc)"
     fi
 fi
 

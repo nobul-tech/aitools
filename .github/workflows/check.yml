@@ -160,6 +160,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/rules-fanout/test-check-rule-metadata.py
 
+      - name: Harness capability & hook matrix generator tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-generate-harness-matrix.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -757,6 +761,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/check-rule-metadata.py
 
+      - name: Harness matrix freshness audit (generate-harness-matrix.py --check)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/generate-harness-matrix.py --check
+
       - name: Markdown lint on changed files (check-markdown.py)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
@@ -814,6 +822,10 @@ jobs:
       - name: Rule delivery metadata checker tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/rules-fanout/test-check-rule-metadata.py
+
+      - name: Harness capability & hook matrix generator tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-generate-harness-matrix.py
 
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
@@ -1265,6 +1277,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/rules-fanout/test-check-rule-metadata.py
+
+      - name: Harness capability & hook matrix generator tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-generate-harness-matrix.py
 
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}
