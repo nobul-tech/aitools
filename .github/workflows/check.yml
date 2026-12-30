@@ -153,6 +153,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: ait_hooks pre-emission validation & compliance logging tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-pre-emit.py
+
       - name: register-hooks.py & manifest v2.0 tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
@@ -769,6 +773,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-lifecycle.py
 
+      - name: ait_hooks pre-emission validation & compliance logging tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-pre-emit.py
+
       - name: register-hooks.py & manifest v2.0 tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
@@ -1191,6 +1199,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: python tests/hooks/test-ait-hooks-lifecycle.py
+
+      - name: ait_hooks pre-emission validation & compliance logging tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-ait-hooks-pre-emit.py
 
       - name: register-hooks.py & manifest v2.0 tests (Python, native)
         if: ${{ !cancelled() }}

@@ -3,15 +3,19 @@
 Intent:
     Purpose: Provide shared runtime context, corrupt-stdin-resilient JSON
     parsing, installed-only binary resolution (closing #196), session-ID-first
-    scratch resolution, UTC Z rotating file logging (5 MB x 5), atomic JSONL
-    telemetry emission, atomic single-drain pending-context queueing, and
-    per-harness mode lookup.
+    scratch resolution, privacy-stripped UTC Z rotating file logging (5 MB x 5),
+    RFC-0017 REQ-HEN-019 structured compliance JSONL logging with `durationMs`
+    latency telemetry, atomic JSONL telemetry emission, atomic single-drain
+    pending-context queueing, and per-harness mode lookup.
     Scope: RuntimeContext, resolve_home, build_runtime_context, find_git_root,
     parse_raw_stdin, resolve_installed_bin, resolve_session_dir,
-    emit_telemetry, log_hook, enqueue_pending_context, drain_pending_context,
-    and resolve_hook_mode. NOT event/verdict dataclasses (`ir.py`), temp state
-    dirs (`state.py`), or harness adapters (`adapters/`).
-    Audience: `shared/hooks/dispatch.py`, `registry.py`, adapters, hooks, tests.
+    sanitize_for_log, emit_telemetry, emit_compliance_log, log_hook,
+    enqueue_pending_context, drain_pending_context, and resolve_hook_mode.
+    NOT event/verdict dataclasses (`ir.py`), temp state dirs (`state.py`),
+    pre-emission wire validation (`lib/pre_emit.py`), or harness adapters
+    (`adapters/`).
+    Audience: `shared/hooks/dispatch.py`, `registry.py`, `lib/pre_emit.py`,
+    adapters, hooks, tests.
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
 """
@@ -33,8 +37,81 @@ from ait_hooks.state import sanitize_token
 
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 5
+COMPLIANCE_SCHEMA_VERSION = "1.0"
+COMPLIANCE_LOG_FILENAME = "hook-compliance.jsonl"
+MAX_LOG_MESSAGE_CHARS = 512
+MAX_TELEMETRY_STR_CHARS = 512
+_LOG_TRUNCATION_MARKER = "[truncated]"
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$", re.ASCII)
 _VALID_LOG_LEVELS = frozenset({"info", "ok", "warn", "error", "detail"})
+
+# Control & 24 RFC-0007 REQ-HRN-108 bidi/invisible chars stripped from log records.
+_LOG_STRIP_TABLE: dict[int, None] = {
+    cp: None
+    for cp in (
+        {0x0000}
+        | set(range(0x0001, 0x0009))
+        | set(range(0x000B, 0x0020))
+        | {0x007F}
+        | set(range(0x0080, 0x00A0))
+        | {
+            0x061C,
+            0x200B,
+            0x200C,
+            0x200D,
+            0x200E,
+            0x200F,
+            0x2028,
+            0x2029,
+            0x202A,
+            0x202B,
+            0x202C,
+            0x202D,
+            0x202E,
+            0x2060,
+            0x2061,
+            0x2062,
+            0x2063,
+            0x2064,
+            0x2065,
+            0x2066,
+            0x2067,
+            0x2068,
+            0x2069,
+            0xFEFF,
+        }
+    )
+}
+
+_POSIX_HOME_RE = re.compile(
+    r"""(?<![A-Za-z0-9_.-])(?:/Users|/home)/[^/\s'"`,;:\)\]}>]+(?=$|[/\\\s'"`,;:\)\]}>])"""
+)
+_WIN_HOME_RE = re.compile(
+    r"""(?<![A-Za-z0-9_.-])[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)[^/\\\s'"`,;:\)\]}>]+(?=$|[/\\\s'"`,;:\)\]}>])"""
+)
+_PEM_KEY_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
+)
+_BEARER_CRED_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
+_BASIC_CRED_RE = re.compile(r"(?i)\b(Basic)\s+[A-Za-z0-9+/=]{12,}")
+_JWT_CRED_RE = re.compile(
+    r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"
+)
+_PREFIXED_CRED_RE = re.compile(
+    r"\b(?:sk-ant-[A-Za-z0-9_-]{8,}"
+    r"|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}"
+    r"|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|(?:AKIA|ASIA)[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{20,}"
+    r"|xox[baprs]-[0-9A-Za-z-]{10,})\b"
+)
+_KV_CRED_RE = re.compile(
+    r"(?i)\b([A-Z0-9_.-]*(?:pass(?:word|wd)?|secr(?:et)?|api[_-]?key|tok(?:en)?|auth[_-]?key|private[_-]?key|access[_-]?key|credential)[A-Z0-9_.-]*)"
+    r"(\s*[:=]\s*)"
+    r"(['\"]?)(?!\[REDACTED\])([^\s'\",;}{]{6,})\3"
+)
+_EMAIL_PII_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 
 @dataclass
@@ -49,6 +126,7 @@ class RuntimeContext:
     project_root: Path | None = None
     session_dir: Path | None = None
     cwd: Path | None = None
+    dispatch_start_ns: int | None = None
 
 
 def resolve_home(
@@ -122,6 +200,7 @@ def build_runtime_context(
     cwd: str | Path | None = None,
     event: CanonicalEvent | None = None,
     env: Mapping[str, str] | None = None,
+    dispatch_start_ns: int | None = None,
 ) -> RuntimeContext:
     """Construct a RuntimeContext from environment and optional CanonicalEvent."""
     environ = env if env is not None else os.environ
@@ -146,6 +225,7 @@ def build_runtime_context(
         project_root=project_root,
         session_dir=None,
         cwd=resolved_cwd,
+        dispatch_start_ns=dispatch_start_ns,
     )
     if event is not None:
         ctx.session_dir = resolve_session_dir(event, ctx)
@@ -327,6 +407,124 @@ def _rotate_log_file(log_path: Path, max_bytes: int, backup_count: int) -> None:
         pass
 
 
+def _home_path_variants(home: Path | str | None) -> list[str]:
+    """Build normalized home-directory prefix strings (longest-first) for `~` substitution."""
+    raw_candidates: list[str] = []
+    if home is not None:
+        s_home = str(home).strip()
+        if s_home:
+            raw_candidates.append(s_home)
+            try:
+                raw_candidates.append(str(Path(s_home).resolve()))
+            except OSError:
+                pass
+    try:
+        expanded = os.path.expanduser("~")
+    except (OSError, RuntimeError):
+        expanded = ""
+    if isinstance(expanded, str) and expanded.strip() and expanded.strip() != "~":
+        raw_candidates.append(expanded.strip())
+        try:
+            raw_candidates.append(str(Path(expanded.strip()).resolve()))
+        except OSError:
+            pass
+
+    variants: set[str] = set()
+    for cand in raw_candidates:
+        trimmed = cand.rstrip("/\\")
+        if len(trimmed) < 2:
+            continue
+        if len(trimmed) == 2 and trimmed[1] == ":":
+            continue
+        variants.add(trimmed)
+        posix_form = trimmed.replace("\\", "/")
+        win_form = trimmed.replace("/", "\\")
+        variants.add(posix_form)
+        variants.add(win_form)
+        if "\\" in win_form:
+            variants.add(win_form.replace("\\", "\\\\"))
+
+    return sorted(variants, key=len, reverse=True)
+
+
+def sanitize_for_log(
+    text: str,
+    *,
+    home: Path | str | None = None,
+    max_chars: int = MAX_LOG_MESSAGE_CHARS,
+) -> str:
+    """Strip PII, user-home paths, credentials, and control/bidi chars for compliance/error logs.
+
+    Implements RFC-0017 REQ-HEN-019 privacy protections:
+    - Replaces user home paths (`home`, `os.path.expanduser("~")`, and generic
+      `/Users/<user>`, `/home/<user>`, `C:\\Users\\<user>`) with `~`;
+    - Redacts Bearer/Basic credentials, JWTs, PEM keys, provider API prefixes,
+      and credential key=value assignments with `[REDACTED]`;
+    - Redacts email addresses with `[REDACTED_EMAIL]`;
+    - Strips NUL, C0/C1/DEL control chars, lone UTF-16 surrogates, and all 24
+      Unicode bidi/invisible characters;
+    - Caps output length with `[truncated]` so raw file contents or full prompt
+      bodies never land in logs.
+    """
+    raw = str(text)
+    try:
+        raw.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        raw = "".join("\ufffd" if 0xD800 <= ord(ch) <= 0xDFFF else ch for ch in raw)
+
+    cleaned = raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    cleaned = cleaned.translate(_LOG_STRIP_TABLE)
+
+    for variant in _home_path_variants(home):
+        if variant in cleaned:
+            cleaned = re.sub(
+                r"""(?<![A-Za-z0-9_.-])""" + re.escape(variant) + r"""(?=$|[/\\\s'"`,;:\)\]}>])""",
+                "~",
+                cleaned,
+            )
+
+    cleaned = _POSIX_HOME_RE.sub("~", cleaned)
+    cleaned = _WIN_HOME_RE.sub("~", cleaned)
+    cleaned = _PEM_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", cleaned)
+    cleaned = _BEARER_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
+    cleaned = _BASIC_CRED_RE.sub(r"\1 [REDACTED]", cleaned)
+    cleaned = _JWT_CRED_RE.sub("[REDACTED]", cleaned)
+    cleaned = _PREFIXED_CRED_RE.sub("[REDACTED]", cleaned)
+    cleaned = _KV_CRED_RE.sub(r"\1\2\3[REDACTED]\3", cleaned)
+    cleaned = _EMAIL_PII_RE.sub("[REDACTED_EMAIL]", cleaned)
+
+    if max_chars > 0 and len(cleaned) > max_chars:
+        if max_chars <= len(_LOG_TRUNCATION_MARKER):
+            return _LOG_TRUNCATION_MARKER[:max_chars]
+        return cleaned[: max_chars - len(_LOG_TRUNCATION_MARKER)] + _LOG_TRUNCATION_MARKER
+    return cleaned
+
+
+def _sanitize_json_value(
+    value: Any,
+    *,
+    home: Path | str | None,
+    max_chars: int = MAX_TELEMETRY_STR_CHARS,
+    depth: int = 0,
+) -> Any:
+    """Recursively sanitize string leaves in a JSONL telemetry/compliance record."""
+    if depth >= 8:
+        return sanitize_for_log(str(value), home=home, max_chars=max_chars)
+    if isinstance(value, str):
+        return sanitize_for_log(value, home=home, max_chars=max_chars)
+    if isinstance(value, Mapping):
+        return {
+            str(k): _sanitize_json_value(v, home=home, max_chars=max_chars, depth=depth + 1)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _sanitize_json_value(item, home=home, max_chars=max_chars, depth=depth + 1)
+            for item in value
+        ]
+    return value
+
+
 def log_hook(
     component: str,
     level: str,
@@ -336,7 +534,7 @@ def log_hook(
     max_bytes: int = LOG_MAX_BYTES,
     backup_count: int = LOG_BACKUP_COUNT,
 ) -> None:
-    """Append a UTC Z log line to `<logs_root>/<component>.log` with 5 MB x 5 rotation.
+    """Append a privacy-stripped UTC Z log line to `<logs_root>/<component>.log` (5 MB x 5 rotation).
 
     Fail-safe: swallows OSError so a broken log path never breaks a hook.
     Format: `[YYYY-MM-DDTHH:MM:SSZ] [<component>] [<level>] <msg>` (UTF-8 LF).
@@ -345,7 +543,7 @@ def log_hook(
     lvl = level.strip().lower() if isinstance(level, str) else "info"
     if lvl not in _VALID_LOG_LEVELS:
         lvl = "info"
-    clean_msg = str(message).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    clean_msg = sanitize_for_log(str(message), home=ctx.home)
     line = f"[{_utc_now()}] [{safe_comp}] [{lvl}] {clean_msg}\n".encode("utf-8")
 
     try:
@@ -358,23 +556,45 @@ def log_hook(
         pass
 
 
-def emit_telemetry(events: list[dict[str, Any]], ctx: RuntimeContext) -> None:
-    """Atomically append telemetry records to `<session_dir>/events.jsonl`.
+def emit_telemetry(
+    events: list[dict[str, Any]],
+    ctx: RuntimeContext,
+    *,
+    duration_ms: int | None = None,
+) -> None:
+    """Atomically append privacy-stripped telemetry records to `<session_dir>/events.jsonl`.
 
-    Adds a UTC Z `t` timestamp to any record missing one. Swallows OSError
+    Adds a UTC Z `t` timestamp to any record missing one, sanitizes string fields
+    for PII/home-path/secret safety, and attaches integer `durationMs` when
+    `duration_ms` or `ctx.dispatch_start_ns` is available. Swallows OSError
     after recording a warning in `hook-dispatch.log`.
     """
     if not events or ctx.session_dir is None:
         return
 
     now = _utc_now()
+    computed_ms: int | None = None
+    if duration_ms is not None:
+        computed_ms = max(0, int(duration_ms))
+    elif ctx.dispatch_start_ns is not None:
+        computed_ms = max(0, (time.monotonic_ns() - ctx.dispatch_start_ns) // 1_000_000)
+
     encoded_lines: list[str] = []
     try:
         for ev in events:
             record = dict(ev)
             if "t" not in record or not record["t"]:
                 record = {"t": now, **record}
-            encoded_lines.append(json.dumps(record, separators=(",", ":"), ensure_ascii=False))
+            sanitized_record = _sanitize_json_value(
+                record,
+                home=ctx.home,
+                max_chars=MAX_TELEMETRY_STR_CHARS,
+            )
+            if computed_ms is not None and "durationMs" not in sanitized_record:
+                sanitized_record["durationMs"] = computed_ms
+            encoded_lines.append(
+                json.dumps(sanitized_record, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+            )
         payload = ("\n".join(encoded_lines) + "\n").encode("utf-8")
     except (TypeError, ValueError) as exc:
         log_hook("hook-dispatch", "warn", f"telemetry serialization failed: {exc}", ctx)
@@ -387,6 +607,62 @@ def emit_telemetry(events: list[dict[str, Any]], ctx: RuntimeContext) -> None:
             handle.write(payload)
     except OSError as exc:
         log_hook("hook-dispatch", "warn", f"telemetry write failed: {exc}", ctx)
+
+
+def emit_compliance_log(
+    *,
+    ctx: RuntimeContext,
+    event: str,
+    native_event: str,
+    hook_id: str,
+    decision: str,
+    mode: str,
+    validation_outcome: str,
+    exit_code: int,
+    duration_ms: int,
+    validation_steps: tuple[str, ...] | list[str] = (),
+    error: str = "",
+    max_bytes: int = LOG_MAX_BYTES,
+    backup_count: int = LOG_BACKUP_COUNT,
+) -> None:
+    """Append one privacy-stripped RFC-0017 REQ-HEN-019 compliance record to `hook-compliance.jsonl`.
+
+    Records structured metadata + wall-clock `durationMs` only — never raw
+    commands, file contents, prompt bodies, emails, secrets, or home paths.
+    Fail-safe: swallows OSError silently so a broken log path never breaks a hook.
+    """
+    record: dict[str, Any] = {
+        "schemaVersion": COMPLIANCE_SCHEMA_VERSION,
+        "timestamp": _utc_now(),
+        "harness": sanitize_for_log(ctx.harness, home=ctx.home, max_chars=64),
+        "event": sanitize_for_log(event, home=ctx.home, max_chars=64),
+        "nativeEvent": sanitize_for_log(native_event, home=ctx.home, max_chars=64),
+        "hookId": sanitize_for_log(hook_id, home=ctx.home, max_chars=128),
+        "decision": sanitize_for_log(decision, home=ctx.home, max_chars=32),
+        "mode": sanitize_for_log(mode, home=ctx.home, max_chars=32),
+        "validationOutcome": sanitize_for_log(validation_outcome, home=ctx.home, max_chars=32),
+        "exitCode": int(exit_code),
+        "durationMs": max(0, int(duration_ms)),
+    }
+    if validation_steps:
+        record["validationSteps"] = [
+            sanitize_for_log(str(step), home=ctx.home, max_chars=64)
+            for step in validation_steps
+        ]
+    if error:
+        record["error"] = sanitize_for_log(error, home=ctx.home, max_chars=MAX_LOG_MESSAGE_CHARS)
+
+    try:
+        line = (
+            json.dumps(record, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n"
+        ).encode("utf-8")
+        ctx.logs_root.mkdir(parents=True, exist_ok=True)
+        comp_path = ctx.logs_root / COMPLIANCE_LOG_FILENAME
+        _rotate_log_file(comp_path, max_bytes, backup_count)
+        with open(comp_path, "ab") as handle:
+            handle.write(line)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def _pending_context_dir(ctx: RuntimeContext, fallback_dir: Path | None) -> Path | None:
