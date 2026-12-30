@@ -14,7 +14,7 @@
 # tests/logging/fixtures/summary-cases.txt (L1-L32; run by
 # tests/logging/fixture-runner.ps1, shared with scratch harnesses), then this
 # suite's own cases: the library's log writers, options and counters, the
-# summary file lifecycle, the relay options, Invoke-RelaySync, the dotprofile push
+# summary file lifecycle, the relay options, the dotprofile push
 # reasons, JSON non-interactive warnings, check-lib.ps1, aitools-profile.ps1, entry.
 #
 # Usage: pwsh -NoProfile -File tests/logging/test-logging.ps1 [-Help]
@@ -110,7 +110,7 @@ try {
 
     # -----------------------------------------------------------------------
     # aitools-lib.ps1: options, the summary file lifecycle, relay options,
-    # Invoke-RelaySync, Repair-UvToolEnv (the I1 contract and its addendum)
+    # Repair-UvToolEnv (the I1 contract and its addendum)
     # -----------------------------------------------------------------------
     $pwsh = (Get-Process -Id $PID).Path
     # Invoke-LibScript CASE BODY [SUMMARY] [-Files @{ name = text }] -- run BODY
@@ -287,17 +287,9 @@ exit 4
     $r = Invoke-LibScript "relay-stderr" '$rc = Invoke-NativeRelayed -Label "se" -FilePath "{PWSH}" -ArgumentList @("-NoProfile", "-NonInteractive", "-File", "{DIR}/errchild.ps1"); Write-Output "RC=$rc"' $s @{ "errchild.ps1" = $errChild }
     Check "relay: native stderr is teed to the console and is the reason" (($r.Err -match 'boom on stderr') -and (($r.Summary -join '//') -ceq 'ERROR|errchild|se failed (exit 4)|boom on stderr') -and ($r.Out -match 'RC=1'))
 
-    # Invoke-RelaySync (addendum 2)
-    $s = Join-Path $tmpRoot "sync-ok.txt"; [IO.File]::WriteAllText($s, "")
-    $r = Invoke-LibScript "sync-ok" '$rc = Invoke-RelaySync "{PWSH}" @("-NoProfile", "-NonInteractive", "-Command", "Write-Output synced-line"); Write-Output "RC=$rc"' $s
-    Check "lib: Invoke-RelaySync success -- output at detail, exit 0, no record" (($r.Out -match 'RC=0') -and ($r.Log -match '\[detail\] relay sync: synced-line') -and ($r.Summary.Count -eq 0))
-    $s = Join-Path $tmpRoot "sync-fail.txt"; [IO.File]::WriteAllText($s, "")
-    $r = Invoke-LibScript "sync-fail" '$rc = Invoke-RelaySync "{PWSH}" @("-NoProfile", "-NonInteractive", "-Command", "Write-Output ''error: sync broke''; exit 3"); Write-Output "RC=$rc COUNTS=$($script:warnings)"' $s
-    Check "lib: Invoke-RelaySync failure -- one warning 'relay sync' with the reason" ((($r.Summary -join '//') -ceq 'WARN|relay sync|relay -> AGENTS.md sync failed (exit 3, non-fatal): error: sync broke') -and ($r.Out -match 'RC=3 COUNTS=1'))
-
-    $s = Join-Path $tmpRoot "sync-nocmd.txt"; [IO.File]::WriteAllText($s, "")
-    $r = Invoke-LibScript "sync-nocmd" '$rc = Invoke-RelaySync "aitools-no-such-python" @("x.py"); Write-Output "RC=$rc COUNTS=$($script:warnings)"' $s
-    Check "lib: Invoke-RelaySync, command not found -- one warning 'not run', exit 127" ((($r.Summary -join '//') -ceq 'WARN|relay sync|relay -> AGENTS.md sync not run (non-fatal): aitools-no-such-python not found') -and ($r.Out -match 'RC=127 COUNTS=1'))
+    # Invoke-RelaySync is retired; child-log relay functions remain defined
+    $r = Invoke-LibScript "relay-sync-retired" 'Write-Output ("SYNC=" + [bool](Get-Command Invoke-RelaySync -ErrorAction SilentlyContinue) + " CHILD=" + [bool](Get-Command Invoke-ChildRelayed -ErrorAction SilentlyContinue) + " TEST=" + [bool](Get-Command Test-AitLibRelayed -ErrorAction SilentlyContinue))'
+    Check "lib: Invoke-RelaySync retired while Invoke-ChildRelayed and Test-AitLibRelayed remain defined" ($r.Out -match 'SYNC=False CHILD=True TEST=True')
 
     # Repair-UvToolEnv: not applicable returns 1 and logs nothing
     $r = Invoke-LibScript "uv-na" '$rc = Repair-UvToolEnv -ToolName "modal" -UpgradeOutput "some other failure" -Tool "modal cli"; Write-Output "RC=$rc COUNTS=$($script:errors)/$($script:warnings)"'

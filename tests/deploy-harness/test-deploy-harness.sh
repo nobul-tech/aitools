@@ -288,29 +288,25 @@ if $HAVE_PTY; then
         "[ \"\$(rc)\" = 0 ] && no_menu && cmp -s '$R/reference/harness.md' '$(A)/reference/harness.md' && cmp -s '$R/registries/r.json' '$(A)/registries/r.json' && ! grep -q 'local edit' '$R/reference/harness.md'"
 
     # Incident #185 regression: hooks-manifest.json v1.0 -> v2.0 upgrade (removed "deploy" key)
-    # and antigravity/plugin.json update run with MANAGED_NO_REVIEW=true (zero prompts, backup kept,
-    # stale keys removed) while rules/aitools-bootstrap.md keeps interactive review.
+    # runs with MANAGED_NO_REVIEW=true (zero prompts, backup kept, stale keys removed)
+    # while live rule files (shared/rules/scratch.md) keep interactive review.
     setup_case hooks-manifest-v1-to-v2
-    mkdir -p "$R/shared/antigravity/rules"
-    printf '{"name":"aitools","version":"0.100.0"}\n' > "$R/shared/antigravity/plugin.json"
-    printf -- '---\ntrigger: always_on\n---\nbootstrap\n' > "$R/shared/antigravity/rules/aitools-bootstrap.md"
     printf '{"meta":{"schemaVersion":"2.0"},"harnesses":{"claude-code":{}},"capabilities":{},"hooks":[],"retired":[],"migrated_legacy":[]}\n' > "$R/shared/hooks/hooks-manifest.json"
-    gitc -C "$R" add shared/antigravity shared/hooks/hooks-manifest.json; gitc -C "$R" commit -q -m manifest-v2
+    gitc -C "$R" add shared/hooks/hooks-manifest.json; gitc -C "$R" commit -q -m manifest-v2
     run_dh "" --
     printf '{"meta":{"schemaVersion":"1.0"},"hooks":[{"script":"old.sh"}],"deploy":["intelligence-stop.py","ait-harvest.py"]}\n' > "$(A)/hooks/hooks-manifest.json"
-    printf '{"name":"aitools","version":"0.99.0","deprecated":true}\n' > "$(A)/antigravity/plugin.json"
     : > "$C/logs/deploy.log"
-    run_dh 'a\na\n' --
-    check "manifest v1->v2 & plugin.json on a terminal: exit 0, zero menus, source wins verbatim" \
-        "[ \"\$(rc)\" = 0 ] && no_menu && cmp -s '$R/shared/hooks/hooks-manifest.json' '$(A)/hooks/hooks-manifest.json' && ! grep -q '\"deploy\"' '$(A)/hooks/hooks-manifest.json' && cmp -s '$R/shared/antigravity/plugin.json' '$(A)/antigravity/plugin.json' && ! grep -q '\"deprecated\"' '$(A)/antigravity/plugin.json'"
-    check "manifest v1->v2 & plugin.json: backups kept, read-only logged, zero warnings" \
-        "ls '$(A)/hooks/'hooks-manifest.json.bak.* >/dev/null 2>&1 && ls '$(A)/antigravity/'plugin.json.bak.* >/dev/null 2>&1 && [ \"\$(grep -c 'read-only copy: source wins, backup kept' '$LOG')\" = 2 ] && ! grep -q '\[warn\]' '$LOG'"
+    run_dh 'a\n' --
+    check "manifest v1->v2 on a terminal: exit 0, zero menus, source wins verbatim" \
+        "[ \"\$(rc)\" = 0 ] && no_menu && cmp -s '$R/shared/hooks/hooks-manifest.json' '$(A)/hooks/hooks-manifest.json' && ! grep -q '\"deploy\"' '$(A)/hooks/hooks-manifest.json'"
+    check "manifest v1->v2: backup kept, read-only logged, zero warnings" \
+        "ls '$(A)/hooks/'hooks-manifest.json.bak.* >/dev/null 2>&1 && [ \"\$(grep -c 'read-only copy: source wins, backup kept' '$LOG')\" = 1 ] && ! grep -q '\[warn\]' '$LOG'"
     run_dh "" --
-    check "manifest v1->v2 & plugin.json: rerun verifies cleanly" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|19 verified'"
-    printf -- '---\ntrigger: always_on\n---\nlocal bootstrap edit\n' > "$(A)/antigravity/rules/aitools-bootstrap.md"
+    check "manifest v1->v2: rerun verifies cleanly" "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|17 verified'"
+    printf 'local scratch edit\n' > "$(A)/rules/scratch.md"
     run_dh 's\n' --
-    check "antigravity bootstrap rule still gets interactive review menu" \
-        "[ \"\$(rc)\" = 0 ] && ! no_menu && grep -qx 'local bootstrap edit' '$(A)/antigravity/rules/aitools-bootstrap.md'"
+    check "shared rule still gets interactive review menu" \
+        "[ \"\$(rc)\" = 0 ] && ! no_menu && grep -qx 'local scratch edit' '$(A)/rules/scratch.md'"
 
     setup_case skip
     run_dh "" --
@@ -846,6 +842,83 @@ fresh_log
 run_dh "" --
 check "hooks manifest: reappearing hook returns to shared/hooks and deploys" \
     "[ \"\$(rc)\" = 0 ] && grep -qxF 'ait_hooks/ir.py${T}shared/hooks' '$(HM)' && grep -qx '# restored hook IR' '$(A)/hooks/ait_hooks/ir.py'"
+
+# ---------------------------------------------------------------------------
+# Staged ~/.aitools/instructions/USER.md (Me7bd-013 Batch 2)
+# ---------------------------------------------------------------------------
+setup_case user-md-shared
+printf '# Shared User Instructions\nUser: {{PROFILE_NAME}}\n' > "$R/shared/claude-shared.md"
+gitc -C "$R" add shared/claude-shared.md; gitc -C "$R" commit -q -m add-shared-tpl
+run_dh "" -- --dry-run
+check "user.md shared dry-run: exit 0, counts 18 create, writes nothing" \
+    "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|dry-run: 18 create, 0 update' && [ ! -e '$(A)/instructions/USER.md' ]"
+run_dh "" --
+check "user.md shared: exit 0, 18 added, USER.md staged with Machine-Specific footer" \
+    "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|18 added' && [ -f '$(A)/instructions/USER.md' ] && grep -qxF '# Shared User Instructions' '$(A)/instructions/USER.md' && grep -qxF '## Machine-Specific' '$(A)/instructions/USER.md'"
+run_dh "" --
+check "user.md shared rerun: 18 verified, USER.md not reported preserved" \
+    "[ \"\$(rc)\" = 0 ] && row 'OK|harness files|18 verified' && ! grep -q 'Preserved: .*USER\\.md' '$LOG'"
+printf 'local edit\n' > "$(A)/instructions/USER.md"
+run_dh "" --
+check "user.md shared overwrite: NoReview overwrites with backup and zero WARN rows" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF '# Shared User Instructions' '$(A)/instructions/USER.md' && ls '$(A)/instructions/'USER.md.bak.* >/dev/null 2>&1 && ! grep -q '^WARN|' '$C/summary'"
+
+setup_case user-md-dotprofile
+cp "$ROOT/scripts/aitools-profile.sh" "$ROOT/scripts/aitools-json.pl" "$R/scripts/"
+chmod +x "$R/scripts/aitools-profile.sh"
+printf '# Shared Fallback\n' > "$R/shared/claude-shared.md"
+gitc -C "$R" add shared/claude-shared.md scripts/aitools-profile.sh scripts/aitools-json.pl; gitc -C "$R" commit -q -m add-profile-and-shared
+MID=$(HOME="$H" AITOOLS_LOG_DIR="$C/logs" "$TB" "$R/scripts/aitools-profile.sh" machine-id 2>/dev/null)
+printf '# Personal Instructions\nName: {{PROFILE_NAME}}\nCompany: {{PROFILE_COMPANY}}\nGit: {{IDENTITY_GIT_NAME}} <{{IDENTITY_GIT_EMAIL}}>\nRepo: {{USER_REPO_PATH}}\n' > "$D/claude/CLAUDE.md"
+printf '{\n  "version": 2,\n  "identity": { "name": "Jose Test", "github": "tester", "git": { "name": "Jose P", "email": "jose@example.test" } },\n  "profiles": {\n    "%s": {\n      "alias": "test-mac",\n      "name": "Jose Test",\n      "company": "NobulTest",\n      "machine": { "id": "%s", "hostname": "test-host", "os": "darwin", "shell": "zsh" }\n    }\n  }\n}\n' "$MID" "$MID" > "$D/profile.json"
+gitc -C "$D" add -A; gitc -C "$D" commit -q -m add-personal-claude
+run_dh "" --
+check "user.md dotprofile: exit 0, prefers dotprofile claude/CLAUDE.md and interpolates profile.json" \
+    "[ \"\$(rc)\" = 0 ] && [ -f '$(A)/instructions/USER.md' ] && grep -qxF '# Personal Instructions' '$(A)/instructions/USER.md' && grep -qxF 'Name: Jose Test' '$(A)/instructions/USER.md' && grep -qxF 'Company: NobulTest' '$(A)/instructions/USER.md' && grep -qxF 'Git: Jose P <jose@example.test>' '$(A)/instructions/USER.md' && grep -q 'profile test-mac)' '$(A)/instructions/USER.md'"
+
+# Genuine resolver error (URP_RC=3): skip staging USER.md, never overwrite personal copy
+printf 'personal-preserved\n' > "$(A)/instructions/USER.md"
+printf '#!/usr/bin/env bash\nprintf "via\\tnone\\nerror\\tstub resolver failure\\n"\nexit 2\n' > "$C/fail-resolver.sh"
+chmod +x "$C/fail-resolver.sh"
+EXTRA_ENV="AITOOLS_PROFILE_SH=$C/fail-resolver.sh" run_dh "" --
+EXTRA_ENV=""
+check "user.md resolver error (URP_RC=3): exits 1 and preserves existing USER.md without shared fallback overwrite" \
+    "[ \"\$(rc)\" = 1 ] && grep -qxF 'personal-preserved' '$(A)/instructions/USER.md' && grep -q 'instructions/USER.md' '$LOG'"
+
+# ---------------------------------------------------------------------------
+# Retiring & pruning stale aitool-continue and tool-adopt skills (Me7bd-013)
+# ---------------------------------------------------------------------------
+setup_case retire-stale-skills
+run_dh "" --
+mkdir -p "$(A)/skills/aitool-continue" "$(A)/skills/tool-adopt"
+printf '# stale aitool-continue\n' > "$(A)/skills/aitool-continue/SKILL.md"
+printf '# stale tool-adopt\n' > "$(A)/skills/tool-adopt/SKILL.md"
+printf '# aitools skills manifest v1\naitool-continue\tshared\ns1\tshared\ns2\tshared\ntool-adopt\tshared\n' > "$(A)/skills/.aitools-skills-manifest"
+fresh_log
+run_dh "" --
+check "retire stale skills: aitool-continue and tool-adopt backed up, removed, marked retired, DETAIL rows emitted" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$(A)/skills/aitool-continue' ] && [ ! -e '$(A)/skills/tool-adopt' ] && ls -d '$(A)/skills/'aitool-continue.bak.* >/dev/null 2>&1 && ls -d '$(A)/skills/'tool-adopt.bak.* >/dev/null 2>&1 && grep -qxF 'aitool-continue${T}retired' '$(A)/skills/.aitools-skills-manifest' && grep -qxF 'tool-adopt${T}retired' '$(A)/skills/.aitools-skills-manifest' && row 'DETAIL|harness files|retired: skills/aitool-cont...' && row 'DETAIL|harness files|retired: skills/tool-adopt'"
+
+# ---------------------------------------------------------------------------
+# Safe legacy cleanup of retired ~/.aitools/antigravity/ (Option AGY-Direct)
+# ---------------------------------------------------------------------------
+setup_case retire-legacy-antigravity
+run_dh "" --
+mkdir -p "$(A)/antigravity/rules"
+printf '{"name":"aitools","version":"0.100.0"}\n' > "$(A)/antigravity/plugin.json"
+printf -- '---\ntrigger: always_on\n---\nold bootstrap\n' > "$(A)/antigravity/rules/aitools-bootstrap.md"
+fresh_log
+run_dh "" -- --dry-run
+check "legacy antigravity dry-run: exit 0, directory untouched, no backup created, dry-run logged" \
+    "[ \"\$(rc)\" = 0 ] && [ -f '$(A)/antigravity/plugin.json' ] && ! ls -d '$(A)/antigravity.bak.'* >/dev/null 2>&1 && grep -q 'DRY RUN.*Would back up and remove.*antigravity' '$LOG'"
+fresh_log
+run_dh "" --
+check "legacy antigravity live: backed up to ~/.aitools/antigravity.bak.<UTC>/, removed, DETAIL emitted" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$(A)/antigravity' ] && ls -d '$(A)/antigravity.bak.'*'/plugin.json' >/dev/null 2>&1 && ls -d '$(A)/antigravity.bak.'*'/rules/aitools-bootstrap.md' >/dev/null 2>&1 && row 'DETAIL|harness files|retired: antigravity'"
+fresh_log
+run_dh "" --
+check "legacy antigravity rerun: idempotent, exit 0, no antigravity dir recreated" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$(A)/antigravity' ] && ! grep -q '^WARN|' '$C/summary' && ! grep -q '^ERROR|' '$C/summary'"
 
 # ---------------------------------------------------------------------------
 # Arguments

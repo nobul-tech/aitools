@@ -176,7 +176,7 @@ if ($DryRun) {
 # `agent mcp disable <name>`: Cursor docs https://cursor.com/docs/cli/mcp
 # ("Disabled servers won't load or prompt for approval"). The CLI has no
 # `remove` verb. The disable applies to the project (git root) of the current
-# directory, not to the user (user rule tool-lifecycle.md "MCP servers");
+# directory, not to the user;
 # `aitools --addmcp` re-enables a server per project with `agent mcp enable`.
 # A failed disable is a warning with the CLI's output as its reason (issue #186).
 if ($DryRun) {

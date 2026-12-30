@@ -2,17 +2,17 @@
 # setup-user-skills.sh — Deploys user-level skills for Claude Code and Cursor on macOS/Linux
 # Safe to re-run — uses managed file deployment with diff review.
 #
-# Discovers skills dynamically from shared/skills/ (framework) and dotprofile
-# repo claude/skills/ (personal). Dotprofile skills take priority over shared.
-# Deploys to ~/.claude/skills/ and ~/.cursor/skills/.
+# Discovers skills dynamically from shared/skills/ (framework). Deploys to
+# ~/.claude/skills/ (and ~/.cursor/skills/ only in cursor-cloud when ~/.cursor exists).
 # Reverse discovery: detects user-created skills in deploy target and offers
-# to adopt them to the dotprofile repo. Never offered: aitool-ops and
-# aitool-eval, aitools skills retired (PR 129) before the skills manifest.
+# to adopt them to the dotprofile repo. Never offered: retired aitools skills
+# (aitool-continue, aitool-eval, aitool-ops, tool-adopt).
 #
 # Fallback deployer (FD-9, plans/skills-and-rules-fanout.md FO-6): when
 # ~/.aitools/skills exists (deploy-harness has run), the fan-out owns the skills
-# -- setup-user-claude writes ~/.claude/skills (row "claude skills") and
-# setup-user-cursor writes ~/.cursor/skills (row "cursor skills"). This script
+# -- setup-user-claude writes ~/.claude/skills (row "claude skills"),
+# setup-user-agents writes ~/.agents/skills (row "agents skills"), and
+# setup-user-cursor writes ~/.cursor/skills in cursor-cloud only (row "cursor skills"). This script
 # then deploys nothing, writes neither row, writes OK "skills" "n/a (fanned
 # out)" and keeps reverse discovery, which treats every name in
 # ~/.aitools/skills (a directory or a manifest line, any source) and every
@@ -68,7 +68,7 @@ SKILLS_ROW_TOOL="claude skills"
 if [ -d "$SKILLS_HARNESS_DIR" ]; then
     SKILLS_FANNED_OUT=true
     SKILLS_ROW_TOOL="skills"
-    log "Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills) and setup-user-cursor (cursor skills): not deploying them here"
+    log "Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills), setup-user-agents (agents skills), and setup-user-cursor (cursor skills, cursor-cloud only): not deploying them here"
     write_summary OK "skills" "n/a (fanned out)"
 fi
 
@@ -103,16 +103,17 @@ if [ "$URP_RC" -ne 0 ] && [ "$URP_RC" -ne 1 ]; then
         log "Dotprofile unresolved (resolver error above) -- skills not deployed, so shared copies cannot replace dotprofile versions"
     fi
 fi
-DOTPROFILE_SKILLS=""
-if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH/claude/skills" ]; then
-    DOTPROFILE_SKILLS="$USER_REPO_PATH/claude/skills"
-fi
-
 SKILLS_DEST="$HOME/.claude/skills"
 SKILLS_DEST_CURSOR="$HOME/.cursor/skills"
-ALL_SKILL_DESTS="$SKILLS_DEST $SKILLS_DEST_CURSOR"
+DEPLOY_CURSOR_FALLBACK=false
+if [ -d "$HOME/.cursor" ] && is_cursor_cloud; then
+    DEPLOY_CURSOR_FALLBACK=true
+    ALL_SKILL_DESTS="$SKILLS_DEST $SKILLS_DEST_CURSOR"
+else
+    ALL_SKILL_DESTS="$SKILLS_DEST"
+fi
 
-# --- Discover skills from shared and dotprofile ---
+# --- Discover skills from shared/skills ---
 SKILL_NAMES=""
 if [ "$SKILLS_BLOCKED" = "true" ]; then
     :  # resolver error: nothing is discovered, deployed or offered for adoption
@@ -126,22 +127,10 @@ elif [ -d "$SKILLS_SRC" ]; then
         SKILL_NAMES="$SKILL_NAMES $skill_name"
     done
 fi
-# Add dotprofile skills not already in shared
-if [ -n "$DOTPROFILE_SKILLS" ] && [ "$SKILLS_FANNED_OUT" != "true" ]; then
-    for skill_dir in "$DOTPROFILE_SKILLS"/*/; do
-        [ -d "$skill_dir" ] || continue
-        skill_name=$(basename "$skill_dir")
-        [ -f "$skill_dir/SKILL.md" ] || continue
-        case " $SKILL_NAMES " in
-            *" $skill_name "*) ;; # already listed from shared
-            *) SKILL_NAMES="$SKILL_NAMES $skill_name" ;;
-        esac
-    done
-fi
 SKILL_NAMES="${SKILL_NAMES# }"
 
 if [ -z "$SKILL_NAMES" ] && [ "$SKILLS_BLOCKED" != "true" ] && [ "$SKILLS_FANNED_OUT" != "true" ]; then
-    write_warn "claude skills" "no skills found in shared/skills/ or the dotprofile -- nothing deployed"
+    write_warn "claude skills" "no skills found in shared/skills/ -- nothing deployed"
 fi
 
 # --- Deploy function ---
@@ -150,14 +139,12 @@ deploy_skill() {
     local dest_base="$2"
     local tool_name="$3"
 
-    # Determine source: dotprofile wins over shared
+    # Source: shared/skills/ only
     local src=""
-    if [ -n "$DOTPROFILE_SKILLS" ] && [ -f "$DOTPROFILE_SKILLS/$skill_name/SKILL.md" ]; then
-        src="$DOTPROFILE_SKILLS/$skill_name/SKILL.md"
-    elif [ -f "$SKILLS_SRC/$skill_name/SKILL.md" ]; then
+    if [ -f "$SKILLS_SRC/$skill_name/SKILL.md" ]; then
         src="$SKILLS_SRC/$skill_name/SKILL.md"
     else
-        write_error "$tool_name" "cannot deploy $skill_name" "SKILL.md not found in the dotprofile or shared/skills"
+        write_error "$tool_name" "cannot deploy $skill_name" "SKILL.md not found in shared/skills"
         deploy_tracker_record failed "$tool_name" "$skill_name"
         return
     fi
@@ -224,25 +211,27 @@ if [ -n "$SKILL_NAMES" ]; then
     done
     deploy_tracker_summary "claude skills"
 
-    # --- Deploy to Cursor ---
-    log "Deploying skills to $(display_path "$SKILLS_DEST_CURSOR")..."
-    deploy_tracker_init
-    for skill_name in $SKILL_NAMES; do
-        deploy_skill "$skill_name" "$SKILLS_DEST_CURSOR" "cursor skills"
-    done
-    deploy_tracker_summary "cursor skills"
+    # --- Deploy to Cursor (cursor-cloud only, when ~/.cursor exists) ---
+    if [ "$DEPLOY_CURSOR_FALLBACK" = "true" ]; then
+        log "Deploying skills to $(display_path "$SKILLS_DEST_CURSOR")..."
+        deploy_tracker_init
+        for skill_name in $SKILL_NAMES; do
+            deploy_skill "$skill_name" "$SKILLS_DEST_CURSOR" "cursor skills"
+        done
+        deploy_tracker_summary "cursor skills"
+    fi
 fi
 
 # --- Reverse discovery ---
-# Skills aitools retired before the skills manifest existed: PR 129 deleted
-# aitool-ops and aitool-eval from shared/skills, the old setup-user-skills had
-# deployed them to ~/.claude/skills, and no skills manifest lists them. A copy
-# left there is an old aitools copy, not a user-created skill, so it is never
-# offered for adoption, in either mode (S3-Merge2-Review125 N2). Lower-cased,
-# one per line, each line ending in a newline (in_list). Parity:
-# $retiredSkillNames (.ps1).
-RETIRED_SKILL_NAMES="aitool-eval
+# Retired aitools skills (aitool-ops and aitool-eval from PR 129; aitool-continue
+# and tool-adopt from Me7bd-013): a copy left in ~/.claude/skills is an old
+# aitools copy, not a user-created skill, so it is never offered for adoption,
+# in either mode. Lower-cased, one per line, each line ending in a newline
+# (in_list). Parity: $retiredSkillNames (.ps1).
+RETIRED_SKILL_NAMES="aitool-continue
+aitool-eval
 aitool-ops
+tool-adopt
 "
 
 # Scan deployed skills for user-created skills not in shared or dotprofile
@@ -278,8 +267,8 @@ reverse_discover_skills() {
         fi
         # Skip if in shared
         [ -d "$SKILLS_SRC/$skill_name" ] && continue
-        # Skip if in dotprofile
-        if [ -n "$DOTPROFILE_SKILLS" ] && [ -d "$DOTPROFILE_SKILLS/$skill_name" ]; then
+        # Skip if already adopted to dotprofile
+        if [ -n "$USER_REPO_PATH" ] && [ -d "$USER_REPO_PATH/claude/skills/$skill_name" ]; then
             continue
         fi
 

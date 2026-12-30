@@ -347,12 +347,12 @@ echo "${BOLD}--- Step 16: Capability bypass audit ---${RESET}"
 # Governed JSON files that require skill access (capability-based security, Dennis & Van Horn 1966)
 # @reference/ prefix loads file into context, bypassing the governing skill
 # Scope: .claude/rules/*.md, .cursor/rules/*.mdc, shared/rules/*.md,
-# shared/antigravity/rules/*.md and CLAUDE.md (the @-referenced files of
-# CLAUDE.md are not scanned). Markdown table rows are exempt (#50).
+# and CLAUDE.md (the @-referenced files of CLAUDE.md are not scanned).
+# Markdown table rows are exempt (#50).
 # Same pattern and governed list as check-pre-commit.ps1 step 16 (#116 parity).
 # See .claude/rules/governed-data-access.md for the principle
 cap_files=()
-for _cap_f in .claude/rules/*.md .cursor/rules/*.mdc shared/rules/*.md shared/antigravity/rules/*.md; do
+for _cap_f in .claude/rules/*.md .cursor/rules/*.mdc shared/rules/*.md; do
     if [ -f "$_cap_f" ]; then
         cap_files+=("$_cap_f")
     fi

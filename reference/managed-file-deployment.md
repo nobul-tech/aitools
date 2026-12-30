@@ -1,18 +1,52 @@
 # Managed File Deployment
 
-Specification for the interactive file deployment system used by setup scripts
-(`deploy-harness` (`~/.aitools`), `setup-user-claude`, `setup-user-cursor`,
-`setup-user-antigravity`, `setup-user-skills` (fallback), `setup-user-hooks`
-(multi-harness registration via `~/.aitools/bin/register-hooks.py`),
-`setup-user-mcp` (Claude Code + Antigravity MCP), the library's skills
-fan-out, and the skill and harness blocks that `build-deploy.sh` generates).
+## Intent
 
-v1.2 (2026-12-12, mission `689c-5-fix-uv-python-upgrade`): adds `setup-python` (`scripts/setup-python.sh/.ps1`) to `read_menu_choice` / `Read-MenuChoice` users for its interactive Python minor/major upgrade menu (`[u/i/s/x]` + `[y/n]` default prompt).
-v1.1 (2026-12-11, mission `1d6c-37-w4-2a-deploy-config-refs`): updated for
-shipped Antigravity plugin deployment (`shared/antigravity/` ->
-`~/.aitools/antigravity/` -> `~/.gemini/config/plugins/aitools/`),
-collision-guarded Antigravity skills fan-out and MCP reconciliation (3-state
-read-only `config.json.plugins` guard), two-stage Python 3.10+ hook engine
+### Purpose
+
+Specify the interactive managed-file deployment system (`deploy_managed_file` /
+`Deploy-ManagedFile`), its review menus, AI merge flow, `[x]abort` contract,
+non-interactive fallbacks, and JSON field-level review.
+
+### Scope
+
+Deployment state machine, return values, menu choices, console I/O helpers,
+abort semantics, backup and restore guarantees, and JSON config review across
+bash and PowerShell setup scripts.
+
+### Audience
+
+Agents and maintainers modifying `scripts/aitools-lib.{sh,ps1}` or any setup
+script calling `deploy_managed_file` / `Deploy-ManagedFile`.
+
+Specification for the interactive file deployment system used by setup scripts
+(`deploy-harness` (`~/.aitools`), `setup-user-claude`, `setup-user-agents`,
+`setup-user-cursor`, `setup-user-antigravity`, `setup-user-skills` (fallback),
+`setup-user-hooks` (multi-harness registration via
+`~/.aitools/bin/register-hooks.py`), `setup-user-mcp` (Claude Code +
+Antigravity MCP), the library's skills fan-out, and the skill and harness
+blocks that `build-deploy.sh` generates).
+
+v1.3 (2026-12-30, Batches 1-3b): adopts Option AGY-Direct (RFIs `e7bd-14`,
+`e7bd-15`, `e7bd-28`), retiring the former Antigravity bootstrap plugin; adds
+staged `~/.aitools/instructions/USER.md` (`render_user_instructions` /
+`Get-RenderedUserInstructions`, `MANAGED_NO_REVIEW=true`), universal
+`~/.agents/skills/` fan-out (`setup-user-agents.sh/.ps1`,
+`agents_skills_applicable` / `Test-AgentsSkillsApplicable`), native
+Antigravity `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` fan-out,
+Cursor `~/.cursor/rules/user-preferences.mdc` (RFI `e7bd-16`), zombie
+`~/.cursor/AGENTS.md` cleanup, P-2 `cursor-cloud` skill gate (RFI `e7bd-17`),
+presence guards on `~/.cursor` and `${GROK_HOME:-~/.grok}`, generic
+`toml_config_merge` / `Invoke-TomlConfigMerge` + `[compat.cursor] = false`
+fleet defaults, and dead dotprofile `claude/{rules,skills}/` cleanup.
+v1.2 (2026-12-12, mission `689c-5-fix-uv-python-upgrade`): adds `setup-python`
+(`scripts/setup-python.sh/.ps1`) to `read_menu_choice` / `Read-MenuChoice`
+users for its interactive Python minor/major upgrade menu (`[u/i/s/x]` +
+`[y/n]` default prompt).
+v1.1 (2026-12-11, mission `1d6c-37-w4-2a-deploy-config-refs`): historical
+record of the former Antigravity bootstrap plugin (superseded in v1.3 by
+Option AGY-Direct), Antigravity MCP reconciliation (3-state read-only
+`config.json.plugins` guard), two-stage Python 3.10+ hook engine
 (`deploy-harness` `tree` staging + `.aitools-hooks-manifest` ->
 `setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`), and single global
 `~/.gemini/config/hooks.json` (RFI `1d6c-19`).
@@ -52,9 +86,14 @@ merge". This file is the implementation detail.
 | `Test-FanoutTextEqual` | `fanout_text_equal` | 0 equal ignoring trailing CR/LF, 1 differ, 2 unreadable |
 | `Test-FanoutDirMatches` | `fanout_dir_matches` | 0 when every file of a deployed skill directory matches a harness copy (`*.bak.*` ignored, symlinks and special files rejected), 1 otherwise, 2 unreadable |
 | `Backup-Dir` | `backup_dir` | Copy a directory to `<dir>.bak.<UTC>` (`-<n>` on a name clash) and keep the newest 5 (old backups matched by literal name); reports `BACKUP_DIR_OK` / `$script:BackupDirOk`, the path and the reason (`no directory`, `no top-level *.md`, `cannot list`, `copy failed`). A half-made copy is removed, or renamed `<dir>.bak.incomplete.<UTC>` (never pruned) when that fails. Skips a directory with no top-level `*.md` (extension case-insensitive), so it never copies `~/.claude/skills`, `~/.cursor/skills` or `~/.cursor/rules` (PR #118 at ec6c4ac) |
-| `Invoke-HarnessSkillsFanout` | `fanout_harness_skills` | Fan `~/.aitools/skills` out to one tool's skills directory (`claude skills`, `cursor skills`, `antigravity skills`): deploy every file of every non-retired skill, adopt target from the manifest, retired prune, optional enabled-plugin collision skip list (`SKIP_SKILLS` / `-SkipSkills`), status record (`@reference/skills.md` section 6) |
-| `Get-AntigravityEnabledPluginInfo` | `antigravity_enabled_plugin_info` | Read-only 3-state inspection of `~/.gemini/config/config.json` (`plugins.<name>.enabled`, fallback plugin manifest `disabled`) and installed plugins under `~/.gemini/config/plugins/`: collects enabled plugin MCP servers and skill names for `setup-user-antigravity` (with `exclude_plugin="aitools"`) and `setup-user-mcp`; never modifies `config.json` |
+| `Invoke-HarnessSkillsFanout` | `fanout_harness_skills` | Fan `~/.aitools/skills` out to one tool's skills directory (`claude skills`, `agents skills`, `cursor skills` in `cursor-cloud` only): deploy every file of every non-retired skill, adopt target from the manifest, retired prune, optional collision skip list (`SKIP_SKILLS` / `-SkipSkills`), status record (`@reference/skills.md` section 6) |
+| `Test-AgentsSkillsApplicable` | `agents_skills_applicable` | Strictly filesystem presence guard for `setup-user-agents`: checks `~/.gemini/config`, `~/.cursor`, `${GROK_HOME:-~/.grok}`, `${CODEX_HOME:-~/.codex}`, `${OPENCODE_CONFIG_DIR:-~/.config/opencode}`, or `~/.agents` so `~/.agents/` is never created when no consumer is installed |
+| `Get-RenderedUserInstructions` | `render_user_instructions` | Single-pass literal interpolation of the 5 user-instructions placeholders plus the `## Machine-Specific` footer matching `setup-user-claude` byte-for-byte; used by `deploy-harness` to stage `~/.aitools/instructions/USER.md` |
+| `ConvertTo-AntigravityRule` | `antigravity_rule_from_md` | Convert `~/.aitools/rules/<name>.md` for `~/.gemini/config/rules/<name>.md`: strip BOM/existing frontmatter, normalize LF, prepend `trigger: always_on` and the `aitools-fanout` marker; paired with `Test-AntigravityFanoutRule` / `antigravity_rule_is_fanout`, `Test-AntigravityRuleBytes` / `antigravity_rule_check_bytes` (`< 24,000 B`), and `Test-AntigravityRulesBudget` / `antigravity_rules_check_budget` (`60,000 B` advisory warning) |
+| `Get-AntigravityEnabledPluginInfo` | `antigravity_enabled_plugin_info` | Read-only 3-state inspection of `~/.gemini/config/config.json` (`plugins.<name>.enabled`, fallback plugin manifest `disabled`) and installed plugins under `~/.gemini/config/plugins/` (with POSIX `python3` fallback when `node` is absent): collects enabled plugin MCP servers and skill names for `setup-user-antigravity` (`skills.json` `"exclude"`, `exclude_plugin="aitools"`) and `setup-user-mcp`; never modifies `config.json` |
 | `Invoke-AntigravityMcpReconcile` | `antigravity_reconcile_mcp` | Read-then-merge managed MCP servers (`chrome-devtools-mcp`, migrating legacy `chrome-devtools`, plus `vercel` and `webflow`) into `~/.gemini/config/mcp_config.json`, skipping any server owned by an enabled Antigravity plugin via the 3-state guard; backup, clobber check, corrupt refusal without `--force`, post-write validation |
+| `Invoke-TomlConfigMerge` | `toml_config_merge` | Generic read-then-merge TOML writer supporting managed fleet defaults JSON plus `profile.json` overrides, backup before write, and post-write re-render validation with rollback; backwards-compatible wrapper `Invoke-GrokConfigMerge` / `grok_config_merge` |
+| `Test-CursorCloud` | `is_cursor_cloud` | Environment predicate (`cursor-cloud` on Linux via `AITOOLS_ENVIRONMENT` / `CURSOR_AGENT_SOCKET`) gating `~/.cursor/skills/` fan-out (RFI `e7bd-17`) |
 | `Adopt-ManagedFile` | `adopt_managed_file` | Back up and write an adopt target. Used inside `deploy_managed_file` for review adopts; called directly only by reverse discovery of user-created hooks and skills (no SOURCE; see "Shell Script Deployment Detail") |
 | `Sync-ManagedJson` | `sync_managed_json` | Profile-mirror regime for `settings.json` (see "JSON Config Review Detail"); unchanged |
 | `Prompt-JsonFieldReview` | `prompt_json_field_review` | Per-leaf prompt used by `sync_managed_json` and `review_json_fields` |
@@ -70,7 +109,7 @@ helpers (`Initialize-DeployState`, `Get-DeployState`, `Update-DeployState`,
 
 bash:
 
-```
+```text
 deploy_managed_file SRC_CONTENT DEST TOOL_NAME ITEM_NAME [ADOPT_PATH [ADOPT_FILTER]]
     sets MANAGED_FILE_RESULT
 prompt_diff_review DEST NEW_CONTENT ADOPT_OFFERED(0|1) [CUR_CONTENT]
@@ -80,7 +119,7 @@ review_json_fields SRC_FILE DEST ADOPT_PATH
 
 PowerShell:
 
-```
+```text
 Deploy-ManagedFile -Content -DestPath -ToolName -ItemName [-AdoptPath] [-AdoptFilter]
 Prompt-DiffReview -FilePath -NewContent -AdoptOffered [-CurrentContent]
 Review-JsonFields -SourceFile -DestPath -AdoptPath
@@ -107,7 +146,7 @@ Target model, approved 2026-10-21 (`.claude/rules/agentic-standards.md`
 there is no ancestor and no deploy state. Implemented in
 `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1` (mission SOURCE-TRUTH).
 
-```
+```text
 Source content
     |
     +-- LOCAL missing          --> write SOURCE --> "created"
@@ -143,7 +182,7 @@ menu says what each choice does to those lines. With an adopt target
 `[REVIEW]` line is the only text above the legend; the diff headers name
 both files:
 
-```
+```text
 [REVIEW] <LOCAL path> differs from source.
 
   red - = only on this machine   green + = only in the repo
@@ -167,7 +206,7 @@ both files:
 Without an adopt target (`ADOPT_OFFERED=0`), adopt and merge are not
 offered, and the `+++` header reads `source (embedded)`:
 
-```
+```text
 --- this machine  <LOCAL path>
 +++ repo          source (embedded)
 ...
@@ -193,7 +232,7 @@ to deploy.log at `detail`. The answer is read with `read_menu_choice` /
 One review per differing field (key path; a whole array is one field),
 showing the LOCAL and SOURCE values. With an adopt target:
 
-```
+```text
   [o]verwrite      : source value -> local          (or: remove from local (not in source))
   [a]ccept & adopt : keep the local value -> write it to the repo now
   [s]kip           : leave this field unchanged; asked again next run
@@ -215,7 +254,7 @@ Every choice menu reads its answer through one helper pair in
 `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1`, which reads through
 `read_tty_choice` / `Read-ConsoleChoice`:
 
-```
+```text
 read_menu_choice VAR "VALID" DEFAULT "DEFAULT_DESC" "CONTEXT" "PROMPT"
 $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -Prompt <p>
 ```
@@ -242,15 +281,11 @@ $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -P
 Users: the review menus, the AI merge preview (`y r n`, EOF `n`), the
 user-init menus and confirms in `scripts/aitools` / `aitools.ps1`,
 reverse discovery in `setup-user-hooks` / `setup-user-skills` (`a adopt s
-skip`, EOF `s`), the Python minor/major upgrade menu in
+skip`, EOF `s`), and the Python minor/major upgrade menu in
 `scripts/setup-python.sh` / `setup-python.ps1` (`u i s x`, EOF `s`, `[x]abort`
-exit 2; plus `y yes n no`, EOF `n` for `[i]nstall` default confirmation),
-and the PowerShell relay-outbound prompt
-(`Read-RelayOutboundChoice` in `scripts/relay-outbound-prompt.ps1`; under
-`hh.ps1` it dot-sources the library itself, inside the function, and logs as
-`relay-outbound`; without the library it falls back to a local loop).
-`shared/shell/aliases.*` cannot load the library and the bash relay-outbound
-prompt does not: they loop the same way locally, without logging.
+exit 2; plus `y yes n no`, EOF `n` for `[i]nstall` default confirmation).
+`shared/shell/aliases.*` cannot load the library: it loops the same way
+locally, without logging.
 
 ### [x]abort
 
@@ -263,7 +298,7 @@ which runner launched it (kept by the commander 2026-10-26):
 
 | Script that exits 2 | Installer (`aitools install`, or run directly) | `aitools` sync (no arguments, `gitpull`) |
 |---|---|---|
-| `deploy-harness` | Step 23 (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Steps 24-25 do not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no relay mirror to `~/.cursor/AGENTS.md`, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
+| `deploy-harness` | Step 23 (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Step 24 does not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
 | Any other setup script (`setup-user-*`, `setup-cursor-ide-mcp`, tool setup scripts) | `validate_and_run` / `Invoke-ValidatedScript` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted in the installer's error count; the install continues | `deploy_configs` / `Deploy-Configs` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted as an error; the remaining deploy scripts run |
 
 `aitools user init` launches `setup-user-hooks` directly: exit 2 there logs
@@ -296,17 +331,15 @@ non-interactive runs without `--force` (safe default), while explicit
 `--force` / `-Force` removes it (logged at `info`) so LOCAL strictly
 converges to SOURCE (RFI `1d6c-27`, Incident `#185`).
 
-**Read-only copies.** A caller marks LOCAL as a read-only copy or internal
-schema manifest (never edited there) with `MANAGED_NO_REVIEW=true` on the
-`deploy_managed_file` call / `-NoReview` on `Deploy-ManagedFile`. When it
-differs from SOURCE, SOURCE is written (backup kept) with no menu, in every
-run; adopt and merge are not offered, and JSON is written whole (no field
-review). The result is `updated`. Callers: `deploy-harness` for
-`~/.aitools/reference/`, `~/.aitools/registries/`,
+**Read-only copies.** A caller marks LOCAL as a read-only copy, internal
+schema manifest, or rendered instructions file (never edited there) with
+`MANAGED_NO_REVIEW=true` on the `deploy_managed_file` call / `-NoReview` on
+`Deploy-ManagedFile`. When it differs from SOURCE, SOURCE is written (backup
+kept) with no menu, in every run; adopt and merge are not offered, and JSON
+is written whole (no field review). The result is `updated`. Callers:
+`deploy-harness` for `~/.aitools/reference/`, `~/.aitools/registries/`,
 `~/.aitools/hooks/hooks-manifest.json`, and
-`~/.aitools/antigravity/plugin.json`; `setup-user-antigravity` for
-`~/.gemini/config/plugins/aitools/plugin.json` (RFI `1d6c-26`, Incident
-`#185`).
+`~/.aitools/instructions/USER.md` (RFI `1d6c-26`, Incident `#185`).
 
 `DRY_RUN=true` (`AITOOLS_DRY_RUN`) logs what would happen, writes nothing,
 and reports the file as `verified`.
@@ -351,7 +384,8 @@ On `failed` the library has already restored every file it backed up and
 recorded the error once, at the source (`@reference/logging.md` 8.3,
 "Recorded at the source"): `write_error` / `Write-AitError` under the tool
 name the caller passed, WHAT the step that failed (with the item), REASON
-the write, AI merge, adopt filter or validation error. On `skipped` it has recorded one warning under the tool
+the write, AI merge, adopt filter or validation error. On `skipped` it has
+recorded one warning under the tool
 name: the item was skipped at the review and still differs from SOURCE.
 The caller records the outcome (`deploy_tracker_record failed ...` /
 `Record-DeployOutcome failed ...`), writes no second WARN or ERROR record,
@@ -419,21 +453,25 @@ verified) and deleted it.
     Each ACTION record is written once per run (`_aitlib_action_once` /
     `Write-AitLibActionOnce`). A failed commit or push never changes the
     deploy result: it stays `accept & adopt` and the run continues.
+
 - **Several LOCALs for one SOURCE** (a harness rule or skill file and its
-  Claude Code, Cursor, and Antigravity copies): each LOCAL goes through
-  `deploy_managed_file` in its own fan-out (`setup-user-claude`,
-  `setup-user-cursor`, and for skills `setup-user-antigravity`). Claude Code
-  (rules and skills) and Antigravity (skills) offer adopt when run from a git
-  checkout; Cursor never offers adopt. An adopt writes the repo source, and
-  `~/.aitools` keeps the old copy until the next `deploy-harness` run, so the
-  other fan-out copies follow one run later. The fan-outs
-  never copy one LOCAL to another. In the fallback (`setup-user-skills`, no
-  `~/.aitools/skills`; `~/.claude/skills` and `~/.cursor/skills`) each LOCAL
-  also goes through `deploy_managed_file`, but after an accept & adopt into
-  one LOCAL, `setup-user-skills` backs up and copies that LOCAL to the other
-  targets (`deploy_skill` / `Deploy-Skill`), so they match the adopted SOURCE
-  without a second review; a failed copy is one error, `write_error` with
-  WHAT `sync failed: <skill>` and the copy error as REASON.
+  Claude Code, Agents, Cursor, and Antigravity copies): each LOCAL goes
+  through `deploy_managed_file` in its own fan-out (`setup-user-claude`,
+  `setup-user-agents`, `setup-user-cursor`, and `setup-user-antigravity`).
+  Claude Code (rules and skills) and `setup-user-agents` (`~/.agents/skills/`)
+  offer adopt when run from a git checkout; Cursor and Antigravity (converted
+  rules and staged `USER.md` copies) never offer adopt. An adopt writes the
+  repo source, and `~/.aitools` keeps the old copy until the next
+  `deploy-harness` run, so the other fan-out copies follow one run later. The
+  fan-outs never copy one LOCAL to another. In the fallback
+  (`setup-user-skills`, no `~/.aitools/skills`; `~/.claude/skills`, plus
+  `~/.cursor/skills` only in `cursor-cloud` when `~/.cursor` exists) each
+  LOCAL also goes through `deploy_managed_file`, and after an accept & adopt
+  into one LOCAL, `setup-user-skills` backs up and copies that LOCAL to any
+  other active target (`deploy_skill` / `Deploy-Skill`), so it matches the
+  adopted SOURCE without a second review; a failed copy is one error,
+  `write_error` with WHAT `sync failed: <skill>` and the copy error as
+  REASON.
 - **CLAUDE.md** passes an adopt filter: see "Markdown files".
 - **Exit 2** is not trapped by the caller: it ends the script.
 
@@ -445,6 +483,7 @@ Removed 2026-10-21: there is no ancestor and no deploy state. See
 ## Normalization
 
 Before comparing SOURCE and LOCAL, both are normalized:
+
 - Trailing whitespace: collapse `[\r\n]+$` to single `\n`
 - Prevents round-trip diff noise (deploy --> adopt strips blanks --> deploy
   sees diff)
@@ -471,47 +510,48 @@ in review strategy, not in importance or priority. See
 
 ### Markdown files
 
-**Files**: CLAUDE.md, `~/.claude/rules/*.md`, `~/.cursor/rules/*.mdc`
-(converted from `~/.aitools/rules`, no adopt target),
-`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md` (the `< 2 KB`
-`trigger: always_on` Antigravity bootstrap rule, presence-guarded on
-`~/.gemini/config`), every file of a skill directory (`~/.claude/skills/`,
-`~/.cursor/skills/`, and collision-guarded `~/.gemini/config/plugins/aitools/skills/`;
-the fallback `setup-user-skills` deploys `SKILL.md` only), and the text files
-under `~/.aitools/`.
+**Files**: `CLAUDE.md`, staged `~/.aitools/instructions/USER.md`,
+`~/.claude/rules/*.md`, `~/.cursor/rules/*.mdc` (converted from
+`~/.aitools/rules`, plus `user-preferences.mdc` from
+`~/.aitools/instructions/USER.md`, no adopt target),
+`~/.gemini/config/AGENTS.md` (from `~/.aitools/instructions/USER.md`, no YAML
+frontmatter, `< 24,000 B`, presence-guarded on `~/.gemini/config`),
+`~/.gemini/config/rules/*.md` (converted from `~/.aitools/rules/*.md` with
+`trigger: always_on`, `< 24,000 B`/file, no adopt target), every file of a
+skill directory (`~/.claude/skills/`, `~/.agents/skills/`, and
+`~/.cursor/skills/` strictly in `cursor-cloud`; fallback `setup-user-skills`
+deploys `SKILL.md` only), and the text files under `~/.aitools/`.
 
 **Pattern**: `deploy_managed_file` / `Deploy-ManagedFile` in
 `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1`.
 Compare → review menu → backup → write → validate. Full state machine above.
 
-**Content source**: CLAUDE.md from dotprofile repo (primary) or
-`shared/claude-shared.md` (fallback); rules from `~/.aitools/rules/` and
-skills from `~/.aitools/skills/` (the fan-outs; deploy-harness fills them
-from aitools `shared/` only, R-8 / S-7); Antigravity bootstrap plugin payload
-from `~/.aitools/antigravity/` (fallback `shared/antigravity/`), deployed by
-`setup-user-antigravity` only when `~/.gemini/config` already exists (never
-creates `~/.gemini/config`). Without `~/.aitools/skills` the fallback
-`setup-user-skills` deploys `shared/skills/`, or the dotprofile's
-`claude/skills/` when it has the skill. Template tokens (`{{PLACEHOLDER}}`)
-interpolated from `profile.json`. See `@reference/user-repo.md` "Template
-Resolution", "User Rules Deployment", `@reference/skills.md`, and
+**Content source**: `CLAUDE.md` and staged `~/.aitools/instructions/USER.md`
+from dotprofile repo (primary) or `shared/claude-shared.md` (fallback); rules
+from `~/.aitools/rules/` and skills from `~/.aitools/skills/` (the fan-outs;
+`deploy-harness` fills them from aitools `shared/` only, R-8 / S-7);
+Antigravity native `AGENTS.md` and Cursor `user-preferences.mdc` from staged
+`~/.aitools/instructions/USER.md` (presence-guarded on `~/.gemini/config` and
+`~/.cursor`). Without `~/.aitools/skills`, the fallback `setup-user-skills`
+deploys from `shared/skills/` only (dead dotprofile `claude/skills/` deploy
+branches removed). Template placeholders (`{{PLACEHOLDER}}`) are interpolated
+from `profile.json`. See `@reference/user-repo.md` "Template Resolution",
+"User Rules Deployment", `@reference/skills.md`, and
 `@reference/tool-ops-antigravity.md`.
 
-**Adopt target**: CLAUDE.md: the dotprofile file
+**Adopt target**: `CLAUDE.md`: the dotprofile file
 (`<userRepoPath>/claude/CLAUDE.md`), also when the template was read from the
 `shared/claude-shared.md` fallback; no dotprofile = no adopt target (adopt
-and merge not offered). A rule or skill file from the fan-out: the source
-file the manifest names (none without a manifest, none for Cursor, none when
-the script does not run from a git checkout; `setup-user-antigravity` passes
-the repo root when `<repo>/shared/skills` exists). Antigravity bootstrap
-plugin files (`plugin.json`, `rules/aitools-bootstrap.md`):
-`shared/antigravity/<rel>` in the aitools repo when present (none in MDM).
-Fallback skills (`setup-user-skills`, no `~/.aitools/skills`): the `SKILL.md`
-actually read (the dotprofile copy, else `shared/skills/<name>/SKILL.md` in
-the aitools repo). An adopt target in the aitools repo (a file under
-`shared/`) is a working-tree change only, reviewed at commit and PR (D-DEL5).
-Hooks: `shared/hooks/<rel>` (see "Hook Engine and Legacy Script Deployment
-Detail").
+and merge not offered). A rule or skill file from `setup-user-claude` or
+`setup-user-agents`: the source file under `shared/` when the script runs
+from a git checkout (none without a manifest, none in MDM). Converted rules
+and staged instruction copies (`setup-user-cursor` `*.mdc` and
+`user-preferences.mdc`, `setup-user-antigravity` `AGENTS.md` and
+`rules/*.md`): no adopt target. Fallback skills (`setup-user-skills`, no
+`~/.aitools/skills`): `shared/skills/<name>/SKILL.md` in the aitools repo.
+An adopt target in the aitools repo (a file under `shared/`) is a
+working-tree change only, reviewed at commit and PR (D-DEL5). Hooks:
+`shared/hooks/<rel>` (see "Hook Engine and Legacy Script Deployment Detail").
 
 **CLAUDE.md is a template** (S3-SpecRewrite Q1, approved 2026-10-21):
 LOCAL is the template with `{{PLACEHOLDER}}` tokens interpolated plus a
@@ -525,26 +565,56 @@ everything from `## Machine-Specific` on and turns profile values back into
 content before writing `ADOPT_PATH`.
 
 **Scripts**:
-- `setup-user-claude.sh/.ps1` — CLAUDE.md, the rules fan-out (`claude rules`), the skills fan-out (`claude skills`)
-- `setup-user-cursor.sh/.ps1` — the rules fan-out (converted `.mdc`, `cursor rules`), the skills fan-out (`cursor skills`)
-- `setup-user-antigravity.sh/.ps1` — presence-guarded on `~/.gemini/config` (skips with `n/a (not installed)` when absent): deploys `plugin.json` and `rules/aitools-bootstrap.md` (`antigravity plugin`, validating YAML `---` frontmatter and `< 2048`-byte budget), runs a read-only version-lag notice against `scripts/vendored-skills.json`, and fans out non-colliding shared skills (`antigravity skills`) via `fanout_harness_skills` with the 3-state enabled-plugin collision guard
-- `setup-user-skills.sh/.ps1` — fallback skill deployer (SKILL.md only) when `~/.aitools/skills` does not exist; reverse discovery
-- `deploy-harness.sh/.ps1` — `~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}` (`harness files`)
+
+- `setup-user-claude.sh/.ps1` — `CLAUDE.md`, the rules fan-out (`claude
+  rules`), the skills fan-out (`claude skills`)
+- `setup-user-agents.sh/.ps1` — presence-guarded via
+  `agents_skills_applicable` / `Test-AgentsSkillsApplicable` (`n/a (not
+  installed)` when no consumer dir exists): fans `~/.aitools/skills/*` into
+  `~/.agents/skills/` (`agents skills`); never creates `~/.agents/rules/` or
+  `~/.agents/AGENTS.md`
+- `setup-user-cursor.sh/.ps1` — presence-guarded on `~/.cursor` for Steps
+  4-5 (`n/a (not installed)` when absent): Step 4 cleans zombie
+  `~/.cursor/AGENTS.md` relay sections (verified backup first), fans rules
+  to `~/.cursor/rules/*.mdc` (`cursor rules`), and deploys
+  `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, from
+  `~/.aitools/instructions/USER.md`); Step 5 fans skills to
+  `~/.cursor/skills/` strictly in `cursor-cloud` (`is_cursor_cloud` /
+  `Test-CursorCloud`), emitting `n/a (uses ~/.agents/skills)` locally
+- `setup-user-antigravity.sh/.ps1` — presence-guarded on `~/.gemini/config`
+  (`n/a (not installed)` when absent): cleans legacy `plugins/aitools/`
+  (verified backup outside `plugins/` at
+  `~/.aitools/backups/antigravity-plugin-aitools.bak.<UTC>/`), deploys
+  `~/.gemini/config/AGENTS.md` (`antigravity agents`, `< 24,000 B`), fans
+  rules to `~/.gemini/config/rules/*.md` (`antigravity rules`,
+  `trigger: always_on`, `< 24,000 B`/file, `60,000 B` advisory aggregate
+  warning, retired backups in `~/.aitools/backups/antigravity-rules/`), logs
+  a read-only `chrome-devtools-plugin` version-lag notice, and reconciles
+  `~/.gemini/config/skills.json` `"exclude"` (`antigravity skills`)
+- `setup-user-skills.sh/.ps1` — fallback skill deployer (`shared/skills/`
+  `SKILL.md` only; `~/.cursor/skills/` gated to `cursor-cloud`) when
+  `~/.aitools/skills` does not exist; reverse discovery (excluding
+  `RETIRED_SKILL_NAMES`: `aitool-continue`, `aitool-eval`, `aitool-ops`,
+  `tool-adopt`)
+- `deploy-harness.sh/.ps1` —
+  `~/.aitools/{reference,registries,hooks,rules,skills,bin}` + staged
+  `instructions/USER.md` + `config.json`, plus legacy
+  `~/.aitools/antigravity/` backup and retirement (`harness files`)
 
 ### JSON config files
 
 **Files**: `~/.claude/settings.json`, `~/.cursor/mcp.json`,
 `~/.cursor/hooks.json`, `~/.gemini/config/mcp_config.json`,
 `~/.gemini/config/hooks.json` (single global Antigravity hooks target per RFI
-`1d6c-19`), `~/.gemini/config/plugins/aitools/plugin.json`, and any JSON file
-deployed through `deploy_managed_file`.
+`1d6c-19`), `~/.gemini/config/skills.json`, and any JSON file deployed
+through `deploy_managed_file`.
 
 **Explicitly untouched JSON files**: `~/.gemini/config/config.json` is
 **read-only** (inspected by the 3-state plugin guard; never modified by any
-script — local Antigravity plugins auto-enable without editing `config.json`),
-`~/.gemini/config/plugins/aitools/hooks.json` is kept absent (hooks live only
-in global `~/.gemini/config/hooks.json`), and `~/.cursor/cli-config.json` is
-retired (GB-19).
+script), `~/.gemini/config/plugins/aitools/hooks.json` is kept absent (the
+legacy plugin is retired and hooks live only in global
+`~/.gemini/config/hooks.json`), and `~/.cursor/cli-config.json` is retired
+(GB-19).
 
 **Pattern**: two regimes plus harness/script-owned read-then-merge; see "JSON
 Config Review Detail". Read existing JSON → set managed fields only → preserve
@@ -552,14 +622,15 @@ all other fields → validate → write.
 
 **Content source**: field values from `profile.json` (e.g., Claude
 preferences, optional `mcp.chromeDevtoolsArgs`), a JSON file in the repo
-(deployed JSON such as `shared/antigravity/plugin.json`), the v2.0 hook
-manifest (`~/.aitools/hooks/hooks-manifest.json`), or hardcoded in the script
-/ `aitools-lib` (e.g., MCP server URLs, `--isolated` flag). Platform-specific
-values (e.g., `cmd /c npx` vs `npx`, per-harness hook shell quoting) are
-dispatched by OS guards or the harness adapters — see "Platform-Specific
-Config Values" below.
+(such as `shared/hooks/hooks-manifest.json`), the 3-state read-only
+`config.json.plugins` guard (`skills.json` `"exclude"`), or hardcoded in the
+script / `aitools-lib` (e.g., MCP server URLs, `--isolated` flag).
+Platform-specific values (e.g., `cmd /c npx` vs `npx`, per-harness hook shell
+quoting) are dispatched by OS guards or the harness adapters — see
+"Platform-Specific Config Values" below.
 
 **Scripts**:
+
 - `setup-user-settings.sh/.ps1` — `~/.claude/settings.json` (`sync_managed_json`,
   mirror at `profile.json` `claude.settings`, every key except `hooks`)
 - `setup-user-hooks.sh/.ps1` — thin `aitools-lib` wrapper (`Q-HAK-2`,
@@ -578,21 +649,31 @@ Config Values" below.
   `Invoke-AntigravityMcpReconcile` with the 3-state enabled-plugin collision
   guard (when `~/.gemini/config` exists or `agy` CLI on PATH; never modifies
   `config.json`)
-- `setup-user-antigravity.sh/.ps1` — `~/.gemini/config/plugins/aitools/plugin.json`
-  via `deploy_managed_file` with `MANAGED_NO_REVIEW=true` / `-NoReview`
-  (read-only internal manifest, whole-file overwrite with backup, zero review;
-  validates non-empty JSON object with non-empty string `name`; never touches
-  `config.json` or `mcp_config.json`)
+- `setup-user-antigravity.sh/.ps1` — Step 5 read-then-merges
+  `~/.gemini/config/skills.json` `"exclude"` with anchored
+  `"/.agents/skills/<skill-name>"` entries for skills owned by enabled
+  non-aitools plugins (3-state read-only `config.json.plugins` guard with
+  POSIX `python3` fallback when `node` is absent; omits `"entries"` per RFI
+  `e7bd-15`; preserves user keys, `entries`, `inherits`, and custom excludes;
+  refuses corrupt JSON without `--force`; backup, atomic write, post-write
+  validation, and rollback on failure; never touches `config.json`,
+  `mcp_config.json`, or `hooks.json`)
 - `setup-user-cursor.sh/.ps1` — no longer writes `~/.cursor/cli-config.json`.
   An existing file is left unchanged
 - `setup-cursor-ide-mcp.sh/.ps1` — `~/.cursor/mcp.json` (MCP server configs)
 
 ### TOML config
 
-`setup-user-cursor.sh/.ps1` step 6 merges `profile.json` `grok.config` into
-the Grok Build config. Summary tool name: `grok config`. No review menu.
+`setup-user-cursor.sh/.ps1` step 6 merges managed fleet defaults
+(`[compat.cursor] {rules,agents,skills,hooks,mcps} = false`) plus
+`profile.json` `grok.config` (profile overrides defaults) into the Grok Build
+config via generic `toml_config_merge` / `Invoke-TomlConfigMerge`
+(backwards-compatible with `grok_config_merge` / `Invoke-GrokConfigMerge`).
+Presence-guarded independently on `${GROK_HOME:-~/.grok}` (never creates an
+absent directory). Summary tool name: `grok config`. No review menu.
 
-**Managed**: every leaf of `profile.json` `grok.config`.
+**Managed**: `[compat.cursor] {rules,agents,skills,hooks,mcps} = false` fleet
+defaults plus every leaf of `profile.json` `grok.config`.
 
 **Preserved**: every other byte of the target file.
 
@@ -601,22 +682,23 @@ the Grok Build config. Summary tool name: `grok config`. No review menu.
 target is `%USERPROFILE%\.grok\config.toml`.
 
 **Pattern**: read-then-merge on those leaves. Backup the existing file,
-write, validate by re-rendering. A file that does not parse is left
-unchanged.
+write, validate by re-rendering (rolling back on failure). A file that does
+not parse is left unchanged.
 
 **Statuses** the step reports:
 
 - `created`
 - `updated`
 - `verified` (the OK text when the merge status is `unchanged`, including a dry run)
-- `n/a (no grok.config)`
-- `n/a (no dotprofile)`
+- `n/a (not installed)` (when `${GROK_HOME:-~/.grok}` does not exist)
+- `n/a (no grok.config)` (only if defaults and profile both yield no keys)
 - `dry-run: would create`
 - `dry-run: would update`
 - error: WHAT `config.toml not merged` (an error status, or an unexpected status)
 
-A resolver error other than no dotprofile logs that the target was not
-merged and writes no summary row.
+Without a dotprofile (resolver rc 1), managed fleet defaults still merge into
+`config.toml` when `${GROK_HOME:-~/.grok}` exists. A resolver error other than
+no dotprofile logs that the target was not merged and writes no summary row.
 
 ### Hook engine and scripts
 
@@ -626,6 +708,7 @@ scripts under `shared/hooks/`) plus `~/.aitools/bin/{harness-db.py,
 read-session.py, read-session-full.py, ait-harvest.py, register-hooks.py}`.
 
 **Pattern**: two-stage deployment (`Q-HAK-2`, `Q-HAK-4`):
+
 1. `deploy-harness.sh/.ps1` deploys `shared/hooks/**` recursively (`tree`)
    into `~/.aitools/hooks/` and the five Python CLIs into `~/.aitools/bin/`
    via `deploy_managed_file` (same interactive review menu as markdown, with
@@ -643,33 +726,44 @@ read-session.py, read-session-full.py, ait-harvest.py, register-hooks.py}`.
 
 **Content source**: `shared/hooks/` in the aitools repo only (SD-2: one hook
 version, in `shared/hooks/`; project-level hook directories are no longer a
-`deploy-harness` source). The canonical hook runtime is Python 3.10+ stdlib (`dispatch.py` + `ait_hooks/`),
+`deploy-harness` source). The canonical hook runtime is Python 3.10+ stdlib
+(`dispatch.py` + `ait_hooks/`),
 with `legacy/workflow-delegation-guard.sh` run as a subprocess handler where
 configured.
 
 **Scripts**:
-- `deploy-harness.sh/.ps1` — stages `shared/hooks/**` (`tree`) into `~/.aitools/hooks/` + `.aitools-hooks-manifest` and `register-hooks.py` + `ait-harvest.py` into `~/.aitools/bin/`
-- `setup-user-hooks.sh/.ps1` + `scripts/register-hooks.py` — registers every active harness from `hooks-manifest.json` v2.0, migrates retired/migrated legacy files out of `~/.claude/hooks/`, and runs reverse discovery for user-created `~/.claude/hooks/*.sh`
+
+- `deploy-harness.sh/.ps1` — stages `shared/hooks/**` (`tree`) into
+  `~/.aitools/hooks/` + `.aitools-hooks-manifest` and `register-hooks.py` +
+  `ait-harvest.py` into `~/.aitools/bin/`
+- `setup-user-hooks.sh/.ps1` + `scripts/register-hooks.py` — registers every
+  active harness from `hooks-manifest.json` v2.0, migrates retired/migrated
+  legacy files out of `~/.claude/hooks/`, and runs reverse discovery for
+  user-created `~/.claude/hooks/*.sh`
 
 ## Content Sources
 
 Deployed content originates from two repos. For templates and profile
 values the dotprofile repo takes priority when present and the aitools
-`shared/` directory is the fallback. Rules, skills, hooks, and Antigravity
-plugin files go through `~/.aitools`, filled from aitools `shared/` only
-(commander, 2026-11-06; `@reference/rules.md` R-8; PR `#222`/`#227`).
+`shared/` directory is the fallback. Rules, skills, hooks, and staged user
+instructions go through `~/.aitools`, filled from aitools `shared/` only (and
+dotprofile `claude/CLAUDE.md` for `instructions/USER.md`; commander,
+2026-11-06; `@reference/rules.md` R-8; Option AGY-Direct RFIs `e7bd-14`,
+`e7bd-15`).
 
 | Content | Primary source | Fallback |
 |---------|---------------|----------|
-| CLAUDE.md template | `<userRepoPath>/claude/CLAUDE.md` | `shared/claude-shared.md` |
-| User rules | `~/.aitools/rules/*.md` (deploy-harness fills it from `shared/rules/` only); `setup-user-claude` and `setup-user-cursor` take every non-retired rule | (none — `~/.aitools/rules` absent: no rules deployed, target untouched) |
-| Antigravity bootstrap plugin | `~/.aitools/antigravity/**` (deploy-harness fills it from `shared/antigravity/` only); `setup-user-antigravity` deploys to `~/.gemini/config/plugins/aitools/` when `~/.gemini/config` exists | `<repo>/shared/antigravity/**` (dev path only; MDM requires `deploy-harness`) |
+| `CLAUDE.md` template | `<userRepoPath>/claude/CLAUDE.md` | `shared/claude-shared.md` |
+| Staged user instructions | `~/.aitools/instructions/USER.md` (`deploy-harness` renders once from `<userRepoPath>/claude/CLAUDE.md` via `render_user_instructions` / `Get-RenderedUserInstructions`; `MANAGED_NO_REVIEW=true`) | `shared/claude-shared.md` (packed into `deploy-harness.payload` for MDM) |
+| User rules | `~/.aitools/rules/*.md` (`deploy-harness` fills it from `shared/rules/` only); `setup-user-claude`, `setup-user-cursor` (`.mdc`), and `setup-user-antigravity` (`trigger: always_on`) take every non-retired rule | (none — `~/.aitools/rules` absent: no rules deployed, target untouched) |
+| Antigravity native context | `~/.gemini/config/AGENTS.md` (from `~/.aitools/instructions/USER.md`), `~/.gemini/config/rules/*.md` (from `~/.aitools/rules/`), and `~/.gemini/config/skills.json` `"exclude"` when `~/.gemini/config` exists | (none — presence-guarded; skips with `n/a (not installed)`) |
+| Cursor user preferences | `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, converted from `~/.aitools/instructions/USER.md` by `setup-user-cursor` step 4 when `~/.cursor` exists) | (none — presence-guarded; skips with `n/a (not installed)`) |
 | Claude settings | `<userRepoPath>/profile.json` `claude.settings` (every settings.json key except `hooks`) | none: without a dotprofile or profile.json the sync is skipped (WARN `not synced: no dotprofile` / `profile.json missing`) |
-| Grok Build config | `<userRepoPath>/profile.json` `grok.config` (`setup-user-cursor` step 6 -> `~/.grok/config.toml`; `cursor.cli` / `cli-config.json` retired, GB-19) | none (`OK "grok config" "n/a (no grok.config)"` or `"n/a (no dotprofile)"`) |
+| Grok Build config | Managed fleet defaults `[compat.cursor] {rules,agents,skills,hooks,mcps} = false` + `<userRepoPath>/profile.json` `grok.config` (`setup-user-cursor` step 6 -> `~/.grok/config.toml` via `toml_config_merge`; `cursor.cli` / `cli-config.json` retired, GB-19) | Fleet defaults still apply without a dotprofile; presence-guarded on `${GROK_HOME:-~/.grok}` (`n/a (not installed)` when absent) |
 | Identity (git name/email) | `<userRepoPath>/profile.json` `identity` section | (required — no fallback) |
 | Machine profile | `<userRepoPath>/profile.json` `profiles[<machine id>]`, chosen by the one resolver (`aitools-profile.sh` / `.ps1`: override, environment, id, config `machineId`, 2.1 alias cache, hostname) | none: no match is one error under `machine profile`, WHAT `no machine match`, the resolver's error line as REASON; another machine's profile is never used (`@reference/user-repo.md` "Which machine profile") |
 | Hook engine & manifest | `~/.aitools/hooks/**` (`deploy-harness` fills from `shared/hooks/` only, `tree`, + `.aitools-hooks-manifest`) + `~/.aitools/bin/register-hooks.py`; registered by `setup-user-hooks` | none (`Q-HAK-4` fail-fast: missing `~/.aitools/hooks/`, `hooks-manifest.json`, or `register-hooks.py` records ERROR and exits 1) |
-| Skills | `~/.aitools/skills/<name>/**` (deploy-harness fills it from `shared/skills/` only); `setup-user-claude`, `setup-user-cursor`, and collision-guarded `setup-user-antigravity` take every non-retired skill | `setup-user-skills` when `~/.aitools/skills` is absent: `<userRepoPath>/claude/skills/*/SKILL.md` when present, else `shared/skills/*/SKILL.md` |
+| Skills | `~/.aitools/skills/<name>/**` (`deploy-harness` fills it from `shared/skills/` only); `setup-user-claude` (`~/.claude/skills/`), `setup-user-agents` (`~/.agents/skills/`), and `setup-user-cursor` (`~/.cursor/skills/`, `cursor-cloud` only) take every non-retired skill | `setup-user-skills` when `~/.aitools/skills` is absent: `shared/skills/*/SKILL.md` only (`~/.cursor/skills/` gated to `cursor-cloud`) |
 | MCP server configs | hardcoded in setup scripts / `aitools-lib` + optional `profile.json` `mcp.chromeDevtoolsArgs` (`chrome-devtools` / `chrome-devtools-mcp`) | (required — no fallback) |
 
 The adopt target per content type is listed under each deployment type above.
@@ -681,10 +775,12 @@ The adopt target per content type is listed under each deployment type above.
 `deploy_managed_file` / `Deploy-ManagedFile` with the tool name
 `harness files`; the adopt target is the repo file it was read from (except
 read-only `reference/`, `registries/`, `hooks/hooks-manifest.json`, and
-`antigravity/plugin.json`, which use `MANAGED_NO_REVIEW=true` / `-NoReview`).
-Only git-tracked files are deployed. On a name conflict the
+staged `instructions/USER.md`, which use `MANAGED_NO_REVIEW=true` /
+`-NoReview`). Only git-tracked files are deployed. On a name conflict the
 first source wins and each skipped duplicate is one error under `harness files`
-(`write_error`, the reason naming the source that won).
+(`write_error`, the reason naming the source that won). Any legacy
+`~/.aitools/antigravity/` directory from before Option AGY-Direct is backed
+up to `~/.aitools/antigravity.bak.<UTC>/` (verified copy) and removed.
 
 | Deployed to | Sources, in order |
 |-------------|-------------------|
@@ -693,19 +789,23 @@ first source wins and each skipped duplicate is one error under `harness files`
 | `~/.aitools/hooks/**` (`tree`, + `.aitools-hooks-manifest`) | `shared/hooks/**` only (skips hidden `*/.*` and `*.bak.*` segments) |
 | `~/.aitools/skills/<name>/` (`units`, + `.aitools-skills-manifest`) | `shared/skills/` only |
 | `~/.aitools/rules/` (`flat-md`, `*.md`; + `.aitools-rules-manifest`) | `shared/rules/` only |
-| `~/.aitools/antigravity/**` (`tree`) | `shared/antigravity/**` only |
+| `~/.aitools/instructions/USER.md` (`MANAGED_NO_REVIEW=true`) | rendered once from `<dotprofile>/claude/CLAUDE.md`, else `shared/claude-shared.md` |
 | `~/.aitools/bin/` | `scripts/harness-db.py`, `scripts/read-session.py`, `scripts/read-session-full.py`, `scripts/ait-harvest.py`, `scripts/register-hooks.py` |
 | `~/.aitools/config.json` | generated from `profile.json` by `setup-user-config` (called by deploy-harness) |
 | `~/.aitools/{rules,skills,hooks}/.aitools-*-manifest` | written every run (sole owner): `<name><TAB><source>` (`shared` \| `retired` for rules/skills; `<rel-path><TAB>shared/hooks` \| `retired` for hooks; withdrawn `aitools` / `dotprofile` and legacy hook `shared` lines are retired) |
 
-Rules and skills reach the tools from here: `setup-user-claude` fans them out
-to `~/.claude/rules/` and `~/.claude/skills/`, `setup-user-cursor` to
-`~/.cursor/rules/` (converted to `.mdc`) and `~/.cursor/skills/`, and
-`setup-user-antigravity` deploys `~/.aitools/antigravity/**` to
-`~/.gemini/config/plugins/aitools/` and fans non-colliding skills out to
-`~/.gemini/config/plugins/aitools/skills/`. Hooks reach the harnesses from
-`~/.aitools/hooks/` via `setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`.
-Conflict handling and its assumptions:
+Rules, skills, and staged instructions reach the tools from here:
+`setup-user-claude` fans rules and skills out to `~/.claude/rules/` and
+`~/.claude/skills/`; `setup-user-agents` fans skills to `~/.agents/skills/`
+(universal hub for Antigravity, Cursor, Grok Build, Codex, and OpenCode);
+`setup-user-cursor` fans rules to `~/.cursor/rules/*.mdc` plus
+`user-preferences.mdc` (from `USER.md`) and fans skills to `~/.cursor/skills/`
+only in `cursor-cloud`; `setup-user-antigravity` deploys
+`~/.gemini/config/AGENTS.md` (from `USER.md`), fans rules to
+`~/.gemini/config/rules/*.md` (`trigger: always_on`), and reconciles
+`~/.gemini/config/skills.json` `"exclude"`. Hooks reach the harnesses from
+`~/.aitools/hooks/` via `setup-user-hooks` ->
+`~/.aitools/bin/register-hooks.py`. Conflict handling and its assumptions:
 `@reference/harness.md` "Deployed harness (`~/.aitools`)".
 
 A rule, skill, or hook in the previous manifest that no listed source has any
@@ -764,6 +864,7 @@ concurrent Claude Code, Antigravity, and Cursor sessions. See the
 and `register-hooks.py` validate an absolute, non-shim Python 3.10+ executable
 (rejecting `WindowsApps`, `System32`, and `Sysnative` shims on both the raw
 path and resolved realpath) and embed it directly into each generated command:
+
 - **Claude Code (`~/.claude/settings.json`)**: forward-slash paths on all OSes
   because Claude Code runs hook commands via `sh -c` on POSIX and Git Bash on
   Windows (`@reference/tool-ops-claude-code.md` item #8).
@@ -876,17 +977,20 @@ For a JSON file deployed from a JSON SOURCE through `deploy_managed_file`.
 
 `~/.cursor/mcp.json` (`setup-cursor-ide-mcp`),
 `~/.gemini/config/mcp_config.json` (`setup-user-mcp` ->
-`antigravity_reconcile_mcp` / `Invoke-AntigravityMcpReconcile`), and the
-three harness hook configs (`~/.claude/settings.json` `hooks`,
-`~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, all written by
-`setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`) set managed fields
-by read-then-merge (`@.claude/rules/config-file-safety.md`) with no review
-menu and no adopt. Each refuses to write a corrupt file (and the MCP mergers
-refuse a merge that would lose fields) without `--force`. Under `--force` it
-writes it, and that write stays a warning, not info: data is lost, which
-`--force` alone does not ask for (`@reference/logging.md` 8.3, "What is a
-warning"). `~/.aitools/hooks/.deployed-harnesses.json` is solely owned and
-atomically written by `register-hooks.py` (read by `dedup.py`).
+`antigravity_reconcile_mcp` / `Invoke-AntigravityMcpReconcile`),
+`~/.gemini/config/skills.json` (`setup-user-antigravity` step 5 ->
+anchored `"/.agents/skills/<name>"` `"exclude"` reconciliation, omitting
+`"entries"` per RFI `e7bd-15`), and the three harness hook configs
+(`~/.claude/settings.json` `hooks`, `~/.gemini/config/hooks.json`,
+`~/.cursor/hooks.json`, all written by `setup-user-hooks` ->
+`~/.aitools/bin/register-hooks.py`) set managed fields by read-then-merge
+(`@.claude/rules/config-file-safety.md`) with no review menu and no adopt.
+Each refuses to write a corrupt file (and the MCP mergers refuse a merge that
+would lose fields) without `--force`. Under `--force` it writes it, and that
+write stays a warning, not info: data is lost, which `--force` alone does not
+ask for (`@reference/logging.md` 8.3, "What is a warning").
+`~/.aitools/hooks/.deployed-harnesses.json` is solely owned and atomically
+written by `register-hooks.py` (read by `dedup.py`).
 `~/.gemini/config/config.json` is never written (read-only inspection only).
 
 | Config file | Regime | Managed field source | Adopt target |
@@ -896,7 +1000,8 @@ atomically written by `register-hooks.py` (read by `dedup.py`).
 | `~/.aitools/hooks/.deployed-harnesses.json` | Harness-managed (sole owner) | `register-hooks.py` registered harness list | (not adoptable) |
 | `~/.cursor/mcp.json` | Script-owned | hardcoded server configs | (not adoptable) |
 | `~/.gemini/config/mcp_config.json` | Script-owned (3-state plugin guard) | hardcoded + `profile.json` `mcp.chromeDevtoolsArgs` | (not adoptable) |
-| `~/.aitools/hooks/hooks-manifest.json`, `~/.aitools/antigravity/plugin.json`, `~/.gemini/config/plugins/aitools/plugin.json` | Read-only internal manifest (`MANAGED_NO_REVIEW=true` / `-NoReview`) | `shared/hooks/hooks-manifest.json`, `shared/antigravity/plugin.json` | (not adoptable) |
+| `~/.gemini/config/skills.json` | Script-owned (3-state plugin guard; anchored `"/.agents/skills/<name>"` `"exclude"`, omits `"entries"`) | enabled non-aitools plugin skills under `~/.gemini/config/plugins/` | (not adoptable) |
+| `~/.aitools/hooks/hooks-manifest.json` | Read-only internal manifest (`MANAGED_NO_REVIEW=true` / `-NoReview`) | `shared/hooks/hooks-manifest.json` | (not adoptable) |
 | Other JSON deployed via `deploy_managed_file` | SOURCE owns every field (`review_json_fields`) | the repo JSON file | `ADOPT_PATH` |
 
 **Script-owned text: the rules, skills, and hooks manifests.**
@@ -920,7 +1025,7 @@ and retired skills".
 SOURCE (trailing newlines normalized to one LF, UTF-8) to temp files and run
 the same command, so bash and PS1 print identical hunks:
 
-```
+```text
 git -c core.quotePath=false -c diff.suppressBlankEmpty=false \
     -c diff.interHunkContext=0 diff --no-index --no-color --no-ext-diff \
     --no-textconv --text --diff-algorithm=myers --indent-heuristic -U3 \
@@ -974,12 +1079,14 @@ when an adopt target exists: an accepted merge is written to LOCAL and copied
 to the adopt target. Merge is adopt.
 
 **Invocation parameters:**
+
 - Speed tier: `balanced` (Sonnet)
 - Permission tier: `none` (text-only, no file/shell access)
 - Validation: `_merge_validate` / `_MergeValidateWrapper`
 - Max retries: 1
 
 **Prompt structure** (RCFT pattern per `@.claude/rules/agentic-standards.md`):
+
 1. Role: "You are merging a managed configuration file"
 2. Context: file description, SOURCE/LOCAL content in XML delimiters
 3. Task: merge preserving local customizations
@@ -997,6 +1104,7 @@ to the adopt target. Merge is adopt.
 | 5 | Headers | < 60% of expected headers preserved |
 
 **Post-merge flow:**
+
 1. Defense-in-depth: strip code fences even if validation passed
 2. Preview first 30 lines in terminal (preview before write)
 3. User chooses: `[y]es` accept, `[r]efine` with feedback, `[n]o` reject;
@@ -1066,6 +1174,7 @@ are NOT deployed to persistent shell profiles unless explicitly approved.
 | `AITOOLS_DRY_RUN` | `aitools-install` | Script invocation | Preview changes without writing |
 
 When adding a new env var:
+
 1. Document in this table
 2. Choose scope: build-time, script-invocation, or shell-profile
 3. Shell-profile vars require deployment in both `aliases.sh` and `aliases.ps1`
@@ -1077,11 +1186,13 @@ Aitools setup scripts NEVER write, modify, or delete authentication
 files. Auth configs are tool-owned and user-managed.
 
 Setup scripts only CHECK auth status and report:
+
 - Authenticated: silent (no output)
 - Not authenticated: one `write_action` / `Write-AitAction` call, whose
   warning says what to do and whose ACTION is the login command:
   `write_action "<tool>" "not authenticated -- run: <cmd>" "<cmd> -- <what it does>"`
-  (for example `write_action "vercel cli" "not authenticated -- run: vercel login" "vercel login -- authenticate vercel CLI"`).
+  (for example `write_action "vercel cli" "not authenticated -- run: vercel
+  login" "vercel login -- authenticate vercel CLI"`).
   It logs the warning, counts it, and writes one WARN and one ACTION
   record (`@reference/logging.md` 8.2); no separate `log_warn` or
   `write_summary` call

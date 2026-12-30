@@ -16,7 +16,7 @@
 # directory, stdin from /dev/null ("needs pty" cases on a terminal through
 # tests/managed-files/pty-run.py; SKIP without python3), "external" cases are
 # listed, not run. Then cases the fixture does not cover (the I1 contract and
-# addendum: summary_begin / _end, run_relay_sync, relay options, nested aborts,
+# addendum: summary_begin / _end, relay options, nested aborts,
 # repair_uv_tool_env, options, push reasons, JSON non-interactive warnings).
 #
 # Usage: bash tests/logging/test-logging.sh [--help]
@@ -397,7 +397,7 @@ FAIL=$((FAIL + ${fix_fail:-0}))
 
 # ---------------------------------------------------------------------------
 # Library pieces the fixture does not cover (the I1 contract and its addendum):
-# summary_begin / summary_end, run_relay_sync, the relay's --no-mirror, --quiet,
+# summary_begin / summary_end, the relay's --no-mirror, --quiet,
 # name fallback and nested rules, one deploy.jsonl record per line, the abort
 # recorded once, repair_uv_tool_env, write_action's ACTION de-duplication and
 # the options. Each case: $C/main.sh (and child scripts) in a fresh bash, the
@@ -453,30 +453,17 @@ check "summary_begin: already set -> not the owner, the file is the parent's" "g
 check "summary_end: not the owner -> draws nothing, the file stays" \
     "! grep -q 'parent-tool' '$C/out' && grep -qx 'OK|parent-tool|v1' '$C/summary.txt'"
 
-# run_relay_sync: output as detail lines; a failure is one warning with its reason
-xcase relay-sync
+# run_relay_sync is retired; child-log relay (run_child_relayed) stays defined
+xcase relay-sync-retired
 cat > "$C/main.sh" <<'EOF'
 set -euo pipefail
 source "$X_LIB"; logging_init t
-rc=0
-run_relay_sync bash -c 'echo synced-line; echo note-line >&2' || rc=$?
-printf 'OK-RC=%s W=%s\n' "$rc" "$WARNINGS"
-rc=0
-run_relay_sync bash -c 'echo progress; echo "Error: relay.md not found" >&2; exit 4' || rc=$?
-printf 'FAIL-RC=%s W=%s\n' "$rc" "$WARNINGS"
-cp "$AITOOLS_SUMMARY_FILE" "$X_DIR/summary-fail.txt"
-rc=0
-run_relay_sync aitools-test-no-such-python sync.py || rc=$?
-printf 'NF-RC=%s W=%s\n' "$rc" "$WARNINGS"
+declare -F run_relay_sync >/dev/null 2>&1 && printf 'SYNC=defined\n' || printf 'SYNC=gone\n'
+declare -F run_child_relayed >/dev/null 2>&1 && printf 'CHILD=defined\n' || printf 'CHILD=gone\n'
 EOF
 xrun
-check "run_relay_sync: success -> output as detail lines, no warning" \
-    "grep -q 'OK-RC=0 W=0' '$C/out' && grep -q '\[detail\] relay sync: synced-line' '$C/logs/deploy.log' && grep -q '\[detail\] relay sync: note-line' '$C/logs/deploy.log'"
-check "run_relay_sync: failure -> its exit code, one warning under 'relay sync' with the reason" \
-    "grep -q 'FAIL-RC=4 W=1' '$C/out' && [ \"\$(cat '$C/summary-fail.txt')\" = 'WARN|relay sync|relay -> AGENTS.md sync failed (exit 4, non-fatal): Error: relay.md not found' ]"
-check "run_relay_sync: command not found -> 127, one warning 'not run'" \
-    "grep -q 'NF-RC=127 W=2' '$C/out' && grep -qx 'WARN|relay sync|relay -> AGENTS.md sync not run (non-fatal): aitools-test-no-such-python not found' '$C/summary.txt'"
-check "run_relay_sync: failure -> the output is in deploy.log as detail lines" "grep -q '\[detail\] output: progress' '$C/logs/deploy.log'"
+check "run_relay_sync retired: undefined in aitools-lib.sh while run_child_relayed remains defined" \
+    "grep -qx 'SYNC=gone' '$C/out' && grep -qx 'CHILD=defined' '$C/out'"
 
 # --no-mirror / --quiet / name fallback
 xcase relay-opts

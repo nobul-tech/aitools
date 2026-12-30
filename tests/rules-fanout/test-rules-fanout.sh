@@ -418,17 +418,15 @@ case_run adoptmap seed_adoptmap
 # The full adopt path, from one log line (a split match could pass on
 # "adopt=none" plus the deploy destination's ".../.claude/rules/p.md")
 check "adopt map $L: shared -> aitools shared/rules" "adopt_is s.md shared '$A/shared/rules/s.md'"
-check "adopt map $L: aitools -> aitools .claude/rules" "adopt_is p.md aitools '$A/.claude/rules/p.md'"
-check "adopt map $L: dotprofile -> dotprofile claude/rules" "adopt_is d.md dotprofile '$DP/claude/rules/d.md'"
+check "adopt map $L: aitools -> none (dead branch removed)" "adopt_is p.md aitools none"
+check "adopt map $L: dotprofile -> none (dead branch removed)" "adopt_is d.md dotprofile none"
 check "adopt map $L: no repo file -> none" "adopt_is z.md dotprofile none"
 
 if $HAVE_PTY; then
-    printf '## dot d\nmy edit %s\n' "$L" > "$C/$L/.claude/rules/d.md"
-    printf '## project p\nmy edit %s\n' "$L" > "$C/$L/.claude/rules/p.md"
-    run_pty 'a\na\n'
-    check "adopt $L: dotprofile rule written to the dotprofile and committed" "perl -pe 's/\r//' '$DP/claude/rules/d.md' | grep -x 'my edit $L' >/dev/null && git -C '$DP' log -1 --format=%s | grep 'd.md' >/dev/null"
-    check "adopt $L: aitools rule written to the aitools working tree" "perl -pe 's/\r//' '$A/.claude/rules/p.md' | grep -x 'my edit $L' >/dev/null"
-    check "adopt $L: DETAIL rows" "row 'DETAIL|claude rules|accept & adopt: d.md' && row 'DETAIL|claude rules|accept & adopt: p.md'"
+    printf '## shared s\nmy edit %s\n' "$L" > "$C/$L/.claude/rules/s.md"
+    run_pty 'a\n'
+    check "adopt $L: shared rule written to the aitools working tree" "perl -pe 's/\r//' '$A/shared/rules/s.md' | grep -x 'my edit $L' >/dev/null"
+    check "adopt $L: DETAIL row" "row 'DETAIL|claude rules|accept & adopt: s.md'"
     # abort: exit 2 from the library, no claude rules row, the local file kept
     printf '## shared s\nlocal %s\n' "$L" > "$C/$L/.claude/rules/s.md"
     run_pty 'x\n'
@@ -436,9 +434,9 @@ if $HAVE_PTY; then
 else
     skip "adopt and abort on a pty (python3 not found; on Windows also pywinpty)"
 fi
-printf '## project p\n' > "$A/.claude/rules/p.md"
+printf '## shared s\n' > "$A/shared/rules/s.md"
 
-# Run from a package payload (no .git): no adopt into it, dotprofile adopt kept
+# Run from a package payload (no .git): no adopt into it (all sources adopt=none)
 seed_payload() {
     manifest 'd.md|dotprofile' 'p.md|aitools' 's.md|shared'
     harness s.md '## shared s'; harness p.md '## project p'; harness d.md '## dot d'
@@ -447,7 +445,7 @@ seed_payload() {
 REPO="$PAYLOAD"
 case_run payload seed_payload
 REPO="$A"
-check "payload $L: no adopt into a checkout without .git" "adopt_is s.md shared none && adopt_is p.md aitools none && adopt_is d.md dotprofile '$DP/claude/rules/d.md'"
+check "payload $L: no adopt into a checkout without .git" "adopt_is s.md shared none && adopt_is p.md aitools none && adopt_is d.md dotprofile none"
 parity payload
 
 # ---------------------------------------------------------------------------

@@ -252,9 +252,9 @@ class TestValidFixtures(unittest.TestCase):
         self.assertEqual(_finding_lines(proc.stdout), [])
         self.assertIn("0 error(s)", proc.stdout)
 
-    def test_real_worktree_claude_and_antigravity_rules_pass(self) -> None:
+    def test_real_worktree_claude_rules_pass(self) -> None:
         proc = _run_checker(
-            ["--root", str(REPO_ROOT), "--dirs", ".claude/rules", "shared/antigravity/rules"]
+            ["--root", str(REPO_ROOT), "--dirs", ".claude/rules"]
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
         self.assertEqual(_finding_lines(proc.stdout), [])
@@ -1012,7 +1012,7 @@ class TestBuildDeployPreflightWiring(unittest.TestCase):
         section = _extract_lines_between(
             text,
             r"^# Rule delivery metadata preflight:",
-            r"^# Cursor AGENTS mirror",
+            r"^# \(Hook contents",
         )
         self.assertIsNotNone(section, "Rule delivery metadata preflight block missing in build-deploy.sh")
         assert section is not None

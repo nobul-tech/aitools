@@ -17,8 +17,8 @@
 #   the copy of a skill the skills manifest retires is backed up to
 #   ~/.claude/skills.bak.<UTC>/ and removed)
 # Preserved: ~/.claude/skills/ directories and symlinks not deployed from ~/.aitools/skills
-# Rules and skills come from ~/.aitools only (deploy-harness fills it: run it
-# first); the dotprofile's claude/rules and claude/skills reach Claude Code through it.
+# Rules and skills come from ~/.aitools only (deploy-harness fills it from
+# shared/rules and shared/skills: run it first).
 
 set -euo pipefail
 
@@ -310,44 +310,38 @@ fi
 
 # --- BEGIN rules deployment (extracted by build-deploy) ---
 # Rules fan-out: ~/.aitools/rules -> ~/.claude/rules. deploy-harness fills
-# ~/.aitools/rules from aitools shared/rules, aitools .claude/rules and the
-# dotprofile's claude/rules (first source wins) and writes its rules manifest
+# ~/.aitools/rules from aitools shared/rules and writes its rules manifest
 # (PR #100 contract). Claude Code gets every rule there except the ones the
 # manifest retires (commander decisions 2026-10-22): *.md only, *.bak.* and
-# hidden files skipped, names compared case-insensitively. The dotprofile's
-# claude/rules is not read here. Additive: managed files updated, unmanaged
-# files preserved; the copy of a retired rule is backed up and removed when it
-# matches a harness copy. Adopt target: the repo file the manifest names as the
-# rule's source, when it is on this machine. Parity: setup-user-claude.ps1.
+# hidden files skipped, names compared case-insensitively. Additive: managed
+# files updated, unmanaged files preserved; the copy of a retired rule is backed
+# up and removed when it matches a harness copy. Adopt target: shared/rules in
+# this aitools git checkout, when present. Parity: setup-user-claude.ps1.
 RULES_SRC="$HOME/.aitools/rules"
 RULES_DEST="$CLAUDE_DIR/rules"
 RULES_MANIFEST="$RULES_SRC/.aitools-rules-manifest"
-# The aitools checkout this script runs from: adopt targets of shared and
-# aitools rules. Only a git checkout counts: the generated deploy/ copy runs
-# from the dotprofile's deploy/ directory, and a package payload (git archive,
-# read-only) has no .git; adopt is then offered for dotprofile rules only.
-# A linked git worktree (.git is a file there) counts too: run from a
-# worktree, accept & adopt writes that worktree's shared/rules or
-# .claude/rules, not the main checkout's. SCRIPT_DIR is already absolute
-# (cd + pwd above), so its parent is the checkout (Split-Path -Parent in the
-# .ps1; no cd that could fail in one language only).
+# The aitools checkout this script runs from: adopt target for shared rules.
+# Only a git checkout counts: the generated deploy/ copy runs from the
+# dotprofile's deploy/ directory, and a package payload (git archive,
+# read-only) has no .git. A linked git worktree (.git is a file there) counts
+# too: run from a worktree, accept & adopt writes that worktree's shared/rules,
+# not the main checkout's. SCRIPT_DIR is already absolute (cd + pwd above), so
+# its parent is the checkout (Split-Path -Parent in the .ps1; no cd that could
+# fail in one language only).
 RULES_AITOOLS_REPO=""
 if [ -f "$SCRIPT_DIR/../scripts/aitools-lib.sh" ] && [ -f "$SCRIPT_DIR/../shared/claude-shared.md" ] && [ -e "$SCRIPT_DIR/../.git" ]; then
     RULES_AITOOLS_REPO=$(dirname "$SCRIPT_DIR")
 fi
 
 # --- BEGIN rules deploy logic (extracted by build-deploy) ---
-# rule_adopt_target NAME SOURCE: print the repo file that a rule from SOURCE (a
-# rules manifest source) came from, or nothing when that file is not on this
-# machine (adopt and merge are then not offered). A dotprofile adopt target is
-# committed and pushed by the library (N-Q2); an aitools one is a working-tree
-# change. Parity: Get-RuleAdoptTarget in setup-user-claude.ps1.
+# rule_adopt_target NAME SOURCE: print the repo file that a shared rule came
+# from, or nothing when that file is not on this machine (adopt and merge are
+# then not offered). Only shared/rules is a harness rule source (commander
+# decision 2026-11-06). Parity: Get-RuleAdoptTarget in setup-user-claude.ps1.
 rule_adopt_target() {
     local name="$1" src="$2" target=""
     case "$src" in
-        shared)     if [ -n "$RULES_AITOOLS_REPO" ]; then target="$RULES_AITOOLS_REPO/shared/rules/$name"; fi ;;
-        aitools)    if [ -n "$RULES_AITOOLS_REPO" ]; then target="$RULES_AITOOLS_REPO/.claude/rules/$name"; fi ;;
-        dotprofile) if [ -n "${USER_REPO_PATH:-}" ]; then target="$USER_REPO_PATH/claude/rules/$name"; fi ;;
+        shared) if [ -n "$RULES_AITOOLS_REPO" ]; then target="$RULES_AITOOLS_REPO/shared/rules/$name"; fi ;;
     esac
     if [ -n "$target" ] && [ -f "$target" ]; then printf '%s\n' "$target"; fi
 }
@@ -755,9 +749,9 @@ fi
 # fanout_harness_skills; plans/skills-and-rules-fanout.md section 3.4). Every
 # skill deploy-harness collected there except the retired ones; a user's own
 # skill (a directory or symlink the fan-out did not deploy) is never touched.
-# Adopt targets: this aitools checkout (RULES_AITOOLS_REPO, a git checkout
-# only) and the dotprofile. Parity: setup-user-claude.ps1.
-fanout_harness_skills "claude skills" "$CLAUDE_DIR/skills" "$RULES_AITOOLS_REPO" "${USER_REPO_PATH:-}"
+# Adopt target: this aitools checkout (RULES_AITOOLS_REPO, a git checkout
+# only; dotprofile claude/skills is not a harness source). Parity: setup-user-claude.ps1.
+fanout_harness_skills "claude skills" "$CLAUDE_DIR/skills" "$RULES_AITOOLS_REPO" ""
 # --- END skills fan-out (extracted by build-deploy) ---
 
 # --- BEGIN exit (extracted by build-deploy) ---

@@ -1,5 +1,24 @@
 ## Interactive Deploy Menus (this repo)
 
+### Intent
+
+#### Purpose
+
+Govern interactive review menus, cross-platform menu parity, return-value
+handling, non-interactive/EOF fallbacks, `[x]abort`, console I/O, encoding, and
+JSON field-level review in aitools setup scripts.
+
+#### Scope
+
+Interactive review menus and prompt contracts in `scripts/aitools-lib.{sh,ps1}`
+and their setup-script callers. Detailed state machine lives in
+`@reference/managed-file-deployment.md`.
+
+#### Audience
+
+Agents and maintainers writing, editing, or auditing interactive menus and
+managed-file deployment callers in `scripts/`.
+
 ### Pattern
 
 Setup scripts that write managed files use `Deploy-ManagedFile` /
@@ -68,21 +87,23 @@ answer with `read_menu_choice` / `Read-MenuChoice` in
   asked again`, or `EOF -> <default>`).
 - A `[y/n]` prompt has no Enter default, so its text has no capital letter.
 
-`shared/shell/aliases.*` cannot load the library and the bash relay-outbound
-prompt does not: they re-ask the same way with a local loop and do not log.
-The PowerShell relay-outbound prompt reads through `Read-MenuChoice` (under
-`hh.ps1` it loads the library itself), so its read gets the cooked-mode guard
-of `Read-ConsoleChoice`; it falls back to the local loop only when the library
-is missing or does not load. Free-text prompts, where an empty answer is itself a value (an alias,
-a name, `Enter = hostname`, the repos path), are not choice menus and keep
-their defaults.
+`shared/shell/aliases.*` cannot load the library: it re-asks the same way with a
+local loop and does not log. Free-text prompts, where an empty answer is itself
+a value (an alias, a name, `Enter = hostname`, the repos path), are not choice
+menus and keep their defaults.
 
 ### Non-interactive fallback
 
 Every menu function (`prompt_diff_review`, `review_json_fields`,
 `prompt_json_field_review` and their PS1 twins) MUST handle:
-- `AITOOLS_FORCE` env var (`--force` / `-Force` on `aitools` and `aitools install`): auto-select `overwrite` (including removing `local-only` JSON keys in `review_json_fields` / `Review-JsonFields` so LOCAL converges to SOURCE, logged at `info`)
-- Non-terminal stdin (without `--force`): auto-select `overwrite` on text files and differing/source-only JSON fields; safely keep `local-only` JSON fields (`keep`, no warning)
+
+- `AITOOLS_FORCE` env var (`--force` / `-Force` on `aitools` and
+  `aitools install`): auto-select `overwrite` (including removing `local-only`
+  JSON keys in `review_json_fields` / `Review-JsonFields` so LOCAL converges to
+  SOURCE, logged at `info`)
+- Non-terminal stdin (without `--force`): auto-select `overwrite` on text files
+  and differing/source-only JSON fields; safely keep `local-only` JSON fields
+  (`keep`, no warning)
 - EOF at a prompt (interactive, input ended): log a warning and take that
   prompt's documented default: `overwrite` at the text review menu
   (`prompt_diff_review` / `Prompt-DiffReview`) and at JSON field prompts
@@ -174,13 +195,13 @@ into `profile.json` with no prompt. `overwrite`/`adopt`/`skip` are per-leaf; onl
 
 **Review display** (when a managed leaf differs):
 
-```
+```text
   <field>: "current" → "proposed"  (source: profile.json)
 ```
 
 **Menu** (profile mirror):
 
-```
+```text
   [o]verwrite : profile.json value -> settings.json
   [a]dopt     : keep settings.json value -> write to profile.json
   [s]kip      : leave this setting unchanged

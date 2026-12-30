@@ -2,16 +2,22 @@
 # Dot-sourced, not executed directly.
 #
 # Provides: platform and environment detection ($AitoolsPlatform,
-# $AitoolsEnvironment, Test-ClaudeCodeWeb, Test-LocalEnvironment,
-# Write-EnvironmentSkip), ReadConfigKey, Resolve-UserRepoPath,
-# Resolve-MachineProfile, Get-ToolException, Set-ToolException, Initialize-Logging,
-# Log/LogOk/LogError/LogWarn/LogDetail, Write-AitWarn/Write-AitAction/Write-AitError,
-# Get-AitErrorReason, Invoke-AI (Write-AiLog), Write-Summary, Start-AitSummary,
+# $AitoolsEnvironment, Test-ClaudeCodeWeb, Test-CursorCloud,
+# Test-LocalEnvironment, Write-EnvironmentSkip), ReadConfigKey,
+# Resolve-UserRepoPath, Resolve-MachineProfile, Get-ToolException,
+# Set-ToolException, Initialize-Logging, Log/LogOk/LogError/LogWarn/LogDetail,
+# Write-AitWarn/Write-AitAction/Write-AitError, Get-AitErrorReason,
+# Invoke-AI (Write-AiLog), Write-Summary, Start-AitSummary,
 # Complete-AitSummary, Show-Summary, Invoke-ChildRelayed, Invoke-NativeRelayed,
-# Send-ChildLog, Invoke-RelaySync, Refresh-Path, Log-WingetOutput, Repair-UvToolEnv,
+# Send-ChildLog, Refresh-Path, Log-WingetOutput, Repair-UvToolEnv,
 # Remove-OrphanedPythonDirs, Normalize-JsonForComparison,
-# Get-McpProfileChromeDevtoolsArgs, Get-AntigravityConfigDir,
-# Test-AntigravityInstalled, Get-AntigravityEnabledPluginInfo,
+# Get-TomlConfigMerge, Invoke-TomlConfigMerge, Get-GrokConfigMerge,
+# Invoke-GrokConfigMerge, Get-McpProfileChromeDevtoolsArgs,
+# Test-AgentsSkillsApplicable,
+# Get-RenderedUserInstructions, Get-AntigravityConfigDir,
+# Test-AntigravityInstalled, ConvertTo-AntigravityRule,
+# Test-AntigravityFanoutRule, Test-AntigravityRuleBytes,
+# Test-AntigravityRulesBudget, Get-AntigravityEnabledPluginInfo,
 # Test-AntigravityPluginVersionLag, Invoke-AntigravityMcpReconcile.
 #
 # Usage:
@@ -31,10 +37,12 @@
 # branches"; reference/cross-platform-detail.md "Platform and environment API").
 # Resolved once, when this library is dot-sourced.
 #   $AitoolsPlatform     windows | macos | linux | unknown
-#   $AitoolsEnvironment  claude-code-web | local
-#     override: $env:AITOOLS_ENVIRONMENT = claude-code-web|local (case-sensitive)
-#     detect:   $env:CLAUDE_CODE_REMOTE = "true" -> claude-code-web, else local
-#     rule:     claude-code-web exists only on linux
+#   $AitoolsEnvironment  claude-code-web | cursor-cloud | local
+#     override: $env:AITOOLS_ENVIRONMENT = claude-code-web|cursor-cloud|local (case-sensitive)
+#     detect:   $env:CLAUDE_CODE_REMOTE = "true" -> claude-code-web;
+#               else on linux with -CursorSocketExists:$true -> cursor-cloud (P-2, RFI e7bd-17);
+#               else local
+#     rule:     claude-code-web and cursor-cloud exist only on linux
 # The resolvers are pure functions so tests can cover every platform (the
 # $Is* automatic variables are read-only).
 # ---------------------------------------------------------------------------
@@ -48,14 +56,21 @@ function Resolve-AitoolsPlatform {
 }
 
 function Resolve-AitoolsEnvironment {
-    param([string]$Platform, [string]$Requested, [string]$Remote)
+    param(
+        [string]$Platform,
+        [string]$Requested,
+        [string]$Remote,
+        [bool]$CursorSocketExists = $false
+    )
     $resolved = "local"
-    if ($Requested -ceq "claude-code-web" -or $Requested -ceq "local") {
+    if ($Requested -ceq "claude-code-web" -or $Requested -ceq "cursor-cloud" -or $Requested -ceq "local") {
         $resolved = $Requested
     } elseif ($Remote -ceq "true") {
         $resolved = "claude-code-web"
+    } elseif ($Platform -ceq "linux" -and $CursorSocketExists) {
+        $resolved = "cursor-cloud"
     }
-    if ($Platform -ne "linux") { $resolved = "local" }
+    if ($Platform -cne "linux") { $resolved = "local" }
     return $resolved
 }
 
@@ -68,7 +83,8 @@ $script:AitoolsEnvironment = Resolve-AitoolsEnvironment -Platform $script:Aitool
 if ($env:AITOOLS_ENVIRONMENT) { $env:AITOOLS_ENVIRONMENT = $script:AitoolsEnvironment }
 
 # Predicates for environment branches (below the OS guard only).
-function Test-ClaudeCodeWeb   { return ($script:AitoolsEnvironment -eq "claude-code-web") }
+function Test-ClaudeCodeWeb    { return ($script:AitoolsEnvironment -eq "claude-code-web") }
+function Test-CursorCloud      { return ($script:AitoolsEnvironment -eq "cursor-cloud") }
 function Test-LocalEnvironment { return ($script:AitoolsEnvironment -eq "local") }
 
 # ---------------------------------------------------------------------------
@@ -444,7 +460,6 @@ function Set-ToolException([string]$Slug, [string]$Method, [string]$Path, [strin
 #                                            its stdout line by line as it comes;
 #                                            tee its stderr (kept, and still
 #                                            written to this console's stderr)
-#   Invoke-RelaySync EXE ARGS                installer Step 25 (relay -> AGENTS.md)
 # Results (read after the call):
 #   $script:AitLibChildWarnings / $script:AitLibChildErrors: the child's own
 #     warn / error lines (the exit footer "COMPLETED with ..." / "FAILED with ..."
@@ -924,36 +939,6 @@ function Invoke-NativeRelayed {
         -Threw $false -Exception "" -ReasonLines $tail -AbortAsWarning ([bool]$AbortAsWarning))
 }
 
-# Invoke-RelaySync EXE ARGS -- installer Step 25: run the relay -> Cursor
-# AGENTS.md sync (EXE ARGS = the python command, the sync script and its
-# options). Its output (stdout and stderr) is logged as detail lines
-# (fail-safe: an unwritable deploy.log ends nothing, logging.md section 5). A
-# failure is one warning, Write-AitWarn "relay sync" "relay -> AGENTS.md sync
-# failed (exit N, non-fatal): REASON" (REASON from Get-AitErrorReason over the
-# output); EXE not found is "relay -> AGENTS.md sync not run (non-fatal): EXE
-# not found". The caller adds no warning of its own. Returns the sync's exit
-# code (127 when EXE is not found). Parity: run_relay_sync in aitools-lib.sh.
-function Invoke-RelaySync([string]$Exe, [string[]]$SyncArgs) {
-    # Get-Command exempt: command-existence check; the branch is the fallback
-    if (-not (Get-Command $Exe -ErrorAction SilentlyContinue)) {
-        Write-AitWarn "relay sync" "relay -> AGENTS.md sync not run (non-fatal): $Exe not found"
-        return 127
-    }
-    $global:LASTEXITCODE = 0
-    $out = @(& $Exe @SyncArgs 2>&1)
-    $rc = if ($null -eq $LASTEXITCODE) { 0 } else { [int]$LASTEXITCODE }
-    if ($rc -eq 0) {
-        foreach ($o in $out) {
-            $t = if ($o -is [System.Management.Automation.ErrorRecord]) { $o.Exception.Message } else { "$o" }
-            if ($t) { LogDetail "relay sync: $t" }
-        }
-        return 0
-    }
-    $reason = Get-AitErrorReason -Output $out -ExitCode $rc
-    Write-AitWarn "relay sync" "relay -> AGENTS.md sync failed (exit $rc, non-fatal): $reason"
-    return $rc
-}
-
 # ---------------------------------------------------------------------------
 # Logging init
 # ---------------------------------------------------------------------------
@@ -1027,9 +1012,9 @@ function Initialize-Logging {
 # Record the resolved platform/environment (file-only detail line); warn when an
 # AITOOLS_ENVIRONMENT override was invalid or not possible on this platform.
 function Write-AitoolsEnvironmentLog {
-    LogDetail "platform=$($script:AitoolsPlatform) environment=$($script:AitoolsEnvironment) (AITOOLS_ENVIRONMENT='$($script:AitoolsEnvironmentRequested)' CLAUDE_CODE_REMOTE='$env:CLAUDE_CODE_REMOTE' type='$env:CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE')"
+    LogDetail "platform=$($script:AitoolsPlatform) environment=$($script:AitoolsEnvironment) (AITOOLS_ENVIRONMENT='$($script:AitoolsEnvironmentRequested)' CLAUDE_CODE_REMOTE='$env:CLAUDE_CODE_REMOTE' CURSOR_AGENT_SOCKET='$env:CURSOR_AGENT_SOCKET' type='$env:CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE')"
     if ($script:AitoolsEnvironmentRequested -and $script:AitoolsEnvironmentRequested -cne $script:AitoolsEnvironment) {
-        LogWarn "AITOOLS_ENVIRONMENT='$($script:AitoolsEnvironmentRequested)' ignored (valid: local; claude-code-web on Linux only) -- environment is $($script:AitoolsEnvironment)"
+        LogWarn "AITOOLS_ENVIRONMENT='$($script:AitoolsEnvironmentRequested)' ignored (valid: local; claude-code-web, cursor-cloud on Linux only) -- environment is $($script:AitoolsEnvironment)"
     }
 }
 
@@ -4055,6 +4040,7 @@ function Invoke-HarnessSkillsFanout {
         "claude skills"      { "Claude Code" }
         "cursor skills"      { "Cursor" }
         "antigravity skills" { "Antigravity" }
+        "agents skills"      { "Agents" }
         default              { $ToolName }
     }
     # DestDir as the ACTION rows show it: ~/... under the home directory, forward slashes
@@ -5522,22 +5508,47 @@ function Get-AitLibGrokValue($Node) {
     }
     return @{ Txt = "[" + ($el -join ", ") + "]"; Bad = $null }
 }
-function Add-AitLibGrokLeaves($Table, [string[]]$Prefix, $Leaves, $Warn) {
+function Add-AitLibGrokLeaves($Table, [string[]]$Prefix, $Leaves, $Warn, [string]$ProfileKey = "grok.config") {
     foreach ($key in $Table.Keys) {
         [string[]]$segs = @($Prefix) + @($key)
         $node = $Table[$key]
         if ($node -is [System.Collections.Generic.Dictionary[string, object]]) {
-            Add-AitLibGrokLeaves $node $segs $Leaves $Warn
+            Add-AitLibGrokLeaves $node $segs $Leaves $Warn $ProfileKey
             continue
         }
         $r = Get-AitLibGrokValue $node
         $path = Get-AitLibGrokPath $segs
         if ($null -ne $r.Bad) {
-            $Warn.Add(@{ Path = $path; Text = "grok.config.${path}: unsupported value ($($r.Bad)), not deployed" })
+            $Warn.Add(@{ Path = $path; Text = "${ProfileKey}.${path}: unsupported value ($($r.Bad)), not deployed" })
             continue
         }
         $Leaves.Add(@{ Segs = $segs; Path = $path; Val = $r.Txt })
     }
+}
+
+function Merge-AitLibTomlObjects($Base, $Overlay) {
+    $out = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    if ($Base -is [System.Collections.Generic.Dictionary[string, object]]) {
+        foreach ($k in $Base.Keys) {
+            if ($Base[$k] -is [System.Collections.Generic.Dictionary[string, object]]) {
+                $out[$k] = Merge-AitLibTomlObjects $Base[$k] $null
+            } else {
+                $out[$k] = $Base[$k]
+            }
+        }
+    }
+    if ($Overlay -is [System.Collections.Generic.Dictionary[string, object]]) {
+        foreach ($k in $Overlay.Keys) {
+            if ($out.ContainsKey($k) -and ($out[$k] -is [System.Collections.Generic.Dictionary[string, object]]) -and ($Overlay[$k] -is [System.Collections.Generic.Dictionary[string, object]])) {
+                $out[$k] = Merge-AitLibTomlObjects $out[$k] $Overlay[$k]
+            } elseif ($Overlay[$k] -is [System.Collections.Generic.Dictionary[string, object]]) {
+                $out[$k] = Merge-AitLibTomlObjects $Overlay[$k] $null
+            } else {
+                $out[$k] = $Overlay[$k]
+            }
+        }
+    }
+    return $out
 }
 
 # A TOML key (bare, quoted or dotted) at POS of LINE: @{ Segs; Pos = the
@@ -5711,12 +5722,15 @@ function Get-AitLibGrokRaw($Content, $Term, $X) {
     return $sb.ToString()
 }
 
-function Get-GrokConfigMerge {
+function Get-TomlConfigMerge {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][string]$ProfilePath,
-        [Parameter(Mandatory)][string]$TargetPath
+        [AllowEmptyString()][string]$ProfilePath = "",
+        [Parameter(Mandatory)][string]$TargetPath,
+        [string]$ProfileKey = "grok.config",
+        [AllowEmptyString()][string]$DefaultsJson = ""
     )
+    if (-not $ProfileKey) { $ProfileKey = "grok.config" }
     $rx = $script:AitLibGrokRx
     $warn = [System.Collections.Generic.List[object]]::new()
     $changes = [System.Collections.Generic.List[object]]::new()
@@ -5742,35 +5756,63 @@ function Get-GrokConfigMerge {
     }
     $strict = [Text.UTF8Encoding]::new($false, $true)
     $isObject = { param($n) $n -is [System.Collections.Generic.Dictionary[string, object]] }
-
-    # --- profile.json -> leaves --------------------------------------------------
-    # Each catch below is the reported outcome: the protocol's REASON and STATUS
-    try { $praw = [IO.File]::ReadAllBytes($ProfilePath) }
-    catch { return (& $finish "error-profile" "profile.json cannot be read") }
-    $off = 0
-    if ($praw.Length -ge 3 -and $praw[0] -eq 0xEF -and $praw[1] -eq 0xBB -and $praw[2] -eq 0xBF) { $off = 3 }
     if (-not $script:AitLibGrokJsonLoaded) { Add-Type -AssemblyName System.Text.Json; $script:AitLibGrokJsonLoaded = $true }
-    # Only the JSON reader's own errors are error-profile (invalid UTF-8, invalid
-    # JSON, a lone surrogate in GetString); anything else is an internal error
-    # and reaches the caller (Invoke-GrokConfigMerge: error-render)
-    try {
-        $json = $strict.GetString($praw, $off, $praw.Length - $off)
-        $opts = [System.Text.Json.JsonDocumentOptions]::new()
-        $opts.MaxDepth = 512
-        $doc = [System.Text.Json.JsonDocument]::Parse($json, $opts)
-        try { $prof = ConvertFrom-AitLibGrokJson $doc.RootElement } finally { $doc.Dispose() }
-    } catch [System.Text.Json.JsonException], [System.Text.DecoderFallbackException], [System.InvalidOperationException] {
-        return (& $finish "error-profile" "profile.json is not valid JSON")
+
+    # --- defaults JSON + profile.json -> leaves ----------------------------------
+    $defaultsCfg = $null
+    if ($DefaultsJson -and $DefaultsJson.Trim().Length -gt 0) {
+        $dText = $DefaultsJson
+        if ($dText.Length -gt 0 -and [int]$dText[0] -eq 0xFEFF) { $dText = $dText.Substring(1) }
+        try {
+            $dOpts = [System.Text.Json.JsonDocumentOptions]::new()
+            $dOpts.MaxDepth = 512
+            $dDoc = [System.Text.Json.JsonDocument]::Parse($dText, $dOpts)
+            try { $defaultsCfg = ConvertFrom-AitLibGrokJson $dDoc.RootElement } finally { $dDoc.Dispose() }
+        } catch [System.Text.Json.JsonException], [System.InvalidOperationException] {
+            return (& $finish "error-profile" "defaults JSON is not valid JSON")
+        }
+        if (-not (& $isObject $defaultsCfg)) { return (& $finish "error-profile" "defaults JSON is not a JSON object") }
     }
-    if (-not (& $isObject $prof)) { return (& $finish "error-profile" "profile.json is not a JSON object") }
-    if (-not $prof.ContainsKey("grok")) { return (& $finish "n/a") }
-    $grok = $prof["grok"]
-    if (-not (& $isObject $grok)) { return (& $finish "error-profile" "grok is not an object") }
-    if (-not $grok.ContainsKey("config")) { return (& $finish "n/a") }
-    $cfg = $grok["config"]
-    if (-not (& $isObject $cfg)) { return (& $finish "error-profile" "grok.config is not an object") }
+
+    $profCfg = $null
+    $hasProfile = (-not [string]::IsNullOrEmpty($ProfilePath)) -and (Test-AitLibGrokTargetExists $ProfilePath)
+    if ($hasProfile -or $null -eq $defaultsCfg) {
+        # Each catch below is the reported outcome: the protocol's REASON and STATUS
+        if ([string]::IsNullOrEmpty($ProfilePath)) { return (& $finish "error-profile" "profile.json cannot be read") }
+        try { $praw = [IO.File]::ReadAllBytes($ProfilePath) }
+        catch { return (& $finish "error-profile" "profile.json cannot be read") }
+        $off = 0
+        if ($praw.Length -ge 3 -and $praw[0] -eq 0xEF -and $praw[1] -eq 0xBB -and $praw[2] -eq 0xBF) { $off = 3 }
+        # Only the JSON reader's own errors are error-profile (invalid UTF-8, invalid
+        # JSON, a lone surrogate in GetString); anything else is an internal error
+        # and reaches the caller (Invoke-TomlConfigMerge: error-render)
+        try {
+            $json = $strict.GetString($praw, $off, $praw.Length - $off)
+            $opts = [System.Text.Json.JsonDocumentOptions]::new()
+            $opts.MaxDepth = 512
+            $doc = [System.Text.Json.JsonDocument]::Parse($json, $opts)
+            try { $prof = ConvertFrom-AitLibGrokJson $doc.RootElement } finally { $doc.Dispose() }
+        } catch [System.Text.Json.JsonException], [System.Text.DecoderFallbackException], [System.InvalidOperationException] {
+            return (& $finish "error-profile" "profile.json is not valid JSON")
+        }
+        if (-not (& $isObject $prof)) { return (& $finish "error-profile" "profile.json is not a JSON object") }
+        $kSegs = $ProfileKey.Split('.')
+        $node = $prof
+        $found = $true
+        for ($idx = 0; $idx -lt $kSegs.Count; $idx++) {
+            $seg = $kSegs[$idx]
+            if (-not $node.ContainsKey($seg)) { $found = $false; break }
+            $next = $node[$seg]
+            $sofar = ($kSegs[0..$idx] -join ".")
+            if (-not (& $isObject $next)) { return (& $finish "error-profile" "$sofar is not an object") }
+            $node = $next
+        }
+        if ($found) { $profCfg = $node }
+    }
+    if ($null -eq $defaultsCfg -and $null -eq $profCfg) { return (& $finish "n/a") }
+    $cfg = Merge-AitLibTomlObjects $defaultsCfg $profCfg
     $leaves = [System.Collections.Generic.List[object]]::new()
-    Add-AitLibGrokLeaves $cfg @() $leaves $warn
+    Add-AitLibGrokLeaves $cfg @() $leaves $warn $ProfileKey
     $leaves.Sort($byPath)
     if ($leaves.Count -eq 0) { return (& $finish "n/a") }
 
@@ -6028,6 +6070,15 @@ function Get-GrokConfigMerge {
     return (& $finish $status $null ($bom + $sb.ToString()))
 }
 
+function Get-GrokConfigMerge {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProfilePath,
+        [Parameter(Mandatory)][string]$TargetPath
+    )
+    return (Get-TomlConfigMerge -ProfilePath $ProfilePath -TargetPath $TargetPath -ProfileKey "grok.config" -DefaultsJson "")
+}
+
 # Whether PATH exists, following symlinks as perl -e does: a dangling link, or a
 # link loop, is a missing target
 function Test-AitLibGrokTargetExists([string]$Path) {
@@ -6069,13 +6120,19 @@ function Resolve-AitLibGrokLink([string]$Path) {
     return $p
 }
 
-function Invoke-GrokConfigMerge {
+function Invoke-TomlConfigMerge {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][string]$ProfilePath,
+        [AllowEmptyString()][string]$ProfilePath = "",
         [Parameter(Mandatory)][string]$TargetPath,
-        [switch]$DryRun
+        [switch]$DryRun,
+        [string]$ProfileKey = "grok.config",
+        [AllowEmptyString()][string]$DefaultsJson = "",
+        [string]$LogLabel = "toml config"
     )
+    if (-not $ProfileKey) { $ProfileKey = "grok.config" }
+    if (-not $LogLabel) { $LogLabel = "toml config" }
+    $testHook = if ($env:AITOOLS_TEST_TOML_RENDER_BROKEN) { $env:AITOOLS_TEST_TOML_RENDER_BROKEN } else { $env:AITOOLS_TEST_GROK_RENDER_BROKEN }
     $res = [pscustomobject]@{ Status = ""; Content = $null; Lines = [string[]]@(); Reason = "" }
     $target = $TargetPath
     # Before PowerShell 7.2 there is no FileInfo.LinkTarget to resolve a link
@@ -6084,7 +6141,7 @@ function Invoke-GrokConfigMerge {
         $attrs = $null
         try { $attrs = [IO.File]::GetAttributes($target) }
         catch [System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException] {
-            LogDetail "grok config: $target does not exist yet ($($_.Exception.Message))"
+            LogDetail "${LogLabel}: $target does not exist yet ($($_.Exception.Message))"
         } catch {
             $res.Status = "error-write"; $res.Reason = "cannot read the attributes of ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
             return $res
@@ -6104,14 +6161,14 @@ function Invoke-GrokConfigMerge {
         return $res
     }
     try {
-        $r = Get-GrokConfigMerge -ProfilePath $ProfilePath -TargetPath $target
+        $r = Get-TomlConfigMerge -ProfilePath $ProfilePath -TargetPath $target -ProfileKey $ProfileKey -DefaultsJson $DefaultsJson
     } catch {
         $res.Status = "error-render"
         $res.Reason = Get-AitErrorReason -ErrorRecord $_
         return $res
     }
     $res.Status = $r.Status; $res.Content = $r.Content; $res.Lines = $r.Lines; $res.Reason = $r.Reason
-    foreach ($l in $r.Lines) { if ($l) { LogDetail "grok config: $l" } }
+    foreach ($l in $r.Lines) { if ($l) { LogDetail "${LogLabel}: $l" } }
     if ($r.Status -cne "created" -and $r.Status -cne "updated") { return $res }
     if ($DryRun) { return $res }
 
@@ -6143,8 +6200,8 @@ function Invoke-GrokConfigMerge {
     try {
         $enc = [Text.UTF8Encoding]::new($false)
         $bytes = $enc.GetBytes([string]$r.Content)
-        if ($env:AITOOLS_TEST_GROK_RENDER_BROKEN -ceq "1") {
-            $extra = $enc.GetBytes("broken by AITOOLS_TEST_GROK_RENDER_BROKEN`n")
+        if ($testHook -ceq "1") {
+            $extra = $enc.GetBytes("broken by AITOOLS_TEST_TOML_RENDER_BROKEN`n")
             $combined = [byte[]]::new($bytes.Length + $extra.Length)
             [Buffer]::BlockCopy($bytes, 0, $combined, 0, $bytes.Length)
             [Buffer]::BlockCopy($extra, 0, $combined, $bytes.Length, $extra.Length)
@@ -6173,7 +6230,7 @@ function Invoke-GrokConfigMerge {
     } catch {
         if ($clearedRo) {
             try { [IO.File]::SetAttributes($target, ([IO.File]::GetAttributes($target) -bor [IO.FileAttributes]::ReadOnly)) }
-            catch { LogDetail "grok config: cannot restore ReadOnly on ${target}: $($_.Exception.Message)" }
+            catch { LogDetail "${LogLabel}: cannot restore ReadOnly on ${target}: $($_.Exception.Message)" }
         }
         $res.Status = "error-write"; $res.Reason = "cannot replace ${target}: $(Get-AitErrorReason -ErrorRecord $_)"
         Remove-AitLibGrokTemp $tmpNew
@@ -6183,8 +6240,8 @@ function Invoke-GrokConfigMerge {
     # Validation: the written file must re-render unchanged
     $v = $null; $verr = $null
     try {
-        if ($env:AITOOLS_TEST_GROK_RENDER_BROKEN -ceq "crash") { throw "simulated renderer crash" }
-        $v = Get-GrokConfigMerge -ProfilePath $ProfilePath -TargetPath $target
+        if ($testHook -ceq "crash") { throw "simulated renderer crash" }
+        $v = Get-TomlConfigMerge -ProfilePath $ProfilePath -TargetPath $target -ProfileKey $ProfileKey -DefaultsJson $DefaultsJson
     } catch { $verr = $_ }
     if ($null -eq $verr -and $v.Status -ceq "unchanged") { return $res }
     $res.Status = "error-validate"
@@ -6208,13 +6265,23 @@ function Invoke-GrokConfigMerge {
             }
         } catch {
             Remove-AitLibGrokTemp $tmpRestore
-            $res.Reason += "; restore failed, see the .bak copy"; LogDetail "grok config: restore failed: $($_.Exception.Message)"
+            $res.Reason += "; restore failed, see the .bak copy"; LogDetail "${LogLabel}: restore failed: $($_.Exception.Message)"
         }
     } else {
         try { [IO.File]::Delete($target) }
-        catch { $res.Reason += "; cannot remove the created file"; LogDetail "grok config: remove failed: $($_.Exception.Message)" }
+        catch { $res.Reason += "; cannot remove the created file"; LogDetail "${LogLabel}: remove failed: $($_.Exception.Message)" }
     }
     return $res
+}
+
+function Invoke-GrokConfigMerge {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProfilePath,
+        [Parameter(Mandatory)][string]$TargetPath,
+        [switch]$DryRun
+    )
+    return (Invoke-TomlConfigMerge -ProfilePath $ProfilePath -TargetPath $TargetPath -DryRun:$DryRun -ProfileKey "grok.config" -DefaultsJson "" -LogLabel "grok config")
 }
 
 # ---------------------------------------------------------------------------
@@ -7273,4 +7340,203 @@ function Invoke-AntigravityMcpReconcile {
         Write-Summary "OK" "antigravity mcp" "created"
         return [PSCustomObject]@{ Status = "created"; Changed = $true }
     }
+}
+
+# ---------------------------------------------------------------------------
+# Cross-harness fan-out & Antigravity native rule / instructions helpers
+# (Me7bd-013: ~/.agents/skills/ applicability, Antigravity native always_on
+# rule conversion + byte-cap validators, shared rendered user instructions)
+# Parity: agents_skills_applicable, antigravity_rule_from_md,
+# antigravity_rule_is_fanout, antigravity_rule_check_bytes,
+# antigravity_rules_check_budget, render_user_instructions in aitools-lib.sh.
+# ---------------------------------------------------------------------------
+
+function Test-AgentsSkillsApplicable {
+    # Returns $true if ANY ~/.agents/skills/ consumer directory exists:
+    # Get-AntigravityConfigDir (~/.gemini/config), ~/.cursor, GROK_HOME (~/.grok),
+    # CODEX_HOME (~/.codex), OPENCODE_CONFIG_DIR (~/.config/opencode), or
+    # ~/.agents itself. Strictly filesystem directory checks (NO PATH probes) so
+    # isolated-HOME tests remain hermetic.
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    $agyDir = Get-AntigravityConfigDir
+    $grokDir = if ($env:GROK_HOME) { $env:GROK_HOME } else { Join-Path $homeDir ".grok" }
+    $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $homeDir ".codex" }
+    $opencodeDir = if ($env:OPENCODE_CONFIG_DIR) { $env:OPENCODE_CONFIG_DIR } else { Join-Path (Join-Path $homeDir ".config") "opencode" }
+    $dirs = @(
+        $agyDir,
+        (Join-Path $homeDir ".cursor"),
+        $grokDir,
+        $codexDir,
+        $opencodeDir,
+        (Join-Path $homeDir ".agents")
+    )
+    foreach ($d in $dirs) {
+        if ($d -and (Test-Path -LiteralPath $d -PathType Container)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+$script:AntigravityFanoutMarker = "<!-- aitools-fanout: generated by setup-user-antigravity from ~/.aitools/rules/"
+$script:AntigravityRuleMaxBytes = 24000
+$script:AntigravityRulesBudgetWarnBytes = 60000
+
+function ConvertTo-AntigravityRule {
+    # Convert a ~/.aitools/rules/<name>.md text for Antigravity native
+    # ~/.gemini/config/rules/<name>.md: strip UTF-8 BOM, normalize CRLF -> LF,
+    # strip any existing leading YAML frontmatter, prepend
+    # "---`ntrigger: always_on`n---`n", and insert the fan-out marker line when
+    # -Name is non-empty. Parity: antigravity_rule_from_md in aitools-lib.sh.
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
+        [string]$Name = ""
+    )
+    $mark = if ($Name) { "$($script:AntigravityFanoutMarker)$Name; edit that rule, not this file -->`n" } else { "" }
+    $t = $Text
+    if ($t.Length -gt 0 -and $t[0] -eq [char]0xFEFF) { $t = $t.Substring(1) }
+    $t = $t -replace "`r`n", "`n"
+    $m = [regex]::Match($t, '\A---[ \t]*\n(?:(.*?)\n)?---[ \t]*(?:\n|\z)(.*)\z', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+    if ($m.Success) {
+        $t = $m.Groups[2].Value
+    }
+    return "---`ntrigger: always_on`n---`n" + $mark + $t
+}
+
+function Test-AntigravityFanoutRule {
+    # True when rule text (or file at -Path) was created by setup-user-antigravity
+    # fan-out: the line immediately after the FIRST closing "---" starts with
+    # $script:AntigravityFanoutMarker. Parity: antigravity_rule_is_fanout.
+    [CmdletBinding(DefaultParameterSetName = "ByText")]
+    param(
+        [Parameter(ParameterSetName = "ByText", Position = 0, Mandatory)][AllowEmptyString()][string]$Text,
+        [Parameter(ParameterSetName = "ByPath", Mandatory)][string]$Path
+    )
+    if ($PSCmdlet.ParameterSetName -eq "ByPath") {
+        $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $t = [System.IO.File]::ReadAllText($resolved, [System.Text.UTF8Encoding]::new($false))
+    } else {
+        $t = $Text
+    }
+    if ($t.Length -gt 0 -and $t[0] -eq [char]0xFEFF) { $t = $t.Substring(1) }
+    $t = $t -replace "`r`n", "`n"
+    $pattern = '\A---[ \t]*\n(?:(?!---[ \t]*\n)[^\n]*\n)*---[ \t]*\n' + [regex]::Escape($script:AntigravityFanoutMarker)
+    return [regex]::IsMatch($t, $pattern)
+}
+
+function Test-AntigravityRuleBytes {
+    # Validate UTF-8 byte size of a converted Antigravity rule text or file
+    # against the hard per-file limit (< 24,000 bytes).
+    # Returns [pscustomobject]@{ Ok; Bytes; Reason }.
+    # Parity: antigravity_rule_check_bytes in aitools-lib.sh.
+    [CmdletBinding(DefaultParameterSetName = "ByText")]
+    param(
+        [Parameter(ParameterSetName = "ByText", Position = 0, Mandatory)][AllowEmptyString()][string]$Text,
+        [Parameter(ParameterSetName = "ByPath", Mandatory)][string]$Path
+    )
+    $bytes = 0
+    if ($PSCmdlet.ParameterSetName -eq "ByPath") {
+        $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $bytes = ([System.IO.File]::ReadAllBytes($resolved)).Length
+    } else {
+        $bytes = [System.Text.Encoding]::UTF8.GetByteCount($Text)
+    }
+    if ($bytes -le 0) {
+        return [pscustomobject]@{ Ok = $false; Bytes = $bytes; Reason = "rule is empty (0 bytes)" }
+    }
+    if ($bytes -ge $script:AntigravityRuleMaxBytes) {
+        return [pscustomobject]@{
+            Ok     = $false
+            Bytes  = $bytes
+            Reason = "exceeds Antigravity 24,000-byte per-file rule cap ($bytes bytes >= $($script:AntigravityRuleMaxBytes))"
+        }
+    }
+    return [pscustomobject]@{ Ok = $true; Bytes = $bytes; Reason = "" }
+}
+
+function Test-AntigravityRulesBudget {
+    # Check aggregate Antigravity rules byte count against the 60,000-byte
+    # advisory threshold (~15k tokens of 20k defaultRulesBudget).
+    # Returns [pscustomobject]@{ Exceeded; TotalBytes; Threshold; Message }.
+    # Parity: antigravity_rules_check_budget in aitools-lib.sh.
+    param([Parameter(Mandatory)][int]$TotalBytes)
+    $threshold = $script:AntigravityRulesBudgetWarnBytes
+    if ($TotalBytes -gt $threshold) {
+        return [pscustomobject]@{
+            Exceeded   = $true
+            TotalBytes = $TotalBytes
+            Threshold  = $threshold
+            Message    = "aggregate Antigravity rules size ($TotalBytes bytes) exceeds 60,000-byte advisory threshold"
+        }
+    }
+    return [pscustomobject]@{
+        Exceeded   = $false
+        TotalBytes = $TotalBytes
+        Threshold  = $threshold
+        Message    = ""
+    }
+}
+
+function Get-RenderedUserInstructions {
+    # Renders a user instructions template (dotprofile claude\CLAUDE.md or
+    # shared\claude-shared.md) in a single pass with literal placeholder
+    # replacement and appends the ## Machine-Specific footer matching
+    # setup-user-claude.ps1 byte-for-byte. Throws on unreadable or empty template.
+    # Parity: render_user_instructions in scripts/aitools-lib.sh.
+    param(
+        [Parameter(Mandatory)][string]$TemplatePath,
+        [string]$ProfileName = "",
+        [string]$ProfileCompany = "",
+        [string]$IdentityGitName = "",
+        [string]$IdentityGitEmail = "",
+        [string]$UserRepoPath = "",
+        [string]$MachineHost = "",
+        [string]$MachineAlias = "",
+        [string]$OsInfo = ""
+    )
+    $sharedContent = Get-Content -LiteralPath $TemplatePath -Raw -ErrorAction Stop
+    if (-not $sharedContent) {
+        throw "$TemplatePath is empty"
+    }
+    $userRepoDisplay = ""
+    if ($UserRepoPath) {
+        $userRepoDisplay = $UserRepoPath
+        $up = $env:USERPROFILE
+        if ($up -and ($userRepoDisplay -eq $up -or $userRepoDisplay.StartsWith($up + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))) {
+            $userRepoDisplay = '%USERPROFILE%' + $userRepoDisplay.Substring($up.Length)
+        }
+    }
+    $placeholders = @{
+        "PROFILE_NAME"       = $ProfileName
+        "PROFILE_COMPANY"    = $ProfileCompany
+        "IDENTITY_GIT_NAME"  = $IdentityGitName
+        "IDENTITY_GIT_EMAIL" = $IdentityGitEmail
+        "USER_REPO_PATH"     = $userRepoDisplay
+    }
+    $sharedContent = [regex]::Replace($sharedContent,
+        '\{\{(PROFILE_NAME|PROFILE_COMPANY|IDENTITY_GIT_NAME|IDENTITY_GIT_EMAIL|USER_REPO_PATH)\}\}',
+        [System.Text.RegularExpressions.MatchEvaluator]{
+            param($m)
+            $v = [string]$placeholders[$m.Groups[1].Value]
+            if ($v) { $v } else { $m.Value }
+        })
+    if (-not $OsInfo) {
+        try {
+            $OsInfo = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).Caption
+        } catch {
+            LogDetail "footer OS: Get-CimInstance Win32_OperatingSystem failed ($_) -- using 'Windows'"
+            $OsInfo = ""
+        }
+    }
+    if (-not $OsInfo) { $OsInfo = "Windows" }
+    if (-not $MachineHost) { $MachineHost = "unknown" }
+    $profileShown = if ($MachineAlias) { $MachineAlias } else { "unresolved" }
+    return @"
+$sharedContent
+
+## Machine-Specific
+
+- Machine: $OsInfo ($MachineHost; profile $profileShown)
+- Shell: PowerShell and Git Bash (Claude Code on Windows: a PowerShell tool, and a Bash tool that runs Git Bash)
+"@
 }

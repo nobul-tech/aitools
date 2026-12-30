@@ -37,9 +37,9 @@ Do not restate the list elsewhere; point to that section.
 When writing scripts or paths **in this repo**:
 
 - Provide both `.ps1` and `.sh` variants for setup/utility scripts (including
-  `scripts/setup-antigravity.sh/.ps1` and `scripts/setup-user-antigravity.sh/.ps1`;
-  Windows `%USERPROFILE%\.gemini\config` is marked `# UNVERIFIED` until
-  empirically verified on Windows 11)
+  `scripts/setup-antigravity.sh/.ps1`, `scripts/setup-user-agents.sh/.ps1`, and
+  `scripts/setup-user-antigravity.sh/.ps1`; Windows `%USERPROFILE%\.gemini\config`
+  is marked `# UNVERIFIED` until empirically verified on Windows 11)
 - Use forward slashes in paths when possible (works on both platforms)
 - Repos live under `~/repos/` (macOS, Linux) / `%USERPROFILE%\repos\` (Windows)
 - Use `$HOME` or `~` for user directory references, not hardcoded paths
@@ -88,12 +88,13 @@ environment only where a recorded decision names that environment (e.g.
 D-CHR2 for the Claude Code web chrome-devtools args).
 
 - **Detect** only through the library API: `is_claude_code_web` /
-  `Test-ClaudeCodeWeb`, `$AITOOLS_ENVIRONMENT` / `$AitoolsEnvironment`
-  (`claude-code-web` or `local`; `cursor-cloud` is proposed, pending decision
-  P-2, and today detects as `local`), `$AITOOLS_PLATFORM` / `$AitoolsPlatform`.
-  Never read `CLAUDE_CODE_REMOTE` directly. Override: `AITOOLS_ENVIRONMENT`.
-  `claude-code-web` exists only on Linux. Detail:
-  `@reference/cross-platform-detail.md` "Environment detection".
+  `Test-ClaudeCodeWeb`, `is_cursor_cloud` / `Test-CursorCloud`,
+  `is_local_environment` / `Test-LocalEnvironment`, `$AITOOLS_ENVIRONMENT` /
+  `$AitoolsEnvironment` (`local`, `claude-code-web`, or `cursor-cloud` — P-2
+  ratified via RFI `e7bd-17`), `$AITOOLS_PLATFORM` / `$AitoolsPlatform`. Never
+  read `CLAUDE_CODE_REMOTE` or `CURSOR_AGENT_SOCKET` directly. Override:
+  `AITOOLS_ENVIRONMENT`. `claude-code-web` and `cursor-cloud` exist only on
+  Linux. Detail: `@reference/cross-platform-detail.md` "Environment detection".
 - **PowerShell parity** is at the library level. A `.ps1` behind the Windows
   guard never branches on the environment (always `local` there, so the branch
   is dead code); the `.sh` header says so.
@@ -106,8 +107,9 @@ D-CHR2 for the Claude Code web chrome-devtools args).
 - **Not applicable here**: report one `OK` row `n/a (<environment>)` with
   `write_environment_skip` / `Write-EnvironmentSkip`. Not `WARN`, not "skipped"
   (a governed deployment outcome).
-- **Test** both values with `CLAUDE_CODE_REMOTE` / `AITOOLS_ENVIRONMENT` set
-  per case, under an isolated `HOME`; never against the live user config.
+- **Test** all values with `CLAUDE_CODE_REMOTE` / `CURSOR_AGENT_SOCKET` /
+  `AITOOLS_ENVIRONMENT` set per case, under an isolated `HOME`; never against
+  the live user config.
 
 ### OS guard patterns
 
@@ -141,11 +143,10 @@ the structured line itself, to stderr:
 printf '[%s] [<name>] [error] This script is for macOS/Linux. ...\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2
 ```
 
-So does a file sourced into another script (`relay-outbound-prompt.sh/.ps1`):
-loading init-logging there would re-initialize the caller's log. A sourced
-`.sh` guard returns 1 instead of exiting
-(`[ "${BASH_SOURCE[0]}" = "$0" ] || return 1`, then `exit 1`), so the refusal
-does not end the caller's shell.
+A sourced `.sh` file with an OS guard also writes the structured line itself
+(loading init-logging there would re-initialize the caller's log) and returns 1
+instead of exiting (`[ "${BASH_SOURCE[0]}" = "$0" ] || return 1`, then
+`exit 1`), so the refusal does not end the caller's shell.
 
 **Test suites** (commander, 2026-11-14: "sh scripts and tests should only run
 on linux/mac and ps1 on windows"). Every `tests/<dir>/test-*.sh` carries the
@@ -159,7 +160,7 @@ and Linux, the `.ps1` runs the `.ps1` scripts on Windows with native pwsh
 compare against the same golden files, while the check-suite ports
 (check-pre-push, check-post-push, check-pre-commit) write the same
 expectations in each harness (golden files are a follow-up). The older twins
-(managed-files, adopt-push, logging, menus, setup-user-shell, relay-outbound)
+(managed-files, adopt-push, logging, menus, setup-user-shell)
 do not yet share cases (known gaps, different case counts, no golden files).
 Test harnesses have no logging library: the guard prints to stderr, first
 thing after `set` / `param` and, in a `.ps1`, its `-Help` handler (help is
@@ -201,7 +202,7 @@ the table below); a `.sh` suite is never run past its guard, and `uname`,
 | Shell alias modules | `shared/shell/aliases.sh/.ps1` | Sourced into shell profiles |
 | Build scripts | `build-deploy.sh`, `build-package.sh` (approved, commander 2026-11-14) | Bash-only builders, run in Git Bash on Windows; see cross-language exceptions |
 | Scratch/test files | `.scratch/*.sh` | Temporary, not deployed |
-| Entry points sourced or run on any platform (rationale unrecorded, pending approval) | `bootstrap.ps1`, `hh.ps1` | Bootstrap/shell helpers: `bootstrap.ps1` and `hh.ps1` are the Windows entry points (no guard yet). `bootstrap.sh`, `hh.sh`, `init-hh-hooks.sh` and `analyze-session.sh` carry the POSIX guard since 2026-11-14 (commander: "add an OS guard to all of them"); `relay-outbound-prompt.sh` the POSIX guard and `relay-outbound-prompt.ps1` the Windows guard (commander, 2026-11-14: "relay-outbound.sh/.ps1 need os guards they are not exempt") |
+| Entry points sourced or run on any platform (rationale unrecorded, pending approval) | `bootstrap.ps1`, `hh.ps1` | Bootstrap/shell helpers: `bootstrap.ps1` and `hh.ps1` are the Windows entry points (no guard yet). `bootstrap.sh`, `hh.sh`, `init-hh-hooks.sh` and `analyze-session.sh` carry the POSIX guard since 2026-11-14 (commander: "add an OS guard to all of them") |
 | Helper modules (commander, 2026-11-14) | `aitools-json.ps1`, `_validate-ps1.ps1` | Dot-sourced / called by other scripts, never a setup entry point |
 | Entry points with Windows branches (2026-11-01, review-after; `aitools` reason 2026-11-14) | `aitools-install.sh`, `aitools`, `scripts/githooks/pre-commit` | Run on every platform: on Windows (Git Bash) `aitools-install.sh` forwards to `aitools-install.ps1`, `aitools` (the extensionless bash entry point) forwards to `aitools.ps1` (`pwsh -File`) before its library loads, so no bash library code runs on Windows (commander, 2026-11-14, RFI 38dc-3), the git hook runs in Git Bash |
 | Package launchers (2026-11-01, review-after) | `packaging/macos/*`, `packaging/linux/*`, `packaging/windows/*.ps1` | Run by the package installer on its one platform (design: `@plans/build-package/design.md`) |
@@ -367,9 +368,10 @@ This project rule has no `paths:` frontmatter. Claude Code loads
 `.claude/rules/cross-platform.md` automatically at session start in aitools
 sessions; Grok Build loads every `.claude/rules/*.md` whole
 (`@reference/tool-ops-grok-build.md`); Cursor loads
-`@.cursor/rules/cross-platform.mdc` (`alwaysApply: true`); Antigravity does not
-auto-load `.claude/rules/` or `.cursor/rules/` — its `<2 KB` `trigger: always_on`
-plugin rule `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
-(deployed by `scripts/setup-user-antigravity.sh/.ps1`) instructs agents to
-`read_file` all user and project rules up front (`@reference/tool-ops-antigravity.md`,
+`@.cursor/rules/cross-platform.mdc` (`alwaysApply: true`). Antigravity
+auto-loads user-level `~/.gemini/config/AGENTS.md` and
+`~/.gemini/config/rules/*.md` (`trigger: always_on`, deployed by
+`scripts/setup-user-antigravity.sh/.ps1` under Option AGY-Direct), but does not
+auto-load project `.claude/rules/` or `.cursor/rules/` — read project rules
+explicitly via `read_file` (`@reference/tool-ops-antigravity.md`,
 `@reference/rules.md` "How the tools load rules").

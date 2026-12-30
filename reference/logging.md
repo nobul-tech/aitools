@@ -1,19 +1,28 @@
 # Logging Standard (aitools)
 
-**Intent**: **Purpose**: Single source of truth for the aitools logging
-standard: where logs live, how they rotate, how paths are formed per
-platform, the log-line format, which code may write logs, and how warnings
-and errors are recorded across the scripts of one run and shown in the
-end-of-run panel. **Scope**: The decided standard and its rationale,
-including the run summary file format and the panel template (section 8),
-and the effect each logging helper has on logs, counts and the run summary
-file. NOT when a script should use which helper, or the script block order
-(`@.claude/rules/script-standards.md` +
+## Intent
+
+### Purpose
+
+Single source of truth for the aitools logging standard: where logs live, how
+they rotate, how paths are formed per platform, the log-line format, which code
+may write logs, and how warnings and errors are recorded across the scripts of
+one run and shown in the end-of-run panel.
+
+### Scope
+
+The decided standard and its rationale, including the run summary file format
+and the panel template (section 8), and the effect each logging helper has on
+logs, counts and the run summary file. NOT when a script should use which
+helper, or the script block order (`@.claude/rules/script-standards.md` +
 `@reference/script-standards-detail.md`, which point here for the helpers'
-effects). NOT check-vs-setup semantics beyond noting they share the
-directory. **Audience**: Every agent or script that emits logs, and anyone
-changing the logging substrate (`aitools-lib.{sh,ps1}`, `harness-db.py`,
-`ait-harvest.py`, `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/runtime.py`,
+effects). NOT check-vs-setup semantics beyond noting they share the directory.
+
+### Audience
+
+Every agent or script that emits logs, and anyone changing the logging
+substrate (`aitools-lib.{sh,ps1}`, `harness-db.py`, `ait-harvest.py`,
+`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/runtime.py`,
 `scripts/register-hooks.py`, hooks, `check-lib`).
 
 v2.0 (2026-11-15): section 8 added: log entries, warnings and errors across
@@ -82,8 +91,10 @@ so `logs/` joins it naturally.
 **Override**: `AITOOLS_LOG_DIR` replaces the directory for every lib-based
 writer (bash and PowerShell) and for the Python hook runtime
 (`shared/hooks/ait_hooks/runtime.py`, including `hook-dispatch.log`,
-`<hook-name>.log`, and `tool-ops-audit.jsonl`). Tests and `check-pre-push` step 7 set it to a
-temp dir; the package path's macOS postinstall (a stub today) is designed to set `/Library/Logs/aitools`
+`<hook-name>.log`, and `tool-ops-audit.jsonl`). Tests and `check-pre-push` step
+7 set it to a
+temp dir; the package path's macOS postinstall (a stub today) is designed to set
+`/Library/Logs/aitools`
 (BP-16, `@plans/build-package/design.md`) because it runs as root before any
 user HOME exists.
 
@@ -122,7 +133,7 @@ reading one file:
 
 | File | Writer |
 |------|--------|
-| `deploy.log` | every script that section 8.1 brings under the library, through `aitools-lib` (`logging_init` / `Initialize-Logging`), including the entry points, `build-deploy.sh`, `setup-user-antigravity.{sh,ps1}` (`logging_init "setup-user-antigravity"` / `Initialize-Logging "setup-user-antigravity"`), and `setup-user-hooks.{sh,ps1}` (which parses `register-hooks.py`'s `--summary-file` JSON into `aitools-lib` rows); the PowerShell `[RELAY]` prompt under `hh.ps1` (script name `relay-outbound`: its menu answers) |
+| `deploy.log` | every script that section 8.1 brings under the library, through `aitools-lib` (`logging_init` / `Initialize-Logging`), including the entry points, `build-deploy.sh`, `setup-user-antigravity.{sh,ps1}` (`logging_init "setup-user-antigravity"` / `Initialize-Logging "setup-user-antigravity"`), and `setup-user-hooks.{sh,ps1}` (which parses `register-hooks.py`'s `--summary-file` JSON into `aitools-lib` rows) |
 | `deploy.jsonl` | `jsonl_record` / `Write-JsonlRecord` in `aitools-lib`, called by the library's `log` / `Log` when the jsonl option is set (the installers set it) and by the child relay (`run_child_relayed` / `Invoke-ChildRelayed`); one JSON record per line, fields `ts, host, os, script, run_id, level, msg`; one `run_id` per installer run (`AITOOLS_RUN_ID`, inherited by relayed children); an unwritable file is one warning, then records are skipped |
 | `ait-harvest.log` | `scripts/ait-harvest.py` (deployed to `~/.aitools/bin/ait-harvest.py`, invoked by Python hook modules `session_archive.py`, `session_catchup.py`, `harvest_session.py`) |
 | `hook-dispatch.log` | `shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/` (`runtime.py` `log_hook`, 5 MB × 5 rotation, fail-safe, UTC Z `[YYYY-MM-DDTHH:MM:SSZ] [hook-dispatch] [level] msg`, honors `AITOOLS_LOG_DIR`): unknown-adapter errors, corrupt-stdin warnings, manifest load errors, per-hook fault isolation, telemetry and pending-context write warnings |
@@ -144,7 +155,10 @@ dispatch or runtime errors logged to `hook-dispatch.log`.
 No rotation existed before. Standard everywhere:
 
 - **maxBytes = 5 MB**, **backupCount = 5** (`<name>.log` → `<name>.log.1` … `.5`).
-- **Python**: `logging.handlers.RotatingFileHandler` (stdlib, used by `ait-harvest.py` and `harness-db.py`) and equivalent 5 MB × 5 size-check rotation (`_rotate_log_file` in `shared/hooks/ait_hooks/runtime.py` `log_hook`).
+- **Python**: `logging.handlers.RotatingFileHandler` (stdlib, used by
+  `ait-harvest.py` and `harness-db.py`) and equivalent 5 MB × 5 size-check
+  rotation (`_rotate_log_file` in `shared/hooks/ait_hooks/runtime.py`
+  `log_hook`).
 - **bash**: size check in `logging_init` (`stat` size via `uname -s` dispatch →
   `mv` chain). No perl.
 - **PowerShell**: size check in `Initialize-Logging` (`.Length` → `Move-Item` chain).
@@ -201,7 +215,8 @@ outcomes: `scripts/aitools-profile.sh` / `.ps1` and `scripts/register-hooks.py`
 - **Data** goes to stdout only (`key<TAB>value` lines, or one JSON object with
   `--json`).
 - **Diagnostics** are returned, not logged at level: every warning and error is an
-  output line (`warn<TAB>...`, `error<TAB>...`) and is also written to `deploy.log` at
+  output line (`warn<TAB>...`, `error<TAB>...`) and is also written to
+  `deploy.log` at
   `detail`. Its console log lines go to stderr (the library's stderr console
   option), so they never mix with data.
 - **Summary rows, counters and the exit footer belong to the caller.** The tool writes
@@ -212,7 +227,8 @@ outcomes: `scripts/aitools-profile.sh` / `.ps1` and `scripts/register-hooks.py`
   the run summary through its caller, below).
 - **The caller** logs each returned line at its level -- `warn` with `write_warn
   <tool>` or `log_warn` (counted, recorded), `error` with `write_error <tool>
-  <what> <the resolver's error line>` (counted, recorded) -- unless the caller documents why a
+  <what> <the resolver's error line>` (counted, recorded) -- unless the caller
+  documents why a
   class of warnings is handled another way. Documented exceptions today: the
   `aitools-lib` wrappers log resolver warnings at `detail`, because
   `setup-user-config`, the first script of every run, reports them once; and
@@ -220,7 +236,8 @@ outcomes: `scripts/aitools-profile.sh` / `.ps1` and `scripts/register-hooks.py`
   advice the user must act on into `write_action` (one warning that says what to
   do, and one ACTION).
 - **Exit codes** are the tool's own (documented in its header and `--help`). A caller
-  never passes them through as its own exit code (exit 2 from a setup script means a
+  never passes them through as its own exit code (exit 2 from a setup script
+  means a
   user abort, D-TS13).
 
 **`scripts/register-hooks.py` summary JSON contract (`Q-HAK-2`):**
@@ -279,6 +296,7 @@ in both twins.
 
 These writers keep their own logging until the unified-logging roadmap item
 (GitHub issue #187) is implemented:
+
 - the hooks (`shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/` via
   `runtime.py` `log_hook` to `hook-dispatch.log` and `<hook-name>.log`,
   `tool_ops_session_audit.py` to `tool-ops-audit.jsonl`, plus session
@@ -299,10 +317,6 @@ These writers keep their own logging until the unified-logging roadmap item
     `die` messages);
   - `hh.sh`, which is installed alone in `~/.local/bin` (its OS-guard line and its
     `hh:` messages), and `hh.ps1`;
-  - `relay-outbound-prompt.sh`, sourced into its caller: its OS-guard line
-    and its `[RELAY]` lines; its menu answers are not logged.
-    `relay-outbound-prompt.ps1` loads the library for its menu read and logs
-    the answers through it; without the library it writes no log line;
   - the entry points `aitools` and `aitools.ps1` until they have loaded the
     library (it is found through `repoPath`): warnings found before are
     logged right after the load; an error that ends the run before it goes to
@@ -311,7 +325,8 @@ These writers keep their own logging until the unified-logging roadmap item
     library loads;
   - in the scripts `build-deploy.sh` generates: the truncation guard of
     `deploy-harness.sh`, which writes its log line to stderr and one ERROR
-    record by hand, in the 8.4 format, before the library loads, and the embedded profile
+    record by hand, in the 8.4 format, before the library loads, and the
+    embedded profile
     resolver of `setup-user-claude`, `-cursor` and `-settings`, which reports
     a failure to write its files on stderr before logging starts.
 
@@ -415,6 +430,7 @@ record, and its warnings and errors reach the run summary through its caller
       continues.
 
     The child's own abort line is logged and counted, not recorded.
+
 - **Each script counts its own warnings.** Its exit footer reports its own
   warning count, and an error count that includes its failed children.
 - **Every error has a reason.** An error states what failed (WHAT) and why
@@ -445,6 +461,7 @@ record, and its warnings and errors reach the run summary through its caller
   is logged as detail lines (`output: <line>`, CR and ANSI CSI sequences
   removed, the prefix kept), empty lines skipped. Where perl is missing or
   fails, the bash `error_reason` skips rule 1 and says so in a detail line.
+
 - **What is a warning.**
   - A warning reports something that is wrong, or that still needs the
     user. Examples: a tool not authenticated; a managed file left differing
@@ -468,7 +485,7 @@ record, and its warnings and errors reach the run summary through its caller
 - A writer replaces CR and LF in any field with a space, and `|` with `/` in
   every field except an ACTION's `<instruction>`.
 
-```
+```text
 OK|<tool>|<status>
 DETAIL|<tool>|<detail>
 WARN|<name>|<text>
@@ -488,6 +505,7 @@ ACTION||<instruction>
 | `<instruction>` | The command or step the user must take |
 
 **Reader rules**:
+
 - For an ACTION record, everything after the second `|` is the instruction.
 - For other kinds, a missing trailing field is empty (so a 3-field ERROR
   record has an empty reason), and extra fields are joined back with `/`.
@@ -508,7 +526,7 @@ when the file is missing or empty.
 `"..."` literal text; `<x:16>` the field padded with spaces to 16
 characters, never cut; `<x:70>` the field cut to 70 characters (below).
 
-```
+```text
 panel         = blank rule green-block yellow-block red-block [action-block] rule
 blank         = an empty line
 rule          = bash: U+2500 x 56; PowerShell: "-" x 60
@@ -526,6 +544,7 @@ action-line   = "  >>  " <instruction>
 ```
 
 **Rules.**
+
 - **Green**: one line per tool that has an OK record and no WARN or ERROR
   record under its name. A tool's first OK record gives its position and
   its status.
@@ -595,7 +614,8 @@ override above).
 
 - Per-script helper API + levels: `@.claude/rules/script-standards.md`
 - Helper detail, check architecture, console colors: `@reference/script-standards-detail.md`
-- When to use which helper, the tool name table and the severity guide: `@reference/script-standards-detail.md` "End-of-run summary"
+- When to use which helper, the tool name table and the severity guide:
+  `@reference/script-standards-detail.md` "End-of-run summary"
 - User-scoped namespace (`~/.aitools/`): `@.claude/rules/aitools-workspace.md`
 - Hook observe-mode logs: `@.claude/rules/hook-rollout.md`
 - Antigravity operational reference: `@reference/tool-ops-antigravity.md`

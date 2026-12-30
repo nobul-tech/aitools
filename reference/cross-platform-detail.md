@@ -1,9 +1,43 @@
 # Cross-Platform Detail
 
+## Intent
+
+### Purpose
+
+Document the authoritative supported platforms and environments list,
+cross-platform APIs, PowerShell 7 baseline, Windows gotchas, console I/O
+handling, and Windows test execution rules behind
+`.claude/rules/cross-platform.md`.
+
+### Scope
+
+Platform and environment detection APIs, PowerShell encoding and UTF-8 BOM
+guard, Windows hook runners, console input mode and spinner details, and
+Windows `.ps1` test suite inventory. Governing rules stay in
+`.claude/rules/cross-platform.md`.
+
+### Audience
+
+Agents and maintainers writing, testing, or reviewing cross-platform scripts
+and suites in aitools.
+
 Detail and background for `.claude/rules/cross-platform.md`. This file is
 referenced by `@` links from the rules file — it loads on demand, not every
 session.
 
+v1.3 (2026-12-30): updates `setup-user-antigravity` for Option AGY-Direct
+(retiring the Antigravity bootstrap plugin; deploying native `AGENTS.md`,
+`rules/*.md`, and `skills.json` `"exclude"`), adds `setup-user-agents`
+(`~/.agents/skills/`), and updates Windows CI test-suite inventory (renames
+the Antigravity suite to `tests/antigravity/test-antigravity-fanout.ps1`,
+adds `tests/agents/test-setup-user-agents.ps1`, and updates `.ps1` / Python
+suite counts).
+v1.2 (2026-12-29, mission `M9638-002-lib-p2-toml-deploy-harness`): ratifies P-2
+`cursor-cloud` environment detection (commander RFI `e7bd-17`) via
+`AITOOLS_ENVIRONMENT=cursor-cloud` or Linux `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}`
+socket (`is_cursor_cloud` / `Test-CursorCloud`, pure `-CursorSocketExists`
+parameter on `Resolve-AitoolsEnvironment`) and adds
+`tests/cross-platform/test-environment-detection.{sh,ps1}`.
 v1.1 (2026-12-11, mission `96a8-1-xplat-logging`): updated for multi-harness
 Python 3.10+ hooks (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`),
 `HAK-11`/`HAK-12`, `Q-HAK-2` (`scripts/register-hooks.py`), Step `4b` `.ps1`
@@ -23,7 +57,7 @@ other docs point here and do not repeat it. aitools supports only:
 | Platform | Linux: Ubuntu 24.04 and 22.04 | `linux` | `.deb` (one, `Architecture: all`) |
 | Environment | local (an agent on any platform above: Claude Code, Antigravity, Cursor / Grok Build) | `local` | the platform's package |
 | Environment | Claude Code web (Ubuntu 24.04 VM) | `claude-code-web` | `.deb`, from the environment setup script |
-| Environment | Cursor cloud (Ubuntu VM) | `cursor-cloud` (proposed, pending decision P-2) | `.deb`, from the install command of the project's Cursor `environment.json` |
+| Environment | Cursor cloud (Ubuntu VM) | `cursor-cloud` (ratified 2026-12-29, P-2 / RFI `e7bd-17`) | `.deb`, from the install command of the project's Cursor `environment.json` |
 
 Each is first-class. Anything else (other Linux distributions or package-manager
 families such as dnf, WSL as a target) is unsupported: scripts may run there but
@@ -55,23 +89,35 @@ Rule: `.claude/rules/cross-platform.md` "Environment branches". Decisions D-ENV1
 ### Resolution (both libraries, at load time)
 
 1. **Platform** from `uname -s` (bash) or `$IsWindows`/`$IsMacOS`/`$IsLinux` (PowerShell;
-   PS 5.1, where they are undefined, is `windows`): `macos`, `linux`, `windows`, `unknown`.
-2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web` or `local`
-   (case-sensitive) is an override; otherwise `CLAUDE_CODE_REMOTE=true` gives
-   `claude-code-web`; otherwise `local`.
-3. `claude-code-web` exists only on Linux: on any other platform the environment is `local`.
-4. An override that is invalid, or `claude-code-web` off Linux, is replaced by the resolved
-   value; `logging_init` / `Initialize-Logging` logs one warning. When `AITOOLS_ENVIRONMENT`
-   came from the process environment it stays exported with the resolved value, so child
+   PS 5.1, where they are undefined, is `windows`): `macos`, `linux`, `windows`,
+   `unknown`.
+2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web`,
+   `cursor-cloud`, or `local` (case-sensitive) is an override; otherwise
+   `CLAUDE_CODE_REMOTE=true` gives `claude-code-web`; otherwise on Linux when
+   `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists as a Unix-domain socket
+   (`[ -S ... ]` in bash; testable pure `-CursorSocketExists` boolean defaulting
+   to `$false` on `Resolve-AitoolsEnvironment` in PowerShell) gives
+   `cursor-cloud`; otherwise `local`.
+3. `claude-code-web` and `cursor-cloud` exist only on Linux: on any other
+   platform the environment is clamped to `local`.
+4. An override that is invalid, or `claude-code-web` / `cursor-cloud` off
+   Linux, is replaced by the resolved value; `logging_init` /
+   `Initialize-Logging` logs one warning. When `AITOOLS_ENVIRONMENT` came from
+   the process environment it stays exported with the resolved value, so child
    scripts resolve the same value without repeating the warning.
 5. Every `logging_init` / `Initialize-Logging` writes one detail line:
-   `platform=<p> environment=<e> (AITOOLS_ENVIRONMENT='...' CLAUDE_CODE_REMOTE='...' type='...')`.
+   `platform=<p> environment=<e> (AITOOLS_ENVIRONMENT='...'
+   CLAUDE_CODE_REMOTE='...' CURSOR_AGENT_SOCKET='...' type='...')`.
    `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` is logged, not used.
 
-Signals: `CLAUDE_CODE_REMOTE=true` is documented by Claude Code for hooks and setup scripts
-to detect a cloud session. Rejected signals: a `config.json` key (lost on container reclaim),
-a CLI flag (does not reach hooks or children), `profile.json` (shared across machines), and a
-root + no-display probe (would apply the sandbox-off chrome-devtools args to any root Linux
+Signals: `CLAUDE_CODE_REMOTE=true` is documented by Claude Code for hooks and
+setup scripts
+to detect a cloud session. Rejected signals: a `config.json` key (lost on
+container reclaim),
+a CLI flag (does not reach hooks or children), `profile.json` (shared across
+machines), and a
+root + no-display probe (would apply the sandbox-off chrome-devtools args to any
+root Linux
 host). The environment Setup script runs before Claude Code starts and is not documented
 to receive `CLAUDE_CODE_REMOTE` (unverified); it sets `AITOOLS_ENVIRONMENT=claude-code-web`
 explicitly.
@@ -82,23 +128,27 @@ explicitly.
 |---|---|---|
 | `AITOOLS_PLATFORM` | `$AitoolsPlatform` | `macos`, `linux`, `windows`, `unknown` |
 | `IS_MACOS`, `IS_WINDOWS`, `IS_LINUX` | (`$IsWindows` etc. built in) | `true` / `false` |
-| `AITOOLS_ENVIRONMENT` | `$AitoolsEnvironment` | `claude-code-web` or `local` (`cursor-cloud` proposed, not yet a value) |
+| `AITOOLS_ENVIRONMENT` | `$AitoolsEnvironment` | `local`, `claude-code-web`, or `cursor-cloud` |
 | `is_claude_code_web` | `Test-ClaudeCodeWeb` | true in Claude Code web |
+| `is_cursor_cloud` | `Test-CursorCloud` | true in Cursor cloud (P-2, RFI `e7bd-17`) |
 | `is_local_environment` | `Test-LocalEnvironment` | true for a local agent |
 | `write_environment_skip TOOL REASON` | `Write-EnvironmentSkip -Tool -Reason` | info line + `OK` row `n/a (<environment>)` |
-| -- | `Resolve-AitoolsPlatform`, `Resolve-AitoolsEnvironment` | pure resolvers (testable from any platform) |
+| -- | `Resolve-AitoolsPlatform`, `Resolve-AitoolsEnvironment` | pure resolvers (testable from any platform; `-CursorSocketExists` defaults to `$false`) |
 
-The value list is closed. A new environment is added by decision: a new value, its signal,
-and the scripts that branch on it.
+The value list is closed. A new environment is added by decision: a new value,
+its signal, and the scripts that branch on it.
 
-Cursor cloud is a supported environment (commander, 2026-10-26; "Supported platforms and
-environments" above), but its value is not decided. Proposed (decision P-2): value
-`cursor-cloud`, set explicitly as `AITOOLS_ENVIRONMENT=cursor-cloud` by the
-install command of the project's Cursor `environment.json`; secondary signal: the Cursor metadata socket
-`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists, on Linux only (Cursor documents that
-API as preview). Until the library implements it, the resolution above is unchanged: a Cursor
-cloud run resolves to `local`, and `AITOOLS_ENVIRONMENT=cursor-cloud` is an invalid override
-(item 4).
+Cursor cloud is a supported environment (commander, 2026-10-26; "Supported
+platforms and environments" above), ratified via decision P-2 (commander RFI
+`e7bd-17`, 2026-12-29): value `cursor-cloud`, set explicitly as
+`AITOOLS_ENVIRONMENT=cursor-cloud` (e.g. by the install command of the project's
+Cursor `environment.json`) or detected on Linux when the Cursor metadata socket
+`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists as a Unix-domain socket
+(`[ -S ... ]`). On non-Linux platforms, `cursor-cloud` is clamped to `local`
+(with the standard override warning when explicitly requested via
+`AITOOLS_ENVIRONMENT`). Unit tests:
+`tests/cross-platform/test-environment-detection.sh` and
+`tests/cross-platform/test-environment-detection.ps1`.
 
 ### Hooks
 
@@ -130,12 +180,18 @@ copy with the library is planned for when one does.
 
 ### Reporting a step that does not apply
 
-`write_environment_skip` / `Write-EnvironmentSkip` logs one info line and writes one `OK`
-record with status `n/a (<environment>)`, matching the tool platform state `n/a`. The panel
-shows it as the tool's green line unless a warning or an error is recorded under the same
-tool name (`reference/logging.md` 8.5). Not a warning: a warning reports something that is
-wrong or that still needs the user (`reference/logging.md` 8.3 "What is a warning"), and a
-step that does not apply here is neither. Not "skipped": that word is governed as the
+`write_environment_skip` / `Write-EnvironmentSkip` logs one info line and writes
+one `OK`
+record with status `n/a (<environment>)`, matching the tool platform state
+`n/a`. The panel
+shows it as the tool's green line unless a warning or an error is recorded under
+the same
+tool name (`reference/logging.md` 8.5). Not a warning: a warning reports
+something that is
+wrong or that still needs the user (`reference/logging.md` 8.3 "What is a
+warning"), and a
+step that does not apply here is neither. Not "skipped": that word is governed
+as the
 user's choice in managed file deployment.
 
 ### Example (setup-user-mcp.sh, D-CHR2)
@@ -166,9 +222,7 @@ scripts — harmless on PS 7, cleanup deferred. Patterns you'll see:
 PowerShell 5.1 (which reads such a file as ANSI) cannot parse it. Its
 `#Requires -Version 7.0` line makes 5.1 refuse it with a version message instead
 of parse errors, whether it is run with `-File` or through the profile's `hh`
-function (verified with 5.1.26100). `scripts/relay-outbound-prompt.ps1` stays
-ASCII: `scripts/aitools.ps1`, which loads it, has no version requirement and
-parses under 5.1.
+function (verified with 5.1.26100).
 
 ## PowerShell `.ps1` UTF-8 BOM guard (Step `4b`)
 
@@ -182,7 +236,9 @@ anchors (`^#`) and introduces spurious diff noise.
 `0xEF 0xBB 0xBF` (`HAK-12`):
 
 - Without `--fix` / `-Fix`: fails Step `4b` naming the affected `.ps1` files.
-- With `--fix` / `-Fix`: strips the 3-byte BOM (`PERLIO=:perlio perl -i -0777 -pe 's/\A\xEF\xBB\xBF//'` on macOS/Linux; `[System.IO.File]::WriteAllBytes` slicing bytes `3..` on Windows) and re-stages the file.
+- With `--fix` / `-Fix`: strips the 3-byte BOM (`PERLIO=:perlio perl -i -0777
+  -pe 's/\A\xEF\xBB\xBF//'` on macOS/Linux; `[System.IO.File]::WriteAllBytes`
+  slicing bytes `3..` on Windows) and re-stages the file.
 
 ## Multi-harness hook runners & Python validation (Windows)
 
@@ -202,14 +258,22 @@ shell, handled per adapter in `shared/hooks/ait_hooks/adapters/` when
 and reject Windows Store / system shims (`WindowsApps`, `System32`,
 `Sysnative`, case-insensitive on both the provided path and `os.path.realpath`).
 
-**Antigravity setup pairs:** `scripts/setup-antigravity.sh/.ps1` manages the
-Antigravity CLI (`agy`), Agents UI, and IDE surfaces;
-`scripts/setup-user-antigravity.sh/.ps1` deploys `shared/antigravity/`
-(`plugin.json`, `rules/aitools-bootstrap.md`) and non-colliding shared skills
-into `~/.gemini/config/plugins/aitools/` (presence-guarded on `~/.gemini/config`;
-never creates `~/.gemini/config` on non-Antigravity machines and never modifies
-`config.json` or `mcp_config.json`; Windows `%USERPROFILE%\.gemini\config` is
-`# UNVERIFIED` until empirically tested on Windows 11).
+**Antigravity and universal-skills setup pairs:**
+`scripts/setup-antigravity.sh/.ps1` manages the Antigravity CLI (`agy`),
+Agents UI, and IDE surfaces. `scripts/setup-user-agents.sh/.ps1` fans shared
+skills into `~/.agents/skills/` (presence-guarded via
+`agents_skills_applicable` / `Test-AgentsSkillsApplicable`; never creates
+`~/.agents/rules/` or `~/.agents/AGENTS.md`).
+`scripts/setup-user-antigravity.sh/.ps1` (Option AGY-Direct; presence-guarded
+on `~/.gemini/config`, never creating it and never modifying `config.json` or
+`mcp_config.json`) cleans up legacy `~/.gemini/config/plugins/aitools/`
+(verified backup outside `plugins/`), deploys `~/.gemini/config/AGENTS.md`
+from `~/.aitools/instructions/USER.md`, fans `~/.aitools/rules/*.md` into
+`~/.gemini/config/rules/*.md` (`trigger: always_on`), and reconciles
+`~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<skill-name>"`,
+3-state read-only `config.json.plugins` guard, omitting `"entries"`). Windows
+`%USERPROFILE%\.gemini\config` is `# UNVERIFIED` until empirically tested on
+Windows 11.
 
 ## PowerShell pipeline encoding (advisory)
 
@@ -281,7 +345,8 @@ with `-File` and through `Invoke-Expression`).
 ## Git Bash PATH shadowing (Windows)
 
 Git for Windows bundles tools in its `usr/bin/` directory (notably `perl`).
-When Claude Code's Bash tool (Git Bash) spawns `pwsh`, the child process inherits Git
+When Claude Code's Bash tool (Git Bash) spawns `pwsh`, the child process
+inherits Git
 Bash's PATH where `usr/bin/` may appear before managed tool install
 directories (e.g., `C:\Strawberry\perl\bin`).
 
@@ -293,7 +358,8 @@ v5.38.2 when this was first written).
 
 **Resolution in check scripts**: `check-lib.ps1` explicitly prepends the
 managed Strawberry Perl install path on Windows, ensuring it takes priority
-over Git's bundled version. Per the no-silent-failures rule (user CLAUDE.md USO "No silent failures in reusable code"): if the managed tool
+over Git's bundled version. Per the no-silent-failures rule (user CLAUDE.md USO
+"No silent failures in reusable code"): if the managed tool
 is not installed, the script fails — no fallback to Git's bundled version.
 
 **Resolution in other contexts**: Use `Refresh-Path` (aitools-lib.ps1) or
@@ -353,13 +419,6 @@ next key arrives, and that key leaks into the following prompt.
   VIRTUAL_TERMINAL_INPUT off), the read, then the previous mode put back in a
   `finally`. Off Windows or with redirected stdin nothing is compiled or
   changed; EOF still returns `""` with a warning.
-- The `[RELAY]` prompt (`Read-RelayOutboundChoice` in
-  `scripts/relay-outbound-prompt.ps1`) reads through `Read-MenuChoice` too
-  (v0.77.1). Under `hh.ps1`, which does not load the library, it dot-sources
-  the library inside the function. Its own `[Console]::ReadLine()` loop is left
-  only as the fallback when the library is missing; with a raw console that
-  loop hangs (seen on a pseudo-terminal: all input sent, the read never
-  returned). The file is ASCII so Windows PowerShell 5.1 can parse it.
 - `Save-ConsoleInputMode` / `Restore-ConsoleInputMode` (same file) guard a
   child run in this console: Step 2 (build-deploy) of `scripts/aitools.ps1`.
 - One Add-Type type, `AitConsoleInput`, compiled lazily, at most once per
@@ -462,10 +521,11 @@ So:
 
 ### How to run the tests
 
-The `.ps1` suites: every tracked `tests/*/test-*.ps1`, 39 post-PR-#227 (34 as
-of PR #166); the Windows CI job runs each of them, and
+The `.ps1` suites: every tracked `tests/*/test-*.ps1`; the Windows CI job runs
+each of them, and
 `scripts/check-ci-suites.pl` fails CI when one is missing from the windows job
-or runs in another. The twelve that were on main before PR #166:
+or runs in another. The eleven remaining suites from before PR #166 (the
+`relay-outbound` suite was retired with the Agent Relay Channel on 2026-12-29):
 
 | Suite | Tests |
 |---|---|
@@ -479,7 +539,6 @@ or runs in another. The twelve that were on main before PR #166:
 | `tests/managed-files/test-adopt-push.ps1` | dotprofile adopt, commit and push |
 | `tests/menus/test-menu-choice.ps1` | `Read-MenuChoice` and the real menus, AI-merge preview included |
 | `tests/pywinpty/test-setup-pywinpty.ps1` | `setup-pywinpty.ps1`, dev and MDM |
-| `tests/relay-outbound/test-relay-outbound.ps1` | the OS guards of `relay-outbound-prompt.ps1` and `.sh` on Windows (the `.ps1` loads, the `.sh` refuses), and the `scripts/aitools` hand-off before its relay source line |
 | `tests/setup-user-shell/test-setup-user-shell.ps1` | `setup-user-shell.ps1` PowerShell profile block |
 
 The 22 added by PR #166 are the native harnesses of the suites whose `.sh`
@@ -494,9 +553,17 @@ the five check-suite ports (`tests/check-pre-push/test-pre-push-step7.ps1`,
 `tests/check-pre-commit/test-pre-commit-steps3-10.ps1`),
 `tests/lib/test-platform-lib.ps1` (the harness helpers) and
 `tests/os-guards/test-os-guards.ps1` (every POSIX-guarded `.sh` refuses Git
-Bash). Five more `.ps1` suites landed since PR #166:
+Bash). Twelve more `.ps1` suites landed since PR #166:
 `tests/antigravity/test-setup-antigravity.ps1`,
-`tests/antigravity/test-antigravity-plugin.ps1`,
+`tests/antigravity/test-antigravity-fanout.ps1` (renamed from the retired
+Antigravity plugin suite under Option AGY-Direct),
+`tests/agents/test-setup-user-agents.ps1`,
+`tests/brew/test-setup-brew.ps1`,
+`tests/markdown/test-setup-markdownlint-cli2.ps1`,
+`tests/cross-platform/test-environment-detection.ps1`,
+`tests/install-order/test-install-order.ps1`,
+`tests/python/test-setup-python.ps1`,
+`tests/uv/test-setup-uv.ps1`,
 `tests/mcp/test-setup-user-mcp-antigravity.ps1`,
 `tests/grok-config/test-grok-config.ps1`, and
 `tests/check-script-compliance/test-logging-spec.ps1`.
@@ -507,18 +574,25 @@ Run each one as a PowerShell script:
 pwsh -NoProfile -File tests/menus/test-menu-choice.ps1
 ```
 
-Also native on Windows: the 8 Python suites (`python tests/harness-db/test-delegation-score.py`,
-`python tests/harness-db/test-schema.py`, `python tests/harvest/test-ait-harvest.py`,
-and the 5 Python hook & registration suites `python tests/hooks/test-ait-hooks-core.py`,
-`test-ait-hooks-adapters.py`, `test-ait-hooks-guards.py`,
-`test-ait-hooks-lifecycle.py`, `test-register-hooks.py`) and the check scripts
-(`pwsh -NoProfile -File scripts/check-pre-commit.ps1`, `scripts/check-pre-push.ps1`;
-their `.sh` twins refuse Windows by their OS guard). `check-pre-commit.sh/.ps1`
-also runs Step `4b` (`.ps1` UTF-8 BOM guard), Step 17 (recursive
-`shared/hooks/**/*.sh` portability audit), and Step 18 (`py_compile` on staged
-`.py` files). Since PR #167 their only Git Bash call is `check-pre-push.ps1`
-step 7, which runs `build-deploy.sh`. The Windows CI job's last step runs one
-more check the same way, `scripts/check-script-compliance.ps1` (PR #160).
+Also native on Windows: the 12 Python suites
+(`python tests/harness-db/test-delegation-score.py`,
+`python tests/harness-db/test-schema.py`,
+`python tests/harvest/test-ait-harvest.py`, the 7 Python hook and registration
+suites `python tests/hooks/test-ait-hooks-core.py`,
+`test-ait-hooks-adapters.py`, `test-ait-hooks-tier2.py`,
+`test-ait-hooks-guards.py`, `test-ait-hooks-lifecycle.py`,
+`test-ait-hooks-pre-emit.py`, `test-register-hooks.py`, plus
+`python tests/markdown/test-check-markdown.py` and
+`python tests/rules-fanout/test-check-rule-metadata.py`) and the check
+scripts (`pwsh -NoProfile -File scripts/check-pre-commit.ps1`,
+`scripts/check-pre-push.ps1`; their `.sh` twins refuse Windows by their OS
+guard). `check-pre-commit.sh/.ps1` also runs Step `4b` (`.ps1` UTF-8 BOM
+guard), Step 17 (recursive `shared/hooks/**/*.sh` portability audit), Step 18
+(`py_compile` on staged `.py` files), and Step 22 (`scripts/check-markdown.py`
+on staged `.md` files). Since PR #167 their only Git Bash call is
+`check-pre-push.ps1` step 7, which runs `build-deploy.sh`. The Windows CI job's
+last step runs one more check the same way,
+`scripts/check-script-compliance.ps1` (PR #160).
 
 From Claude Code (or Antigravity `run_command` / Cursor):
 
@@ -526,7 +600,9 @@ From Claude Code (or Antigravity `run_command` / Cursor):
   PATH.
 - From the Bash tool (Git Bash), give the suite's absolute path and redirect the
   output to a log in the session scratch directory (`.claude/rules/smoke-test-pattern.md`):
-  `pwsh -NoProfile -File C:/Users/<you>/repos/aitools/tests/menus/test-menu-choice.ps1 > <scratch>/menus-ps1.log 2>&1`.
+  `pwsh -NoProfile -File
+  C:/Users/<you>/repos/aitools/tests/menus/test-menu-choice.ps1 >
+  <scratch>/menus-ps1.log 2>&1`.
   This pwsh inherits Git Bash's PATH (issue 1 below).
 - Run the `.ps1` and Python suites your change touches. The cross-platform bash
   suites (`tests/hooks/test-*.sh`, `tests/build-deploy/`,
@@ -582,7 +658,8 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
    `/` in the ref and a path that starts with a dot directory is rewritten too,
    as a Windows path list (the `:` read as its separator):
    `origin/main:.aitools/channel/relay.md` reaches `git.exe` as
-   `origin\main;.aitools\channel\relay.md` and the lookup fails, while `origin/main:reference/x.md` and
+   `origin\main;.aitools\channel\relay.md` and the lookup fails, while
+   `origin/main:reference/x.md` and
    `HEAD:.aitools/x.md` pass unchanged (probe). `MSYS_NO_PATHCONV=1` turns the
    rewriting off (`tests/profile/test-config.sh` sets it so a `--drives-json`
    value is not rewritten), and then a `/c/Users/...` path reaches the program
@@ -604,21 +681,27 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
 
 ### What CI runs on Windows today
 
-Post-PR-#227, the `windows` job of `.github/workflows/check.yml` has 59
-test-suite steps, one suite each: 39 `.ps1` suites run with
-`pwsh -NoProfile -File` (including `tests/antigravity/test-setup-antigravity.ps1`,
-`tests/antigravity/test-antigravity-plugin.ps1`,
+The `windows` job of `.github/workflows/check.yml` has 69 test-suite steps, one
+suite each: 45 `.ps1` suites run with `pwsh -NoProfile -File` (the 11 remaining
+pre-PR-#166 suites, 22 PR #166 ports, and 12 suites added since PR #166
+including `tests/antigravity/test-setup-antigravity.ps1`,
+`tests/antigravity/test-antigravity-fanout.ps1`,
+`tests/agents/test-setup-user-agents.ps1`,
+`tests/markdown/test-setup-markdownlint-cli2.ps1`,
+`tests/cross-platform/test-environment-detection.ps1`,
 `tests/mcp/test-setup-user-mcp-antigravity.ps1`,
 `tests/grok-config/test-grok-config.ps1`, and
-`tests/check-script-compliance/test-logging-spec.ps1` added since PR #166's 34),
-8 Python suites run natively with `python` (the 3 harness-db/harvest suites
-plus 5 `tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
-Tier-1 adapters, guards, lifecycle/audit, and `register-hooks.py`), and 12 `.sh`
-suites run with `shell: bash` (Git Bash). Steps that run no suite file: one
-tests inline in pwsh ("Profile resolver (PowerShell, native machine id and
-hostname)"), the last runs `scripts/check-script-compliance.ps1`, and the
-others set up and probe the runner (git line endings, checkout, Python 3.12,
-pywinpty, the runner probe, the Git Bash version), validate syntax across bash
+`tests/check-script-compliance/test-logging-spec.ps1`), 12 Python suites run
+natively with `python` (the 3 harness-db/harvest suites, 7
+`tests/hooks/test-*.py` suites covering `ait_hooks` IR/runtime/dispatcher,
+Tier-1 and Tier-2 adapters, guards, lifecycle/audit, pre-emission validation,
+and `register-hooks.py`, plus `tests/markdown/test-check-markdown.py` and
+`tests/rules-fanout/test-check-rule-metadata.py`), and 12 `.sh` suites run with
+`shell: bash` (Git Bash). Steps that run no suite file: one tests inline in
+pwsh ("Profile resolver (PowerShell, native machine id and hostname)"), the
+last runs `scripts/check-script-compliance.ps1`, and the others set up and
+probe the runner (git line endings, checkout, Python 3.12, pywinpty, the
+runner probe, the Git Bash version), validate syntax across bash
 (`bash -n`, recursively matching `shared/hooks/**/*.sh` via git pathspecs),
 PowerShell (`[Parser]::ParseFile`), and Python (`python -m py_compile` across
 `scripts/` and `shared/hooks/` including `shared/hooks/ait_hooks/`), build
@@ -658,11 +741,11 @@ What moved out of Git Bash in PR #166:
 
 The bash AI merge (`_invoke_ai_merge`, reached from the `[m]` choice of
 `deploy_managed_file` in `scripts/aitools-lib.sh`) has no Windows runtime path.
-Its callers (`setup-user-claude.sh`, `setup-user-cursor.sh`,
-`setup-user-antigravity.sh`, `setup-user-skills.sh`, `deploy-harness.sh`, and
-their generated dotprofile `deploy/` copies) carry the POSIX guard, and on
-Windows `scripts/aitools` forwards to `aitools.ps1` (PR #162), which runs the
-`.ps1` deploy scripts, whose merge is `Invoke-AiMerge`. Since PR #166 no
-Windows CI step reaches it: the `.sh` suites that did
+Its callers (`setup-user-claude.sh`, `setup-user-agents.sh`,
+`setup-user-cursor.sh`, `setup-user-antigravity.sh`, `setup-user-skills.sh`,
+`deploy-harness.sh`, and their generated dotprofile `deploy/` copies) carry the
+POSIX guard, and on Windows `scripts/aitools` forwards to `aitools.ps1` (PR
+#162), which runs the `.ps1` deploy scripts, whose merge is `Invoke-AiMerge`.
+Since PR #166 no Windows CI step reaches it: the `.sh` suites that did
 (`tests/menus/test-menu-choice.sh`, `tests/managed-files/test-managed-files.sh`,
 `tests/managed-files/test-adopt-push.sh`) refuse Git Bash.

@@ -68,9 +68,9 @@ against LOCAL.
   SOURCE written to LOCAL. No menu is shown, so no merge starts. EOF at a
   prompt takes that prompt's default (`.claude/rules/interactive-menus.md`
   "Non-interactive fallback").
-- LOCAL differs, read-only copy or internal schema manifest (`deploy-harness`
-  `reference/`, `registries/`, `hooks/hooks-manifest.json`,
-  `antigravity/plugin.json`, and `setup-user-antigravity` `plugin.json`;
+- LOCAL differs, read-only copy, internal schema manifest, or rendered
+  instructions (`deploy-harness` `reference/`, `registries/`,
+  `hooks/hooks-manifest.json`, and `instructions/USER.md`;
   `MANAGED_NO_REVIEW=true` / `-NoReview`): SOURCE written to LOCAL (whole file,
   backup kept), no menu, no adopt, in every run.
 - LOCAL differs, interactive run: the review menu.
@@ -88,7 +88,7 @@ safely (`keep`); explicit `--force` removes it so LOCAL converges to SOURCE
 (RFIs `1d6c-26`, `1d6c-27`, Incident `#185`). Key order is preserved. No
 text or AI merge. `sync_managed_json` / `Sync-ManagedJson` (settings.json)
 keep their profile-mirror rule: a leaf only in the live file auto-adopts into
-profile.json. setup-user-cursor no longer writes `~/.cursor/cli-config.json`; step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml`. The user's cli-config.json is left unchanged.
+profile.json. `setup-user-cursor` no longer writes `~/.cursor/cli-config.json`; step 6 (presence-guarded on `${GROK_HOME:-~/.grok}`) read-then-merges managed fleet defaults (`[compat.cursor] = false`) and `profile.json` `grok.config` into `~/.grok/config.toml` via `toml_config_merge` / `Invoke-TomlConfigMerge`. The user's `cli-config.json` is left unchanged.
 
 **Adopt and merge write the repo immediately.** On accept & adopt or merge &
 adopt, the library writes the result to LOCAL and copies it to the repo

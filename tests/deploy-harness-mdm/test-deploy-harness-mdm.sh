@@ -202,13 +202,13 @@ same_rc() { [ "$(rc_of "$1-dev")" = "$(rc_of "$1-mdm")" ]; }
 home_rows() { HOMEDIR="${1%.summary}" perl -pe 's/\r//g; s/\Q$ENV{HOMEDIR}\E/<HOME>/g' "$1"; }
 same_summary() { cmp -s <(home_rows "$TMP_ROOT/$1-dev.summary") <(home_rows "$TMP_ROOT/$1-mdm.summary"); }
 row() { grep -qxF "$2" "$TMP_ROOT/$1.summary"; }
-same_trees() {  # same_trees NAME -- seven directories and exec bits identical
+same_trees() {  # same_trees NAME -- harness directories (incl. instructions) and exec bits identical
     local k a="$TMP_ROOT/$1-dev/.aitools" b="$TMP_ROOT/$1-mdm/.aitools"
-    for k in reference registries hooks rules skills antigravity bin; do
+    for k in reference registries hooks rules skills bin instructions; do
         diff -r -x '*.bak.*' "$a/$k" "$b/$k" > /dev/null 2>&1 || return 1
     done
-    [ "$(cd "$a" && find reference registries hooks rules skills antigravity bin -type f -perm -u+x | LC_ALL=C sort)" = \
-      "$(cd "$b" && find reference registries hooks rules skills antigravity bin -type f -perm -u+x | LC_ALL=C sort)" ]
+    [ "$(cd "$a" && find reference registries hooks rules skills bin instructions -type f -perm -u+x | LC_ALL=C sort)" = \
+      "$(cd "$b" && find reference registries hooks rules skills bin instructions -type f -perm -u+x | LC_ALL=C sort)" ]
 }
 no_fake_git() { [ ! -s "$TMP_ROOT/fakegit.calls" ]; }
 # Every recorded call is the review display's `git ... diff --no-index` (#81)
@@ -248,6 +248,8 @@ check "MDM: no adopt target (.sh and .ps1)" \
     "grep -qF '\"\$TOOL\" \"\$item\" \"\"  # MDM' '$G/deploy-harness.sh' && ! grep -qF '\"\$item\" \"\$src\"' '$G/deploy-harness.sh' && grep -qF -- '-AdoptPath \"\"  # MDM' '$G/deploy-harness.ps1' && ! grep -qF -- '-AdoptPath \$p.Src' '$G/deploy-harness.ps1'"
 check "MDM: shared rules embedded (payload record)" \
     "perl -ne '\$f = 1 if /^aitools\\/shared\\/rules\\/scratch\\.md\\t0\\t\\d+\\t[0-9a-f]{64}\$/; END { exit(\$f ? 0 : 1) }' '$G/deploy-harness.payload'"
+check "MDM: shared/claude-shared.md embedded (payload record)" \
+    "perl -ne '\$f = 1 if /^aitools\\/shared\\/claude-shared\\.md\\t0\\t\\d+\\t[0-9a-f]{64}\$/; END { exit(\$f ? 0 : 1) }' '$G/deploy-harness.payload'"
 check "MDM: no dotprofile, .claude/hooks, .claude/rules or .claude/skills record in the payload" \
     "! grep -qE '^(dotprofile/|aitools/\\.claude/(hooks|rules|skills)/)' '$G/deploy-harness.payload'"
 check "payload: data file beside the scripts, none inline" \
@@ -350,7 +352,7 @@ check "payload: the scripts' sha256 (.sh and .ps1) is the payload's (CRs removed
 check "markers: no marker line copied into the MDM scripts" \
     "[ -f '$G/deploy-harness.sh' ] && [ -f '$G/deploy-harness.ps1' ] && ! grep -qE '^# --- (BEGIN|END) (scope|body|config bootstrap check|source setup) ' '$G/deploy-harness.sh' && ! grep -qE '^# --- (BEGIN|END) (scope|body|config bootstrap check|source setup) ' '$G/deploy-harness.ps1'"
 check "markers: sections 1, 3 and 5b extracted, section 2 replaced, scope in the header" \
-    "( for f in '$G/deploy-harness.sh' '$G/deploy-harness.ps1'; do grep -q '^# 1\\. config.json' \"\$f\" && grep -q '^# 3\\. The seven directories' \"\$f\" && grep -q '^# 5b\\. Rules manifest' \"\$f\" && grep -q '^# 2\\. (MDM) Embedded sources' \"\$f\" && ! grep -q '^# 2\\. Sources' \"\$f\" && grep -q '^# Managed (' \"\$f\" || exit 1; done )"
+    "( for f in '$G/deploy-harness.sh' '$G/deploy-harness.ps1'; do grep -q '^# 1\\. config.json' \"\$f\" && grep -q '^# 3\\. The six directories' \"\$f\" && grep -q '^# 5b\\. Rules manifest' \"\$f\" && grep -q '^# 2\\. (MDM) Embedded sources' \"\$f\" && ! grep -q '^# 2\\. Sources' \"\$f\" && grep -q '^# Managed (' \"\$f\" || exit 1; done )"
 check "markers: MDM bootstrap check replaced the dev comment" \
     "grep -qF 'SKIP_CONFIG=\"no bootstrap\"' '$G/deploy-harness.sh' && grep -qF '\$configSkip = \"no bootstrap\"' '$G/deploy-harness.ps1' && ! grep -q 'Dev path: aitools-install writes the bootstrap keys' '$G/deploy-harness.sh'"
 
@@ -360,7 +362,7 @@ check "markers: MDM bootstrap check replaced the dev comment" \
 run dev eq
 run mdm eq
 check "first run: dev exit 0, MDM same exit code" "[ \"\$(rc_of eq-dev)\" = 0 ] && same_rc eq"
-check "first run: same seven directories and exec bits" "same_trees eq"
+check "first run: same six directories (+ instructions) and exec bits" "same_trees eq"
 check "first run: same summary rows" "same_summary eq"
 rows_golden "$TMP_ROOT/eq-mdm.summary" "$TMP_ROOT/eq-first.rows"
 check "first run parity: MDM summary rows (numbers as N) match golden (sh and ps1 share it)" "golden_match eq-first.rows '$TMP_ROOT/eq-first.rows'"
@@ -374,6 +376,8 @@ check "first run: ait-harvest.py deployed to bin by dev and MDM" \
     "cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-dev/.aitools/bin/ait-harvest.py' && cmp -s '$ROOT/scripts/ait-harvest.py' '$TMP_ROOT/eq-mdm/.aitools/bin/ait-harvest.py'"
 check "first run: register-hooks.py deployed to bin by dev and MDM" \
     "cmp -s '$ROOT/scripts/register-hooks.py' '$TMP_ROOT/eq-dev/.aitools/bin/register-hooks.py' && cmp -s '$ROOT/scripts/register-hooks.py' '$TMP_ROOT/eq-mdm/.aitools/bin/register-hooks.py'"
+check "first run: instructions/USER.md staged identically by dev and MDM" \
+    "[ -f '$TMP_ROOT/eq-dev/.aitools/instructions/USER.md' ] && cmp -s '$TMP_ROOT/eq-dev/.aitools/instructions/USER.md' '$TMP_ROOT/eq-mdm/.aitools/instructions/USER.md' && grep -qxF '## Machine-Specific' '$TMP_ROOT/eq-mdm/.aitools/instructions/USER.md'"
 check "first run: MDM needed no git" "no_fake_git"
 run dev eq
 run mdm eq
@@ -448,7 +452,7 @@ run_fresh fresh
 check "fresh HOME (MDM, no bootstrap): exit 0, OK config.json n/a row, no ERROR row" \
     "[ \"\$(rc_of fresh-mdm)\" = 0 ] && row fresh-mdm 'OK|config.json|n/a (no bootstrap)' && ! grep -q '^ERROR|' '$TMP_ROOT/fresh-mdm.summary'"
 check "fresh HOME (MDM): writer not called, harness files deployed" \
-    "[ \"\$(writer_calls)\" = 0 ] && cmp -s '$P1' '$TMP_ROOT/fresh-mdm/.aitools/rules/scratch.md' && grep -q '^OK|harness files|[0-9]* added' '$TMP_ROOT/fresh-mdm.summary' && [ ! -e '$TMP_ROOT/fresh-mdm/.aitools/config.json' ]"
+    "[ \"\$(writer_calls)\" = 0 ] && cmp -s '$P1' '$TMP_ROOT/fresh-mdm/.aitools/rules/scratch.md' && [ -f '$TMP_ROOT/fresh-mdm/.aitools/instructions/USER.md' ] && grep -qxF '## Machine-Specific' '$TMP_ROOT/fresh-mdm/.aitools/instructions/USER.md' && grep -q '^OK|harness files|[0-9]* added' '$TMP_ROOT/fresh-mdm.summary' && [ ! -e '$TMP_ROOT/fresh-mdm/.aitools/config.json' ]"
 rows_golden "$TMP_ROOT/fresh-mdm.summary" "$TMP_ROOT/fresh.rows"
 check "fresh HOME parity: summary rows (numbers as N) match golden" "golden_match fresh.rows '$TMP_ROOT/fresh.rows'"
 # Only one bootstrap key: still no bootstrap

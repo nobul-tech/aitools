@@ -313,11 +313,11 @@ try {
         }
         return , $map
     }
-    # SameTrees NAME -- the seven directories identical (names and content). The .sh
+    # SameTrees NAME -- the six directories (+ instructions) identical (names and content). The .sh
     # also compares the executable files; NTFS has no executable bit (Git Bash
     # derived it from the content), so identical content already covers it.
     function SameTrees([string]$Name) {
-        foreach ($k in @("reference", "registries", "hooks", "rules", "skills", "antigravity", "bin")) {
+        foreach ($k in @("reference", "registries", "hooks", "rules", "skills", "bin", "instructions")) {
             $a = TreeMap (Join-Path $tmpRoot "$Name-dev/.aitools/$k")
             $b = TreeMap (Join-Path $tmpRoot "$Name-mdm/.aitools/$k")
             if ($null -eq $a -or $null -eq $b -or $a.Count -ne $b.Count) { return $false }
@@ -389,6 +389,7 @@ try {
     Check "cursor (MDM): header ported from the source (both six things, rules scope)" ((GrepQ $cs '^# Does six things:') -and (GrepQ $cp '^# Does six things:') -and (GrepQ $cs 'Managed: one <name>.mdc per') -and (GrepQ $cp 'Managed: one <name>.mdc per') -and -not (GrepQ $cs 'Does three things'))
     Check "MDM: no adopt target (.sh and .ps1)" ((GrepQ $GSh '"$TOOL" "$item" ""  # MDM' -Fixed) -and -not (GrepQ $GSh '"$item" "$src"' -Fixed) -and (GrepQ $GPs '-AdoptPath ""  # MDM' -Fixed) -and -not (GrepQ $GPs '-AdoptPath $p.Src' -Fixed))
     Check "MDM: shared rules embedded (payload record)" ([bool](@(PerlLines $GPayload) | Where-Object { $_ -cmatch '^aitools/shared/rules/scratch\.md\t0\t\d+\t[0-9a-f]{64}$' }))
+    Check "MDM: shared/claude-shared.md embedded (payload record)" ([bool](@(PerlLines $GPayload) | Where-Object { $_ -cmatch '^aitools/shared/claude-shared\.md\t0\t\d+\t[0-9a-f]{64}$' }))
     Check "MDM: no dotprofile, .claude/hooks, .claude/rules or .claude/skills record in the payload" (-not (GrepQ $GPayload '^(dotprofile/|aitools/\.claude/(hooks|rules|skills)/)'))
     Check "payload: data file beside the scripts, none inline" ((Test-Path -LiteralPath $GPayload -PathType Leaf) -and -not (GrepQ $GSh '^mdm_unpack ') -and -not (GrepQ $GPs '^Expand-MdmPayload ') -and (GrepQ $GSh '^MDM_PAYLOAD_SHA256=[0-9a-f]{64}$'))
 
@@ -490,7 +491,7 @@ try {
     Check "markers: no marker line copied into the MDM scripts" ((Test-Path -LiteralPath $GSh -PathType Leaf) -and (Test-Path -LiteralPath $GPs -PathType Leaf) -and -not (GrepQ $GSh $markerRe) -and -not (GrepQ $GPs $markerRe))
     $sectionsOk = $true
     foreach ($f in @($GSh, $GPs)) {
-        if (-not ((GrepQ $f '^# 1\. config.json') -and (GrepQ $f '^# 3\. The seven directories') -and (GrepQ $f '^# 5b\. Rules manifest') -and (GrepQ $f '^# 2\. \(MDM\) Embedded sources') -and -not (GrepQ $f '^# 2\. Sources') -and (GrepQ $f '^# Managed \('))) { $sectionsOk = $false }
+        if (-not ((GrepQ $f '^# 1\. config.json') -and (GrepQ $f '^# 3\. The six directories') -and (GrepQ $f '^# 5b\. Rules manifest') -and (GrepQ $f '^# 2\. \(MDM\) Embedded sources') -and -not (GrepQ $f '^# 2\. Sources') -and (GrepQ $f '^# Managed \('))) { $sectionsOk = $false }
     }
     Check "markers: sections 1, 3 and 5b extracted, section 2 replaced, scope in the header" $sectionsOk
     Check "markers: MDM bootstrap check replaced the dev comment" ((GrepQ $GSh 'SKIP_CONFIG="no bootstrap"' -Fixed) -and (GrepQ $GPs '$configSkip = "no bootstrap"' -Fixed) -and -not (GrepQ $GSh 'Dev path: aitools-install writes the bootstrap keys'))
@@ -501,7 +502,7 @@ try {
     Run-Case dev eq
     Run-Case mdm eq
     Check "first run: dev exit 0, MDM same exit code" ($script:RC["eq-dev"] -eq 0 -and (SameRc eq))
-    Check "first run: same seven directories and exec bits" (SameTrees eq)
+    Check "first run: same six directories (+ instructions) and exec bits" (SameTrees eq)
     Check "first run: same summary rows" (SameSummary eq)
     Rows-Golden (Join-Path $tmpRoot "eq-mdm.summary") (Join-Path $tmpRoot "eq-first.rows")
     Check "first run parity: MDM summary rows (numbers as N) match golden (sh and ps1 share it)" (Test-GoldenMatch "eq-first.rows" (Join-Path $tmpRoot "eq-first.rows"))
@@ -523,6 +524,7 @@ try {
     Check "first run: manifests written by MDM, same as dev, shared sources only" ((SameBytes (Join-Path $tmpRoot "eq-dev/$skm") (Join-Path $tmpRoot "eq-mdm/$skm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$rlm") (Join-Path $tmpRoot "eq-mdm/$rlm")) -and (SameBytes (Join-Path $tmpRoot "eq-dev/$hkm") (Join-Path $tmpRoot "eq-mdm/$hkm")) -and (ManifestsShared @((Join-Path $tmpRoot "eq-mdm/$skm"), (Join-Path $tmpRoot "eq-mdm/$rlm"))) -and (HooksManifestShared (Join-Path $tmpRoot "eq-mdm/$hkm")))
     Check "first run: ait-harvest.py deployed to bin by dev and MDM" ((SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-dev/.aitools/bin/ait-harvest.py")) -and (SameBytes (Join-Path $root "scripts/ait-harvest.py") (Join-Path $tmpRoot "eq-mdm/.aitools/bin/ait-harvest.py")))
     Check "first run: register-hooks.py deployed to bin by dev and MDM" ((SameBytes (Join-Path $root "scripts/register-hooks.py") (Join-Path $tmpRoot "eq-dev/.aitools/bin/register-hooks.py")) -and (SameBytes (Join-Path $root "scripts/register-hooks.py") (Join-Path $tmpRoot "eq-mdm/.aitools/bin/register-hooks.py")))
+    Check "first run: instructions/USER.md staged identically by dev and MDM" ((Test-Path -LiteralPath (Join-Path $tmpRoot "eq-dev/.aitools/instructions/USER.md") -PathType Leaf) -and (SameBytes (Join-Path $tmpRoot "eq-dev/.aitools/instructions/USER.md") (Join-Path $tmpRoot "eq-mdm/.aitools/instructions/USER.md")) -and (GrepQ (Join-Path $tmpRoot "eq-mdm/.aitools/instructions/USER.md") '^## Machine-Specific$'))
     Check "first run: MDM needed no git" (NoFakeGit)
     Run-Case dev eq
     Run-Case mdm eq
@@ -614,7 +616,7 @@ try {
     if (Test-Path -LiteralPath $writerCalls) { Remove-Item -LiteralPath $writerCalls -Force }
     Run-Fresh fresh
     Check "fresh HOME (MDM, no bootstrap): exit 0, OK config.json n/a row, no ERROR row" ($script:RC["fresh-mdm"] -eq 0 -and (Row fresh-mdm 'OK|config.json|n/a (no bootstrap)') -and -not (SumMatch fresh-mdm '^ERROR\|'))
-    Check "fresh HOME (MDM): writer not called, harness files deployed" ((WriterCalls) -eq 0 -and (SameBytes $P1 (Join-Path $tmpRoot "fresh-mdm/.aitools/rules/scratch.md")) -and (SumMatch fresh-mdm '^OK\|harness files\|[0-9]* added') -and -not (Test-Path -LiteralPath (Join-Path $tmpRoot "fresh-mdm/.aitools/config.json")))
+    Check "fresh HOME (MDM): writer not called, harness files deployed" ((WriterCalls) -eq 0 -and (SameBytes $P1 (Join-Path $tmpRoot "fresh-mdm/.aitools/rules/scratch.md")) -and (Test-Path -LiteralPath (Join-Path $tmpRoot "fresh-mdm/.aitools/instructions/USER.md") -PathType Leaf) -and (GrepQ (Join-Path $tmpRoot "fresh-mdm/.aitools/instructions/USER.md") '^## Machine-Specific$') -and (SumMatch fresh-mdm '^OK\|harness files\|[0-9]* added') -and -not (Test-Path -LiteralPath (Join-Path $tmpRoot "fresh-mdm/.aitools/config.json")))
     Rows-Golden (Join-Path $tmpRoot "fresh-mdm.summary") (Join-Path $tmpRoot "fresh.rows")
     Check "fresh HOME parity: summary rows (numbers as N) match golden" (Test-GoldenMatch "fresh.rows" (Join-Path $tmpRoot "fresh.rows"))
     # Only one bootstrap key: still no bootstrap

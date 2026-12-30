@@ -1,43 +1,55 @@
 # Prompt-turn checklist
 
-**Intent**: **Purpose**: Define, item by item, the checklist an agent runs
-at every turn, and again as its last step before ending one. It formalizes the ad-hoc checklist the commander kept
-repeating in prompts; it is the full specification that the shared rule
-`@shared/rules/prompt-turn.md` condenses for every agent (auto-loaded in
-Claude Code and Cursor; read on turn 1 and after `/compact` in Antigravity via
-the deployed bootstrap plugin rule
-`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, sourced from
-`shared/antigravity/rules/aitools-bootstrap.md` and shipped in Wave 2), and
-that a future hook will deliver (on Antigravity, via `PreInvocation` gated on
-`invocationNum == 0` through `shared/hooks/dispatch.py` and
-`shared/hooks/ait_hooks/adapters/antigravity.py`). **Scope**: The checklist
-items: what each one requires; for
-some, why and how a skipped item shows; and the established field an item
-is adopted from. A change to an item goes to this file and to the rule. NOT
-the condensed form agents load (`@shared/rules/prompt-turn.md`). NOT the
-hook that will deliver the checklist (not
-built yet; rollout practice: `@.claude/rules/hook-rollout.md`). NOT the
-seven-step process in `CLAUDE.md` "The process (every prompt)": its steps
-are merged into this checklist, and that section is left as it is. NOT
-delegation prompts (`/delegate` skill). **Audience**: Every agent at every
-turn across all supported harnesses; the agent that builds the prompt-turn
-hook; the commander, reviewing what the hook will enforce.
+## Intent
 
+### Purpose
+
+Define, item by item, the checklist an agent runs at every turn, and again as
+its last step before ending one. It formalizes the ad-hoc checklist the
+commander kept repeating in prompts; it is the full specification that the
+shared rule `@shared/rules/prompt-turn.md` condenses for every agent
+(auto-loaded in Claude Code at `~/.claude/rules/prompt-turn.md`, in Cursor at
+`~/.cursor/rules/prompt-turn.mdc`, and in Antigravity at
+`~/.gemini/config/rules/prompt-turn.md` with `trigger: always_on`, fanned out
+by `setup-user-antigravity`), and that a future hook will deliver (on
+Antigravity, via `PreInvocation` gated on `invocationNum == 0` through
+`shared/hooks/dispatch.py` and
+`shared/hooks/ait_hooks/adapters/antigravity.py`).
+
+### Scope
+
+The checklist items: what each one requires; for some, why and how a skipped
+item shows; and the established field an item is adopted from. A change to an
+item goes to this file and to the rule. NOT the condensed form agents load
+(`@shared/rules/prompt-turn.md`). NOT the hook that will deliver the checklist
+(not built yet; rollout practice: `@.claude/rules/hook-rollout.md`). NOT the
+seven-step process in `CLAUDE.md` "The process (every prompt)": its steps are
+merged into this checklist, and that section is left as it is. NOT delegation
+prompts (`/delegate` skill).
+
+### Audience
+
+Every agent at every turn across all supported harnesses; the agent that builds
+the prompt-turn hook; the commander, reviewing what the hook will enforce.
+
+v1.25 (2026-12-30): updates Antigravity rule delivery in `Intent` for Option
+AGY-Direct (`~/.gemini/config/rules/prompt-turn.md` with `trigger: always_on`,
+retiring the former Antigravity bootstrap plugin; checklist item semantics
+unchanged).
 v1.24 (2026-12-20): How to respond now matches `@shared/rules/prompt-turn.md`
 reporting. Print a REPORT line only when that item has something to report.
 Drop the old per-item turn-record template and the TURN END report line. Keep
 OL and open RFIs. Stays in sync with the condensed rule after PR `#263`.
 v1.23 (2026-12-11, mission `9e9b-1-tierb-a`): adds Antigravity operational
-notes (bootstrap plugin loading via
-`~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`, future
-`PreInvocation` `invocationNum == 0` hook delivery via
+notes (future `PreInvocation` `invocationNum == 0` hook delivery via
 `shared/hooks/dispatch.py`, Antigravity `transcript.jsonl` + `jq` in item 1,
 `Conversation ID` for `<sid4>` in item 5, and Antigravity subagent
 `send_message` hand-back in item 12; item semantics unchanged, stays in sync
-with `@shared/rules/prompt-turn.md` v1.2). v1.22 (2026-12-08): item 1 re-reads every file in context too, and a
-question about a file in context is answered from context, not with a tool
-call (the commander's own edits to items 1 and 1.2 of the rule, mirrored
-here). v1.21 (2026-12-08): every turn, and an end gate before ending one.
+with `@shared/rules/prompt-turn.md` v1.2).
+v1.22 (2026-12-08): item 1 re-reads every file in context too, and a question
+about a file in context is answered from context, not with a tool call (the
+commander's own edits to items 1 and 1.2 of the rule, mirrored here).
+v1.21 (2026-12-08): every turn, and an end gate before ending one.
 v1.20 (2026-11-14).
 
 A **turn** is everything an agent does from the event that starts it until
@@ -256,7 +268,7 @@ Force Quarterly 96, 2020), which the Bundeswehr calls Führen mit Auftrag
 The surfacing duty: what item 4 left open, and what you found along the way,
 goes to the commander as **session RFIs** (requests for information):
 
-```
+```text
 RFI <sid4>-<n>: <title>
 <the question, with its context>
 Suggest: <action> (why)
@@ -467,7 +479,7 @@ printed turn-record line is its item's REPORT line in
 - **12**: no separate TURN END report line. Item 12 still requires outcomes,
   next steps, and why the turn ends, in the answer.
 
-```
+```text
 <the answer, in exactly the form the prompt asked for>
 
 --- Turn record ---

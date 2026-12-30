@@ -1,13 +1,22 @@
 ## Incident Governance (this repo)
 
-**Intent**: **Purpose**: Govern how harness deficiencies are filed,
-classified, tracked, and resolved — the operational process for the
-surfacing duty. **Scope**: Filing process, severity classification,
-lifecycle states, surfacing duty, ambiguity routing, staleness rules,
-hook specifications.
-NOT the incident data itself (`/incident` skill). NOT the framework
-documentation (`reference/framework-incident-governance.md`). NOT
-incident reference files (`reference/incident-*.md`). **Audience**:
+### Intent
+
+#### Purpose
+
+Govern how harness deficiencies are filed, classified, tracked, and resolved —
+the operational process for the surfacing duty.
+
+#### Scope
+
+Filing process, severity classification, lifecycle states, surfacing duty,
+ambiguity routing, staleness rules, and hook specifications. NOT the incident
+data itself (`/incident` skill). NOT the framework documentation
+(`reference/framework-incident-governance.md`). NOT incident reference files
+(`reference/incident-*.md`).
+
+#### Audience
+
 Every agent, every session — surfacing duty is continuous.
 
 ### What gets filed via /incident skill
@@ -38,7 +47,8 @@ ambiguities, and operational incidents requiring root cause analysis.
    - **Yes, but spec is unclear** → Incident (ambiguity)
    - **No spec exists for a common decision** → Incident (governance ambiguity)
 2. Something went wrong in production with real impact? → Incident (operational)
-3. A term has multiple meanings, or a key concept has no definition? → `/glossary` skill
+3. A term has multiple meanings, or a key concept has no definition? →
+   `/glossary` skill
 4. One-off bug with repro steps? → GitHub issue
 5. Feature we want but haven't built? → Roadmap item
 
@@ -178,6 +188,7 @@ rather than over-engineering file locking.
 ### Skill interfaces
 
 **`/incident`** — file an incident:
+
 - Reads `incidents.json`, determines next ID
 - Walks through classification (decision tree above)
 - Formats entry with all required fields
@@ -188,6 +199,7 @@ rather than over-engineering file locking.
 
 **`/audit`** — removed. There is no `audit/SKILL.md` in this repo.
 Health checks that `/audit` used to own now sit with:
+
 - `/incident` for filing, stale incidents, and duplicate ids
 - `/glossary` for unfiled `TODO(glossary):` markers
 - `/investigate` follow-up for recurrence of an investigated incident
@@ -221,6 +233,7 @@ are listed in `@shared/hooks/hooks-manifest.json` (v2.0) and dispatched
 through `@shared/hooks/dispatch.py`.
 
 Implemented:
+
 - **PostToolUse on `file_write`** (`Write|Edit` in Claude Code,
   `write_file|edit_file` in Antigravity, `Write` in Cursor,
   `write|search_replace` in Grok TUI, `write_file|replace` in Gemini CLI):
@@ -236,17 +249,18 @@ Implemented:
 Designed, not implemented (no module, not in the manifest; any future
 implementation targets `@shared/hooks/dispatch.py` and
 `@shared/hooks/ait_hooks/hooks/`):
+
 - **Full SubagentStart governance/scratch injector** (governance duty +
   scratch namespace beyond the dynamic skills list). Until it exists,
   Claude Code general-purpose subagents get only the rules Claude Code
   loads at launch (those without `paths:`, from the session's working
   directory; Explore and Plan skip CLAUDE.md:
   `@reference/tool-ops-claude-code.md` item #5), while Antigravity `self`
-  subagents automatically inherit deployed global/plugin `<user_rules>`
-  including `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
-  (`@reference/tool-ops-antigravity.md`), and everything else reaches
-  subagents through the delegation prompt (`/delegate` skill); subagents
-  are sensors, not filers — they report `INCIDENT:` findings and the
+  subagents automatically inherit deployed global `<user_rules>`
+  (`~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md` with
+  `trigger: always_on`; `@reference/tool-ops-antigravity.md`), and everything
+  else reaches subagents through the delegation prompt (`/delegate` skill);
+  subagents are sensors, not filers — they report `INCIDENT:` findings and the
   delegating agent files them.
 - **PreToolUse on incidents.json** (agent/validator): field, enum and
   sequential-ID validation.

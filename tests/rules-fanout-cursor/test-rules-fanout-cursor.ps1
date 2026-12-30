@@ -91,12 +91,12 @@ function Check([string]$Name, [scriptblock]$Cond) {
 }
 function Skip([string]$Text) { Write-Output "SKIP $Text"; $script:skip++ }
 
-# Setup-Case NAME: fresh HOME and stub bin (rg, agent: version only, as .cmd
+# Setup-Case NAME: fresh HOME (with ~/.cursor installed) and stub bin (rg, agent: version only, as .cmd
 # files native pwsh can run).
 function Setup-Case([string]$Name) {
     $script:C = Join-Path $tmpRoot $Name
     $script:H = Join-Path $script:C "home"
-    MkDirs @($script:H, (Join-Path $script:C "bin"))
+    MkDirs @("$script:H/.cursor", (Join-Path $script:C "bin"))
     [IO.File]::WriteAllText((Join-Path $script:C "bin/rg.cmd"), "@echo ripgrep 14.1.0`r`n")
     [IO.File]::WriteAllText((Join-Path $script:C "bin/agent.cmd"), "@echo 2026.05.21-stub`r`n")
     Put (Join-Path $script:C "summary") ""
@@ -773,6 +773,135 @@ try {
         Check "pty ${lang}: [x]abort exits 2, no cursor rules row, local file kept" { ($ptyRc -eq 2) -and ((Row (Join-Path $C "summary-$lang")) -eq "") -and (FileHasLine "$PtyRules/s.mdc" 'my edit') }
     } else {
         Skip "pty review menu and abort (python3 not found; on Windows also pywinpty)"
+    }
+
+    # ---------------------------------------------------------------------------
+    # Batch 3b hardening: ~/.cursor presence guard, user-preferences.mdc (RFI e7bd-16),
+    # zombie ~/.cursor/AGENTS.md cleanup, and Step 5 local skip (RFI e7bd-17)
+    # ---------------------------------------------------------------------------
+    # 1. Presence guard: ~/.cursor absent -> never creates ~/.cursor, emits n/a (not installed)
+    Setup-Case notinstalled
+    Remove-Item -LiteralPath "$H/.cursor" -Force
+    Manifest @("plain.md|shared")
+    Put "$H/.aitools/rules/plain.md" "## Plain rule`n"
+    MkDirs @("$H/.aitools/instructions", "$H/.aitools/skills/s1")
+    Put "$H/.aitools/instructions/USER.md" "# User Preferences`n`nDirect.`n"
+    Put "$H/.aitools/skills/.aitools-skills-manifest" "# aitools skills manifest v1`ns1`tshared`n"
+    Put "$H/.aitools/skills/s1/SKILL.md" "---`nname: s1`n---`nbody`n"
+    Run-Script
+    Check "notinstalled: exit 0" { $rc -eq 0 }
+    Check "notinstalled: cursor rules/skills and grok config emit n/a (not installed)" { (SumHas 'OK|cursor rules|n/a (not installed)') -and (SumHas 'OK|cursor skills|n/a (not installed)') -and (SumHas 'OK|grok config|n/a (not installed)') }
+    Check "notinstalled: neither ~/.cursor nor ~/.grok created" { (-not (Exists "$H/.cursor")) -and (-not (Exists "$H/.grok")) }
+
+    # 2. RFI e7bd-16: ~/.aitools/instructions/USER.md -> ~/.cursor/rules/user-preferences.mdc
+    Setup-Case userprefs-with-rules
+    Manifest @("s.md|shared")
+    Put "$H/.aitools/rules/s.md" "## Shared rule`n"
+    MkDirs @("$H/.aitools/instructions")
+    Put "$H/.aitools/instructions/USER.md" "# User Preferences`n`nBe direct.`n"
+    Run-Script
+    Check "userprefs-with-rules: exit 0, OK 2 added" { ($rc -eq 0) -and (SumHas 'OK|cursor rules|2 added') }
+    Check "userprefs-with-rules: user-preferences.mdc created with alwaysApply: true and USER.md body" { (Exists "$H/.cursor/rules/user-preferences.mdc") -and ((Head "$H/.cursor/rules/user-preferences.mdc" 3) -ceq "---`nalwaysApply: true`n---") -and (FileHasLine "$H/.cursor/rules/user-preferences.mdc" 'Be direct.') }
+    Check "userprefs-with-rules: not misreported as preserved unmanaged rule" { -not (OutMatch 'Preserved unmanaged rule: user-preferences.mdc') }
+    Put (Join-Path $C "summary") ""
+    Run-Script
+    Check "userprefs-with-rules rerun: exit 0, OK 2 verified" { ($rc -eq 0) -and (SumHas 'OK|cursor rules|2 verified') }
+
+    Setup-Case userprefs-only
+    MkDirs @("$H/.aitools/instructions")
+    Put "$H/.aitools/instructions/USER.md" "# User Preferences`n`nStandalone prefs.`n"
+    Run-Script
+    Check "userprefs-only (no ~/.aitools/rules): exit 0, OK 1 added, user-preferences.mdc created" { ($rc -eq 0) -and (SumHas 'OK|cursor rules|1 added') -and (Exists "$H/.cursor/rules/user-preferences.mdc") -and (FileHasLine "$H/.cursor/rules/user-preferences.mdc" 'Standalone prefs.') }
+    Put (Join-Path $C "summary") ""
+    Run-Script
+    Check "userprefs-only rerun: exit 0, OK 1 verified" { ($rc -eq 0) -and (SumHas 'OK|cursor rules|1 verified') }
+
+    Setup-Case userprefs-absent
+    Manifest @("s.md|shared")
+    Put "$H/.aitools/rules/s.md" "## Shared rule`n"
+    Run-Script
+    Check "userprefs-absent: exit 0, no user-preferences.mdc, zero warnings/errors" { ($rc -eq 0) -and (-not (Exists "$H/.cursor/rules/user-preferences.mdc")) -and (SumHas 'OK|cursor rules|1 added') -and (@(SumLines | Where-Object { $_ -cmatch '^(WARN|ERROR)\|' }).Count -eq 0) }
+
+    # 3. Zombie ~/.cursor/AGENTS.md cleanup
+    Setup-Case zombie-relay-only
+    Put "$H/.cursor/AGENTS.md" "## Agent relay channel`n`n*Canonical source: .aitools/channel/relay.md*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Run-Script
+    Check "zombie relay-only: exit 0, AGENTS.md deleted, verified backup matches original" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (-not (Exists "$H/.cursor/AGENTS.md")) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
+    Setup-Case zombie-mixed
+    Put "$H/.cursor/AGENTS.md" "# My Cursor Notes`n`nKeep this line.`n`n`n## Agent relay channel`n`n*Canonical source: .aitools/channel/relay.md*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Put "$C/agents-want" "# My Cursor Notes`n`nKeep this line.`n"
+    Run-Script
+    Check "zombie mixed: exit 0, relay stripped, user content preserved, backup matches original" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (Exists "$H/.cursor/AGENTS.md") -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-want") -and (-not (FileMatch "$H/.cursor/AGENTS.md" 'Agent relay channel')) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
+    Setup-Case zombie-dry
+    Put "$H/.cursor/AGENTS.md" "# My Cursor Notes`n`nKeep this line.`n`n## Agent relay channel`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    [IO.File]::SetLastWriteTimeUtc("$H/.cursor/AGENTS.md", [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $zMtime = [IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md")
+    Run-Script @("-DryRun")
+    Check "zombie dry-run: exit 0, AGENTS.md untouched (bytes & mtime), no backup, logged" {
+        ($rc -eq 0) -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-before") -and ([IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md") -eq $zMtime) -and (-not (LsAny "$H/.cursor" '^AGENTS\.md\.bak\.')) -and (OutMatch 'DRY RUN.*AGENTS\.md')
+    }
+
+    Setup-Case zombie-user-only
+    Put "$H/.cursor/AGENTS.md" "# My Personal Cursor Agents`n`nNo relay here.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    [IO.File]::SetLastWriteTimeUtc("$H/.cursor/AGENTS.md", [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $zMtime = [IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md")
+    Run-Script
+    Check "zombie user-only: exit 0, AGENTS.md 100% untouched (bytes & mtime), no backup" {
+        ($rc -eq 0) -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-before") -and ([IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md") -eq $zMtime) -and (-not (LsAny "$H/.cursor" '^AGENTS\.md\.bak\.'))
+    }
+
+    Setup-Case zombie-midline-mention
+    Put "$H/.cursor/AGENTS.md" "# My Personal Notes`r`n`r`nNotes: retired ``## Agent relay channel`` and ``*Canonical source: .aitools/channel/relay.md*`` long ago.`r`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    [IO.File]::SetLastWriteTimeUtc("$H/.cursor/AGENTS.md", [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $zMtime = [IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md")
+    Run-Script
+    $zRc1 = $rc
+    $zOut1HasStrip = (OutMatch 'Stripped Agent relay channel') -or (OutMatch 'Removed zombie')
+    Run-Script
+    Check "zombie midline mention (repeated runs): exit 0, AGENTS.md 100% untouched (bytes & mtime), 0 backups, 0 strip logs" {
+        ($zRc1 -eq 0) -and ($rc -eq 0) -and (-not $zOut1HasStrip) -and (-not (OutMatch 'Stripped Agent relay channel')) -and (-not (OutMatch 'Removed zombie')) -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-before") -and ([IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md") -eq $zMtime) -and (-not (LsAny "$H/.cursor" '^AGENTS\.md\.bak\.'))
+    }
+
+    Setup-Case zombie-backticked-canonical
+    Put "$H/.cursor/AGENTS.md" "# My Cursor Notes`n`nKeep this line.`n`n*Canonical source: ``.aitools/channel/relay.md`` in the **aitools** git repo.*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Put "$C/agents-want" "# My Cursor Notes`n`nKeep this line.`n"
+    Run-Script
+    Check "zombie backticked canonical (edited heading): exit 0, stripped cleanly, user content preserved, verified backup" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (Exists "$H/.cursor/AGENTS.md") -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-want") -and (-not (FileMatch "$H/.cursor/AGENTS.md" 'Canonical source:')) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
+    Setup-Case zombie-backticked-only
+    Put "$H/.cursor/AGENTS.md" "*Canonical source: ``.aitools/channel/relay.md`` in the **aitools** git repo.*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Run-Script
+    Check "zombie backticked canonical only: exit 0, AGENTS.md deleted, verified backup matches original" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (-not (Exists "$H/.cursor/AGENTS.md")) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
+    # 4. RFI e7bd-17: Step 5 (~/.cursor/skills/) skipped on Windows local
+    Setup-Case skills-gate-local
+    MkDirs @("$H/.aitools/skills/s1")
+    Put "$H/.aitools/skills/.aitools-skills-manifest" "# aitools skills manifest v1`ns1`tshared`n"
+    Put "$H/.aitools/skills/s1/SKILL.md" "---`nname: s1`n---`nbody`n"
+    Run-Script
+    Check "skills-gate local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" {
+        ($rc -eq 0) -and (SumHas 'OK|cursor skills|n/a (uses ~/.agents/skills)') -and (-not (Exists "$H/.cursor/skills"))
     }
 } finally {
     Remove-TestTempRoot $tmpRoot

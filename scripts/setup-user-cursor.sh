@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
 # setup-user-cursor.sh — Sets up Cursor CLI + dependencies on macOS/Linux
 # Safe to re-run — checks each step and skips what's already done.
-# Install commands reference: /tool-registry skill (registries/tool-registry.json)
+# Install commands reference: /tool-registry skill
 #
 # Does six things:
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
 #   2. Installs Cursor CLI (agent command) if not already present
 #   3. Leaves ~/.cursor/cli-config.json untouched (retired: Grok Build reads ~/.grok/config.toml)
-#   4. Fans the harness rules (~/.aitools/rules) out to Cursor's user rule files
-#      (~/.cursor/rules/*.mdc), converting each Claude Code .md rule to .mdc
-#   5. Fans the harness skills (~/.aitools/skills) out to ~/.cursor/skills
-#      (fanout_harness_skills in aitools-lib.sh; no adopt target)
-#   6. Merges profile.json grok.config into ~/.grok/config.toml
+#   4. When ~/.cursor exists: cleans zombie ~/.cursor/AGENTS.md relay sections
+#      (verified backup first), fans harness rules (~/.aitools/rules) out to
+#      ~/.cursor/rules/*.mdc, and deploys ~/.aitools/instructions/USER.md to
+#      ~/.cursor/rules/user-preferences.mdc (alwaysApply: true)
+#   5. When ~/.cursor exists: fans harness skills (~/.aitools/skills) out to
+#      ~/.cursor/skills ONLY in cursor-cloud (on local, Cursor uses ~/.agents/skills)
+#   6. When ~/.grok ($GROK_HOME) exists: merges managed fleet defaults
+#      ([compat.cursor] = false) + profile.json grok.config into config.toml
 #
 # ~/.cursor/cli-config.json: no longer written. An existing file is left unchanged.
 # ~/.grok/config.toml:
-#   Managed: every leaf of profile.json grok.config
+#   Managed: managed fleet defaults ([compat.cursor] {rules,agents,skills,hooks,mcps} = false)
+#     + every leaf of profile.json grok.config (profile overrides defaults)
 #   Preserved: every other byte of config.toml -- other keys, tables, comments,
 #     blank lines, key spelling, spacing and trailing comments of managed keys
 # ~/.cursor/rules/ (additive deploy, pruned against the rules manifest):
 #   Managed: one <name>.mdc per ~/.aitools/rules/<name>.md that
-#            ~/.aitools/rules/.aitools-rules-manifest does not retire: shared,
-#            aitools and dotprofile rules alike, and a rule the manifest does
-#            not list (commander decision 2026-10-26, RECONCILE Q3: "cursor
-#            should get project level rules too in user space"). *.bak.*
-#            backups, hidden files (the manifest) and non-.md files are not
+#            ~/.aitools/rules/.aitools-rules-manifest does not retire
+#            (staged from aitools shared/rules/), plus
+#            user-preferences.mdc from ~/.aitools/instructions/USER.md,
+#            and any rule the manifest does not list. *.bak.* backups,
+#            hidden files (the manifest) and non-.md files are not
 #            fanned out; names are compared case-insensitively.
 #   Removed (backup kept): <name>.mdc of a retired rule, only if the fan-out
 #            created it (the aitools-fanout marker line, or, for files from
@@ -205,11 +209,11 @@ log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/
 # frontmatter block, so each Claude Code .md rule is converted
 # (cursor_rule_from_md). Adopt is not offered (ADOPT_PATH ""): ~/.aitools/rules
 # is the harness copy, not the repo source, and the deployed file is a
-# converted form of it. Cursor gets every harness rule except the ones the
-# rules manifest (deploy-harness, PR #100 contract) retires -- project rules
-# included (commander decision 2026-10-26, RECONCILE Q3; reverses PR #110's
-# user-level filter), as setup-user-claude fans them out to Claude Code. The
-# .mdc of a retired rule is removed when the fan-out created it.
+# converted form of it. Cursor gets every harness rule in ~/.aitools/rules
+# (staged from aitools shared/rules/) except the ones the rules manifest
+# (deploy-harness, PR #100 contract) retires, as setup-user-claude fans them
+# out to Claude Code. The .mdc of a retired rule is removed when the fan-out
+# created it.
 # Parity: step 4 in setup-user-cursor.ps1.
 
 log "Step 4: Cursor user rules"
@@ -326,14 +330,134 @@ cursor_rule_check() {
 }
 
 RULES_MANIFEST="$HARNESS_RULES_DIR/.aitools-rules-manifest"
+USER_PREFS_SRC="$HOME/.aitools/instructions/USER.md"
 TAB=$(printf '\t')
+CURSOR_INSTALLED=false
+if [ -d "$CURSOR_DIR" ]; then
+    CURSOR_INSTALLED=true
+fi
+
+# --- 4a. Safe one-time cleanup of zombie ~/.cursor/AGENTS.md relay section ---
+# Runs only when ~/.cursor exists. Uses one line-anchored regex for both
+# detection and stripping: matches line-start "## Agent relay channel" or
+# line-start "*Canonical source: `.aitools/channel/relay.md`" (backticked or
+# unbackticked). Only when matched: backs up AGENTS.md (verified byte-identical
+# copy with collision suffix) and strips from the matched line through EOF
+# (deleting the file if empty after stripping). User-owned AGENTS.md without
+# line-start relay markers (including mid-line mentions) is left 100% untouched.
+if [ "$CURSOR_INSTALLED" = "true" ]; then
+    ZOMBIE_AGENTS_MD="$CURSOR_DIR/AGENTS.md"
+    if [ -f "$ZOMBIE_AGENTS_MD" ] && [ ! -L "$ZOMBIE_AGENTS_MD" ]; then
+        if [ ! -r "$ZOMBIE_AGENTS_MD" ]; then
+            write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "cannot read $(display_path "$ZOMBIE_AGENTS_MD"): permission denied"
+        else
+            z_kept=""
+            z_strip_rc=0
+            # Exit 0 = relay marker matched (stripped content on stdout),
+            # exit 1 = no line-start relay marker (leave file untouched),
+            # exit 2 = unreadable file (error on stderr).
+            z_kept=$(perl -e '
+                use strict; use warnings;
+                my $f = shift @ARGV;
+                my $fh;
+                if (!open $fh, "<:raw", $f) {
+                    print STDERR "cannot read $f: $!\n";
+                    exit 2;
+                }
+                local $/; my $t = <$fh>; close $fh; $t = "" unless defined $t;
+                $t =~ s/\A\xEF\xBB\xBF//;
+                $t =~ s/\r\n/\n/g;
+                my $matched = ($t =~ s/^(?:## Agent relay channel\b|\*Canonical source: \x60?\.aitools\/channel\/relay\.md\x60?)[^\n]*(?:\n.*)?\z//ms) ? 1 : 0;
+                exit(1) unless $matched;
+                $t =~ s/[ \t\n]+\z//s;
+                if ($t =~ /\S/) { print $t, "\n"; }
+                exit(0);
+            ' "$ZOMBIE_AGENTS_MD" 2>&1) || z_strip_rc=$?
+            if [ "$z_strip_rc" -eq 1 ]; then
+                : # No line-start relay marker -- leave user-owned AGENTS.md 100% untouched
+            elif [ "$z_strip_rc" -ne 0 ]; then
+                write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "$(error_reason "$z_kept" "$z_strip_rc")"
+            elif [ "$DRY_RUN" = "true" ]; then
+                if [ -n "$z_kept" ]; then
+                    log "[DRY RUN] Would back up and strip Agent relay channel section from $(display_path "$ZOMBIE_AGENTS_MD")"
+                else
+                    log "[DRY RUN] Would back up and remove zombie $(display_path "$ZOMBIE_AGENTS_MD") (relay-only)"
+                fi
+            else
+                z_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+                z_bak="$ZOMBIE_AGENTS_MD.bak.$z_ts"
+                z_bn=1
+                while [ -e "$z_bak" ] || [ -L "$z_bak" ]; do
+                    z_bn=$((z_bn + 1))
+                    z_bak="$ZOMBIE_AGENTS_MD.bak.${z_ts}-${z_bn}"
+                done
+                z_bak_rc=0
+                z_bak_out=$(cp "$ZOMBIE_AGENTS_MD" "$z_bak" 2>&1) || z_bak_rc=$?
+                if [ "$z_bak_rc" -ne 0 ]; then
+                    write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $(error_reason "$z_bak_out" "$z_bak_rc")"
+                elif [ ! -f "$z_bak" ] || ! cmp -s "$ZOMBIE_AGENTS_MD" "$z_bak"; then
+                    write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $(display_path "$z_bak") missing or different after copy"
+                else
+                    log "Backed up $(display_path "$ZOMBIE_AGENTS_MD")"
+                    if [ -z "$z_kept" ]; then
+                        z_rm_rc=0
+                        z_rm_out=$(rm -f "$ZOMBIE_AGENTS_MD" 2>&1) || z_rm_rc=$?
+                        if [ "$z_rm_rc" -ne 0 ] || [ -e "$ZOMBIE_AGENTS_MD" ]; then
+                            write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "$(error_reason "${z_rm_out:-still present after rm}" "${z_rm_rc:-1}")"
+                        else
+                            log "Removed zombie $(display_path "$ZOMBIE_AGENTS_MD") (relay-only; backup kept)"
+                        fi
+                    else
+                        z_tmp_rc=0
+                        z_tmp=$(mktemp "$CURSOR_DIR/.agents-strip.XXXXXX" 2>&1) || z_tmp_rc=$?
+                        if [ "$z_tmp_rc" -ne 0 ]; then
+                            write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "cannot create temp file: $(error_reason "$z_tmp" "$z_tmp_rc")"
+                        else
+                            z_wr_rc=0
+                            z_wr_out=$(printf '%s\n' "$z_kept" > "$z_tmp" 2>&1) || z_wr_rc=$?
+                            if [ "$z_wr_rc" -ne 0 ]; then
+                                rm -f "$z_tmp"
+                                write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "cannot write stripped file: $(error_reason "$z_wr_out" "$z_wr_rc")"
+                            else
+                                z_mv_rc=0
+                                z_mv_out=$(mv -f "$z_tmp" "$ZOMBIE_AGENTS_MD" 2>&1) || z_mv_rc=$?
+                                if [ "$z_mv_rc" -ne 0 ]; then
+                                    rm -f "$z_tmp"
+                                    write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "cannot replace file: $(error_reason "$z_mv_out" "$z_mv_rc")"
+                                else
+                                    log "Stripped Agent relay channel section from $(display_path "$ZOMBIE_AGENTS_MD") (backup kept)"
+                                fi
+                            fi
+                        fi
+                    fi
+                fi
+            fi
+        fi
+    fi
+fi
+
+HAS_USER_PREFS=false
+if [ "$CURSOR_INSTALLED" = "true" ] && [ -f "$USER_PREFS_SRC" ]; then
+    HAS_USER_PREFS=true
+fi
+
 RULES_GO=false
-if [ ! -d "$HARNESS_RULES_DIR" ]; then
-    log "No harness rules at $(display_path "$HARNESS_RULES_DIR") (deploy-harness has not run) -- skipping"
-    write_summary OK "cursor rules" "n/a (no harness rules)"
+HAS_HARNESS_RULES=false
+if [ "$CURSOR_INSTALLED" != "true" ]; then
+    log "$(display_path "$CURSOR_DIR") not found -- skipping"
+    write_summary OK "cursor rules" "n/a (not installed)"
+elif [ ! -d "$HARNESS_RULES_DIR" ]; then
+    if [ "$HAS_USER_PREFS" = "true" ]; then
+        log "No harness rules at $(display_path "$HARNESS_RULES_DIR") -- deploying user-preferences.mdc only"
+        RULES_GO=true
+    else
+        log "No harness rules at $(display_path "$HARNESS_RULES_DIR") (deploy-harness has not run) -- skipping"
+        write_summary OK "cursor rules" "n/a (no harness rules)"
+    fi
 elif [ ! -r "$HARNESS_RULES_DIR" ] || [ ! -x "$HARNESS_RULES_DIR" ]; then
     write_error "cursor rules" "cannot read harness rules" "permission denied: $(display_path "$HARNESS_RULES_DIR")"
 else
+    HAS_HARNESS_RULES=true
     RULES_GO=true
 fi
 
@@ -348,7 +472,7 @@ RETIRED_LC=""       # retired names, lower-cased
 # skills fan-out writes for its manifest)
 RULES_NEED_REBUILD=false
 RULES_REBUILD_HINT="Run aitools to rebuild ~/.aitools/rules and its manifest"
-if [ "$RULES_GO" = "true" ]; then
+if [ "$RULES_GO" = "true" ] && [ "$HAS_HARNESS_RULES" = "true" ]; then
     # Absent only when nothing is at the path: a directory or a dangling
     # link there goes to the reader, which reports it as unreadable
     if [ ! -e "$RULES_MANIFEST" ] && [ ! -L "$RULES_MANIFEST" ]; then
@@ -396,6 +520,7 @@ RULE_SOURCES=""   # paths, one per line
 RULE_BROKEN=""    # dangling symlinks: reported as failed in the deploy loop
 FOUND_LC=""       # rule names found in the directory, lower-cased
 if [ "$RULES_GO" = "true" ]; then
+    if [ "$HAS_HARNESS_RULES" = "true" ]; then
     for rule_src in "$HARNESS_RULES_DIR"/*; do
         if [ ! -e "$rule_src" ] && [ ! -L "$rule_src" ]; then
             continue   # the unexpanded glob of an empty directory
@@ -463,8 +588,9 @@ if [ "$RULES_GO" = "true" ]; then
     if [ "$RULES_NEED_REBUILD" = "true" ]; then
         write_summary ACTION "" "$RULES_REBUILD_HINT"
     fi
+    fi  # HAS_HARNESS_RULES
 
-    if [ -z "$RULE_SOURCES" ] && [ -z "$RULE_BROKEN" ] && [ -z "$RETIRED_NAMES" ]; then
+    if [ -z "$RULE_SOURCES" ] && [ -z "$RULE_BROKEN" ] && [ -z "$RETIRED_NAMES" ] && [ "$HAS_USER_PREFS" != "true" ]; then
         log "No rules in $(display_path "$HARNESS_RULES_DIR") -- skipping"
         # An unreadable manifest already recorded this tool's error
         if [ "$MANIFEST_FAILED" != "true" ]; then
@@ -578,6 +704,51 @@ if [ "$RULES_GO" = "true" ]; then
         esac
         deploy_tracker_record "$MANAGED_FILE_RESULT" "cursor rules" "$dest_name"
     done 3<<< "$RULE_SOURCES"
+
+    # RFI e7bd-16: deploy ~/.aitools/instructions/USER.md -> ~/.cursor/rules/user-preferences.mdc
+    # (alwaysApply: true) so Cursor receives user-level preferences alongside harness rules.
+    if [ "$HAS_USER_PREFS" = "true" ]; then
+        pref_dest="user-preferences.mdc"
+        pref_lc="user-preferences.mdc"
+        if in_list "$pref_lc" "$RULE_DESTS_LC"; then
+            write_error "cursor rules" "failed: USER.md" "$pref_dest was already deployed from a harness rule"
+            deploy_tracker_record "failed" "cursor rules" "USER.md"
+        else
+            RULE_DESTS="${RULE_DESTS}${pref_dest}
+"
+            RULE_DESTS_LC="${RULE_DESTS_LC}${pref_lc}
+"
+            if [ ! -r "$USER_PREFS_SRC" ]; then
+                write_error "cursor rules" "failed: USER.md" "cannot read $(display_path "$USER_PREFS_SRC"): permission denied"
+                deploy_tracker_record "failed" "cursor rules" "$pref_dest"
+            else
+                pref_content=""
+                pref_rc=0
+                pref_content=$(cursor_rule_from_md "$USER_PREFS_SRC" "" 2>"${RULES_ERR_FILE:-/dev/null}") || pref_rc=$?
+                if [ "$pref_rc" -ne 0 ]; then
+                    pref_msg=""
+                    if [ -n "$RULES_ERR_FILE" ]; then pref_msg=$(<"$RULES_ERR_FILE"); fi
+                    write_error "cursor rules" "failed: USER.md" "$(error_reason "$pref_msg" "$pref_rc")"
+                    deploy_tracker_record "failed" "cursor rules" "$pref_dest"
+                elif [ -z "$pref_content" ]; then
+                    write_error "cursor rules" "failed: USER.md" "empty after conversion (nothing written)"
+                    deploy_tracker_record "failed" "cursor rules" "$pref_dest"
+                else
+                    deploy_managed_file "$pref_content" "$CURSOR_RULES_DIR/$pref_dest" "cursor rules" "$pref_dest" ""
+                    case "$MANAGED_FILE_RESULT" in
+                        created|updated|verified|skipped|failed) ;;
+                        "accept & adopt")
+                            write_error "cursor rules" "failed: $pref_dest" "unexpected accept & adopt (no adopt target)"
+                            MANAGED_FILE_RESULT="failed" ;;
+                        *)
+                            write_error "cursor rules" "failed: $pref_dest" "unexpected deploy result: $MANAGED_FILE_RESULT"
+                            MANAGED_FILE_RESULT="failed" ;;
+                    esac
+                    deploy_tracker_record "$MANAGED_FILE_RESULT" "cursor rules" "$pref_dest"
+                fi
+            fi
+        fi
+    fi
 
     # Prune: a retired rule must not stay loaded in Cursor. Its .mdc is removed
     # (backup kept) only when this fan-out created it: the aitools-fanout
@@ -772,102 +943,111 @@ if [ "$RULES_GO" = "true" ]; then
 fi
 
 # --- 5. User skills fan-out: ~/.aitools/skills -> ~/.cursor/skills ---
-# The lib's fanout_harness_skills (plans/skills-and-rules-fanout.md section
-# 3.4): every skill directory deploy-harness collected, except the ones the
-# skills manifest retires, file by file through deploy_managed_file (the
-# review menu can prompt: the lib reads its list on fd 3). No adopt target
-# (AITOOLS_REPO and DOTPROFILE ""), as for Cursor rules. A skill directory in
-# ~/.cursor/skills the fan-out did not create is never overwritten or removed.
-# Rows: "cursor skills". With no ~/.aitools/skills the lib logs and writes no
-# row: setup-user-skills (the fallback deployer, FO-6) owns the row then.
-# Until FO-6, setup-user-skills also writes "cursor skills" rows (FD-9).
+# Presence-guarded on ~/.cursor and gated strictly to is_cursor_cloud (RFI e7bd-17):
+# on local macOS/Linux, Cursor reads ~/.agents/skills/ (managed by setup-user-agents),
+# so ~/.cursor/skills/ is never populated locally.
 # Parity: step 5 in setup-user-cursor.ps1.
 
 log "Step 5: Cursor user skills"
-fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""
+if [ "$CURSOR_INSTALLED" != "true" ]; then
+    log "$(display_path "$CURSOR_DIR") not found -- skipping"
+    write_summary OK "cursor skills" "n/a (not installed)"
+elif is_cursor_cloud; then
+    fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""
+else
+    log "Cursor skills fan-out skipped on $AITOOLS_ENVIRONMENT (Cursor uses ~/.agents/skills)"
+    write_summary OK "cursor skills" "n/a (uses ~/.agents/skills)"
+fi
 
 
 # --- 6. Grok Build config.toml ---
-# profile.json grok.config is merged into the R2 target: $GROK_HOME/config.toml
-# when GROK_HOME is set and non-empty, else $HOME/.grok/config.toml.
-# grok_config_merge (aitools-lib.sh) reads, backs up, writes and validates.
+# Presence-guarded independently on GROK_DIR ($GROK_HOME or ~/.grok): never
+# creates ~/.grok when absent. When present, merges managed fleet defaults
+# ([compat.cursor] {rules,agents,skills,hooks,mcps} = false) + profile.json
+# grok.config via toml_config_merge (aitools-lib.sh).
 # Rows use the tool name "grok config". Parity: step 6 in setup-user-cursor.ps1.
 log "Step 6: Grok Build config.toml"
 
 if [ -n "${GROK_HOME:-}" ]; then
-    GROK_TARGET="${GROK_HOME%/}/config.toml"
+    GROK_DIR="${GROK_HOME%/}"
 else
-    GROK_TARGET="$HOME/.grok/config.toml"
+    GROK_DIR="$HOME/.grok"
 fi
+GROK_TARGET="$GROK_DIR/config.toml"
+GROK_DEFAULTS_JSON='{"compat":{"cursor":{"rules":false,"agents":false,"skills":false,"hooks":false,"mcps":false}}}'
 
-URP_RC=0
-resolve_user_repo_path || URP_RC=$?
-case "$URP_RC" in
-    0) ;;
-    1)
-        log "No dotprofile: $(display_path "$GROK_TARGET") not merged"
-        write_summary OK "grok config" "n/a (no dotprofile)"
-        ;;
-    *)
-        # rc 3 (or anything else): the library already recorded the resolver
-        # error once. This consequence is info, with no row, as the retired
-        # cli-config step did.
-        log "Dotprofile unresolved (resolver error above) -- $(display_path "$GROK_TARGET") not merged"
-        ;;
-esac
-
-if [ "$URP_RC" -eq 0 ]; then
-    grok_config_merge "$AITLIB_USER_REPO_PATH/profile.json" "$GROK_TARGET" "$DRY_RUN"
-    grok_line=""
-    while IFS= read -r grok_line; do
-        case "$grok_line" in
-            "WARN: "*)    write_warn "grok config" "${grok_line#WARN: }" ;;
-            "CHANGED: "*)
-                if [ "$GROK_CONFIG_STATUS" = "created" ] || [ "$GROK_CONFIG_STATUS" = "updated" ]; then
-                    write_summary DETAIL "grok config" "${grok_line#CHANGED: }"
-                fi
-                ;;
-            "ADDED: "*)
-                if [ "$GROK_CONFIG_STATUS" = "created" ] || [ "$GROK_CONFIG_STATUS" = "updated" ]; then
-                    write_summary DETAIL "grok config" "${grok_line#ADDED: }"
-                fi
-                ;;
-        esac
-    done <<< "${GROK_CONFIG_RESULT:-}"
-    case "$GROK_CONFIG_STATUS" in
-        created)
-            if [ "$DRY_RUN" = "true" ]; then
-                log "[DRY RUN] Would create $(display_path "$GROK_TARGET")"
-                write_summary OK "grok config" "dry-run: would create"
-            else
-                log_ok "Created: $(display_path "$GROK_TARGET")"
-                write_summary OK "grok config" "created"
-            fi
-            ;;
-        updated)
-            if [ "$DRY_RUN" = "true" ]; then
-                log "[DRY RUN] Would update $(display_path "$GROK_TARGET")"
-                write_summary OK "grok config" "dry-run: would update"
-            else
-                log_ok "Updated: $(display_path "$GROK_TARGET")"
-                write_summary OK "grok config" "updated"
-            fi
-            ;;
-        unchanged)
-            log_ok "Already up to date: $(display_path "$GROK_TARGET")"
-            write_summary OK "grok config" "verified"
-            ;;
-        n/a)
-            log "No grok.config in profile: $(display_path "$GROK_TARGET") not merged"
-            write_summary OK "grok config" "n/a (no grok.config)"
-            ;;
-        error-*)
-            write_error "grok config" "config.toml not merged" "${GROK_CONFIG_REASON:-unknown error}"
+if [ ! -d "$GROK_DIR" ]; then
+    log "Grok Build directory $(display_path "$GROK_DIR") not found -- skipping"
+    write_summary OK "grok config" "n/a (not installed)"
+else
+    URP_RC=0
+    resolve_user_repo_path || URP_RC=$?
+    GROK_PROFILE=""
+    case "$URP_RC" in
+        0) GROK_PROFILE="$AITLIB_USER_REPO_PATH/profile.json" ;;
+        1)
+            log "No dotprofile -- applying managed Grok Build fleet defaults to $(display_path "$GROK_TARGET")"
             ;;
         *)
-            write_error "grok config" "config.toml not merged" "unexpected status: ${GROK_CONFIG_STATUS:-nothing}"
+            # rc 3 (or anything else): the library already recorded the resolver
+            # error once. This consequence is info, with no row.
+            log "Dotprofile unresolved (resolver error above) -- $(display_path "$GROK_TARGET") not merged"
             ;;
     esac
+
+    if [ "$URP_RC" -eq 0 ] || [ "$URP_RC" -eq 1 ]; then
+        toml_config_merge "$GROK_PROFILE" "$GROK_TARGET" "$DRY_RUN" "grok.config" "$GROK_DEFAULTS_JSON" "grok config"
+        grok_line=""
+        while IFS= read -r grok_line; do
+            case "$grok_line" in
+                "WARN: "*)    write_warn "grok config" "${grok_line#WARN: }" ;;
+                "CHANGED: "*)
+                    if [ "$TOML_CONFIG_STATUS" = "created" ] || [ "$TOML_CONFIG_STATUS" = "updated" ]; then
+                        write_summary DETAIL "grok config" "${grok_line#CHANGED: }"
+                    fi
+                    ;;
+                "ADDED: "*)
+                    if [ "$TOML_CONFIG_STATUS" = "created" ] || [ "$TOML_CONFIG_STATUS" = "updated" ]; then
+                        write_summary DETAIL "grok config" "${grok_line#ADDED: }"
+                    fi
+                    ;;
+            esac
+        done <<< "${TOML_CONFIG_RESULT:-}"
+        case "$TOML_CONFIG_STATUS" in
+            created)
+                if [ "$DRY_RUN" = "true" ]; then
+                    log "[DRY RUN] Would create $(display_path "$GROK_TARGET")"
+                    write_summary OK "grok config" "dry-run: would create"
+                else
+                    log_ok "Created: $(display_path "$GROK_TARGET")"
+                    write_summary OK "grok config" "created"
+                fi
+                ;;
+            updated)
+                if [ "$DRY_RUN" = "true" ]; then
+                    log "[DRY RUN] Would update $(display_path "$GROK_TARGET")"
+                    write_summary OK "grok config" "dry-run: would update"
+                else
+                    log_ok "Updated: $(display_path "$GROK_TARGET")"
+                    write_summary OK "grok config" "updated"
+                fi
+                ;;
+            unchanged)
+                log_ok "Already up to date: $(display_path "$GROK_TARGET")"
+                write_summary OK "grok config" "verified"
+                ;;
+            n/a)
+                log "No grok.config in profile: $(display_path "$GROK_TARGET") not merged"
+                write_summary OK "grok config" "n/a (no grok.config)"
+                ;;
+            error-*)
+                write_error "grok config" "config.toml not merged" "${TOML_CONFIG_REASON:-unknown error}"
+                ;;
+            *)
+                write_error "grok config" "config.toml not merged" "unexpected status: ${TOML_CONFIG_STATUS:-nothing}"
+                ;;
+        esac
+    fi
 fi
 
 # --- END cursor body (extracted by build-deploy) ---

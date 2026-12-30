@@ -3,16 +3,20 @@
 #
 # Provides: platform and environment detection (AITOOLS_PLATFORM, IS_MACOS,
 # IS_WINDOWS, IS_LINUX, AITOOLS_ENVIRONMENT, is_claude_code_web,
-# is_local_environment, write_environment_skip), display_path, read_config_key,
-# resolve_user_repo_path, resolve_machine_profile, tool_exception_get,
-# tool_exception_record,
+# is_cursor_cloud, is_local_environment, write_environment_skip), display_path,
+# read_config_key, resolve_user_repo_path, resolve_machine_profile,
+# tool_exception_get, tool_exception_record,
 # logging_init, log/log_ok/log_error/log_warn/log_detail,
 # write_warn/write_action/write_error, error_reason, invoke_ai, write_summary,
-# summary_begin/summary_end, show_summary, run_child_relayed, run_relay_sync,
+# summary_begin/summary_end, show_summary, run_child_relayed,
 # SORT_KEYS_JS, normalize_json, mcp_profile_chrome_devtools_args,
+# toml_config_render, toml_config_merge, grok_config_render, grok_config_merge,
+# agents_skills_applicable, render_user_instructions,
 # antigravity_config_dir, antigravity_is_installed,
-# antigravity_enabled_plugin_info, antigravity_check_plugin_version_lag,
-# antigravity_reconcile_mcp.
+# ANTIGRAVITY_FANOUT_MARKER, antigravity_rule_from_md,
+# antigravity_rule_is_fanout, antigravity_rule_check_bytes,
+# antigravity_rules_check_budget, antigravity_enabled_plugin_info,
+# antigravity_check_plugin_version_lag, antigravity_reconcile_mcp.
 #
 # Usage:
 #   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
@@ -28,10 +32,13 @@
 # "Environment branches"; reference/cross-platform-detail.md "Platform and
 # environment API"). Resolved once, when this library is sourced.
 #   AITOOLS_PLATFORM     macos | linux | windows | unknown       (uname -s)
-#   AITOOLS_ENVIRONMENT  claude-code-web | local
-#     override: AITOOLS_ENVIRONMENT=claude-code-web|local already set
-#     detect:   CLAUDE_CODE_REMOTE=true -> claude-code-web, else local
-#     rule:     claude-code-web exists only on linux
+#   AITOOLS_ENVIRONMENT  claude-code-web | cursor-cloud | local
+#     override: AITOOLS_ENVIRONMENT=claude-code-web|cursor-cloud|local already set
+#     detect:   CLAUDE_CODE_REMOTE=true -> claude-code-web;
+#               else on Linux when ${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}
+#               is a Unix-domain socket (-S) -> cursor-cloud (P-2, RFI e7bd-17);
+#               else local
+#     rule:     claude-code-web and cursor-cloud exist only on linux
 # The code between the BEGIN/END markers is the canonical block that hooks embed
 # verbatim (hooks cannot source this library). Change it here and in every hook
 # that embeds it. A check-pre-commit step comparing the copies is planned (rollout
@@ -46,10 +53,12 @@ case "$(uname -s)" in
     *)                    AITOOLS_PLATFORM="unknown" ;;
 esac
 case "${AITOOLS_ENVIRONMENT:-}" in
-    claude-code-web|local) ;;
+    claude-code-web|cursor-cloud|local) ;;
     *)
         if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
             AITOOLS_ENVIRONMENT="claude-code-web"
+        elif [ "$AITOOLS_PLATFORM" = "linux" ] && [ -S "${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}" ]; then
+            AITOOLS_ENVIRONMENT="cursor-cloud"
         else
             AITOOLS_ENVIRONMENT="local"
         fi ;;
@@ -69,6 +78,7 @@ esac
 
 # Predicates for environment branches (below the OS guard only).
 is_claude_code_web()   { [ "$AITOOLS_ENVIRONMENT" = "claude-code-web" ]; }
+is_cursor_cloud()      { [ "$AITOOLS_ENVIRONMENT" = "cursor-cloud" ]; }
 is_local_environment() { [ "$AITOOLS_ENVIRONMENT" = "local" ]; }
 
 # ---------------------------------------------------------------------------
@@ -1018,9 +1028,9 @@ logging_init() {
 # AITOOLS_ENVIRONMENT override was invalid or not possible on this platform. The
 # resolved value replaces an exported override, so child scripts do not warn again.
 _log_aitools_environment() {
-    log_detail "platform=$AITOOLS_PLATFORM environment=$AITOOLS_ENVIRONMENT (AITOOLS_ENVIRONMENT='$_AITOOLS_ENVIRONMENT_REQUESTED' CLAUDE_CODE_REMOTE='${CLAUDE_CODE_REMOTE:-}' type='${CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE:-}')"
+    log_detail "platform=$AITOOLS_PLATFORM environment=$AITOOLS_ENVIRONMENT (AITOOLS_ENVIRONMENT='$_AITOOLS_ENVIRONMENT_REQUESTED' CLAUDE_CODE_REMOTE='${CLAUDE_CODE_REMOTE:-}' CURSOR_AGENT_SOCKET='${CURSOR_AGENT_SOCKET:-}' type='${CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE:-}')"
     if [ -n "$_AITOOLS_ENVIRONMENT_REQUESTED" ] && [ "$_AITOOLS_ENVIRONMENT_REQUESTED" != "$AITOOLS_ENVIRONMENT" ]; then
-        log_warn "AITOOLS_ENVIRONMENT='$_AITOOLS_ENVIRONMENT_REQUESTED' ignored (valid: local; claude-code-web on Linux only) -- environment is $AITOOLS_ENVIRONMENT"
+        log_warn "AITOOLS_ENVIRONMENT='$_AITOOLS_ENVIRONMENT_REQUESTED' ignored (valid: local; claude-code-web, cursor-cloud on Linux only) -- environment is $AITOOLS_ENVIRONMENT"
     fi
 }
 
@@ -1557,38 +1567,6 @@ summary_end() {
     AITLIB_SUMMARY_OWNER=false
     show_summary
     unset AITOOLS_SUMMARY_FILE
-}
-
-# ---------------------------------------------------------------------------
-# run_relay_sync CMD ARGS... -- run the relay -> Cursor AGENTS.md sync (CMD ARGS =
-# the python command, sync-relay-to-cursor-agents.py and its options; moved here
-# from the installers, plan step I1, so the installers and the entry points share
-# one copy). Its output (stdout and stderr) is captured and logged through the
-# library: each non-empty line a detail line on success. A failure is one
-# warning, write_warn "relay sync" "relay -> AGENTS.md sync failed (exit N,
-# non-fatal): <reason>" (the reason from error_reason, which logs the output as
-# detail lines); CMD not found is "relay -> AGENTS.md sync not run (non-fatal):
-# CMD not found" (returns 127). The caller records nothing more for it. A
-# deploy.log that cannot be written never skips the sync (fail-safe logging,
-# logging.md section 5). Returns the sync's exit code. Parity: Invoke-RelaySync.
-# ---------------------------------------------------------------------------
-run_relay_sync() {
-    local out="" rc=0 line
-    # command -v exempt: an existence check; the branch is the fallback
-    if ! command -v "${1:-}" >/dev/null 2>&1; then
-        write_warn "relay sync" "relay -> AGENTS.md sync not run (non-fatal): ${1:-(no command)} not found"
-        return 127
-    fi
-    out=$("$@" 2>&1) || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        write_warn "relay sync" "relay -> AGENTS.md sync failed (exit $rc, non-fatal): $(error_reason "$out" "$rc")"
-        return "$rc"
-    fi
-    while IFS= read -r line; do
-        line="${line//$'\r'/}"
-        if [ -n "$line" ]; then log_detail "relay sync: $line"; fi
-    done <<< "$out"
-    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -4011,6 +3989,7 @@ fanout_harness_skills() {
         "claude skills")      _fs_who="Claude Code" ;;
         "cursor skills")      _fs_who="Cursor" ;;
         "antigravity skills") _fs_who="Antigravity" ;;
+        "agents skills")      _fs_who="Agents" ;;
         *)                    _fs_who="$_fs_tool" ;;
     esac
     # DEST as the ACTION rows show it: ~/... under HOME, forward slashes
@@ -5181,12 +5160,31 @@ normalize_json() {
 #   Test hook (tests only): AITOOLS_TEST_GROK_RENDER_BROKEN=1 appends a line
 #   that is not TOML to the written file; =crash makes the validation render
 #   exit 3 with "simulated renderer crash" on stderr. Both reach the restore path.
+# toml_config_render PROFILE TARGET OUT [PROFILE_KEY] [DEFAULTS_JSON]
+#   Generic TOML read-then-merge renderer (grok_config_render is a thin wrapper
+#   with PROFILE_KEY=grok.config and DEFAULTS_JSON="").
+#   PROFILE_KEY is a dot-separated path in profile.json (default: grok.config).
+#   DEFAULTS_JSON is an optional JSON object deep-merged BEFORE profile.json's
+#   PROFILE_KEY (profile overrides overlapping fleet defaults; works cleanly
+#   when PROFILE is empty/missing or lacks PROFILE_KEY if DEFAULTS_JSON is
+#   non-empty). Pure: prints the line protocol on stdout and writes the merged
+#   text to OUT only when status is created or updated.
+# toml_config_merge PROFILE TARGET [DRY_RUN] [PROFILE_KEY] [DEFAULTS_JSON] [LOG_LABEL]
+#   Generic atomic TOML merge wrapper with symlink follow, backup_file,
+#   post-write re-render validation, and rollback on failure.
+#   Sets TOML_CONFIG_STATUS, TOML_CONFIG_RESULT, TOML_CONFIG_REASON.
+#   Test hook (tests only): AITOOLS_TEST_TOML_RENDER_BROKEN (or
+#   AITOOLS_TEST_GROK_RENDER_BROKEN) =1 or =crash.
+# grok_config_render / grok_config_merge: backwards-compatible thin wrappers
+#   that also populate GROK_CONFIG_STATUS / GROK_CONFIG_RESULT / GROK_CONFIG_REASON.
 # ---------------------------------------------------------------------------
-_AITLIB_GROK_CONFIG_PL='
+_AITLIB_TOML_CONFIG_PL='
 use strict; use warnings;
 use JSON::PP (); use B (); use Encode ();
 binmode STDOUT, ":encoding(UTF-8)";
-my ($profile_path, $target_path, $out_path) = @ARGV;
+my ($profile_path, $target_path, $out_path, $profile_key, $defaults_json) = @ARGV;
+$profile_key = "grok.config" if !defined $profile_key || $profile_key eq "";
+$defaults_json = "" unless defined $defaults_json;
 my (@warn, @changes);
 sub finish {
     my ($status, $reason) = @_;
@@ -5228,20 +5226,66 @@ sub same {
     return 1;
 }
 
-# --- profile.json -> leaves -------------------------------------------------
-my $praw;
-if (open my $fh, "<:raw", $profile_path) { local $/; $praw = <$fh>; close $fh }
-finish("error-profile", "profile.json cannot be read") unless defined $praw;
-$praw =~ s/\A\xEF\xBB\xBF//;
-my $prof;
-finish("error-profile", "profile.json is not valid JSON")
-    unless eval { $prof = JSON::PP->new->utf8->allow_nonref->allow_bignum->decode($praw); 1 };
-finish("error-profile", "profile.json is not a JSON object") unless ref $prof eq "HASH";
-finish("n/a") unless exists $prof->{grok};
-finish("error-profile", "grok is not an object") unless ref $prof->{grok} eq "HASH";
-finish("n/a") unless exists $prof->{grok}{config};
-my $cfg = $prof->{grok}{config};
-finish("error-profile", "grok.config is not an object") unless ref $cfg eq "HASH";
+# --- defaults JSON + profile.json -> leaves ---------------------------------
+my $defaults_cfg;
+if ($defaults_json =~ /\S/) {
+    my $draw = $defaults_json;
+    $draw =~ s/\A\xEF\xBB\xBF//;
+    finish("error-profile", "defaults JSON is not valid JSON")
+        unless eval { $defaults_cfg = JSON::PP->new->utf8->allow_nonref->allow_bignum->decode($draw); 1 };
+    finish("error-profile", "defaults JSON is not a JSON object") unless ref $defaults_cfg eq "HASH";
+}
+my $prof_cfg;
+my $has_profile = (defined $profile_path && $profile_path ne "" && -e $profile_path);
+if (!$has_profile && defined $defaults_cfg) {
+    $prof_cfg = undef;
+} else {
+    my $praw;
+    if (defined $profile_path && $profile_path ne "" && open my $fh, "<:raw", $profile_path) {
+        local $/; $praw = <$fh>; close $fh;
+    }
+    finish("error-profile", "profile.json cannot be read") unless defined $praw;
+    $praw =~ s/\A\xEF\xBB\xBF//;
+    my $prof;
+    finish("error-profile", "profile.json is not valid JSON")
+        unless eval { $prof = JSON::PP->new->utf8->allow_nonref->allow_bignum->decode($praw); 1 };
+    finish("error-profile", "profile.json is not a JSON object") unless ref $prof eq "HASH";
+    my @ksegs = split /\./, $profile_key;
+    my $node = $prof;
+    my $found = 1;
+    for my $idx (0 .. $#ksegs) {
+        my $seg = $ksegs[$idx];
+        if (!exists $node->{$seg}) { $found = 0; last }
+        my $next = $node->{$seg};
+        my $sofar = join ".", @ksegs[0 .. $idx];
+        finish("error-profile", "$sofar is not an object") unless ref $next eq "HASH";
+        $node = $next;
+    }
+    $prof_cfg = $found ? $node : undef;
+}
+finish("n/a") unless defined $defaults_cfg || defined $prof_cfg;
+sub deep_merge {
+    my ($base, $over) = @_;
+    my %out;
+    if (defined $base) {
+        for my $k (keys %$base) {
+            $out{$k} = (ref $base->{$k} eq "HASH") ? deep_merge($base->{$k}, undef) : $base->{$k};
+        }
+    }
+    if (defined $over) {
+        for my $k (keys %$over) {
+            if (exists $out{$k} && ref $out{$k} eq "HASH" && ref $over->{$k} eq "HASH") {
+                $out{$k} = deep_merge($out{$k}, $over->{$k});
+            } elsif (ref $over->{$k} eq "HASH") {
+                $out{$k} = deep_merge($over->{$k}, undef);
+            } else {
+                $out{$k} = $over->{$k};
+            }
+        }
+    }
+    return \%out;
+}
+my $cfg = deep_merge($defaults_cfg, $prof_cfg);
 sub jtype {
     my $v = shift;
     return "null" unless defined $v;
@@ -5289,7 +5333,7 @@ sub flatten {
         if (ref $v eq "HASH") { flatten($v, @p); next }
         my ($txt, $bad) = value_r($v);
         my $path = path_r(@p);
-        if (defined $bad) { push @warn, [$path, "grok.config.$path: unsupported value ($bad), not deployed"]; next }
+        if (defined $bad) { push @warn, [$path, "$profile_key.$path: unsupported value ($bad), not deployed"]; next }
         push @leaves, { segs => \@p, path => $path, val => $txt };
     }
 }
@@ -5618,12 +5662,16 @@ close $oh or die "cannot write $out_path: $!\n";
 finish($exists ? "updated" : "created");
 '
 
-grok_config_render() {
-    perl -e "$_AITLIB_GROK_CONFIG_PL" -- "$1" "$2" "$3"
+toml_config_render() {
+    perl -e "$_AITLIB_TOML_CONFIG_PL" -- "$1" "$2" "$3" "${4:-grok.config}" "${5:-}"
 }
 
-# _grok_config_field TEXT FIELD: the value of the protocol line "FIELD: <value>"
-_grok_config_field() {
+grok_config_render() {
+    toml_config_render "$1" "$2" "$3" "grok.config" ""
+}
+
+# _toml_config_field TEXT FIELD: the value of the protocol line "FIELD: <value>"
+_toml_config_field() {
     local text="$1" prefix="${2}: " line
     while IFS= read -r line; do
         case "$line" in
@@ -5634,10 +5682,11 @@ _grok_config_field() {
     done <<< "$text"
     return 0
 }
+_grok_config_field() { _toml_config_field "$@"; }
 
-# _grok_config_resolve PATH: PATH with every symlink in the chain followed
+# _toml_config_resolve PATH: PATH with every symlink in the chain followed
 # (the last target may not exist yet); exit 1 on an unreadable link or a loop
-_grok_config_resolve() {
+_toml_config_resolve() {
     perl -MFile::Basename=dirname -e '
         my $p = shift; my $n = 0;
         while (-l $p) {
@@ -5649,48 +5698,51 @@ _grok_config_resolve() {
         print $p;
     ' -- "$1"
 }
+_grok_config_resolve() { _toml_config_resolve "$@"; }
 
-grok_config_merge() {
+toml_config_merge() {
     local profile="$1" target="$2" dry_run="${3:-false}"
+    local profile_key="${4:-grok.config}" defaults_json="${5:-}" log_label="${6:-toml config}"
     local tmpd result vresult vstatus vreason rc=0 had_target=false tmp_new="" tmp_restore="" target_dir line resolved
-    GROK_CONFIG_STATUS="" GROK_CONFIG_RESULT="" GROK_CONFIG_REASON=""
-    if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/aitools-grok-config.XXXXXX"); then
-        GROK_CONFIG_STATUS="error-write" GROK_CONFIG_REASON="cannot create a temp directory"
+    local test_hook="${AITOOLS_TEST_TOML_RENDER_BROKEN:-${AITOOLS_TEST_GROK_RENDER_BROKEN:-}}"
+    TOML_CONFIG_STATUS="" TOML_CONFIG_RESULT="" TOML_CONFIG_REASON=""
+    if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/aitools-toml-config.XXXXXX"); then
+        TOML_CONFIG_STATUS="error-write" TOML_CONFIG_REASON="cannot create a temp directory"
         return 0
     fi
     # A symlinked target is written through: every step below acts on the
     # resolved file, and the link stays a link. 2>file: the resolver's stderr
     # is its failure reason
     if [ -L "$target" ]; then
-        if resolved=$(_grok_config_resolve "$target" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
+        if resolved=$(_toml_config_resolve "$target" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
         if [ "$rc" -ne 0 ] || [ -z "$resolved" ]; then
-            GROK_CONFIG_STATUS="error-write"
-            GROK_CONFIG_REASON="cannot resolve the symlink $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/err")" "$rc")"
+            TOML_CONFIG_STATUS="error-write"
+            TOML_CONFIG_REASON="cannot resolve the symlink $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/err")" "$rc")"
             rm -rf -- "$tmpd"; return 0
         fi
         target="$resolved"
     fi
     # 2>file: the renderer's stderr is its failure reason, read below when it fails
-    if result=$(grok_config_render "$profile" "$target" "$tmpd/merged.toml" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
-    GROK_CONFIG_RESULT="$result"
+    if result=$(toml_config_render "$profile" "$target" "$tmpd/merged.toml" "$profile_key" "$defaults_json" 2> "$tmpd/err"); then rc=0; else rc=$?; fi
+    TOML_CONFIG_RESULT="$result"
     if [ "$rc" -ne 0 ]; then
-        GROK_CONFIG_STATUS="error-render"
-        GROK_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
+        TOML_CONFIG_STATUS="error-render"
+        TOML_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
         rm -rf -- "$tmpd"
         return 0
     fi
-    GROK_CONFIG_STATUS=$(_grok_config_field "$result" STATUS)
-    GROK_CONFIG_REASON=$(_grok_config_field "$result" REASON)
-    if [ -z "$GROK_CONFIG_STATUS" ]; then
-        GROK_CONFIG_STATUS="error-render"
-        GROK_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
+    TOML_CONFIG_STATUS=$(_toml_config_field "$result" STATUS)
+    TOML_CONFIG_REASON=$(_toml_config_field "$result" REASON)
+    if [ -z "$TOML_CONFIG_STATUS" ]; then
+        TOML_CONFIG_STATUS="error-render"
+        TOML_CONFIG_REASON=$(error_reason "$(cat -- "$tmpd/err")" "$rc")
         rm -rf -- "$tmpd"
         return 0
     fi
     while IFS= read -r line; do
-        if [ -n "$line" ]; then log_detail "grok config: $line"; fi
+        if [ -n "$line" ]; then log_detail "$log_label: $line"; fi
     done <<< "$result"
-    case "$GROK_CONFIG_STATUS" in
+    case "$TOML_CONFIG_STATUS" in
         created|updated) ;;
         *) rm -rf -- "$tmpd"; return 0 ;;
     esac
@@ -5702,65 +5754,65 @@ grok_config_merge() {
         # The restore copy is ours; backup_file runs right before replace so a
         # failed temp-file creation never leaves a spurious .bak copy.
         if ! cp -p -- "$target" "$tmpd/orig" 2> "$tmpd/werr"; then
-            GROK_CONFIG_STATUS="error-write"
-            GROK_CONFIG_REASON="cannot copy $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+            TOML_CONFIG_STATUS="error-write"
+            TOML_CONFIG_REASON="cannot copy $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
             rm -rf -- "$tmpd"; return 0
         fi
     elif ! mkdir -p -- "$target_dir" 2> "$tmpd/werr"; then
-        GROK_CONFIG_STATUS="error-write"
-        GROK_CONFIG_REASON="cannot create $(display_path "$target_dir"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        TOML_CONFIG_STATUS="error-write"
+        TOML_CONFIG_REASON="cannot create $(display_path "$target_dir"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
         rm -rf -- "$tmpd"; return 0
     fi
     # Exclusive random temp file (O_CREAT|O_EXCL, 0600) beside target prevents
     # predictable-filename symlink clobber and keeps tmp_new writable even when
     # an existing target is read-only.
     if ! tmp_new=$(mktemp "${target}.aitools-tmp.XXXXXX" 2> "$tmpd/werr"); then
-        GROK_CONFIG_STATUS="error-write"
-        GROK_CONFIG_REASON="cannot create temp file for $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        TOML_CONFIG_STATUS="error-write"
+        TOML_CONFIG_REASON="cannot create temp file for $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
         rm -rf -- "$tmpd"; return 0
     fi
     if ! cp -- "$tmpd/merged.toml" "$tmp_new" 2> "$tmpd/werr"; then
-        GROK_CONFIG_STATUS="error-write"
-        GROK_CONFIG_REASON="cannot write $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        TOML_CONFIG_STATUS="error-write"
+        TOML_CONFIG_REASON="cannot write $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
         rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
     fi
-    if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "1" ]; then
-        printf 'broken by AITOOLS_TEST_GROK_RENDER_BROKEN\n' >> "$tmp_new"
+    if [ "$test_hook" = "1" ]; then
+        printf 'broken by AITOOLS_TEST_TOML_RENDER_BROKEN\n' >> "$tmp_new"
     fi
     if [ "$had_target" = true ]; then
         if ! perl -e 'my ($s, $d) = @ARGV; my $m = (stat $s)[2]; die "stat failed: $!\n" unless defined $m; chmod($m & 07777, $d) or die "chmod failed: $!\n"' -- "$tmpd/orig" "$tmp_new" 2> "$tmpd/werr"; then
-            GROK_CONFIG_STATUS="error-write"
-            GROK_CONFIG_REASON="cannot preserve mode on $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+            TOML_CONFIG_STATUS="error-write"
+            TOML_CONFIG_REASON="cannot preserve mode on $(display_path "$tmp_new"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
             rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
         fi
         backup_file "$target"
     fi
     if ! mv -f -- "$tmp_new" "$target" 2> "$tmpd/werr"; then
-        GROK_CONFIG_STATUS="error-write"
-        GROK_CONFIG_REASON="cannot replace $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
+        TOML_CONFIG_STATUS="error-write"
+        TOML_CONFIG_REASON="cannot replace $(display_path "$target"): $(error_reason "$(cat -- "$tmpd/werr")" 1)"
         rm -f -- "$tmp_new"; rm -rf -- "$tmpd"; return 0
     fi
 
     # Validation: the written file must re-render unchanged. 2>file: the
     # renderer's stderr is its failure reason, read below when it fails
-    if [ "${AITOOLS_TEST_GROK_RENDER_BROKEN:-}" = "crash" ]; then
+    if [ "$test_hook" = "crash" ]; then
         if vresult=$(perl -e 'print STDERR "simulated renderer crash\n"; exit 3' 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
-    elif vresult=$(grok_config_render "$profile" "$target" "$tmpd/check.toml" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
+    elif vresult=$(toml_config_render "$profile" "$target" "$tmpd/check.toml" "$profile_key" "$defaults_json" 2> "$tmpd/verr"); then rc=0; else rc=$?; fi
     vstatus=""
     vreason=""
     if [ "$rc" -eq 0 ]; then
-        vstatus=$(_grok_config_field "$vresult" STATUS)
-        vreason=$(_grok_config_field "$vresult" REASON)
+        vstatus=$(_toml_config_field "$vresult" STATUS)
+        vreason=$(_toml_config_field "$vresult" REASON)
     fi
     if [ "$rc" -ne 0 ] || [ "$vstatus" != "unchanged" ]; then
-        GROK_CONFIG_STATUS="error-validate"
+        TOML_CONFIG_STATUS="error-validate"
         if [ "$rc" -ne 0 ] || [ -z "$vstatus" ]; then
-            GROK_CONFIG_REASON="the written file could not be re-rendered: $(error_reason "$(cat -- "$tmpd/verr")" "$rc")"
+            TOML_CONFIG_REASON="the written file could not be re-rendered: $(error_reason "$(cat -- "$tmpd/verr")" "$rc")"
         else
-            GROK_CONFIG_REASON="the written file re-renders as $vstatus"
+            TOML_CONFIG_REASON="the written file re-renders as $vstatus"
         fi
         if [ -n "$vreason" ]; then
-            GROK_CONFIG_REASON="$GROK_CONFIG_REASON ($vreason)"
+            TOML_CONFIG_REASON="$TOML_CONFIG_REASON ($vreason)"
         fi
         if [ "$had_target" = true ]; then
             if tmp_restore=$(mktemp "${target}.aitools-tmp.XXXXXX" 2> "$tmpd/rerr") \
@@ -5771,17 +5823,24 @@ grok_config_merge() {
             else
                 if [ -n "$tmp_restore" ]; then
                     if ! rm -f -- "$tmp_restore" 2> "$tmpd/rerr"; then
-                        log_detail "grok config: cannot remove restore temp $(display_path "$tmp_restore"): $(cat -- "$tmpd/rerr")"
+                        log_detail "$log_label: cannot remove restore temp $(display_path "$tmp_restore"): $(cat -- "$tmpd/rerr")"
                     fi
                 fi
-                GROK_CONFIG_REASON="$GROK_CONFIG_REASON; restore failed, see the .bak copy"
+                TOML_CONFIG_REASON="$TOML_CONFIG_REASON; restore failed, see the .bak copy"
             fi
         elif ! rm -f -- "$target" 2> "$tmpd/rerr"; then
-            GROK_CONFIG_REASON="$GROK_CONFIG_REASON; cannot remove the created file"
+            TOML_CONFIG_REASON="$TOML_CONFIG_REASON; cannot remove the created file"
         fi
     fi
     rm -rf -- "$tmpd"
     return 0
+}
+
+grok_config_merge() {
+    toml_config_merge "$1" "$2" "${3:-false}" "grok.config" "" "grok config"
+    GROK_CONFIG_STATUS="$TOML_CONFIG_STATUS"
+    GROK_CONFIG_RESULT="$TOML_CONFIG_RESULT"
+    GROK_CONFIG_REASON="$TOML_CONFIG_REASON"
 }
 
 # ---------------------------------------------------------------------------
@@ -6243,24 +6302,31 @@ console.log(JSON.stringify(valid));
 #   AITLIB_AGY_PLUGIN_INFO     newline-separated PLUGIN/MCP/SKILL records
 #   AITLIB_AGY_PLUGIN_MCP_JSON JSON object { serverKey: pluginDir }
 #   AITLIB_AGY_PLUGIN_SKILLS   newline-separated "<skillName><TAB><pluginDir>"
-# Requires node; returns 1 if node is unavailable.
+# Requires node or python3 (falls back to python3 when node is absent); returns
+# 1 if neither is available.
 antigravity_enabled_plugin_info() {
     AITLIB_AGY_PLUGIN_INFO=""
     AITLIB_AGY_PLUGIN_MCP_JSON='{}'
     AITLIB_AGY_PLUGIN_SKILLS=""
     local cfg_dir="${1:-$(antigravity_config_dir)}"
     local exclude_plugin="${2:-}"
-    if ! command -v node >/dev/null 2>&1; then
-        log_error "antigravity_enabled_plugin_info: node not found on PATH"
+    local runtime=""
+    if command -v node >/dev/null 2>&1; then
+        runtime="node"
+    elif command -v python3 >/dev/null 2>&1; then
+        runtime="python3"
+    else
+        log_error "antigravity_enabled_plugin_info: neither node nor python3 found on PATH"
         return 1
     fi
     local errf="" rc=0 out="" line=""
     # 2>/dev/null: mktemp failure checked on the next line; logs detail fallback if unavailable
     if ! errf=$(mktemp 2>/dev/null); then errf=""; fi
     if [ -z "$errf" ]; then
-        log_detail "antigravity_enabled_plugin_info: mktemp failed -- node warnings not captured"
+        log_detail "antigravity_enabled_plugin_info: mktemp failed -- $runtime warnings not captured"
     fi
-    out=$(node -e '
+    if [ "$runtime" = "node" ]; then
+        out=$(node -e '
 const fs = require("fs");
 const path = require("path");
 
@@ -6377,6 +6443,103 @@ for (const k of Object.keys(mcpOwners).sort()) console.log("MCP\t" + k + "\t" + 
 for (const s of Object.keys(skillOwners).sort()) console.log("SKILL\t" + s + "\t" + skillOwners[s]);
 console.log("MCP_JSON\t" + JSON.stringify(mcpOwners));
 ' "$cfg_dir" "$exclude_plugin" 2>"${errf:-/dev/null}") || rc=$?
+    else
+        out=$(python3 -c '
+import errno, json, os, sys
+
+cfg_dir = sys.argv[1]
+exclude_plugin = (sys.argv[2] if len(sys.argv) > 2 else "").lower()
+config_path = os.path.join(cfg_dir, "config.json")
+plugins_root = os.path.join(cfg_dir, "plugins")
+
+def read_json_safe(file_path, label):
+    try:
+        with open(file_path, "r", encoding="utf-8-sig") as f:
+            raw = f.read()
+    except OSError as e:
+        if e.errno == errno.ENOENT:
+            return (True, None)
+        sys.stderr.write("WARN: could not read " + label + ": " + str(e) + "\n")
+        return (False, None)
+    try:
+        return (False, json.loads(raw))
+    except Exception as e:
+        sys.stderr.write("WARN: " + label + " is invalid JSON: " + str(e) + "\n")
+        return (False, None)
+
+config_plugins = {}
+missing, cfg_data = read_json_safe(config_path, config_path)
+if not missing and isinstance(cfg_data, dict):
+    if isinstance(cfg_data.get("plugins"), dict):
+        config_plugins = cfg_data["plugins"]
+
+entries = []
+try:
+    entries = sorted(os.listdir(plugins_root))
+except OSError as e:
+    if e.errno != errno.ENOENT:
+        sys.stderr.write("WARN: could not list " + plugins_root + ": " + str(e) + "\n")
+
+enabled_plugins = []
+mcp_owners = {}
+skill_owners = {}
+
+for dir_name in entries:
+    if not dir_name or dir_name.startswith("."):
+        continue
+    if exclude_plugin and dir_name.lower() == exclude_plugin:
+        continue
+    p_dir = os.path.join(plugins_root, dir_name)
+    if not os.path.isdir(p_dir):
+        continue
+
+    cfg_entry = config_plugins.get(dir_name)
+    if isinstance(cfg_entry, dict) and isinstance(cfg_entry.get("enabled"), bool):
+        is_enabled = cfg_entry["enabled"]
+    else:
+        manifest_path = os.path.join(p_dir, "plugin.json")
+        if not os.path.exists(manifest_path):
+            manifest_path = os.path.join(p_dir, ".antigravity-plugin", "plugin.json")
+        m_missing, m_data = read_json_safe(manifest_path, manifest_path)
+        if not m_missing and isinstance(m_data, dict) and m_data.get("disabled") is True:
+            is_enabled = False
+        else:
+            is_enabled = True
+
+    if not is_enabled:
+        continue
+    enabled_plugins.append(dir_name)
+
+    mcp_path = os.path.join(p_dir, "mcp_config.json")
+    mcp_missing, mcp_data = read_json_safe(mcp_path, mcp_path)
+    if not mcp_missing and isinstance(mcp_data, dict) and isinstance(mcp_data.get("mcpServers"), dict):
+        for key in sorted(mcp_data["mcpServers"].keys()):
+            if key not in mcp_owners:
+                mcp_owners[key] = dir_name
+
+    skills_dir = os.path.join(p_dir, "skills")
+    skill_entries = []
+    try:
+        skill_entries = sorted(os.listdir(skills_dir))
+    except OSError as e:
+        if e.errno != errno.ENOENT:
+            sys.stderr.write("WARN: could not list " + skills_dir + ": " + str(e) + "\n")
+    for sk in skill_entries:
+        if not sk or sk.startswith("."):
+            continue
+        sk_dir = os.path.join(skills_dir, sk)
+        if os.path.isdir(sk_dir) and sk not in skill_owners:
+            skill_owners[sk] = dir_name
+
+for p in enabled_plugins:
+    print("PLUGIN\t" + p)
+for k in sorted(mcp_owners.keys()):
+    print("MCP\t" + k + "\t" + mcp_owners[k])
+for s in sorted(skill_owners.keys()):
+    print("SKILL\t" + s + "\t" + skill_owners[s])
+print("MCP_JSON\t" + json.dumps(mcp_owners, separators=(",", ":"), ensure_ascii=False))
+' "$cfg_dir" "$exclude_plugin" 2>"${errf:-/dev/null}") || rc=$?
+    fi
     if [ -n "$errf" ]; then
         while IFS= read -r line; do
             case "$line" in
@@ -6427,12 +6590,18 @@ antigravity_check_plugin_version_lag() {
     if [ ! -d "$cfg_dir/plugins/chrome-devtools-plugin" ]; then
         return 0
     fi
-    if ! command -v node >/dev/null 2>&1; then
+    local runtime=""
+    if command -v node >/dev/null 2>&1; then
+        runtime="node"
+    elif command -v python3 >/dev/null 2>&1; then
+        runtime="python3"
+    else
         return 0
     fi
     local msg="" rc=0
     # 2>/dev/null: informational lag check only; rc is checked immediately below
-    msg=$(node -e '
+    if [ "$runtime" = "node" ]; then
+        msg=$(node -e '
 const fs = require("fs");
 const path = require("path");
 
@@ -6486,8 +6655,63 @@ for (let i = 0; i < 3; i++) {
     if (a[i] > b[i]) process.exit(0);
 }
 ' "$cfg_dir" "$manifest" 2>/dev/null) || rc=$?
+    else
+        msg=$(python3 -c '
+import json, os, re, sys
+
+cfg_dir = sys.argv[1]
+manifest_path = sys.argv[2]
+plugin_dir = os.path.join(cfg_dir, "plugins", "chrome-devtools-plugin")
+
+def read_json(p):
+    try:
+        with open(p, "r", encoding="utf-8-sig") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+cfg = read_json(os.path.join(cfg_dir, "config.json"))
+p_cfg = cfg["plugins"].get("chrome-devtools-plugin") if isinstance(cfg, dict) and isinstance(cfg.get("plugins"), dict) else None
+pm = read_json(os.path.join(plugin_dir, "plugin.json"))
+if isinstance(p_cfg, dict) and isinstance(p_cfg.get("enabled"), bool):
+    if not p_cfg["enabled"]:
+        sys.exit(0)
+else:
+    if isinstance(pm, dict) and pm.get("disabled") is True:
+        sys.exit(0)
+
+iv = read_json(os.path.join(plugin_dir, "installed_version.json"))
+inst_ver = ""
+if isinstance(iv, dict) and isinstance(iv.get("version"), str) and iv["version"].strip():
+    inst_ver = iv["version"].strip()
+elif isinstance(pm, dict) and isinstance(pm.get("version"), str) and pm["version"].strip():
+    inst_ver = pm["version"].strip()
+if not inst_ver:
+    sys.exit(0)
+
+vm = read_json(manifest_path)
+if not isinstance(vm, dict) or not isinstance(vm.get("sources"), list):
+    sys.exit(0)
+vend_ver = ""
+for src in vm["sources"]:
+    if isinstance(src, dict) and src.get("id") == "chrome-devtools-mcp" and isinstance(src.get("version"), str):
+        vend_ver = src["version"].strip()
+        break
+if not vend_ver:
+    sys.exit(0)
+
+def parse_ver(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", v)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+a = parse_ver(inst_ver)
+b = parse_ver(vend_ver)
+if a and b and a < b:
+    print("Antigravity plugin \x27chrome-devtools-plugin\x27 is at v" + inst_ver + " (aitools vendored skills are at v" + vend_ver + ") -- update chrome-devtools-plugin in Antigravity Marketplace when available")
+' "$cfg_dir" "$manifest" 2>/dev/null) || rc=$?
+    fi
     if [ "$rc" -ne 0 ]; then
-        log_detail "antigravity_check_plugin_version_lag: node check exited $rc (skipped)"
+        log_detail "antigravity_check_plugin_version_lag: $runtime check exited $rc (skipped)"
     elif [ -n "$msg" ]; then
         log "$msg"
     fi
@@ -6909,4 +7133,189 @@ if (!v || typeof v !== "object" || Array.isArray(v) || !v.mcpServers || typeof v
             rm -rf "$work_dir"
             return 1 ;;
     esac
+}
+
+# ---------------------------------------------------------------------------
+# Cross-harness fan-out & Antigravity native rule / instructions helpers
+# (Me7bd-013: ~/.agents/skills/ applicability, Antigravity native always_on
+# rule conversion + byte-cap validators, shared rendered user instructions)
+# Parity: Test-AgentsSkillsApplicable, ConvertTo-AntigravityRule,
+# Test-AntigravityFanoutRule, Test-AntigravityRuleBytes,
+# Test-AntigravityRulesBudget, Get-RenderedUserInstructions in aitools-lib.ps1.
+# ---------------------------------------------------------------------------
+
+# agents_skills_applicable -- exit 0 if ANY ~/.agents/skills/ consumer dir
+# exists: $(antigravity_config_dir) (~/.gemini/config), ~/.cursor,
+# ${GROK_HOME:-~/.grok}, ${CODEX_HOME:-~/.codex},
+# ${OPENCODE_CONFIG_DIR:-~/.config/opencode}, or ~/.agents itself.
+# Strictly filesystem directory checks (NO command -v PATH probes) so
+# isolated-HOME tests remain hermetic.
+agents_skills_applicable() {
+    local agy_dir grok_dir codex_dir opencode_dir
+    agy_dir="$(antigravity_config_dir)"
+    grok_dir="${GROK_HOME:-$HOME/.grok}"
+    codex_dir="${CODEX_HOME:-$HOME/.codex}"
+    opencode_dir="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
+    if [ -d "$agy_dir" ] || [ -d "$HOME/.cursor" ] || [ -d "$grok_dir" ] \
+        || [ -d "$codex_dir" ] || [ -d "$opencode_dir" ] || [ -d "$HOME/.agents" ]; then
+        return 0
+    fi
+    return 1
+}
+
+ANTIGRAVITY_FANOUT_MARKER="<!-- aitools-fanout: generated by setup-user-antigravity from ~/.aitools/rules/"
+ANTIGRAVITY_RULE_MAX_BYTES=24000
+ANTIGRAVITY_RULES_BUDGET_WARN_BYTES=60000
+
+# antigravity_rule_from_md SRC [RULE_NAME]
+# Convert a ~/.aitools/rules/<name>.md file for Antigravity native
+# ~/.gemini/config/rules/<name>.md: strip UTF-8 BOM, normalize CRLF -> LF,
+# strip any existing leading YAML frontmatter, prepend
+# "---\ntrigger: always_on\n---\n", and insert the fan-out marker line when
+# RULE_NAME is non-empty. Writes converted bytes to stdout.
+antigravity_rule_from_md() {
+    local src="${1:-}" name="${2:-}"
+    perl -e '
+        use strict; use warnings;
+        binmode STDIN, ":raw";
+        binmode STDOUT, ":raw";
+        my ($name, $marker) = @ARGV;
+        my $mark = (defined $name && $name ne "")
+            ? ($marker . $name . "; edit that rule, not this file -->\n")
+            : "";
+        local $/;
+        my $t = <STDIN>;
+        $t = "" unless defined $t;
+        $t =~ s/\A\xEF\xBB\xBF//;
+        $t =~ s/\r\n/\n/g;
+        if ($t =~ /\A---[ \t]*\n(?:(.*?)\n)?---[ \t]*(?:\n|\z)(.*)\z/s) {
+            $t = $2;
+        }
+        print "---\ntrigger: always_on\n---\n", $mark, $t;
+    ' -- "$name" "$ANTIGRAVITY_FANOUT_MARKER" < "$src"
+}
+
+# antigravity_rule_is_fanout FILE
+# Exit 0 when FILE was created by setup-user-antigravity fan-out: the line
+# immediately after the FIRST closing "---" starts with ANTIGRAVITY_FANOUT_MARKER.
+# Exit 1 when not generated by fan-out; exit 2 when FILE cannot be read.
+antigravity_rule_is_fanout() {
+    local target="${1:-}"
+    perl -e '
+        use strict; use warnings;
+        my ($f, $mark) = @ARGV;
+        my $fh;
+        if (!defined $f || $f eq "" || !open $fh, "<:raw", $f) {
+            print STDERR "cannot read " . (defined $f ? $f : "") . ": $!\n";
+            exit 2;
+        }
+        local $/;
+        my $t = <$fh>;
+        close $fh;
+        $t = "" unless defined $t;
+        $t =~ s/\A\xEF\xBB\xBF//;
+        $t =~ s/\r\n/\n/g;
+        exit(($t =~ /\A---[ \t]*\n(?:(?!---[ \t]*\n)[^\n]*\n)*---[ \t]*\n\Q$mark\E/) ? 0 : 1);
+    ' -- "$target" "$ANTIGRAVITY_FANOUT_MARKER"
+}
+
+# antigravity_rule_check_bytes FILE
+# Validate UTF-8 byte size of a converted Antigravity rule file against the
+# hard per-file limit (< 24,000 bytes). Sets AITLIB_AGY_RULE_BYTES and
+# AITLIB_AGY_RULE_REASON; prints AITLIB_AGY_RULE_REASON on stdout when non-empty.
+# Returns 0 on pass (0 < bytes < 24000), 1 on failure (empty or >= 24000),
+# 2 when FILE is missing or unreadable.
+antigravity_rule_check_bytes() {
+    local target="${1:-}" n=""
+    AITLIB_AGY_RULE_BYTES=0
+    AITLIB_AGY_RULE_REASON=""
+    if [ -z "$target" ] || [ ! -f "$target" ] || [ ! -r "$target" ]; then
+        AITLIB_AGY_RULE_REASON="rule file unreadable: $(display_path "$target")"
+        printf '%s\n' "$AITLIB_AGY_RULE_REASON"
+        return 2
+    fi
+    n=$(perl -e 'my $s = -s $ARGV[0]; print defined $s ? $s : ""' -- "$target")
+    if [ -z "$n" ]; then
+        AITLIB_AGY_RULE_REASON="cannot stat rule file: $(display_path "$target")"
+        printf '%s\n' "$AITLIB_AGY_RULE_REASON"
+        return 2
+    fi
+    AITLIB_AGY_RULE_BYTES="$n"
+    if [ "$n" -le 0 ]; then
+        AITLIB_AGY_RULE_REASON="rule is empty (0 bytes)"
+        printf '%s\n' "$AITLIB_AGY_RULE_REASON"
+        return 1
+    fi
+    if [ "$n" -ge "$ANTIGRAVITY_RULE_MAX_BYTES" ]; then
+        AITLIB_AGY_RULE_REASON="exceeds Antigravity 24,000-byte per-file rule cap ($n bytes >= $ANTIGRAVITY_RULE_MAX_BYTES)"
+        printf '%s\n' "$AITLIB_AGY_RULE_REASON"
+        return 1
+    fi
+    return 0
+}
+
+# antigravity_rules_check_budget TOTAL_BYTES
+# Check aggregate Antigravity rules byte count against the 60,000-byte advisory
+# threshold (~15k tokens of 20k defaultRulesBudget). Prints warning text on
+# stdout and returns 1 when TOTAL_BYTES > 60000; prints nothing and returns 0
+# otherwise.
+antigravity_rules_check_budget() {
+    local total="${1:-0}"
+    if [ "$total" -gt "$ANTIGRAVITY_RULES_BUDGET_WARN_BYTES" ]; then
+        printf 'aggregate Antigravity rules size (%s bytes) exceeds 60,000-byte advisory threshold\n' "$total"
+        return 1
+    fi
+    return 0
+}
+
+# render_user_instructions TEMPLATE_PATH [PROFILE_NAME] [PROFILE_COMPANY]
+#   [IDENTITY_GIT_NAME] [IDENTITY_GIT_EMAIL] [USER_REPO_PATH]
+#   [MACHINE_HOST] [MACHINE_ALIAS]
+# Single-pass literal interpolation of the 5 user-instructions placeholders
+# plus the ## Machine-Specific footer matching setup-user-claude.sh
+# byte-for-byte. Writes rendered UTF-8 text (with trailing LF) to stdout.
+# Returns 0 on success, 1 on missing/unreadable/empty template or perl error
+# (error reason written to stderr).
+render_user_instructions() {
+    local src_path="${1:-}"
+    local p_name="${2:-}"
+    local p_company="${3:-}"
+    local id_git_name="${4:-}"
+    local id_git_email="${5:-}"
+    local user_repo_path="${6:-}"
+    local machine_host="${7:-}"
+    local machine_alias="${8:-}"
+    if [ -z "$src_path" ]; then
+        printf 'render_user_instructions: template path is required\n' >&2
+        return 1
+    fi
+    local raw_content="" cat_rc=0
+    raw_content=$(cat "$src_path" 2>&1) || cat_rc=$?
+    if [ "$cat_rc" -ne 0 ]; then
+        printf '%s\n' "$raw_content" >&2
+        return 1
+    fi
+    if [ -z "$raw_content" ]; then
+        printf '%s is empty\n' "$(display_path "$src_path")" >&2
+        return 1
+    fi
+    local user_repo_display=""
+    if [ -n "$user_repo_path" ]; then
+        user_repo_display=$(printf '%s' "$user_repo_path" | HOME_DIR="$HOME" perl -pe 's/^\Q$ENV{HOME_DIR}\E(?=\/|$)/~/')
+    fi
+    local rendered="" interp_rc=0
+    rendered=$(printf '%s' "$raw_content" | \
+        T_PROFILE_NAME="$p_name" T_PROFILE_COMPANY="$p_company" \
+        T_IDENTITY_GIT_NAME="$id_git_name" T_IDENTITY_GIT_EMAIL="$id_git_email" \
+        T_USER_REPO_PATH="$user_repo_display" \
+        perl -0777 -pe 's/\{\{(PROFILE_NAME|PROFILE_COMPANY|IDENTITY_GIT_NAME|IDENTITY_GIT_EMAIL|USER_REPO_PATH)\}\}/my $v = $ENV{"T_$1"}; (defined $v && length $v) ? $v : $&/ge') || interp_rc=$?
+    if [ "$interp_rc" -ne 0 ]; then
+        return 1
+    fi
+    if [ -z "$machine_host" ]; then machine_host="unknown"; fi
+    if [ -z "$machine_alias" ]; then machine_alias="unresolved"; fi
+    local shell_name
+    shell_name=$(basename "${SHELL:-sh}")
+    printf '%s\n\n## Machine-Specific\n\n- Machine: %s %s (%s; profile %s)\n- Shell: %s\n' \
+        "$rendered" "$(uname -s)" "$(uname -m)" "$machine_host" "$machine_alias" "$shell_name"
 }

@@ -1,19 +1,27 @@
 # Rules
 
-**Intent**: **Purpose**: The single reference for harness rules: what a
-rule is (governs how things are done; concise directives; points to the
-matching skill that holds the process and to the reference that holds the
-detail), the rule / skill / reference / registry layering, scope levels
-(project, shared, dotprofile, user) and their deployment (deploy-harness
-copies aitools `shared/rules` only → `~/.aitools/rules` → setup-user-claude /
-setup-user-cursor fan-out), and the commander's decisions on which rules
-reach user scope (R-8: only `shared/rules`; aitools `.claude/rules` stays
-project scope and the dotprofile `claude/rules` is not deployed), with the
-superseded decisions kept as record. **Scope**: Content inferred from what
-the repo already documents — consolidate and cite, do not invent. NOT
-changing code. NOT rewriting the source documents. NOT skills
-(`@reference/skills.md`). **Audience**: Every agent writing or deploying a
-rule, in any repo.
+## Intent
+
+### Purpose
+
+Serve as the single reference for harness rules: what a rule is (governs how
+things are done; concise directives pointing to the matching skill and
+reference), the rule / skill / reference / registry layering, scope levels
+(project, shared, dotprofile, user), deployment (`deploy-harness` copies
+aitools `shared/rules` only -> `~/.aitools/rules` -> `setup-user-claude`,
+`setup-user-cursor`, and `setup-user-antigravity` fan-out), and the
+commander's decisions on which rules reach user scope (R-8 and R-10), with
+superseded decisions kept as record.
+
+### Scope
+
+Consolidate and cite what the repo already documents without inventing rules.
+NOT changing code. NOT rewriting the source documents. NOT skills
+(`@reference/skills.md`).
+
+### Audience
+
+Every agent writing or deploying a rule, in any repo.
 
 Version 1.1, 2026-10-27. v1.0 (2026-10-26) written by S3-RulesSpec; v1.1 by
 S3-FanoutImpl-Docs (FO-7 of `@plans/skills-and-rules-fanout.md`), both for
@@ -56,18 +64,26 @@ load rules" to an H3 heading in section 5, scopes Cursor's "`.md` files are
 ignored" to Cursor IDE / legacy CLI (Grok Build loads plain `.md` in
 `.cursor/rules` whole), and distinguishes Claude Code vs Cursor IDE vs Grok
 Build `.mdc` `globs:` stub-only loading.
-v1.8 (2026-12-11, mission 1d6c-32-w4-1-antigravity-plugin-refs): records R-9
-(`shared/antigravity/` separation for the `<2 KB` Antigravity bootstrap rule),
-the empirically verified 7/9 Antigravity global auto-load matrix (probe
-`1d6c-11`), multi-harness `paths:` frontmatter guidance across Claude Code,
-Cursor IDE, Grok Build, and Antigravity, and the
-`shared/antigravity/ -> ~/.aitools/antigravity/ -> ~/.gemini/config/plugins/aitools/`
-deployment pipeline (PR #222).
+v1.8 (2026-12-11, mission 1d6c-32-w4-1-antigravity-plugin-refs): historical
+record of R-9 (former Antigravity bootstrap plugin, superseded in v2.0 by
+R-10 / Option AGY-Direct), the empirically verified 7/9 Antigravity global
+auto-load matrix (probe `1d6c-11`), and multi-harness `paths:` frontmatter
+guidance across Claude Code, Cursor IDE, Grok Build, and Antigravity.
 
 v1.9 (2026-12-29, mission M84dd-006-tests-and-repo-doc-refs-1): updates section
 4 exemplar to project rule `@.claude/rules/tool-lifecycle.md` (RFI 1 / `#261`
 Opt 3; `tool-lifecycle.md` moved back to project scope) and section 7 project
 skills note (`tool-adopt`, RFI `e7bd-19`).
+
+v2.0 (2026-12-30, Batches 1-3b): records R-10 (Option AGY-Direct, RFIs
+`e7bd-14`, `e7bd-15`, `e7bd-28`, superseding R-9): retires the former
+Antigravity bootstrap plugin; stages `~/.aitools/instructions/USER.md` once
+in `deploy-harness`; fans `~/.aitools/rules/*.md` into
+`~/.gemini/config/rules/*.md` (`trigger: always_on`, `< 24,000 B`/file,
+`60,000 B` advisory aggregate warning) alongside `~/.gemini/config/AGENTS.md`
+and `~/.cursor/rules/user-preferences.mdc` (RFI `e7bd-16`); adds presence
+guards and zombie `~/.cursor/AGENTS.md` cleanup; updates Antigravity tests
+to `tests/antigravity/test-antigravity-fanout.sh/.ps1`.
 
 v1.1 changes: R-2 superseded by R-6 (Cursor gets every rule minus retired);
 R-7 (skills deploy like rules); sections 5, 6.1 and 7 describe the fan-out
@@ -77,7 +93,8 @@ carried.
 
 Every claim cites the file it comes from. "Today" means `origin/main` at
 `40777f8` (2026-10-29: FO-0..FO-6 merged as PRs 117, 120, 118, 119, 121,
-124, 123 and 125); section 6.1 names the PR that built each step. Where the repo does not say, this file says "unknown".
+124, 123 and 125); section 6.1 names the PR that built each step. Where the
+repo does not say, this file says "unknown".
 
 ## 1. Decisions
 
@@ -91,7 +108,8 @@ Every claim cites the file it comes from. "Today" means `origin/main` at
 | R-6 | **Sources superseded by R-8** (the fan-out itself is unchanged). Cursor gets every rule in `~/.aitools/rules` minus retired (shared, aitools, dotprofile); reverses R-2's filter, keeps #110's marker and prune safety | 2026-10-26 | commander | RECONCILE Q3 ("cursor should get project level rules too in user space", `@plans/fan-plan-reconciliation.md` section 4); `@plans/skills-and-rules-fanout.md` FD-2; PR #123 (FO-5) |
 | R-7 | Skills deploy like rules: `~/.aitools/skills` -> fan-out; `@reference/skills.md` in this file's format | 2026-10-26 | commander | `@plans/skills-and-rules-fanout.md` FD-3, FD-4 |
 | R-8 | Roll back to `shared/` only: deploy-harness copies only `shared/rules` (and `shared/skills`, S-7) into `~/.aitools`. aitools `.claude/rules` is project scope (Claude Code loads it inside the aitools repo); the dotprofile `claude/rules` is not a harness source. Rules a previous run deployed from those sources (manifest `aitools` / `dotprofile`) are retired, and the fan-outs remove their copies | 2026-11-06 | commander | Session f500b663-7: "we need to roll that back so that only the skills/rules in the shared/ directory get copied over"; the dotprofile included ("shared/ only", answered when asked) |
-| R-9 | Antigravity bootstrap rule lives separately in `shared/antigravity/rules/aitools-bootstrap.md` (`<2 KB`, `trigger: always_on`) alongside `shared/antigravity/plugin.json` — never in `shared/rules/`, so Antigravity-only bootstrap text never fans into `~/.claude/rules/` or `~/.cursor/rules/`. Staged to `~/.aitools/antigravity/` by `deploy-harness` and deployed to `~/.gemini/config/plugins/aitools/` by `setup-user-antigravity` (presence-guarded on `~/.gemini/config`; never edits `~/.gemini/config/config.json`) | 2026-12-10 | commander | RFI `1d6c-9` (probe `1d6c-11`); PR #222 (`v0.92.0`) |
+| R-9 | **Superseded by R-10 (2026-12-30, RFI `e7bd-14`).** Antigravity bootstrap rule previously lived in a dedicated local plugin directory (`<2 KB`, `trigger: always_on`) staged to `~/.aitools/antigravity/` and deployed to `~/.gemini/config/plugins/aitools/` | 2026-12-10 | commander | RFI `1d6c-9` (probe `1d6c-11`); PR #222 (`v0.92.0`) |
+| R-10 | **Option AGY-Direct (supersedes R-9):** retire the Antigravity bootstrap plugin completely (`deploy-harness` backs up & removes legacy `~/.aitools/antigravity/`; `setup-user-antigravity` backs up & removes legacy `~/.gemini/config/plugins/aitools/` outside `plugins/`). Stage `~/.aitools/instructions/USER.md` once in `deploy-harness` (`render_user_instructions` / `Get-RenderedUserInstructions`, `MANAGED_NO_REVIEW=true`), deploy `~/.gemini/config/AGENTS.md` (no frontmatter, `< 24,000 B`) and `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, RFI `e7bd-16`), fan `~/.aitools/rules/*.md` into `~/.gemini/config/rules/*.md` via `antigravity_rule_from_md` / `ConvertTo-AntigravityRule` (`trigger: always_on` added ONLY on fan-out, no adopt-back, `< 24,000 B`/file cap, `60,000 B` advisory aggregate warning, retired backups outside `rules/` in `~/.aitools/backups/antigravity-rules/`), and reconcile `~/.gemini/config/skills.json` `"exclude"` with anchored `"/.agents/skills/<skill-name>"` (omitting `"entries"`). Presence-guard `~/.gemini/config`, `~/.cursor`, and `${GROK_HOME:-~/.grok}` | 2026-12-30 | commander | RFIs `e7bd-14`, `e7bd-15`, `e7bd-16`, `e7bd-28` |
 
 R-4's cost (section 7) no longer applies under R-8.
 
@@ -130,8 +148,8 @@ What a rule is not:
 
 | Layer | Holds | Loaded | Lives in | Source |
 |-------|-------|--------|----------|--------|
-| Rule | Intent, governing principle, directives, trigger directive, cross-references | Always (or when a `paths:` glob matches, section 5) | `.claude/rules/`, `shared/rules/`, `shared/antigravity/rules/`, dotprofile `claude/rules/`, deployed `~/.claude/rules/`, `~/.cursor/rules/`, `~/.gemini/config/plugins/aitools/rules/` | `@.claude/rules/documentation-standards.md` |
-| Skill | The governed process; the only access to governed data | On demand | `.claude/skills/`, `shared/skills/`, dotprofile `claude/skills/`, deployed `~/.claude/skills/` | `@reference/framework-governed-data-access.md` "Skill-as-capability pattern" |
+| Rule | Intent, governing principle, directives, trigger directive, cross-references | Always (or when a `paths:` glob matches, section 5) | `.claude/rules/`, `shared/rules/`, dotprofile `claude/rules/`, deployed `~/.claude/rules/`, `~/.cursor/rules/`, `~/.gemini/config/rules/` | `@.claude/rules/documentation-standards.md` |
+| Skill | The governed process; the only access to governed data | On demand | `.claude/skills/`, `shared/skills/`, dotprofile `claude/skills/`, deployed `~/.claude/skills/`, `~/.agents/skills/`, `~/.cursor/skills/` (`cursor-cloud`) | `@reference/framework-governed-data-access.md` "Skill-as-capability pattern" |
 | Reference | Implementation detail, rationale, origins | When read | `reference/` | `@.claude/rules/documentation-standards.md` |
 | Registry | Structured data, source of truth (governed) | Through its skill only | `registries/` | `@reference/framework-three-layer-governance.md` "Registry Convention" |
 
@@ -142,12 +160,12 @@ registry pattern". The registries and their skills are listed by the
 
 Governance layers (`@reference/framework-three-layer-governance.md` "The
 Three Layers"): rules and skills are **prevention**, hooks are
-**detection**, check scripts, CI and the `/incident` skill are **audit**. "A rule without a
-trigger directive for its skill is a governance gap. A skill without a
-corresponding rule trigger is ungoverned process." When a skill is created
-as part of a framework, three artifacts are created together: the skill, the
-trigger directive in the governing rule, and a detection hook spec
-(`@reference/framework-adoption.md` step 7).
+**detection**, check scripts, CI, and the `/incident` skill are **audit**.
+"A rule without a trigger directive for its skill is a governance gap. A
+skill without a corresponding rule trigger is ungoverned process." When a
+skill is created as part of a framework, three artifacts are created
+together: the skill, the trigger directive in the governing rule, and a
+detection hook spec (`@reference/framework-adoption.md` step 7).
 
 **Reference-card pattern (retired).** A user-level skill used to carry a
 read-only, self-contained snapshot of project knowledge for use outside
@@ -180,7 +198,7 @@ as the model of a user rule.
    is written as a version, committed, and
    listed old -> new under "Review after" for the commander (D-DEL5, user
    rule `delegation.md`). Not every rule has
-   one yet (e.g. `@.claude/rules/deploy-paths.md`, `@.claude/rules/git-safety.md`).
+   one yet (e.g. `@.claude/rules/script-standards.md`, `@.claude/rules/git-safety.md`).
 4. **Decisions table** (`| ID | Decision | Date | By |`) when the rule
    records commander decisions (`delegation.md` D-DEL1..D-DEL4,
    `@.claude/rules/hook-lifecycle.md` SD-2).
@@ -204,10 +222,13 @@ convention", "Function and library attribution"):
   Antigravity auto-resolves `@path` links in `CLAUDE.md` or rules
   (`@reference/tool-ops-antigravity.md`, `@reference/cursor-practices.md`). So
   detail goes behind `@` links in rules at no context cost.
-- Antigravity named rules inside `rules/` directories (such as
-  `shared/antigravity/rules/aitools-bootstrap.md`) require YAML frontmatter
-  `trigger: always_on` (stripped before injection); plain named `*.md` files
-  without it are silently ignored.
+- Antigravity named rules inside `~/.gemini/config/rules/` require YAML
+  frontmatter `trigger: always_on` (stripped before injection); plain named
+  `*.md` files without it are silently ignored. `setup-user-antigravity`
+  adds `trigger: always_on` and its `aitools-fanout` marker automatically on
+  fan-out (`antigravity_rule_from_md` / `ConvertTo-AntigravityRule`,
+  stripping any source frontmatter), so `shared/rules/*.md` sources stay
+  harness-neutral without Antigravity frontmatter.
 - Cite functions by name and file, never line numbers.
 - A path a rule cites must exist (pre-commit step 20, `scripts/check-path-refs.py`).
 - No governed JSON paths (pre-commit step 16, `@.claude/rules/governed-data-access.md`).
@@ -236,14 +257,19 @@ Scope modifiers compose with the base artifact `rule`
 Cursor has its own scopes: project rules `.cursor/rules/*.mdc` (mirrors of
 some `.claude/rules`, kept in step by `.cursor/rules/cursor-rule-parity.mdc`
 and the "Rule Correspondence" table in `@reference/cursor-practices.md`), and
-user rules in `~/.cursor/rules/*.mdc` written by the setup-user-cursor
-fan-out.
+user rules in `~/.cursor/rules/*.mdc` written by the `setup-user-cursor`
+step 4 fan-out (presence-guarded on `~/.cursor`, also emitting
+`~/.cursor/rules/user-preferences.mdc` with `alwaysApply: true` from staged
+`~/.aitools/instructions/USER.md` per RFI `e7bd-16` and cleaning zombie
+`~/.cursor/AGENTS.md` relay sections).
 
-Antigravity receives its always-on bootstrap pointer rule through the dedicated
-local plugin `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
-(R-9; source `shared/antigravity/rules/aitools-bootstrap.md`, deployed by
-`setup-user-antigravity`), rather than fanning `shared/rules/` directly into
-`~/.gemini/config/rules/`.
+Antigravity receives its user-scope context natively under Option AGY-Direct
+(R-10; presence-guarded on `~/.gemini/config`): `~/.gemini/config/AGENTS.md`
+(from staged `~/.aitools/instructions/USER.md`, no YAML frontmatter) and
+`~/.gemini/config/rules/*.md` (fanned out from `~/.aitools/rules/*.md` by
+`setup-user-antigravity` with `trigger: always_on` added only on fan-out, no
+adopt-back). The former `plugins/aitools/` local plugin is retired and
+cleaned up automatically.
 
 ### How the tools load rules
 
@@ -305,19 +331,27 @@ local plugin `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
   `rules/` (sorted by plugin dir then filename) -> `~/.gemini/config/rules/`.
   Per-file cap: 24,000 bytes (truncated on line boundaries); aggregate budget:
   20,000 tokens (`defaultRulesBudget`; over-budget rules demote to path
-  pointers). Untested (`U`): `research` and `browser` subagent `<user_rules>`
+  pointers). Verified (`T`): `self` and `research` subagent plus
+  `run_workflow` `agent(type_name="self")` `<user_rules>` inheritance (probes
+  `1d6c-11`, `f026-1`, `f026-2`). Untested (`U`): `browser` subagent
   inheritance; Windows `%USERPROFILE%\.gemini\config` paths (`# UNVERIFIED`).
 
-  **`<2 KB` bootstrap contract (`shared/antigravity/rules/aitools-bootstrap.md`)**:
-  To stay well under Antigravity's 24 KB / 20k-token caps without duplicating
-  rules, `aitools` deploys a single `<2 KB` always-on pointer rule (1,740 B on
-  `main`, YAML frontmatter `trigger: always_on`; post-write validated `< 2,048` B
-  by `scripts/setup-user-antigravity.sh/.ps1` and
-  `tests/antigravity/test-antigravity-plugin.sh/.ps1`). It directs agents to
-  read all Option (b) user and project rules in full via `read_file`
-  (continuing via `ByteOffset` / `StartLine` on `Partial read`). Never deploy
-  both the plugin rule and a `~/.gemini/config/rules/` copy simultaneously
-  (distinct paths would double-inject).
+  **Option AGY-Direct fan-out contract (R-10)**: `setup-user-antigravity`
+  deploys `~/.gemini/config/AGENTS.md` (no YAML frontmatter, `< 24,000 B`)
+  from staged `~/.aitools/instructions/USER.md` and fans every non-retired
+  `~/.aitools/rules/*.md` into `~/.gemini/config/rules/*.md` via
+  `antigravity_rule_from_md` / `ConvertTo-AntigravityRule`
+  (`trigger: always_on` + fan-out marker added only on fan-out, no
+  adopt-back). Every file is validated `< 24,000 B`
+  (`antigravity_rule_check_bytes` / `Test-AntigravityRuleBytes`), aggregate
+  `AGENTS.md` + deployed rules are checked against a `60,000 B` advisory
+  warning (`antigravity_rules_check_budget` / `Test-AntigravityRulesBudget`),
+  retired rules are backed up outside `rules/` at
+  `~/.aitools/backups/antigravity-rules/` so Antigravity does not keep
+  loading backups, and legacy `~/.gemini/config/plugins/aitools/` is backed
+  up outside `plugins/` and removed. Tested by
+  `tests/antigravity/test-antigravity-fanout.sh/.ps1`.
+
 - **Path scoping (`paths:` frontmatter) differs across all four harnesses**
   (FX-58; multi-harness authoring guidance):
   - **Claude Code** resolves a user rule's `paths:` against the session's
@@ -333,8 +367,11 @@ local plugin `~/.gemini/config/plugins/aitools/rules/aitools-bootstrap.md`
     ever auto-attaching the body on file edit (`@reference/tool-ops-grok-build.md`
     "Context sources and switches").
   - **Antigravity** has no lazy trigger for Claude Code `paths:` frontmatter:
-    through `aitools-bootstrap.md` (Option b), agents read every user and
-    project rule in full up front regardless of `paths:`.
+    `antigravity_rule_from_md` / `ConvertTo-AntigravityRule` strips any
+    source YAML frontmatter and prepends `trigger: always_on`, so every
+    fanned-out user rule loads unconditionally into `<user_rules>` (while
+    repo `.claude/rules/` are not auto-loaded and are read explicitly via
+    `read_file`).
   - **Authoring rule**: keep `paths:` accurate for Claude Code and Cursor IDE
     scoping, keep rule text self-contained and unambiguous when loaded whole,
     and never rely on `paths:` to hide a rule from Grok Build or Antigravity
@@ -348,24 +385,29 @@ Where a skill goes, how skills are deployed and what they cost:
 ### 6.1 The pipeline
 
 ```text
-aitools shared/rules/ ─────── deploy-harness ─▶ ~/.aitools/rules/ (flat, *.md) ─┬─ setup-user-claude ─▶ ~/.claude/rules/*.md
-                              (R-8: only source)  + rules manifest              └─ setup-user-cursor ─▶ ~/.cursor/rules/*.mdc
+aitools shared/rules/ -> deploy-harness -> ~/.aitools/rules/ (flat, *.md)
+                         (R-8: only src)   + .aitools-rules-manifest
+                                           +-- setup-user-claude      -> ~/.claude/rules/*.md
+                                           +-- setup-user-cursor      -> ~/.cursor/rules/*.mdc
+                                           +-- setup-user-antigravity -> ~/.gemini/config/rules/*.md
+                                                                         (trigger: always_on)
 
-aitools shared/antigravity/ ─ deploy-harness ─▶ ~/.aitools/antigravity/ (tree) ──▶ setup-user-antigravity ─▶ ~/.gemini/config/plugins/aitools/
-                              (R-9: isolated)                                      (presence-guarded;         (plugin.json + <2 KB
-                                                                                    never edits config.json)   rules/aitools-bootstrap.md)
+dotprofile claude/CLAUDE.md (else shared/claude-shared.md)
+  -> deploy-harness -> ~/.aitools/instructions/USER.md (MANAGED_NO_REVIEW=true)
+                       +-- setup-user-cursor      -> ~/.cursor/rules/user-preferences.mdc
+                       +-- setup-user-antigravity -> ~/.gemini/config/AGENTS.md
 ```
 
 | Step | Built | Where |
 |------|-------|-------|
-| deploy-harness fills `~/.aitools/rules` | `scripts/deploy-harness.sh/.ps1`: `add_source rules` for `shared/rules` only (R-8; until 2026-11-06 also `.claude/rules` and the dotprofile `claude/rules`); git-tracked files only, `*.bak.*` never, flat `*.md` only, case-insensitive conflicts (`@reference/harness.md` "Deployed harness"). Also stages `shared/antigravity/` (`tree`) to `~/.aitools/antigravity/` (R-9). MDM: generated `deploy/deploy-harness.*` | #88, #93, PR #222 (main) |
+| deploy-harness fills `~/.aitools/rules` and `instructions/USER.md` | `scripts/deploy-harness.sh/.ps1`: `add_source rules` for `shared/rules` only (R-8; until 2026-11-06 also `.claude/rules` and dotprofile `claude/rules`); git-tracked files only, `*.bak.*` never, flat `*.md` only, case-insensitive conflicts (`@reference/harness.md` "Deployed harness"). Also stages rendered `instructions/USER.md` (`render_user_instructions` / `Get-RenderedUserInstructions`, `MANAGED_NO_REVIEW=true`) and backs up + removes legacy `~/.aitools/antigravity/` (R-10). MDM: generated `deploy/deploy-harness.*` packs `shared/claude-shared.md` | #88, #93, Option AGY-Direct (R-10) |
 | Rules manifest | `~/.aitools/rules/.aitools-rules-manifest` (`<name><TAB>shared\|retired` written; `aitools` and `dotprofile` read from an older manifest and retired, R-8); retired rules backed up and removed from `~/.aitools/rules` (`@reference/harness.md` "Rules manifest and retired rules") | #100 (main, 89e2953) |
 | Something runs deploy-harness | Installer Step 23 and first in `deploy_configs` of the `aitools` entry points, before every setup script | #106 (main), #236 |
-| Lib helpers | tracker outcome `removed` (nothing counted: `n/a (nothing to deploy)`); `read_harness_manifest` / `Read-HarnessManifest` (with `read_rules_manifest` wrappers), `rule_name_kind`, `fanout_text_equal` (`@reference/managed-file-deployment.md` "Functions") | PR 118 (FO-1, main) |
-| Claude fan-out | setup-user-claude fans out every non-retired `~/.aitools/rules/*.md` into `~/.claude/rules/` (summary tool `claude rules`), in ordinal (byte) order in both shells (`LC_ALL=C sort`, `[string]::CompareOrdinal`), adopt target mapped from the manifest source when the script runs from a git checkout, retired copies pruned after a text match and a verified backup (tracker `removed`); no manifest: every rule, nothing removed; no `~/.aitools/rules`: `n/a (no harness rules)`, target untouched. MDM: no rules embedded; they arrive through `deploy/deploy-harness.*` | PR 121 (FO-3, main `3e00085`) = `@plans/rules-fanout-claude.md` Batches B-D |
-| Cursor fan-out | setup-user-cursor step 4 converts every non-retired `~/.aitools/rules/*.md` (R-6; `shared` only since R-8) to `~/.cursor/rules/<name>.mdc` (`alwaysApply: true` without `paths:`, anchored globs otherwise), in ordinal order; adopt not offered; retired copies pruned when they carry the fan-out marker or the legacy content, after a verified same-text backup (tracker `removed`), the retired `.mdc` found case-insensitively and reported under its on-disk name; only retired names: `n/a (nothing to deploy)`; a bad manifest header, invalid manifest lines or listed-but-missing rules write one ACTION row; the dry-run row is ERROR when errors were logged; the bash review menu prompts (deploy list on fd 3) | #87, #110 (user-level only, prune); R-6, the prompt fix and the rest: PR 123 (FO-5, main `207f1a6`) |
-| Antigravity bootstrap plugin | `scripts/setup-user-antigravity.sh/.ps1` deploys `plugin.json` and `rules/aitools-bootstrap.md` from `~/.aitools/antigravity/` (fallback `shared/antigravity/`) to `~/.gemini/config/plugins/aitools/` via `deploy_managed_file` / `Deploy-ManagedFile` (adopt target `shared/antigravity/`); presence-guarded on `~/.gemini/config` (`%USERPROFILE%\.gemini\config` `# UNVERIFIED` on Windows) — never creates it when absent (`OK antigravity n/a (not installed)`); post-write validates valid JSON `name` and `trigger: always_on` frontmatter `< 2,048` B; never modifies `~/.gemini/config/config.json`. MDM: pure extract in `scripts/build-deploy.sh` | PR #222 (main, `v0.92.0`) |
-| CI | every `tests/<dir>/test-*.sh` suite in CI, checked by a CI step; `tests/fanout-lib`, `tests/rules-fanout`, `tests/rules-fanout-cursor`, `tests/antigravity/test-antigravity-plugin.sh/.ps1` | PR 117 (FO-0), PR 118, PR 121, PR 123, PR #222 (all on main) |
+| Lib helpers | tracker outcome `removed` (nothing counted: `n/a (nothing to deploy)`); `read_harness_manifest` / `Read-HarnessManifest` (with `read_rules_manifest` wrappers), `rule_name_kind`, `fanout_text_equal`, `render_user_instructions` / `Get-RenderedUserInstructions`, `antigravity_rule_from_md` / `ConvertTo-AntigravityRule`, `antigravity_rule_is_fanout` / `Test-AntigravityFanoutRule`, `antigravity_rule_check_bytes` / `Test-AntigravityRuleBytes`, `antigravity_rules_check_budget` / `Test-AntigravityRulesBudget` (`@reference/managed-file-deployment.md` "Functions") | PR 118 (FO-1), Option AGY-Direct |
+| Claude fan-out | `setup-user-claude` fans out every non-retired `~/.aitools/rules/*.md` into `~/.claude/rules/` (summary tool `claude rules`), in ordinal (byte) order in both shells (`LC_ALL=C sort`, `[string]::CompareOrdinal`), adopt target mapped to `shared/rules/` when the script runs from a git checkout (dead dotprofile `claude/rules/` adopt branch removed), retired copies pruned after a text match and a verified backup (tracker `removed`); no manifest: every rule, nothing removed; no `~/.aitools/rules`: `n/a (no harness rules)`, target untouched. MDM: no rules embedded; they arrive through `deploy/deploy-harness.*` | PR 121 (FO-3, main `3e00085`) = `@plans/rules-fanout-claude.md` Batches B-D |
+| Cursor fan-out | `setup-user-cursor` step 4 (presence-guarded on `~/.cursor`, emitting `n/a (not installed)` when absent): cleans zombie `~/.cursor/AGENTS.md` relay sections after a verified byte-identical backup, converts every non-retired `~/.aitools/rules/*.md` (R-6; `shared` only since R-8) to `~/.cursor/rules/<name>.mdc` (`alwaysApply: true` without `paths:`, anchored globs otherwise), and emits `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, from `~/.aitools/instructions/USER.md`, RFI `e7bd-16`), in ordinal order; adopt not offered; retired copies pruned when they carry the fan-out marker or legacy content, after a verified same-text backup (tracker `removed`), reported under on-disk name; only retired names: `n/a (nothing to deploy)`; bad manifest header, invalid lines, or listed-but-missing rules write one ACTION row; bash review menu reads deploy list on fd 3 | #87, #110, PR 123 (FO-5), RFI `e7bd-16` |
+| Antigravity fan-out | `scripts/setup-user-antigravity.sh/.ps1` (presence-guarded on `~/.gemini/config` — never creates it, emits `OK antigravity n/a (not installed)` when absent; never modifies `config.json`): cleans legacy `~/.gemini/config/plugins/aitools/` (verified backup outside `plugins/` at `~/.aitools/backups/antigravity-plugin-aitools.bak.<UTC>/`), deploys `~/.gemini/config/AGENTS.md` from `~/.aitools/instructions/USER.md` (`antigravity agents`, no YAML frontmatter, `< 24,000 B`), fans non-retired `~/.aitools/rules/*.md` into `~/.gemini/config/rules/*.md` via `antigravity_rule_from_md` / `ConvertTo-AntigravityRule` (`antigravity rules`, `trigger: always_on`, no adopt, `< 24,000 B`/file cap, `60,000 B` advisory aggregate warning, retired backups outside `rules/` in `~/.aitools/backups/antigravity-rules/`), logs `chrome-devtools-plugin` lag notice, and reconciles `~/.gemini/config/skills.json` `"exclude"` (`antigravity skills`). MDM: pure extract in `scripts/build-deploy.sh` | Option AGY-Direct (RFIs `e7bd-14`, `e7bd-15`, `e7bd-28`) |
+| CI | every `tests/<dir>/test-*.sh` suite in CI, checked by a CI step; `tests/fanout-lib`, `tests/rules-fanout`, `tests/rules-fanout-cursor`, `tests/antigravity/test-antigravity-fanout.sh/.ps1` | PR 117 (FO-0), PR 118, PR 121, PR 123, Option AGY-Direct |
 
 ### 6.2 Rules for deploying rules
 
@@ -378,7 +420,8 @@ aitools shared/antigravity/ ─ deploy-harness ─▶ ~/.aitools/antigravity/ (t
 - Adopt writes the repo file the rule came from, not the harness copy. A
   dotprofile adopt target is committed and pushed (N-Q2); an aitools adopt
   target is a working-tree change (`@.claude/rules/managed-file-deployment.md`
-  "Adopt target"). The Cursor fan-out offers no adopt (converted copy).
+  "Adopt target"). The Cursor and Antigravity fan-outs offer no adopt
+  (converted copies).
 - MDM run order: deploy-harness first, then the fan-out consumers; in the
   other order the fan-out reports `n/a (no harness rules)`
   (`@.claude/rules/deploy-paths.md` "MDM run order").
@@ -398,12 +441,12 @@ names from `~/.aitools`, and the Claude and Cursor fan-outs then back up and
 remove their copies, so the cost below goes away. The rest of this section
 is kept as the record of R-3/R-4.
 
-The decision (R-3, R-4): every aitools project rule and skill reaches user-scope Claude
-Code. For rules, the mechanism is the Claude fan-out (section 6.1):
-`.claude/rules` is a deploy-harness source, and the fan-out takes source
-`aitools` (`@plans/rules-fanout-claude.md` D5); under R-6 Cursor takes them
-too. The duplicate project-level copies are removed by the commander later
-(R-4); until then they stay in `.claude/rules/`.
+The decision (R-3, R-4): every aitools project rule and skill reaches
+user-scope Claude Code. For rules, the mechanism is the Claude fan-out
+(section 6.1): `.claude/rules` is a deploy-harness source, and the fan-out
+takes source `aitools` (`@plans/rules-fanout-claude.md` D5); under R-6
+Cursor takes them too. The duplicate project-level copies are removed by the
+commander later (R-4); until then they stay in `.claude/rules/`.
 
 **Known cost** (S3-FanPlan, `@plans/rules-fanout-claude.md` section 8 R1,
 `S3-FanPlan/S3-FanPlan-report.md` summary line 5):
@@ -411,9 +454,9 @@ too. The duplicate project-level copies are removed by the commander later
 - 17 of the 26 `.claude/rules/*.md` and `shared/rules/scratch.md` had no
   `paths:` when S3-FanPlan measured: about **79 KB (79,048 bytes, roughly
   20k tokens) of "(this repo)" rules loaded in every session in every
-  repo**. Re-measured at `40777f8` with this PR's rule edits (`wc -c`): 24 rule files, 15 without
-  `paths:`, 74,633 bytes, plus `shared/rules/scratch.md` 3,573 bytes =
-  78,206 bytes, roughly 19.5k tokens.
+  repo**. Re-measured at `40777f8` with this PR's rule edits (`wc -c`): 24
+  rule files, 15 without `paths:`, 74,633 bytes, plus
+  `shared/rules/scratch.md` 3,573 bytes = 78,206 bytes, roughly 19.5k tokens.
 - Inside aitools every project rule loads **twice** (project + user copy)
   until the duplicates are removed; in a worktree or branch that edits a
   rule, the user copy is stale until the next `aitools` run.
@@ -447,10 +490,11 @@ were `frameworks`, `glossary`, `governed-data`, and `incident`, joined by
 1. Check whether a rule, skill or framework already covers it (`/frameworks`
    skill; `@.claude/rules/frameworks.md` "Governing principle").
 2. Pick the scope (section 5). Repo conventions: project rule. Every agent in
-   every repo: shared rule (`shared/rules/`). Antigravity-only bootstrap
-   directives: `shared/antigravity/rules/aitools-bootstrap.md` (R-9; keep
-   `< 2,048` B with `trigger: always_on`, never duplicate rules there). The
-   user's own: dotprofile rule.
+   every repo: shared rule (`shared/rules/`), which fans out to Claude Code,
+   Cursor (`.mdc`), and Antigravity (`~/.gemini/config/rules/*.md`,
+   `trigger: always_on`, must stay `< 24,000 B` per file; aggregate
+   `AGENTS.md` + rules advisory threshold `60,000 B`). The user's own:
+   dotprofile rule.
 3. Pick the file name: unique across `shared/rules`, `.claude/rules` and the
    dotprofile `claude/rules` (under R-1 a duplicate name was an ERROR on every
    deploy-harness run, `@reference/harness.md` "Conflict handling"; since R-8
@@ -461,8 +505,8 @@ were `frameworks`, `glossary`, `governed-data`, and `incident`, joined by
    writes it (D-DEL1).
 4. Decide `paths:`. Without it the rule loads in every session. Keep `paths:`
    accurate for Claude Code and Cursor IDE, and remember that Grok Build
-   ignores `paths:` on `*.md` and Antigravity loads all Option (b) rules up
-   front regardless of `paths:` (section 5).
+   ignores `paths:` on `*.md` and Antigravity strips `paths:` on fan-out so
+   every fanned-out user rule loads with `trigger: always_on` (section 5).
 5. Write the intent (`/intent-writing`), then the directives and the trigger
    directive for its skill; put detail in `reference/`, process in the skill.
 6. Write the change as a version and commit it; list each changed intent
@@ -520,5 +564,8 @@ Carried:
   fan-out plan: `@plans/skills-and-rules-fanout.md`
 - Skills: `@reference/skills.md`
 - Cursor: `@reference/cursor-practices.md`; `scripts/setup-user-cursor.sh` / `.ps1`
-- Antigravity: `@reference/tool-ops-antigravity.md`; `shared/antigravity/rules/aitools-bootstrap.md`; `scripts/setup-user-antigravity.sh` / `.ps1`
-- Model user rule: `shared/rules/delegation.md` (the only maintained copy; the dotprofile `claude/rules/delegation.md` is legacy)
+- Antigravity: `@reference/tool-ops-antigravity.md`;
+  `scripts/setup-user-antigravity.sh` / `.ps1`;
+  `tests/antigravity/test-antigravity-fanout.sh` / `.ps1`
+- Model user rule: `shared/rules/delegation.md` (the only maintained copy;
+  the dotprofile `claude/rules/delegation.md` is legacy)

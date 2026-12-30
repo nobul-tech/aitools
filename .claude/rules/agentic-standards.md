@@ -1,5 +1,24 @@
 ## Agentic Standards (this repo)
 
+### Intent
+
+#### Purpose
+
+Govern reusable AI CLI invocations, prompt design/evaluation, managed-file
+review menus and merge choices, and speed/permission tiers in the aitools repo.
+
+#### Scope
+
+`invoke_ai` / `Invoke-AI` usage, structured prompts, evaluation/telemetry,
+managed-file review and adopt/merge behavior, speed/permission tiers, and
+user-facing AI invocation rules. Full framework detail lives in
+`@reference/agentic-framework.md`.
+
+#### Audience
+
+Every agent and maintainer authoring or auditing AI invocations, prompts, or
+managed-file deployment code in `scripts/`.
+
 ### Framework usage
 
 All AI CLI invocations in reusable scripts must use `invoke_ai` / `Invoke-AI`
@@ -32,12 +51,14 @@ Before shipping a new or modified prompt:
 4. **Document limitations** -- in the prompt function's header comment
 
 At runtime, log every AI invocation to deploy.log:
+
 - Speed tier, backend (claude/agent), validation result, retry count
 - On failure: full rejected output via `log_detail` for post-mortem
 
 ### Prompt iteration
 
 When a prompt fails in production:
+
 1. Read rejected output from deploy.log (`[detail] ai-rejected:` lines)
 2. Identify the failure mode (which validation check, why)
 3. Update the prompt to address the failure
@@ -47,22 +68,24 @@ When a prompt fails in production:
 ### Managed-file review choices and merge
 
 Every choice in the managed-file review menus has one defined effect. Code:
-`prompt_diff_review` in `@scripts/aitools-lib.sh` (twin: `Prompt-DiffReview`
-in `@scripts/aitools-lib.ps1`), with `review_json_fields` / `Review-JsonFields` for JSON.
-State machine: `@reference/managed-file-deployment.md`.
+`prompt_diff_review` in `@scripts/aitools-lib.sh` (twin: `Prompt-DiffReview` in
+`@scripts/aitools-lib.ps1`), with `review_json_fields` / `Review-JsonFields`
+for JSON. State machine: `@reference/managed-file-deployment.md`.
 
 **SOURCE is the source of truth.**
+
 - **SOURCE**: the file in the repo (or dotprofile) being deployed
 - **LOCAL**: the deployed copy on disk
 
 There is no ancestor and no deploy state: the only comparison is SOURCE
 against LOCAL.
+
 - LOCAL equals SOURCE: verified, nothing written.
 - LOCAL differs, non-interactive run (no terminal, or `--force`):
   SOURCE written to LOCAL. No menu is shown, so no merge starts.
-- LOCAL differs, read-only copy or internal schema manifest (`deploy-harness`
-  `reference/`, `registries/`, `hooks/hooks-manifest.json`,
-  `antigravity/plugin.json`, and `setup-user-antigravity` `plugin.json`;
+- LOCAL differs, read-only copy, internal schema manifest, or rendered
+  instructions (`deploy-harness` `reference/`, `registries/`,
+  `hooks/hooks-manifest.json`, and `instructions/USER.md`;
   `MANAGED_NO_REVIEW=true` / `-NoReview`): SOURCE written to LOCAL (whole file,
   backup kept), no menu, no adopt, in every run.
 - LOCAL differs, interactive run: the review menu.
@@ -80,7 +103,11 @@ safely (`keep`); explicit `--force` removes it so LOCAL converges to SOURCE
 (RFIs `1d6c-26`, `1d6c-27`, Incident `#185`). Key order is preserved. No
 text or AI merge. `sync_managed_json` / `Sync-ManagedJson` (settings.json)
 keep their profile-mirror rule: a leaf only in the live file auto-adopts into
-profile.json. setup-user-cursor no longer writes `~/.cursor/cli-config.json`; step 6 read-then-merges profile.json `grok.config` into `~/.grok/config.toml`. The user's cli-config.json is left unchanged.
+`profile.json`. `setup-user-cursor` no longer writes `~/.cursor/cli-config.json`
+(left unchanged); step 6 (presence-guarded on `${GROK_HOME:-~/.grok}`) merges
+managed fleet defaults (`[compat.cursor]` = `false`) plus `profile.json`
+`grok.config` into `~/.grok/config.toml` via `toml_config_merge` /
+`Invoke-TomlConfigMerge`.
 
 **Adopt and merge write the repo immediately.** On accept & adopt or merge &
 adopt, the library writes the result to LOCAL and copies it to the repo
@@ -118,6 +145,7 @@ next file. One failed file never stops the run, and a failure never leaves a
 half-written file.
 
 **Rules.**
+
 - The library performs the repo write-back itself, given the adopt target's
   path. Callers pass the path; they do not copy files back themselves.
 - An adopt target in the aitools repo is a working-tree change only: the
@@ -165,8 +193,8 @@ When an AI invocation is visible to the user (interactive prompt, not background
 1. **Transparency**: Display the backend (claude/agent), speed tier, and purpose
    before the invocation starts
 2. **Progress**: Show an animated spinner for operations expected to take >3 seconds
-3. **Failure severity**: When the user explicitly requested the AI operation and it
-   fails after retries, log_error (not log_warn). log_warn is for
+3. **Failure severity**: When the user explicitly requested the AI operation
+   and it fails after retries, log_error (not log_warn). log_warn is for
    background/optional AI operations with automatic fallbacks
 
 Details: `@reference/agentic-framework.md`

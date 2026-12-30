@@ -418,15 +418,17 @@ try {
     Use-Fixture f01
     Plant-CliConfig
     Run-Setup grok
+    $freshTarget = Join-Path $script:C "grok/config.toml"
+    $freshText = if (Exists $freshTarget) { [IO.File]::ReadAllText($freshTarget) } else { "" }
     Check "script fresh: exit 0" { $script:ScriptRc -eq 0 }
     Check "script fresh: OK grok config created" { Row-Has 'OK|grok config|created' }
-    Check "script fresh: file equals f01 expected.toml" { SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f01/expected.toml" }
+    Check "script fresh: file has f01 keys and all 5 [compat.cursor] fleet defaults" { $freshText.Contains('enabled = false') -and $freshText.Contains('agents = false') -and $freshText.Contains('hooks = false') -and $freshText.Contains('mcps = false') -and $freshText.Contains('rules = false') -and $freshText.Contains('skills = false') -and $freshText.Contains('default = "claude-opus-5-5[fast=false,context=1m]"') -and $freshText.Contains('auto_compact_threshold_percent = 100') }
     Check "script fresh: Step 6 log line" { Log-Has 'Step 6: Grok Build config.toml' }
     Check "script fresh: retired step 3 log line" { Log-Has $script:RetiredStep3 }
     Check "script fresh: cli-config.json bytes and mtime unchanged" { (SameFile (Join-Path $script:C "home/.cursor/cli-config.json") (Join-Path $script:C "cli-before")) -and ([IO.File]::GetLastWriteTimeUtc((Join-Path $script:C "home/.cursor/cli-config.json")) -eq $script:CliMtime) }
     Check "script fresh: no cli-config.json.bak" { No-CliBak }
-    $freshTarget = Join-Path $script:C "grok/config.toml"
     if (Exists $freshTarget) {
+        Copy-Item -LiteralPath $freshTarget -Destination (Join-Path $script:C "fresh-after")
         [IO.File]::SetLastWriteTimeUtc($freshTarget, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
     }
     $script:FreshMtime = if (Exists $freshTarget) { [IO.File]::GetLastWriteTimeUtc($freshTarget) } else { [datetime]::MinValue }
@@ -434,17 +436,18 @@ try {
     Run-Setup grok
     Check "script fresh rerun: exit 0" { $script:ScriptRc -eq 0 }
     Check "script fresh rerun: OK grok config verified" { Row-Has 'OK|grok config|verified' }
-    Check "script fresh rerun: bytes and mtime unchanged" { (SameFile $freshTarget "$Fix/f01/expected.toml") -and ([IO.File]::GetLastWriteTimeUtc($freshTarget) -eq $script:FreshMtime) }
+    Check "script fresh rerun: bytes and mtime unchanged" { (SameFile $freshTarget (Join-Path $script:C "fresh-after")) -and ([IO.File]::GetLastWriteTimeUtc($freshTarget) -eq $script:FreshMtime) }
 
     Script-Home live
     Use-Fixture f02
     Copy-Item -LiteralPath "$Fix/f02/config.toml" -Destination (Join-Path $script:C "grok/config.toml")
     Run-Setup grok
+    $liveText = if (Exists (Join-Path $script:C "grok/config.toml")) { [IO.File]::ReadAllText((Join-Path $script:C "grok/config.toml")) } else { "" }
     Check "script live: exit 0" { $script:ScriptRc -eq 0 }
     Check "script live: OK grok config updated" { Row-Has 'OK|grok config|updated' }
-    Check "script live: file equals f02 expected.toml" { SameFile (Join-Path $script:C "grok/config.toml") "$Fix/f02/expected.toml" }
+    Check "script live: file preserves user sections and writes f02 + 5 [compat.cursor] fleet defaults" { $liveText.Contains('installer = "brew"') -and $liveText.Contains('permission_mode = "always-approve"') -and $liveText.Contains('agents = false') -and $liveText.Contains('hooks = false') -and $liveText.Contains('mcps = false') -and $liveText.Contains('rules = false') -and $liveText.Contains('skills = false') }
     Check "script live: DETAIL added pruning" { Row-Has 'DETAIL|grok config|compaction.pruning.enabled = false' }
-    Check "script live: DETAIL added rules" { Row-Has 'DETAIL|grok config|compat.cursor.rules = false' }
+    Check "script live: DETAIL added compat.cursor fleet defaults" { (Row-Has 'DETAIL|grok config|compat.cursor.rules = false') -and (Row-Has 'DETAIL|grok config|compat.cursor.agents = false') -and (Row-Has 'DETAIL|grok config|compat.cursor.skills = false') -and (Row-Has 'DETAIL|grok config|compat.cursor.hooks = false') -and (Row-Has 'DETAIL|grok config|compat.cursor.mcps = false') }
     Check "script live: DETAIL changed default" { Row-Has 'DETAIL|grok config|models.default: "claude-opus-5-5" -> "claude-opus-5-5[fast=false,context=1m]"' }
     Check "script live: DETAIL added threshold" { Row-Has 'DETAIL|grok config|session.auto_compact_threshold_percent = 100' }
 
@@ -459,15 +462,33 @@ try {
     Script-Home noconfig
     Use-Fixture f16
     Run-Setup grok
+    $ncText = if (Exists (Join-Path $script:C "grok/config.toml")) { [IO.File]::ReadAllText((Join-Path $script:C "grok/config.toml")) } else { "" }
     Check "script noconfig: exit 0" { $script:ScriptRc -eq 0 }
-    Check "script noconfig: OK n/a no grok.config" { Row-Has 'OK|grok config|n/a (no grok.config)' }
-    Check "script noconfig: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+    Check "script noconfig: OK grok config created (fleet defaults applied)" { Row-Has 'OK|grok config|created' }
+    Check "script noconfig: all 5 [compat.cursor] fleet defaults written" { $ncText.Contains('agents = false') -and $ncText.Contains('hooks = false') -and $ncText.Contains('mcps = false') -and $ncText.Contains('rules = false') -and $ncText.Contains('skills = false') }
 
     Script-Home nodp
     Run-Setup grok
+    $ndText = if (Exists (Join-Path $script:C "grok/config.toml")) { [IO.File]::ReadAllText((Join-Path $script:C "grok/config.toml")) } else { "" }
     Check "script nodp: exit 0" { $script:ScriptRc -eq 0 }
-    Check "script nodp: OK n/a no dotprofile" { Row-Has 'OK|grok config|n/a (no dotprofile)' }
-    Check "script nodp: no file written" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
+    Check "script nodp: OK grok config created (fleet defaults applied without dotprofile)" { Row-Has 'OK|grok config|created' }
+    Check "script nodp: all 5 [compat.cursor] fleet defaults written" { $ndText.Contains('agents = false') -and $ndText.Contains('hooks = false') -and $ndText.Contains('mcps = false') -and $ndText.Contains('rules = false') -and $ndText.Contains('skills = false') }
+
+    Script-Home notinstalled
+    Use-Fixture f01
+    Remove-Item -LiteralPath (Join-Path $script:C "grok") -Force
+    Run-Setup grok
+    Check "script notinstalled (missing GROK_HOME): exit 0, n/a (not installed), dir not created" { ($script:ScriptRc -eq 0) -and (Row-Has 'OK|grok config|n/a (not installed)') -and (-not (Exists (Join-Path $script:C "grok"))) }
+    Clear-Summary
+    Run-Setup nogrok
+    Check "script notinstalled (missing ~/.grok): exit 0, n/a (not installed), ~/.grok not created" { ($script:ScriptRc -eq 0) -and (Row-Has 'OK|grok config|n/a (not installed)') -and (-not (Exists (Join-Path $script:C "home/.grok"))) }
+
+    Script-Home override
+    [IO.File]::WriteAllText((Join-Path $script:C "dp/profile.json"), '{"version":"2.1","grok":{"config":{"compat":{"cursor":{"rules":true}}}}}' + "`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $script:C "home/.aitools/config.json"), ('{"userRepoPath":"' + ((Join-Path $script:C "dp") -replace '\\', '/') + '","machineAlias":"m1"}' + "`n"), $Utf8)
+    Run-Setup grok
+    $ovText = if (Exists (Join-Path $script:C "grok/config.toml")) { [IO.File]::ReadAllText((Join-Path $script:C "grok/config.toml")) } else { "" }
+    Check "script override: exit 0, rules=true overrides default while sibling compat.cursor defaults stay false" { ($script:ScriptRc -eq 0) -and (Row-Has 'OK|grok config|created') -and $ovText.Contains('rules = true') -and $ovText.Contains('agents = false') -and $ovText.Contains('hooks = false') -and $ovText.Contains('mcps = false') -and $ovText.Contains('skills = false') }
 
     Script-Home dry
     Use-Fixture f01
@@ -487,21 +508,26 @@ try {
 
     Script-Home dryverified
     Use-Fixture f01
+    Run-Setup grok
     $dryTarget = Join-Path $script:C "grok/config.toml"
-    Copy-Item -LiteralPath "$Fix/f01/expected.toml" -Destination $dryTarget
+    Copy-Item -LiteralPath $dryTarget -Destination (Join-Path $script:C "dryverified-before")
     [IO.File]::SetLastWriteTimeUtc($dryTarget, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
     $script:DryMtime = [IO.File]::GetLastWriteTimeUtc($dryTarget)
+    Clear-Summary
     Run-Setup dry
     Check "script dryverified: exit 0" { $script:ScriptRc -eq 0 }
     Check "script dryverified: OK verified" { Row-Has 'OK|grok config|verified' }
-    Check "script dryverified: bytes and mtime unchanged" { (SameFile $dryTarget "$Fix/f01/expected.toml") -and ([IO.File]::GetLastWriteTimeUtc($dryTarget) -eq $script:DryMtime) }
+    Check "script dryverified: bytes and mtime unchanged" { (SameFile $dryTarget (Join-Path $script:C "dryverified-before")) -and ([IO.File]::GetLastWriteTimeUtc($dryTarget) -eq $script:DryMtime) }
 
     Script-Home nohome
+    MkDirs @((Join-Path $script:C "home/.grok"))
     Use-Fixture f01
     Run-Setup nogrok
+    $nhTarget = Join-Path $script:C "home/.grok/config.toml"
+    $nhText = if (Exists $nhTarget) { [IO.File]::ReadAllText($nhTarget) } else { "" }
     Check "script nohome: exit 0" { $script:ScriptRc -eq 0 }
     Check "script nohome: OK grok config created" { Row-Has 'OK|grok config|created' }
-    Check "script nohome: file is HOME/.grok/config.toml" { SameFile (Join-Path $script:C "home/.grok/config.toml") "$Fix/f01/expected.toml" }
+    Check "script nohome: file is HOME/.grok/config.toml with f01 + fleet defaults" { (Exists $nhTarget) -and $nhText.Contains('agents = false') -and $nhText.Contains('default = "claude-opus-5-5[fast=false,context=1m]"') }
     Check "script nohome: GROK_HOME path not used" { -not (Exists (Join-Path $script:C "grok/config.toml")) }
 
     # --- B2 regression: symlink/file at predictable PID temp path ignored -------
@@ -607,6 +633,86 @@ try {
         Render $P $bf
         Check "nb4/nb5 $($bc.Name): rejected as error-corrupt" { (IsClean) -and ((St) -ceq "error-corrupt") -and ($null -eq $R.Content) }
     }
+
+    # --- generic Get-TomlConfigMerge / Invoke-TomlConfigMerge (Me7bd-013) -------
+    $defaultsCodex = '{"approval_policy":"on-request","features":{"fast":false,"sandbox":"workspace-write"}}'
+
+    # 1. Custom dotted ProfileKey (codex.config) + custom LogLabel
+    Setup-Case toml-codex-key
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml codex.config: clean, created, expected keys written" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('model = "gpt-5.4"') -and $ctText.Contains('fast = true') }
+    $mainLog = [IO.File]::ReadAllText((Join-Path $tmpRoot "logs/deploy.log"))
+    Check "toml codex.config: custom LogLabel logged to deploy.log" { $mainLog.Contains("codex config: STATUS: created") }
+
+    # 2. DefaultsJson with empty ProfilePath
+    Setup-Case toml-defaults-empty-profile
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"
+    MkDirs @($CD)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath "" -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + empty profile: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') -and $ctText.Contains('sandbox = "workspace-write"') }
+
+    # 3. DefaultsJson with missing ProfilePath file
+    Setup-Case toml-defaults-missing-profile
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"
+    MkDirs @($CD)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath (Join-Path $C "missing/profile.json") -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + missing profile file: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') }
+
+    # 4. DefaultsJson when profile.json lacks ProfileKey
+    Setup-Case toml-defaults-missing-key
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"grok":{"config":{"models":{"default":"x"}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + profile lacking codex.config: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('fast = false') -and (-not $ctText.Contains('models')) }
+
+    # 5. DefaultsJson deep-merged BEFORE profile.json's ProfileKey
+    Setup-Case toml-defaults-override
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + profile override: profile overrides fast=true & adds model while keeping default siblings" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') -and $ctText.Contains('model = "gpt-5.4"') -and $ctText.Contains('fast = true') -and $ctText.Contains('sandbox = "workspace-write"') }
+
+    # 6. Idempotent re-run preserves mtime & backup count
+    [IO.File]::SetLastWriteTimeUtc($CT, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $mCodex = [IO.File]::GetLastWriteTimeUtc($CT)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Check "toml idempotent re-run: status unchanged, mtime & backup count preserved" { (IsClean) -and ((St) -ceq "unchanged") -and ([IO.File]::GetLastWriteTimeUtc($CT) -eq $mCodex) -and ((Baks $CD) -eq 0) }
+
+    # 7. Backup + rollback on validation failure
+    Setup-Case toml-rollback
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"; $CO = Join-Path $C "orig.toml"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CT, "model = `"old-model`"`n", $Utf8)
+    Copy-Item -LiteralPath $CT -Destination $CO
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4"}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    Set-TestEnvVar "AITOOLS_TEST_TOML_RENDER_BROKEN" "1"
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Set-TestEnvVar "AITOOLS_TEST_TOML_RENDER_BROKEN" $null
+    Check "toml validation rollback: error-validate, backup created, original bytes restored, zero temp files" { (IsClean) -and ((St) -ceq "error-validate") -and (SameFile $CT $CO) -and ((Baks $CD) -eq 1) -and ((Others $CD) -eq 0) }
+
+    # 8. Invalid DefaultsJson -> error-profile
+    Setup-Case toml-bad-defaults
+    $CT = Join-Path $C "config.toml"
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Get-TomlConfigMerge -ProfilePath "" -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson "{not-json" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Check "toml bad defaults JSON: error-profile, Content is null" { (IsClean) -and ((St) -ceq "error-profile") -and ($null -eq $R.Content) }
 } finally {
     Remove-TestTempRoot $tmpRoot
 }

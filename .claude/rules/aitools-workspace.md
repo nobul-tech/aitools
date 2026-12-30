@@ -1,10 +1,20 @@
 ## aitools Workspace (this repo)
 
-**Intent**: **Purpose**: Govern the `.aitools/` workspace namespace —
-project-scoped harness capabilities that persist across sessions and
-machines. **Scope**: Workspace structure, scope boundaries (project
-vs user), cross-machine carry-forward principle. NOT individual
-capability specs (see their respective skills/rules). **Audience**:
+### Intent
+
+#### Purpose
+
+Govern the `.aitools/` workspace namespace — project-scoped harness
+capabilities that persist across sessions and machines.
+
+#### Scope
+
+Workspace structure, scope boundaries (project vs user), and the cross-machine
+carry-forward principle. NOT individual capability specs (see their respective
+skills/rules).
+
+#### Audience
+
 Every agent, every session.
 
 ### Governing principle
@@ -51,9 +61,11 @@ User-scoped (`~/.aitools/`):
 | `reference/` | Copy of the aitools repo `reference/` tree (git-tracked files, same relative paths) — deployed by `deploy-harness` |
 | `registries/` | Copy of the aitools repo `registries/` (the registries stay in the repo; SD-8-reg) — deployed by `deploy-harness` |
 | `hooks/` | Cross-harness Python hook engine (`shared/hooks/dispatch.py`, `ait_hooks/`, `shared/hooks/hooks-manifest.json`, `shared/hooks/legacy/workflow-delegation-guard.sh`) from `shared/hooks/` only, `tree` layout (relative paths kept), plus `.aitools-hooks-manifest` (each hook file's source, or `retired`) and `.deployed-harnesses.json` — deployed by `deploy-harness` and registered in each installed harness's native hook config by `setup-user-hooks` via `~/.aitools/bin/register-hooks.py` |
-| `rules/` | Rules from aitools `shared/rules/` only (commander, 2026-11-06), one flat directory, plus `.aitools-rules-manifest` (each rule's source, or `retired`) — deployed by `deploy-harness`; every non-retired rule is copied to `~/.claude/rules/` by `setup-user-claude` and converted into `~/.cursor/rules/*.mdc` by `setup-user-cursor` |
-| `skills/` | Skill directories from aitools `shared/skills/` only (commander, 2026-11-06), plus `.aitools-skills-manifest` (each skill's source, or `retired`) — deployed by `deploy-harness`; every non-retired skill is copied to `~/.claude/skills/` by `setup-user-claude`, to `~/.cursor/skills/` by `setup-user-cursor`, and (collision-guarded against other enabled plugins) to `~/.gemini/config/plugins/aitools/skills/` by `setup-user-antigravity` |
-| `antigravity/` | Local Antigravity bootstrap plugin (`plugin.json` + `<2 KB` `rules/aitools-bootstrap.md` with `trigger: always_on`) from `shared/antigravity/` — deployed by `deploy-harness`; copied to `~/.gemini/config/plugins/aitools/` by `setup-user-antigravity` (presence-guarded on `~/.gemini/config`; never edits `~/.gemini/config/config.json`) |
+| `rules/` | Rules from aitools `shared/rules/` only (commander, 2026-11-06), one flat directory, plus `.aitools-rules-manifest` (each rule's source, or `retired`) — deployed by `deploy-harness`; every non-retired rule is copied to `~/.claude/rules/` by `setup-user-claude`, converted into `~/.cursor/rules/*.mdc` by `setup-user-cursor` (presence-guarded on `~/.cursor`), and converted into `~/.gemini/config/rules/*.md` (`trigger: always_on`) by `setup-user-antigravity` (presence-guarded on `~/.gemini/config`) |
+| `skills/` | Skill directories from aitools `shared/skills/` only (commander, 2026-11-06), plus `.aitools-skills-manifest` (each skill's source, or `retired`) — deployed by `deploy-harness`; every non-retired skill is copied to `~/.claude/skills/` by `setup-user-claude`, to `~/.agents/skills/` by `setup-user-agents` (presence-guarded universal hub), and to `~/.cursor/skills/` by `setup-user-cursor` in `cursor-cloud` only (RFI `e7bd-17`); Antigravity reads `~/.agents/skills/` with an anchored `"/.agents/skills/<name>"` exclude guard in `~/.gemini/config/skills.json` managed by `setup-user-antigravity` (RFI `e7bd-28`) |
+| `instructions/` | Rendered user instructions (`USER.md`) from `<dotprofile>/claude/CLAUDE.md` (else `shared/claude-shared.md`) via `render_user_instructions` / `Get-RenderedUserInstructions` (`MANAGED_NO_REVIEW=true` / `-NoReview`) — deployed by `deploy-harness`; consumed by `setup-user-antigravity` (`~/.gemini/config/AGENTS.md`) and `setup-user-cursor` (`~/.cursor/rules/user-preferences.mdc`, `alwaysApply: true`) |
+| `backups/` | Verified out-of-band backups kept outside auto-loaded harness directories (e.g., `antigravity-plugin-aitools.bak.<UTC>/` from retiring `~/.gemini/config/plugins/aitools/`, and `antigravity-rules/` for retired `~/.gemini/config/rules/*.md`) |
+| `antigravity/` | Retired (`RFI e7bd-14`, Option AGY-Direct): `deploy-harness` safely backs up and removes legacy `~/.aitools/antigravity/` to `~/.aitools/antigravity.bak.<UTC>/` |
 | `bin/` | Deployed harness Python CLIs (`harness-db.py`, `read-session.py`, `read-session-full.py`, `ait-harvest.py`, `register-hooks.py`) — deployed by `deploy-harness` (installer Step 23), called by hooks and setup scripts via absolute path so every project resolves them |
 | `logs/` | Unified component logs (`deploy.log`, `checks.log`, `ait-harvest.log`, `harness-db.log`), 5 MB × 5 rotation — see `@reference/logging.md` |
 | `auth/` | Per-user credentials (proposed) |

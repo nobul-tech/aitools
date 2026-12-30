@@ -24,8 +24,7 @@ $AITOOLS_INSTALLED_VERSION = "dev"
 
 # --- OS guard ---
 # It runs before the library loads (the library is found through repoPath below),
-# so it prints the structured line itself, to stderr (logging.md 8.1; the pattern
-# of relay-outbound-prompt.ps1)
+# so it prints the structured line itself, to stderr (logging.md 8.1)
 if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
     [Console]::Error.WriteLine("[" + [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture) + "] [aitools] [error] This script is for Windows. On macOS/Linux, use the bash 'aitools' command instead.")
     exit 1
@@ -208,7 +207,7 @@ function Deploy-Configs {
     # (setup-user-config) itself, so the writer is not in this list (once per run).
     # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
     # (setup-user-cursor runs before setup-cursor-ide-mcp so `agent` exists).
-    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
+    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-agents.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
     $errors = 0
     $script:deployAborted = $false   # the caller reads it (Invoke-DeployAbort sets it)
     $env:AITOOLS_DEPLOY = "1"
@@ -222,12 +221,13 @@ function Deploy-Configs {
         # deploy_configs in scripts/aitools.
         $tool = switch ($script -replace '\.ps1$', '') {
             "deploy-harness"       { "harness files"; break }
-            "setup-user-claude"    { "claude.md"; break }
-            "setup-user-mcp"       { "claude mcp"; break }
-            "setup-user-skills"    { "skills"; break }
-            "setup-cursor-ide-mcp" { "cursor ide mcp"; break }
+            "setup-user-claude"      { "claude.md"; break }
+            "setup-user-agents"      { "agents skills"; break }
+            "setup-user-mcp"         { "claude mcp"; break }
+            "setup-user-skills"      { "skills"; break }
+            "setup-cursor-ide-mcp"   { "cursor ide mcp"; break }
             "setup-user-cursor"      { "cursor cli"; break }
-            "setup-user-antigravity" { "antigravity plugin"; break }
+            "setup-user-antigravity" { "antigravity"; break }
             "setup-user-settings"    { "claude settings"; break }
             "setup-user-hooks"     { "claude hooks"; break }
             default                { $script -replace '\.ps1$', '' }
@@ -275,46 +275,10 @@ function Deploy-Configs {
         return $errors
     }
 
-    # Best-effort: mirror relay.md into ~/.cursor/AGENTS.md (same as scripts/aitools bash).
-    Sync-RelayToCursorAgents -ScriptDir $ScriptDir
-
     Remove-Item Env:\AITOOLS_DEPLOY -ErrorAction SilentlyContinue
     Remove-Item Env:\AITOOLS_DRY_RUN -ErrorAction SilentlyContinue
     Remove-Item Env:\AITOOLS_FORCE -ErrorAction SilentlyContinue
     return $errors
-}
-
-# Mirror .aitools/channel/relay.md into user Cursor AGENTS.md (non-fatal) through
-# the library's Invoke-RelaySync, which logs the sync's output as detail lines and
-# records a failure as one "relay sync" warning, with its reason. Parity with
-# scripts/aitools deploy_configs tail + aitools-install.ps1 Step 25.
-function Sync-RelayToCursorAgents {
-    param([string]$ScriptDir)
-    $syncPy = Join-Path $ScriptDir "sync-relay-to-cursor-agents.py"
-    if (-not (Test-Path $syncPy)) {
-        Write-AitWarn "relay sync" "sync-relay-to-cursor-agents.py not found -- sync skipped"
-        return
-    }
-    if (-not $DryRun) { $env:AITOOLS_SYNC_DEPLOY_LOG = "1" }
-    $target = Join-Path $env:USERPROFILE ".cursor\AGENTS.md"
-    $syncArgs = @($syncPy, "--target", $target)
-    if ($DryRun) { $syncArgs += "--dry-run" }
-    $exitCode = -1
-    try {
-        $syncPyExe = Get-HarnessPython
-        if ($syncPyExe) {
-            $exitCode = Invoke-RelaySync $syncPyExe $syncArgs
-        } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-            $pyArgs = @("-3") + $syncArgs
-            $exitCode = Invoke-RelaySync "py" $pyArgs
-        } else {
-            Write-AitWarn "relay sync" "Python not found -- relay -> AGENTS.md sync skipped"
-        }
-        if ($exitCode -eq 0 -and $DryRun) { LogOk "relay -> AGENTS.md sync (dry-run)" }
-    } catch {
-        Write-AitWarn "relay sync" "relay -> AGENTS.md sync failed: $($_.Exception.Message -replace '\s*\r?\n\s*', ' ')"
-    }
-    Remove-Item Env:\AITOOLS_SYNC_DEPLOY_LOG -ErrorAction SilentlyContinue
 }
 
 # ---------------------------------------------------------------------------
@@ -407,11 +371,9 @@ Usage: aitools [COMMAND] [OPTIONS]
 
 Commands:
   (none)               Sync configs: pull + rebuild + deploy all configurations
-                       (deploy includes relay -> ~/.cursor/AGENTS.md when Python is available)
   gitpull [--patch]    Update source: pull + rebuild + deploy + changelog + version tag
                        --patch: bump patch (v0.14.0 -> v0.14.1) instead of minor
   install              Full setup: pull + rebuild + install tools + deploy configs
-                       (install Step 25 / deploy: relay -> Cursor AGENTS.md mirror)
   mcp                  Show MCP server status for current project
   user init            Set up user repo, register this machine's profile, configure session archiving hook
   user init --alias A  Same, registering this machine as profile A without a prompt
@@ -2316,13 +2278,6 @@ if (Test-Path $bashSrc) {
 
 # The panel, only when this script created the run summary file (Start-AitSummary)
 Complete-AitSummary
-
-$relayPrompt = Join-Path $repoPath "scripts\relay-outbound-prompt.ps1"
-if (Test-Path $relayPrompt) {
-    . $relayPrompt
-    $relayRc = Invoke-RelayOutboundPrompt -RepoPath $repoPath
-    if ($relayRc -eq 2) { exit 2 }
-}
 
 Remove-Item Env:\AITOOLS_RUN_ID -ErrorAction SilentlyContinue
 

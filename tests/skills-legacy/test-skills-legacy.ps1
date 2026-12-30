@@ -263,11 +263,13 @@ try {
         Skill $cs mine "user-created"
         Retired-Copies $cs
     }
-    # Retired-Copies DIR: old aitools copies of skills PR 129 retired before the
-    # skills manifest existed (one in another case): never offered for adoption
+    # Retired-Copies DIR: old aitools copies of retired skills (aitool-ops,
+    # aitool-eval, aitool-continue, tool-adopt): never offered for adoption
     function Retired-Copies([string]$Dir) {
         Skill $Dir aitool-ops "old aitools copy"
         Skill $Dir Aitool-Eval "old aitools copy, other case"
+        Skill $Dir aitool-continue "retired skill copy"
+        Skill $Dir Tool-Adopt "retired skill copy, other case"
     }
 
     function OutOf([string]$Case) { Join-Path $tmpRoot "$Case.out" }
@@ -321,12 +323,15 @@ try {
     function OnlyResolverError([string]$Case) { (ErrorCount $Case) -eq 1 -and (Row $Case 'ERROR|dotprofile|resolver failed|stub resolver failure') }
     # RowMatch CASE PATTERN: some summary line of CASE matches PATTERN (case-sensitive)
     function RowMatch([string]$Case, [string]$Pattern) { [bool](@(Get-Lines (SumOf $Case)) | Where-Object { $_ -cmatch $Pattern }) }
-    # RetiredNotOffered CASE: neither copy offered, the log says why (same text in .sh and .ps1)
+    # RetiredNotOffered CASE: none of the retired copies offered, the log says why
+    # (same text in .sh and .ps1)
     function RetiredNotOffered([string]$Case) {
-        (-not (FoundAnyOf $Case @("aitool-ops", "Aitool-Eval"))) -and
-            (-not (OutHas $Case 'Would offer to adopt [Aa]itool-')) -and
+        (-not (FoundAnyOf $Case @("aitool-ops", "Aitool-Eval", "aitool-continue", "Tool-Adopt"))) -and
+            (-not (OutHas $Case 'Would offer to adopt ([Aa]itool-|[Tt]ool-)')) -and
             (FoundLog $Case 'Not offered for adoption: aitool-ops (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/aitool-ops if you no longer use it)') -and
-            (FoundLog $Case 'Not offered for adoption: Aitool-Eval (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Aitool-Eval if you no longer use it)')
+            (FoundLog $Case 'Not offered for adoption: Aitool-Eval (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Aitool-Eval if you no longer use it)') -and
+            (FoundLog $Case 'Not offered for adoption: aitool-continue (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/aitool-continue if you no longer use it)') -and
+            (FoundLog $Case 'Not offered for adoption: Tool-Adopt (an aitools skill retired before the skills manifest existed; delete ~/.claude/skills/Tool-Adopt if you no longer use it)')
     }
     function FileHas([string]$Path, [string]$Text) { (ReadText $Path).Contains($Text) }
     function Exists([string]$Path) { Test-Path -LiteralPath $Path }
@@ -375,19 +380,20 @@ try {
     foreach ($lang in @($L)) {
         $DRY = "-DryRun"
 
-        # fallback: no ~/.aitools/skills
+        # fallback: no ~/.aitools/skills (shared/skills only; dotprofile claude/skills dead branch removed;
+        # ~/.cursor/skills not created on Windows local)
         $c = "$lang-fallback"
         Skill (Join-Path $tmpRoot "$c/.claude/skills") mine "user-created"
         Retired-Copies (Join-Path $tmpRoot "$c/.claude/skills")
         Run-Skills $c live
         $H = Join-Path $tmpRoot $c
-        Check "$lang fallback: exit 0, claude skills and cursor skills rows, no skills row" `
-            ((RcOf $c) -eq 0 -and (Row $c 'OK|claude skills|3 added') -and (Row $c 'OK|cursor skills|3 added') -and (NoRowsFor $c skills))
-        Check "$lang fallback: shared and dotprofile skills deployed to both tools" `
-            ((FileHas (Join-Path $H ".claude/skills/alpha/SKILL.md") 'shared alpha') -and (FileHas (Join-Path $H ".cursor/skills/dpskill/SKILL.md") 'dotprofile skill') -and (Test-Path -LiteralPath (Join-Path $H ".cursor/skills/beta/SKILL.md") -PathType Leaf))
+        Check "$lang fallback: exit 0, claude skills 2 added, no cursor skills or skills row on local" `
+            ((RcOf $c) -eq 0 -and (Row $c 'OK|claude skills|2 added') -and (NoRowsFor $c 'cursor skills') -and (NoRowsFor $c skills))
+        Check "$lang fallback: shared skills deployed to ~/.claude/skills only (no dotprofile dpskill, no ~/.cursor/skills)" `
+            ((FileHas (Join-Path $H ".claude/skills/alpha/SKILL.md") 'shared alpha') -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/beta/SKILL.md") -PathType Leaf) -and -not (Exists (Join-Path $H ".claude/skills/dpskill")) -and -not (Exists (Join-Path $H ".cursor/skills")))
         Check "$lang fallback: reverse discovery finds the user-created skill" (Found $c mine)
-        Check "$lang fallback: retired aitool-ops / aitool-eval copies not offered, kept, logged" `
-            ((RetiredNotOffered $c) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/aitool-ops/SKILL.md") -PathType Leaf))
+        Check "$lang fallback: retired copies (aitool-ops/eval/continue, tool-adopt) not offered, kept, logged" `
+            ((RetiredNotOffered $c) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/aitool-ops/SKILL.md") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/aitool-continue/SKILL.md") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/Tool-Adopt/SKILL.md") -PathType Leaf))
         Golden-Rows $c
 
         # fanned out: ~/.aitools/skills exists
@@ -400,12 +406,12 @@ try {
         Check "$lang fanned out: nothing deployed (no ~/.cursor/skills, beta absent, alpha kept)" `
             (-not (Exists (Join-Path $H ".cursor/skills")) -and -not (Exists (Join-Path $H ".claude/skills/beta")) -and -not (Exists (Join-Path $H ".claude/skills/dpskill")) -and (FileHas (Join-Path $H ".claude/skills/alpha/SKILL.md") 'user alpha'))
         Check "$lang fanned out: log names the fan-out owners (same text in .sh and .ps1)" `
-            (FoundLog $c 'Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills) and setup-user-cursor (cursor skills): not deploying them here')
+            (FoundLog $c 'Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills), setup-user-agents (agents skills), and setup-user-cursor (cursor skills, cursor-cloud only): not deploying them here')
         Check "$lang fanned out: harness names (entry, manifest, other case) and backups not offered" `
             (-not (FoundAnyOf $c @("alpha", "aitskill", "caseskill", "gone", "gone.bak.20261020T000000Z")))
         Check "$lang fanned out: reverse discovery still finds the user-created skill" (Found $c mine)
-        Check "$lang fanned out: retired aitool-ops / aitool-eval copies not offered, kept, logged" `
-            ((RetiredNotOffered $c) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/Aitool-Eval/SKILL.md") -PathType Leaf))
+        Check "$lang fanned out: retired copies (aitool-ops/eval/continue, tool-adopt) not offered, kept, logged" `
+            ((RetiredNotOffered $c) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/Aitool-Eval/SKILL.md") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/aitool-continue/SKILL.md") -PathType Leaf))
         Golden-Rows $c
 
         $c = "$lang-fandry"
@@ -413,7 +419,7 @@ try {
         Seed-Harness $H
         Run-Skills $c live @($DRY)
         Check "$lang fanned out, dry run: n/a row only, nothing written, adoption only previewed" `
-            ((RcOf $c) -eq 0 -and (RowsText $c) -ceq $FANOUT_ROW -and -not (Exists (Join-Path $H ".cursor/skills")) -and (OutHas $c 'Would offer to adopt mine') -and -not (OutHas $c 'Would offer to adopt alpha') -and -not (OutHas $c 'Would offer to adopt [Aa]itool-'))
+            ((RcOf $c) -eq 0 -and (RowsText $c) -ceq $FANOUT_ROW -and -not (Exists (Join-Path $H ".cursor/skills")) -and (OutHas $c 'Would offer to adopt mine') -and -not (OutHas $c 'Would offer to adopt alpha') -and -not (OutHas $c 'Would offer to adopt ([Aa]itool-|[Tt]ool-)'))
 
         # header-bad manifest: directory names still count, manifest-only names do not
         $c = "$lang-hbad"
@@ -563,7 +569,7 @@ try {
         $envs = Run-Env $h (SumOf $Case)
         $envs.PATH = $SB + [IO.Path]::PathSeparator + $env:PATH
         $rc = 0
-        foreach ($s in @("setup-user-claude", "setup-user-skills", "setup-user-cursor")) {
+        foreach ($s in @("setup-user-claude", "setup-user-agents", "setup-user-cursor", "setup-user-skills")) {
             $one = Join-Path $tmpRoot "$Case.$s.out"
             $r = Invoke-TestScript -FilePath $pwshExe -ArgumentList @("-NoProfile", "-NonInteractive", "-File", (Join-Path $FR "scripts/$s.ps1")) -Environment $envs -OutFile $one
             if ($r -ne 0) { $rc = 1 }
@@ -579,16 +585,19 @@ try {
     }
     foreach ($lang in @($L)) {
         $c = "$lang-order-fb"
+        $H = Join-Path $tmpRoot $c
+        New-Item -ItemType Directory -Path (Join-Path $H ".cursor") -Force | Out-Null
         Run-DevOrder $c
-        Check "$lang dev order, fallback: claude skills and cursor skills rows once each (from setup-user-skills), no skills row" `
-            ((RcOf $c) -eq 0 -and (CountRows $c 'claude skills') -eq 1 -and (CountRows $c 'cursor skills') -eq 1 -and (CountRows $c skills) -eq 0 -and (Row $c 'OK|claude skills|3 added') -and (Row $c 'OK|cursor skills|3 added'))
+        Check "$lang dev order, fallback: claude skills, agents skills, and cursor skills rows once each, no skills row" `
+            ((RcOf $c) -eq 0 -and (CountRows $c 'claude skills') -eq 1 -and (CountRows $c 'agents skills') -eq 1 -and (CountRows $c 'cursor skills') -eq 1 -and (CountRows $c skills) -eq 0 -and (Row $c 'OK|claude skills|2 added') -and (Row $c 'OK|agents skills|n/a (no harness skills)') -and (Row $c 'OK|cursor skills|n/a (uses ~/.agents/skills)') -and -not (Exists (Join-Path $H ".cursor/skills")))
         $c = "$lang-order-fan"
         $H = Join-Path $tmpRoot $c
+        New-Item -ItemType Directory -Path (Join-Path $H ".cursor") -Force | Out-Null
         Skill (Join-Path $H ".aitools/skills") alpha "harness alpha"
         WriteLf (Join-Path $H ".aitools/skills/.aitools-skills-manifest") "# aitools skills manifest v1`nalpha`tshared`n"
         Run-DevOrder $c
-        Check "$lang dev order, fanned out: claude skills, cursor skills and skills rows once each" `
-            ((RcOf $c) -eq 0 -and (CountRows $c 'claude skills') -eq 1 -and (CountRows $c 'cursor skills') -eq 1 -and (CountRows $c skills) -eq 1 -and (Row $c $FANOUT_ROW) -and (FileHas (Join-Path $H ".claude/skills/alpha/SKILL.md") 'harness alpha') -and (FileHas (Join-Path $H ".cursor/skills/alpha/SKILL.md") 'harness alpha'))
+        Check "$lang dev order, fanned out: claude skills, agents skills, cursor skills and skills rows once each" `
+            ((RcOf $c) -eq 0 -and (CountRows $c 'claude skills') -eq 1 -and (CountRows $c 'agents skills') -eq 1 -and (CountRows $c 'cursor skills') -eq 1 -and (CountRows $c skills) -eq 1 -and (Row $c $FANOUT_ROW) -and (Row $c 'OK|cursor skills|n/a (uses ~/.agents/skills)') -and (FileHas (Join-Path $H ".claude/skills/alpha/SKILL.md") 'harness alpha') -and (FileHas (Join-Path $H ".agents/skills/alpha/SKILL.md") 'harness alpha') -and -not (Exists (Join-Path $H ".cursor/skills")))
     }
 
     # ---------------------------------------------------------------------------
@@ -661,8 +670,8 @@ try {
             $c = "mdm-$lang-fb"
             Run-Mdm $c
             $H = Join-Path $tmpRoot $c
-            Check "MDM $lang without ~/.aitools/skills: exit 0, embedded skills deployed to both tools ($SHARED_ONE)" `
-                ((RcOf $c) -eq 0 -and [bool](@(Get-Lines (SumOf $c)) -cmatch '^OK\|claude skills\|') -and [bool](@(Get-Lines (SumOf $c)) -cmatch '^OK\|cursor skills\|') -and (NoRowsFor $c skills) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/$SHARED_ONE/SKILL.md") -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $H ".cursor/skills/$SHARED_ONE/SKILL.md") -PathType Leaf))
+            Check "MDM $lang without ~/.aitools/skills: exit 0, embedded skills deployed to ~/.claude/skills only on local ($SHARED_ONE)" `
+                ((RcOf $c) -eq 0 -and [bool](@(Get-Lines (SumOf $c)) -cmatch '^OK\|claude skills\|') -and (NoRowsFor $c 'cursor skills') -and (NoRowsFor $c skills) -and (Test-Path -LiteralPath (Join-Path $H ".claude/skills/$SHARED_ONE/SKILL.md") -PathType Leaf) -and -not (Exists (Join-Path $H ".cursor/skills")))
             $c = "mdm-$lang-fan"
             $H = Join-Path $tmpRoot $c
             New-Item -ItemType Directory -Path (Join-Path $H ".aitools/skills") -Force | Out-Null

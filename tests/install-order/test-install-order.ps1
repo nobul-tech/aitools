@@ -1,7 +1,8 @@
 # test-install-order.ps1 -- Windows TDD tests for Issue #236:
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified Deploy-Configs / deploy_configs order in scripts/aitools.ps1 and scripts/aitools
-#   - H7 Step 25 & Sync-RelayToCursorAgents Python lookup via Get-HarnessPython (finds bare python)
+#   - H7 Get-HarnessPython lookup (finds bare python on Windows)
+#   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
 #   - Preservation of extraction markers and no UTF-8 BOM on modified .ps1 files
 #
 # Platform: Windows only (macOS/Linux twin: tests/install-order/test-install-order.sh).
@@ -76,8 +77,7 @@ $expectedSteps = @(
     'Step 21b: markdownlint-cli2',
     'Step 22: Google Chrome',
     'Step 23: Deployed harness',
-    'Step 24: Deploy configurations',
-    'Step 25: Relay'
+    'Step 24: Deploy configurations'
 )
 
 function Test-StepOrder([string]$Text, [string]$Pattern) {
@@ -110,6 +110,7 @@ try {
 
     $wantDeploy = @(
         "setup-user-claude",
+        "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
         "setup-user-mcp",
@@ -153,43 +154,65 @@ try {
     $gotSyncSh = if ($mSyncSh.Success) { @($mSyncSh.Groups[1].Value -split '\s+' | ForEach-Object { $_ -replace '\.sh$', '' }) } else { @() }
     Check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" (($gotSyncSh -join ",") -ceq $wantSyncStr) "got=$($gotSyncSh -join ',')"
 
-    # --- 3. H7: Step 25 & Sync-RelayToCursorAgents use Get-HarnessPython -----
-    $idx25 = $instPs1.IndexOf("Step 25:")
-    $tail25 = if ($idx25 -ge 0) { $instPs1.Substring($idx25) } else { "" }
-    Check "H7 static: aitools-install.ps1 Step 25 uses Get-HarnessPython" ($tail25.Contains("Get-HarnessPython"))
+    $mapOk = (
+        ($aitoolsBash -cmatch 'setup-user-agents\)\s+tool="agents skills"') -and
+        ($aitoolsBash -cmatch 'setup-user-antigravity\)\s+tool="antigravity"') -and
+        (-not $aitoolsBash.Contains('antigravity plugin')) -and
+        ($aitoolsPs1 -cmatch '"setup-user-agents"\s*\{\s*"agents skills"') -and
+        ($aitoolsPs1 -cmatch '"setup-user-antigravity"\s*\{\s*"antigravity"') -and
+        (-not $aitoolsPs1.Contains('antigravity plugin')) -and
+        ($instSh -cmatch "setup-user-agents\)\s+printf 'agents skills'") -and
+        ($instSh -cmatch "setup-user-antigravity\)\s+printf 'antigravity'") -and
+        (-not $instSh.Contains('antigravity plugin')) -and
+        ($instPs1 -cmatch '"setup-user-agents"\s*\{\s*return\s+"agents skills"') -and
+        ($instPs1 -cmatch '"setup-user-antigravity"\s*\{\s*return\s+"antigravity"') -and
+        (-not $instPs1.Contains('antigravity plugin'))
+    )
+    Check "H5: all four orchestrators map setup-user-agents -> agents skills and setup-user-antigravity -> antigravity" $mapOk
 
-    $idxSyncFn = $aitoolsPs1.IndexOf("function Sync-RelayToCursorAgents")
-    $segSyncFn = if ($idxSyncFn -ge 0) { $aitoolsPs1.Substring($idxSyncFn, [Math]::Min(1400, $aitoolsPs1.Length - $idxSyncFn)) } else { "" }
-    Check "H7 static: scripts/aitools.ps1 Sync-RelayToCursorAgents uses Get-HarnessPython" ($segSyncFn.Contains("Get-HarnessPython"))
+    # --- 3. Agent Relay Channel retirement & H7 Get-HarnessPython ------------
+    $retiredFiles = @(
+        "scripts\sync-relay-to-cursor-agents.py",
+        "scripts\relay-outbound-prompt.sh",
+        "scripts\relay-outbound-prompt.ps1",
+        "tests\relay-outbound\test-relay-outbound.sh",
+        "tests\relay-outbound\test-relay-outbound.ps1",
+        ".aitools\channel\relay.md"
+    )
+    $remaining = @($retiredFiles | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) })
+    Check "relay retired: 6 Agent Relay Channel files are removed" ($remaining.Count -eq 0) ("still present: " + ($remaining -join ", "))
 
-    # H7 behavioral: run extracted Sync-RelayToCursorAgents with ONLY bare python.cmd on PATH
+    $instRelayRe = 'Step 25:|sync-relay-to-cursor-agents\.py|run_relay_sync|Invoke-RelaySync'
+    Check "relay retired: aitools-install.{sh,ps1} have no Step 25 or relay sync caller" ((-not ($instSh -match $instRelayRe)) -and (-not ($instPs1 -match $instRelayRe)))
+
+    $entryRelayRe = 'sync-relay-to-cursor-agents\.py|Sync-RelayToCursorAgents|relay-outbound-prompt|run_relay_sync|Invoke-RelaySync|relay_outbound_prompt|Invoke-RelayOutboundPrompt'
+    Check "relay retired: scripts/aitools and scripts/aitools.ps1 have no relay sync or outbound prompt callers" ((-not ($aitoolsBash -match $entryRelayRe)) -and (-not ($aitoolsPs1 -match $entryRelayRe)))
+
+    $libSh = ReadLf (Join-Path $root "scripts\aitools-lib.sh")
+    $libPs = ReadLf (Join-Path $root "scripts\aitools-lib.ps1")
+    Check "relay retired: aitools-lib.{sh,ps1} removed run_relay_sync/Invoke-RelaySync while preserving child-log relay" (
+        (-not ($libSh -match '\brun_relay_sync\b')) -and
+        (-not ($libPs -match '\bInvoke-RelaySync\b')) -and
+        ($libSh -match '\brun_child_relayed\(\)\s*\{') -and
+        ($libPs -match 'function Invoke-ChildRelayed\b') -and
+        ($libPs -match 'function Test-AitLibRelayed\b')
+    )
+
+    # H7 behavioral: Get-HarnessPython finds bare python.cmd on Windows (no python3/py on PATH)
     $h7Dir = Join-Path $tmpRoot "h7-bare-python"
     $h7Home = Join-Path $h7Dir "home"
-    $h7Scripts = Join-Path $h7Dir "scripts"
     $h7Bin = Join-Path $h7Dir "bin"
     $h7Logs = Join-Path $h7Dir "logs"
-    foreach ($d in @($h7Home, $h7Scripts, $h7Bin, $h7Logs)) {
+    foreach ($d in @($h7Home, $h7Bin, $h7Logs)) {
         New-Item -ItemType Directory -Path $d -Force | Out-Null
     }
-    $h7Sum = Join-Path $h7Dir "summary.txt"
-    [IO.File]::WriteAllText($h7Sum, "")
-    [IO.File]::WriteAllText((Join-Path $h7Scripts "sync-relay-to-cursor-agents.py"), "# stub`n")
-    # Bare python.cmd stub: writes its args to a marker file and exits 0 (no python3, no py)
-    $markFile = Join-Path $h7Home "bare-python-ran.txt"
-    $pyCmd = "@echo off`r`necho %* > `"$markFile`"`r`nexit /b 0`r`n"
+    $pyCmd = "@echo off`r`nexit /b 0`r`n"
     [IO.File]::WriteAllText((Join-Path $h7Bin "python.cmd"), $pyCmd)
 
-    # Extract Sync-RelayToCursorAgents function via PowerShell AST
-    $tokens = $null; $parseErr = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "scripts\aitools.ps1"), [ref]$tokens, [ref]$parseErr)
-    $fnAst = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Sync-RelayToCursorAgents" }, $true)
     $driverPath = Join-Path $h7Dir "run-h7.ps1"
     $driverCode = @(
         ". `"$(Join-Path $root 'scripts\aitools-lib.ps1')`""
-        'Initialize-Logging "aitools"'
-        '$DryRun = $false'
-        $fnAst.Extent.Text
-        "Sync-RelayToCursorAgents -ScriptDir `"$h7Scripts`""
+        'Write-Output "PY=$(Get-HarnessPython)"'
     ) -join "`n"
     [IO.File]::WriteAllText($driverPath, $driverCode)
 
@@ -199,28 +222,25 @@ try {
         USERPROFILE = $h7Home
         PATH = $h7Bin
         AITOOLS_LOG_DIR = $h7Logs
-        AITOOLS_SUMMARY_FILE = $h7Sum
     }
     foreach ($k in $envs.Keys) {
         $saved[$k] = [Environment]::GetEnvironmentVariable($k)
         [Environment]::SetEnvironmentVariable($k, $envs[$k])
     }
     try {
-        $null | & $pwshExe -NoProfile -NonInteractive -File $driverPath *> (Join-Path $h7Dir "out.txt")
+        $h7Out = (& $pwshExe -NoProfile -NonInteractive -File $driverPath 2>&1 | Out-String)
         $h7Rc = $LASTEXITCODE
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
-    $h7SumText = if (Test-Path -LiteralPath $h7Sum) { [IO.File]::ReadAllText($h7Sum) } else { "" }
-    $h7Ran = (Test-Path -LiteralPath $markFile -PathType Leaf) -and ([IO.File]::ReadAllText($markFile).Contains("sync-relay-to-cursor-agents.py"))
-    Check "H7 live: Sync-RelayToCursorAgents finds bare python on Windows (no python3/py on PATH)" ($h7Rc -eq 0 -and $h7Ran -and (-not $h7SumText.Contains("Python not found"))) "rc=$h7Rc ran=$h7Ran sum=$h7SumText"
+    Check "H7 live: Get-HarnessPython finds bare python on Windows (no python3/py on PATH)" ($h7Rc -eq 0 -and ($h7Out -match '(?m)^PY=python\r?$')) "rc=$h7Rc out=$h7Out"
 
-    # --- 4. CLI usage text reflects Step 25 (no stale Step 22 relay reference) ---
+    # --- 4. CLI usage text has no retired relay / Step 25 references ---------
     $usageOut = (& $pwshExe -NoProfile -NonInteractive -File (Join-Path $root "scripts\aitools.ps1") -Help 2>&1 | Out-String)
-    Check "usage: scripts/aitools.ps1 -Help cites Step 25 (not Step 22) for relay sync" ($usageOut.Contains("install Step 25") -and (-not $usageOut.Contains("install Step 22"))) "out=$usageOut"
+    Check "usage: scripts/aitools.ps1 -Help has no retired relay or Step 25 text" (-not ($usageOut -match 'Step 25|Step 22|relay|AGENTS\.md')) "out=$usageOut"
 
     # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "tests\install-order\test-install-order.ps1")) {
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "tests\install-order\test-install-order.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

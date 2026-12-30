@@ -14,10 +14,6 @@
 # ~/.aitools/rules (aitools shared/rules only, commander 2026-11-06). Its config.json
 # writer (setup-user-config + aitools-profile + aitools-json) is copied alongside.
 #
-# Relay → ~/.cursor/AGENTS.md: NOT embedded here. That step needs the live repo file
-# `.aitools/channel/relay.md` and runs from `scripts/sync-relay-to-cursor-agents.py`
-# during `aitools` / `aitools install` (see scripts/aitools deploy_configs).
-#
 # Usage: bash scripts/build-deploy.sh   (run from repo root)
 #
 # Safety (incident #86): the build runs in a temp dir. Before it, the current
@@ -222,13 +218,6 @@ else
     fi
     log "Preflight OK: $_rm_out"
 fi
-
-# Cursor AGENTS mirror (repo runtime — requires .aitools/channel/relay.md; not in deploy/)
-if [ ! -f "$SCRIPTS_DIR/sync-relay-to-cursor-agents.py" ]; then
-    log_error "Required script not found: $SCRIPTS_DIR/sync-relay-to-cursor-agents.py"
-    exit 1
-fi
-log "Found sync-relay-to-cursor-agents.py (relay→AGENTS runs from aitools deploy, not from deploy/)"
 
 # (Hook contents are NOT read into variables here -- the embed loops read each
 # file directly from the hooks-manifest.json list. Keeping per-hook variables
@@ -1513,12 +1502,43 @@ log "Generating deploy/setup-user-mcp.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
-# deploy/setup-user-antigravity.sh and .ps1 (pure extract; reads ~/.aitools/antigravity and ~/.aitools/skills)
+# deploy/setup-user-agents.sh and .ps1 (pure extract; fans ~/.aitools/skills -> ~/.agents/skills)
+# ============================================================
+log "Generating deploy/setup-user-agents.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-agents.sh -- Fan out shared skills to ~/.agents/skills/ (macOS/Linux)'
+    echo '# Usage: setup-user-agents.sh [--dry-run] [--force] [--help]'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.sh" \
+        '^# --- BEGIN agents body' '^# --- END agents body'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash > "$DEPLOY_DIR/setup-user-agents.sh"
+chmod +x "$DEPLOY_DIR/setup-user-agents.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-agents.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-agents.ps1 -- Fan out shared skills to %USERPROFILE%\.agents\skills\ (Windows)'
+    echo '# Usage: setup-user-agents.ps1 [-DryRun] [-Force] [-Help]'
+    extract_between "$SCRIPTS_DIR/setup-user-agents.ps1" \
+        '^# --- BEGIN agents body' '^# --- END agents body' --crlf
+    extract_between "$SCRIPTS_DIR/setup-user-agents.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+} | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-agents.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-user-antigravity.sh and .ps1 (pure extract; Option AGY-Direct native fan-out + skills.json exclude)
 # ============================================================
 log "Generating deploy/setup-user-antigravity.sh"
 {
     echo '#!/usr/bin/env bash'
     echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-antigravity.sh -- Native Antigravity AGENTS.md, rules, and skills.json exclude guard (macOS/Linux)'
+    echo '# Usage: setup-user-antigravity.sh [--dry-run] [--force] [--help]'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
         '^# --- BEGIN antigravity body' '^# --- END antigravity body'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.sh" \
@@ -1530,6 +1550,8 @@ GENERATED=$((GENERATED + 1))
 log "Generating deploy/setup-user-antigravity.ps1"
 {
     echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-antigravity.ps1 -- Native Antigravity AGENTS.md, rules, and skills.json exclude guard (Windows)'
+    echo '# Usage: setup-user-antigravity.ps1 [-DryRun] [-Force] [-Help]'
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
         '^# --- BEGIN antigravity body' '^# --- END antigravity body' --crlf
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
@@ -1675,13 +1697,15 @@ DEPLOY_SKILL_FUNC
     echo 'deploy_tracker_summary "claude skills"'
     echo ''
 
-    # Deploy to ~/.cursor/skills/ (Cursor Agent CLI)
-    echo 'log "Deploying skills to $SKILLS_DEST_CURSOR..."'
-    echo 'deploy_tracker_init'
+    # Deploy to ~/.cursor/skills/ ONLY in cursor-cloud when ~/.cursor exists
+    echo 'if [ -d "$HOME/.cursor" ] && is_cursor_cloud; then'
+    echo '    log "Deploying skills to $SKILLS_DEST_CURSOR..."'
+    echo '    deploy_tracker_init'
     for _sname in $_embedded_skills; do
-        echo "deploy_embedded_skill \"$_sname\" \"\$SKILLS_DEST_CURSOR\" \"cursor skills\" \"\$_skill_tmp/${_sname}.md\""
+        echo "    deploy_embedded_skill \"$_sname\" \"\$SKILLS_DEST_CURSOR\" \"cursor skills\" \"\$_skill_tmp/${_sname}.md\""
     done
-    echo 'deploy_tracker_summary "cursor skills"'
+    echo '    deploy_tracker_summary "cursor skills"'
+    echo 'fi'
     echo ''
     echo 'rm -rf "$_skill_tmp"'
     echo 'fi  # mktemp'
@@ -1708,8 +1732,6 @@ log "Generating deploy/setup-user-skills.ps1 (with embedded skills)"
 # --- Deploy skills (embedded at build time) ---
 
 $skillsDest = Join-Path (Join-Path $env:USERPROFILE ".claude") "skills"
-$skillsDestCursor = Join-Path (Join-Path $env:USERPROFILE ".cursor") "skills"
-$allSkillDests = @($skillsDest, $skillsDestCursor)
 
 SKILLS_PS1_HEADER
     # Emit helper function for diff-reviewed embedded skill deployment
@@ -1768,15 +1790,7 @@ DEPLOY_SKILL_PS1_FUNC
     echo 'Write-DeployTrackerSummary -ToolName "claude skills"'
     echo ''
 
-    # Deploy to ~/.cursor/skills/ (Cursor Agent CLI)
-    echo 'Log "Deploying skills to $skillsDestCursor..."'
-    echo 'Initialize-DeployTracker'
-    for _pair in $_embedded_skills; do
-        _sname="${_pair%%|*}"
-        _varname="${_pair##*|}"
-        echo "Deploy-EmbeddedSkill \"$_sname\" \$skillsDestCursor \"cursor skills\" \$skill_${_varname}"
-    done
-    echo 'Write-DeployTrackerSummary -ToolName "cursor skills"'
+    # Windows is always local: Cursor reads ~/.agents/skills (managed by setup-user-agents.ps1)
     echo '}  # skillsFannedOut'
     echo ''
 
@@ -2085,6 +2099,18 @@ while IFS= read -r _mdm_cli; do
         exit 1
     fi
 done <<< "$MDM_BIN"
+# Shared user instructions fallback template for staged ~/.aitools/instructions/USER.md
+if [ -f "$REPO_ROOT/shared/claude-shared.md" ]; then
+    _mdm_rc=0
+    perl -e 'open my $m, ">>", $ARGV[0] or die "cannot write $ARGV[0]: $!\n"; print $m "$ARGV[1]\t$ARGV[2]\t$ARGV[3]\n"; close $m or die "cannot write $ARGV[0]: $!\n"' \
+        "$MDM_MANIFEST" "aitools/shared/claude-shared.md" "$REPO_ROOT/shared/claude-shared.md" "0" 2> "$MDM_TMP/shared-tpl.err" || _mdm_rc=$?
+    if [ "$_mdm_rc" -ne 0 ]; then
+        write_error "build-deploy" "harness snapshot: cannot add shared/claude-shared.md" "$(error_reason "$(cat "$MDM_TMP/shared-tpl.err")" "$_mdm_rc")"
+        exit 1
+    fi
+else
+    write_warn "build-deploy" "harness snapshot: shared/claude-shared.md not found -- not embedded (deploy-harness skips USER.md without a dotprofile template)"
+fi
 MDM_FILES=$(perl -ne '$n++ unless /\/\.aitools-mdm-ls-files\t/; END { print $n + 0 }' "$MDM_MANIFEST")
 MDM_RECORDS=$(perl -ne '$n++; END { print $n + 0 }' "$MDM_MANIFEST")
 log "Harness snapshot: $MDM_FILES files from $MDM_DIRS source directories (+ bin)"

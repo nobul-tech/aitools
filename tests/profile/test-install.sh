@@ -30,10 +30,6 @@
 #                  console lines print and the counters count; a writable
 #                  deploy.log still gets the lines (the PowerShell lock case,
 #                  log-locked: tests/profile/test-install.ps1)
-#   relaysync-*    Step 25's run_relay_sync (aitools-lib): the sync runs and its
-#                  exit code is returned whether or not deploy.log can be written;
-#                  its output (stdout and stderr) reaches a writable one; a failed
-#                  sync is one "relay sync" warning with its reason
 #
 # Platform targeting (plans/ci-platform-targeting.md; commander 2026-11-14: "sh
 # scripts and tests should only run on linux/mac and ps1 on windows"): this
@@ -65,7 +61,7 @@ case "${BASH_VERSINFO[5]:-}" in
 esac
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-    perl -ne 'print if $. >= 2 && $. <= 49' "$0"
+    perl -ne 'print if $. >= 2 && $. <= 45' "$0"
     exit 0
 fi
 
@@ -116,18 +112,8 @@ esac
 exit 0
 WRITER
 
-# Stub relay sync (Step 25): one stdout and one stderr line, a marker file (it
-# ran), exit SYNC_RC (default 0)
-cat > "$WORK/sync.sh" <<'SYNC'
-printf 'sync-out-line\n'
-printf 'sync-err-line\n' >&2
-: > "$SYNC_MARK"
-exit "${SYNC_RC:-0}"
-SYNC
-
-# Harness: the two installer blocks, then MODE (step5 / step3 PATH / logprobe /
-# relaysync), then a last log line and the counters (reaching "END" = the
-# installer went on)
+# Harness: the two installer blocks, then MODE (step5 / step3 PATH / logprobe),
+# then a last log line and the counters (reaching "END" = the installer went on)
 cat > "$WORK/harness.sh" <<'HARNESS'
 set -euo pipefail
 repo="$1"; mode="$2"; shift 2
@@ -142,7 +128,6 @@ case "$mode" in
     step3) if resolve_repos_dir "$1"; then printf 'REPOS=%s\n' "$REPOS_PATH"; else printf 'REPOS_FAILED\n'; fi ;;
     step3prompt) prompt_repos_path; printf 'REPOS=%s\n' "$REPOS_PATH" ;;
     logprobe) log_warn "probe-warn"; log_error "probe-error"; printf 'PROBE-DONE\n' ;;
-    relaysync) sync_rc=0; run_relay_sync "$BASH" "$SYNC" || sync_rc=$?; printf 'SYNC-RC=%s\n' "$sync_rc" ;;
 esac
 log "harness end"
 printf 'END errors=%s warnings=%s\n' "$ERRORS" "$WARNINGS"
@@ -172,7 +157,6 @@ run_h() {
     : > "$H/summary.txt"
     (cd "$H" && env HOME="$H" AITOOLS_LOG_DIR="$H/.aitools/logs" AITOOLS_SUMMARY_FILE="$H/summary.txt" \
         WRITER="$WORK/writer.sh" WRITER_MODE="${WRITER_MODE:-quiet}" \
-        SYNC="$WORK/sync.sh" SYNC_MARK="$H/sync.mark" SYNC_RC="${SYNC_RC:-0}" \
         "$BASH_BIN" "$WORK/harness.sh" "$REPO" "$mode" ${path:+"$path"}) > "$WORK/out.txt" 2>&1 || RC=$?
     perl -pi -e 's/\e\[[0-9;]*m//g; s/\r//g' "$WORK/out.txt"
     OUT="$WORK/out.txt"
@@ -227,14 +211,6 @@ want_probe() {  # want_probe NAME
     want_out "$1" "[aitools-install] [warn] probe-warn"
     want_out "$1" "[aitools-install] [error] probe-error"
     want_no_out "$1" 'CAUGHT|Exception|Add-Content|tee:|Is a directory|Permission denied|cannot access|being used by another process'
-}
-# The sync ran (marker), returned WANT_RC, and the installer went on (a failed
-# sync is one warning of the installer: the library's run_relay_sync)
-want_sync() {  # want_sync NAME WANT_RC [WARNINGS]
-    want_end "$1" "errors=0 warnings=${3:-0}"
-    want_out "$1" "SYNC-RC=$2"
-    if [ -f "$H/sync.mark" ]; then ok "$1: the sync ran"; else bad "$1: the sync did not run"; fi
-    want_no_out "$1" 'Exception|Add-Content|Is a directory|Permission denied|cannot access'
 }
 
 IMPLS="bash"
@@ -313,23 +289,6 @@ for impl in $IMPLS; do
     fresh; mkdir -p "$H/.aitools/logs/deploy.log"
     run_h "$impl" logprobe
     want_probe "log-blocked ($impl)"
-
-    # Step 25 relay sync (the library's run_relay_sync): its output (stdout and
-    # stderr) reaches deploy.log ...
-    fresh; run_h "$impl" relaysync
-    want_sync "relaysync-ok ($impl)" 0
-    log_has "relaysync-ok ($impl)" "sync-out-line"
-    log_has "relaysync-ok ($impl)" "sync-err-line"
-    want_sum "relaysync-ok ($impl)" ""
-    # ... its exit code comes back, and a failure is one warning "relay sync" with
-    # its reason (the output's last line) ...
-    fresh; SYNC_RC=3 run_h "$impl" relaysync
-    want_sync "relaysync-rc ($impl)" 3 1
-    want_sum_prefix "relaysync-rc ($impl)" "WARN|relay sync|relay -> AGENTS.md sync failed (exit 3, non-fatal): "
-    # ... and a deploy.log that cannot be written neither skips it nor ends the run
-    fresh; mkdir -p "$H/.aitools/logs/deploy.log"
-    run_h "$impl" relaysync
-    want_sync "relaysync-blocked ($impl)" 0
 done
 
 # Incident #174, bash: deploy.log without write permission (mode 000). Root ignores

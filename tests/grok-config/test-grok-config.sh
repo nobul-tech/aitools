@@ -85,6 +85,8 @@ lib_run() {
             "$@"
             if [ "$1" = grok_config_merge ]; then
                 printf "STATUS=%s\nREASON=%s\n--RESULT--\n%s\n" "$GROK_CONFIG_STATUS" "$GROK_CONFIG_REASON" "$GROK_CONFIG_RESULT" > "'"$C"'/vars"
+            elif [ "$1" = toml_config_merge ]; then
+                printf "STATUS=%s\nREASON=%s\n--RESULT--\n%s\n" "$TOML_CONFIG_STATUS" "$TOML_CONFIG_REASON" "$TOML_CONFIG_RESULT" > "'"$C"'/vars"
             fi
         ' _ "$LIB" "$@"
 }
@@ -304,37 +306,40 @@ plant_cli_config() {
     CLI_MTIME=$(mtime "$C/home/.cursor/cli-config.json")
 }
 
-# fresh home: created, file equals f01, and an existing cli-config.json is
-# left byte-for-byte (step 3 retired: no backup either)
+# fresh home: created with f01 + managed fleet defaults ([compat.cursor] 5 keys = false),
+# and an existing cli-config.json is left byte-for-byte (step 3 retired: no backup either)
 script_home fresh
 use_fixture f01
 plant_cli_config
 run_setup grok
 check "script fresh: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script fresh: OK grok config created" "row_has 'OK|grok config|created'"
-check "script fresh: file equals f01 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml'"
+check "script fresh: file has f01 keys and all 5 [compat.cursor] fleet defaults" \
+    "grep -qxF 'enabled = false' '$C/grok/config.toml' && grep -qxF 'agents = false' '$C/grok/config.toml' && grep -qxF 'hooks = false' '$C/grok/config.toml' && grep -qxF 'mcps = false' '$C/grok/config.toml' && grep -qxF 'rules = false' '$C/grok/config.toml' && grep -qxF 'skills = false' '$C/grok/config.toml' && grep -qxF 'default = \"claude-opus-5-5[fast=false,context=1m]\"' '$C/grok/config.toml' && grep -qxF 'auto_compact_threshold_percent = 100' '$C/grok/config.toml'"
 check "script fresh: Step 6 log line" "log_has 'Step 6: Grok Build config.toml'"
 check "script fresh: retired step 3 log line" "log_has '$RETIRED_STEP3'"
 check "script fresh: cli-config.json bytes and mtime unchanged" "cmp -s '$C/home/.cursor/cli-config.json' '$C/cli-before' && [ \"\$(mtime '$C/home/.cursor/cli-config.json')\" = '$CLI_MTIME' ]"
 check "script fresh: no cli-config.json.bak" "! ls -A '$C/home/.cursor' | grep -F 'cli-config.json.bak.' >/dev/null"
+cp "$C/grok/config.toml" "$C/fresh-after"
 touch -t 202001010000 "$C/grok/config.toml"
 FRESH_MTIME=$(mtime "$C/grok/config.toml")
 : > "$C/summary"
 run_setup grok
 check "script fresh rerun: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script fresh rerun: OK grok config verified" "row_has 'OK|grok config|verified'"
-check "script fresh rerun: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml' && [ \"\$(mtime '$C/grok/config.toml')\" = '$FRESH_MTIME' ]"
+check "script fresh rerun: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$C/fresh-after' && [ \"\$(mtime '$C/grok/config.toml')\" = '$FRESH_MTIME' ]"
 
-# Jose's live shape (f02): updated, one DETAIL per CHANGED/ADDED line
+# Jose's live shape (f02): updated with f02 + 5 [compat.cursor] fleet defaults
 script_home live
 use_fixture f02
 cp "$FIX/f02/config.toml" "$C/grok/config.toml"
 run_setup grok
 check "script live: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script live: OK grok config updated" "row_has 'OK|grok config|updated'"
-check "script live: file equals f02 expected.toml" "cmp -s '$C/grok/config.toml' '$FIX/f02/expected.toml'"
+check "script live: file preserves user sections and writes f02 + 5 [compat.cursor] fleet defaults" \
+    "grep -qxF 'installer = \"brew\"' '$C/grok/config.toml' && grep -qxF 'permission_mode = \"always-approve\"' '$C/grok/config.toml' && grep -qxF 'agents = false' '$C/grok/config.toml' && grep -qxF 'hooks = false' '$C/grok/config.toml' && grep -qxF 'mcps = false' '$C/grok/config.toml' && grep -qxF 'rules = false' '$C/grok/config.toml' && grep -qxF 'skills = false' '$C/grok/config.toml'"
 check "script live: DETAIL added pruning" "row_has 'DETAIL|grok config|compaction.pruning.enabled = false'"
-check "script live: DETAIL added rules" "row_has 'DETAIL|grok config|compat.cursor.rules = false'"
+check "script live: DETAIL added compat.cursor fleet defaults" "row_has 'DETAIL|grok config|compat.cursor.rules = false' && row_has 'DETAIL|grok config|compat.cursor.agents = false' && row_has 'DETAIL|grok config|compat.cursor.skills = false' && row_has 'DETAIL|grok config|compat.cursor.hooks = false' && row_has 'DETAIL|grok config|compat.cursor.mcps = false'"
 check "script live: DETAIL changed default" "row_has 'DETAIL|grok config|models.default: \"claude-opus-5-5\" -> \"claude-opus-5-5[fast=false,context=1m]\"'"
 check "script live: DETAIL added threshold" "row_has 'DETAIL|grok config|session.auto_compact_threshold_percent = 100'"
 
@@ -347,20 +352,42 @@ check "script bad: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
 check "script bad: ERROR grok config not merged" "row_has 'ERROR|grok config|config.toml not merged|line 3: not a TOML line'"
 check "script bad: target byte-identical" "cmp -s '$C/grok/config.toml' '$FIX/f06/config.toml'"
 
-# profile with no grok.config
+# profile with no grok.config: still writes managed fleet defaults ([compat.cursor] = false)
 script_home noconfig
 use_fixture f16
 run_setup grok
 check "script noconfig: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
-check "script noconfig: OK n/a no grok.config" "row_has 'OK|grok config|n/a (no grok.config)'"
-check "script noconfig: no file written" "[ ! -e '$C/grok/config.toml' ]"
+check "script noconfig: OK grok config created (fleet defaults applied)" "row_has 'OK|grok config|created'"
+check "script noconfig: all 5 [compat.cursor] fleet defaults written" \
+    "grep -qxF 'agents = false' '$C/grok/config.toml' && grep -qxF 'hooks = false' '$C/grok/config.toml' && grep -qxF 'mcps = false' '$C/grok/config.toml' && grep -qxF 'rules = false' '$C/grok/config.toml' && grep -qxF 'skills = false' '$C/grok/config.toml'"
 
-# no dotprofile
+# no dotprofile (but GROK_HOME exists): still writes managed fleet defaults
 script_home nodp
 run_setup grok
 check "script nodp: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
-check "script nodp: OK n/a no dotprofile" "row_has 'OK|grok config|n/a (no dotprofile)'"
-check "script nodp: no file written" "[ ! -e '$C/grok/config.toml' ]"
+check "script nodp: OK grok config created (fleet defaults applied without dotprofile)" "row_has 'OK|grok config|created'"
+check "script nodp: all 5 [compat.cursor] fleet defaults written" \
+    "grep -qxF 'agents = false' '$C/grok/config.toml' && grep -qxF 'hooks = false' '$C/grok/config.toml' && grep -qxF 'mcps = false' '$C/grok/config.toml' && grep -qxF 'rules = false' '$C/grok/config.toml' && grep -qxF 'skills = false' '$C/grok/config.toml'"
+
+# presence guard: GROK_DIR absent -> OK n/a (not installed), dir NOT created
+script_home notinstalled
+use_fixture f01
+rmdir "$C/grok"
+run_setup grok
+check "script notinstalled (missing GROK_HOME): exit 0, n/a (not installed), dir not created" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && row_has 'OK|grok config|n/a (not installed)' && [ ! -e '$C/grok' ]"
+: > "$C/summary"
+run_setup nogrok
+check "script notinstalled (missing ~/.grok): exit 0, n/a (not installed), ~/.grok not created" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && row_has 'OK|grok config|n/a (not installed)' && [ ! -e '$C/home/.grok' ]"
+
+# profile override: profile compat.cursor.rules=true overrides default false while keeping sibling defaults
+script_home override
+printf '{"version":"2.1","grok":{"config":{"compat":{"cursor":{"rules":true}}}}}\n' > "$C/dp/profile.json"
+printf '{"userRepoPath":"%s","machineAlias":"m1"}\n' "$C/dp" > "$C/home/.aitools/config.json"
+run_setup grok
+check "script override: exit 0, rules=true overrides default while sibling compat.cursor defaults stay false" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && row_has 'OK|grok config|created' && grep -qxF 'rules = true' '$C/grok/config.toml' && grep -qxF 'agents = false' '$C/grok/config.toml' && grep -qxF 'hooks = false' '$C/grok/config.toml' && grep -qxF 'mcps = false' '$C/grok/config.toml' && grep -qxF 'skills = false' '$C/grok/config.toml'"
 
 # dry run creates nothing
 script_home dry
@@ -381,25 +408,29 @@ check "script dryupdate: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script dryupdate: OK dry-run would update" "row_has 'OK|grok config|dry-run: would update'"
 check "script dryupdate: target byte-identical" "cmp -s '$C/grok/config.toml' '$C/dryupdate-before'"
 
-# dry run on a target already equal to the profile: the row is verified, and
+# dry run on a target already equal to the profile + defaults: the row is verified, and
 # the bytes and mtime stay (review minor 2). Unchanged is verified in a dry run.
 script_home dryverified
 use_fixture f01
-cp "$FIX/f01/expected.toml" "$C/grok/config.toml"
+run_setup grok
+cp "$C/grok/config.toml" "$C/dryverified-before"
 touch -t 202001010000 "$C/grok/config.toml"
 DRY_MTIME=$(mtime "$C/grok/config.toml")
+: > "$C/summary"
 run_setup dry
 check "script dryverified: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script dryverified: OK verified" "row_has 'OK|grok config|verified'"
-check "script dryverified: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$FIX/f01/expected.toml' && [ \"\$(mtime '$C/grok/config.toml')\" = '$DRY_MTIME' ]"
+check "script dryverified: bytes and mtime unchanged" "cmp -s '$C/grok/config.toml' '$C/dryverified-before' && [ \"\$(mtime '$C/grok/config.toml')\" = '$DRY_MTIME' ]"
 
-# GROK_HOME unset: the file is $HOME/.grok/config.toml
+# GROK_HOME unset with ~/.grok present: the file is $HOME/.grok/config.toml
 script_home nohome
+mkdir -p "$C/home/.grok"
 use_fixture f01
 run_setup nogrok
 check "script nohome: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "script nohome: OK grok config created" "row_has 'OK|grok config|created'"
-check "script nohome: file is HOME/.grok/config.toml" "cmp -s '$C/home/.grok/config.toml' '$FIX/f01/expected.toml'"
+check "script nohome: file is HOME/.grok/config.toml with f01 + fleet defaults" \
+    "[ -f '$C/home/.grok/config.toml' ] && grep -qxF 'agents = false' '$C/home/.grok/config.toml' && grep -qxF 'default = \"claude-opus-5-5[fast=false,context=1m]\"' '$C/home/.grok/config.toml'"
 check "script nohome: GROK_HOME path not used" "[ ! -e '$C/grok/config.toml' ]"
 
 # --- B1 regression: Perl -- separator & pure-bash _grok_config_field ---------
@@ -536,6 +567,77 @@ env -u AITOOLS_USER_REPO_PATH \
     "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
 echo $? > "$C/rc"
 check "nb6 trailing slash: exit 0 and no //config.toml in log" "[ \"\$(cat '$C/rc')\" = 0 ] && ! perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -F '//config.toml' >/dev/null"
+
+# --- generic toml_config_render / toml_config_merge (Me7bd-013 Batch 2) ------
+# 1. Custom dotted PROFILE_KEY (codex.config)
+setup_case toml-codex-key
+mkdir -p "$C/codex"
+printf '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml codex.config: exit 0, TOML_CONFIG_STATUS=created, expected keys written" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'model = \"gpt-5.4\"' '$C/codex/config.toml' && grep -qxF 'fast = true' '$C/codex/config.toml'"
+check "toml codex.config: custom LOG_LABEL logged to deploy.log" \
+    "grep -F 'codex config: STATUS: created' '$C/logs/deploy.log' >/dev/null"
+
+# 2. DEFAULTS_JSON with empty PROFILE_PATH
+setup_case toml-defaults-empty-profile
+mkdir -p "$C/codex"
+DEFAULTS_CODEX='{"approval_policy":"on-request","features":{"fast":false,"sandbox":"workspace-write"}}'
+lib_run toml_config_merge "" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + empty profile: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml' && grep -qxF 'sandbox = \"workspace-write\"' '$C/codex/config.toml'"
+
+# 3. DEFAULTS_JSON with missing PROFILE_PATH file
+setup_case toml-defaults-missing-profile
+mkdir -p "$C/codex"
+lib_run toml_config_merge "$C/does-not-exist/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + missing profile file: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml'"
+
+# 4. DEFAULTS_JSON when profile.json lacks PROFILE_KEY
+setup_case toml-defaults-missing-key
+mkdir -p "$C/codex"
+printf '{"grok":{"config":{"models":{"default":"x"}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + profile lacking codex.config: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'fast = false' '$C/codex/config.toml' && ! grep -F 'models' '$C/codex/config.toml' >/dev/null"
+
+# 5. DEFAULTS_JSON deep-merged BEFORE profile.json's PROFILE_KEY (profile overrides overlapping leaves, keeps siblings)
+setup_case toml-defaults-override
+mkdir -p "$C/codex"
+printf '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + profile override: profile overrides fast=true & adds model while keeping default siblings" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml' && grep -qxF 'model = \"gpt-5.4\"' '$C/codex/config.toml' && grep -qxF 'fast = true' '$C/codex/config.toml' && grep -qxF 'sandbox = \"workspace-write\"' '$C/codex/config.toml'"
+
+# 6. Idempotent re-run preserves mtime and backup count
+touch -t 202001010000 "$C/codex/config.toml"
+M_CODEX=$(mtime "$C/codex/config.toml")
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+check "toml idempotent re-run: status unchanged, mtime & backup count preserved" \
+    "[ \"\$(var STATUS)\" = unchanged ] && [ \"\$(mtime '$C/codex/config.toml')\" = '$M_CODEX' ] && [ \"\$(baks '$C/codex')\" = 0 ]"
+
+# 7. Backup + rollback on validation failure
+setup_case toml-rollback
+mkdir -p "$C/codex"
+printf 'model = "old-model"\n' > "$C/codex/config.toml"
+cp "$C/codex/config.toml" "$C/orig.toml"
+printf '{"codex":{"config":{"model":"gpt-5.4"}}}\n' > "$C/profile.json"
+AITOOLS_TEST_TOML_RENDER_BROKEN=1 lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "" "codex config" > "$C/out" 2>&1
+check "toml validation rollback: status error-validate, backup created, original bytes restored, zero temp files" \
+    "[ \"\$(var STATUS)\" = error-validate ] && cmp -s '$C/codex/config.toml' '$C/orig.toml' && [ \"\$(baks '$C/codex')\" = 1 ] && [ \"\$(others '$C/codex')\" = 0 ]"
+
+# 8. Invalid DEFAULTS_JSON -> error-profile without writing target
+setup_case toml-bad-defaults
+mkdir -p "$C/codex"
+lib_run toml_config_render "" "$C/codex/config.toml" "$C/merged.toml" "codex.config" "{not-json" > "$C/out" 2> "$C/err"
+check "toml bad defaults JSON: error-profile, nothing written" \
+    "grep -qxF 'STATUS: error-profile' '$C/out' && [ ! -e '$C/merged.toml' ]"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

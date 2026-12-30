@@ -1,4 +1,5 @@
 ACTION||see deploy.log -- the dotprofile could not be resolved
 ERROR|dotprofile|resolver failed|AITOOLS_USER_REPO_PATH does not exist: <TMP>/nowhere
 OK|cursor cli|2026.05.21-stub
-OK|cursor rules|n/a (no harness rules)
+OK|cursor rules|n/a (not installed)
+OK|cursor skills|n/a (not installed)

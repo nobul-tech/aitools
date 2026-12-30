@@ -1,14 +1,23 @@
 # Governed Data Access
 
-**Intent**: **Purpose**: Document the source disciplines, adoption
-rationale, and design patterns behind skill-gated access to governed
-registries. **Scope**: Why we adopted capability-based security,
-document control, and information hiding — and how they map to our
-harness. NOT the operational rules (see
-`@.claude/rules/governed-data-access.md`). NOT which registries
-exist (the `/frameworks` skill lists them).
-**Audience**: Agents designing new registries, agents building
-detection hooks, framework adoption work.
+## Intent
+
+### Purpose
+
+Document the source disciplines, adoption rationale, and design patterns behind
+skill-gated access to governed registries.
+
+### Scope
+
+Why we adopted capability-based security, document control, and information
+hiding — and how they map to our harness. NOT the operational rules (see
+`@.claude/rules/governed-data-access.md`). NOT which registries exist (the
+`/frameworks` skill lists them).
+
+### Audience
+
+Agents designing new registries, agents building detection hooks, framework
+adoption work.
 
 ## Source Disciplines
 
@@ -104,10 +113,11 @@ Every governed registry has three enforcement layers:
 | Layer | Mechanism | What it catches |
 |-------|-----------|----------------|
 | Prevention | Trigger directive in rule + governed-data-access rule | Agent reads rule, knows to invoke skill. Always in context. |
-| Detection | `glossary-skill-guard` (`@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` via `@shared/hooks/dispatch.py`; PreToolUse `file_read`/`file_search` capabilities across Claude Code `Read\|Grep\|Glob`, Antigravity `read_file`, Cursor `Read\|Grep`, Grok Build `read_file\|grep`, and Gemini CLI `read_file\|grep_search\|glob`, glossary files only; on Antigravity, observe reminders queue into `.pending-context.jsonl` for `PreInvocation` `injectSteps` delivery) + pre-commit step 16 (governed JSON paths in `.claude/rules/`, `.cursor/rules/`, `CLAUDE.md`; table rows exempt; `shared/antigravity/rules/` is also governed by the rule) | Direct access to the glossary; governed paths in rules. Other registries have no detection hook yet (gap). |
+| Detection | `glossary-skill-guard` (`@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` via `@shared/hooks/dispatch.py`; PreToolUse `file_read`/`file_search` capabilities across Claude Code `Read\|Grep\|Glob`, Antigravity `read_file`, Cursor `Read\|Grep`, Grok Build `read_file\|grep`, and Gemini CLI `read_file\|grep_search\|glob`, glossary files only; on Antigravity, observe reminders queue into `.pending-context.jsonl` for `PreInvocation` `injectSteps` delivery) + pre-commit step 16 (governed JSON paths in `.claude/rules/*.md`, `.cursor/rules/*.mdc`, `shared/rules/*.md`, and `CLAUDE.md`; table rows exempt) | Direct access to the glossary; governed paths in rules. Other registries have no detection hook yet (gap). |
 | Telemetry | KPI: governed data access without skill invocation | Measures whether prevention and detection are working. |
 
 A governed registry without all three layers has gaps:
+
 - Prevention only = suggestion (agent can ignore)
 - Prevention + detection = enforced (agent is reminded)
 - Prevention + detection + telemetry = governed (effectiveness is measured)
@@ -123,10 +133,14 @@ A governed registry without all three layers has gaps:
 ## Implementing Artifacts
 
 - `@.claude/rules/governed-data-access.md` (operational rule)
-- `@.claude/rules/frameworks.md` (the three-layer pattern; the inventory is in the `/frameworks` skill)
-- Trigger directives in governing rules (glossary.md, incident-governance.md,
-  frameworks.md, tool-evaluation.md)
-- `@shared/hooks/dispatch.py` and `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` (capability-based PreToolUse detection hook for direct glossary access)
+- `@.claude/rules/frameworks.md` (the three-layer pattern; the inventory is in
+  the `/frameworks` skill)
+- Trigger directives in governing rules (`glossary.md`,
+  `incident-governance.md`, `frameworks.md`, `tool-lifecycle.md`,
+  `tool-ops.md`)
+- `@shared/hooks/dispatch.py` and
+  `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` (capability-based
+  PreToolUse detection hook for direct glossary access)
 - `scripts/check-pre-commit.sh/.ps1` step 16 (capability bypass audit)
 
 ## Cross-References

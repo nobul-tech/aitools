@@ -29,10 +29,6 @@
 #                  $ErrorActionPreference = "Stop" and inside a try, the run goes
 #                  on, the console lines print and the counters count; a writable
 #                  deploy.log still gets the lines
-#   relaysync-*    Step 25's Invoke-RelaySync (aitools-lib): the sync runs and its
-#                  exit code is returned whether or not deploy.log can be written;
-#                  its output (stdout and stderr) reaches a writable one; a failed
-#                  sync is one "relay sync" warning with its reason
 #
 # Platform targeting (plans/ci-platform-targeting.md; commander 2026-11-14: "sh
 # scripts and tests should only run on linux/mac and ps1 on windows"): this
@@ -80,13 +76,6 @@ function WriteText([string]$Path, [string]$Text) { [IO.File]::WriteAllText($Path
 function WriteLf([string]$Path, [string]$Text) { WriteText $Path ((($Text -replace "`r`n", "`n").TrimEnd("`n")) + "`n") }
 function Strip([string]$Text) { ($Text -replace "`e\[[0-9;]*m", "") -replace "`r", "" }
 
-# The relay-sync cases run their stub with "pwsh" from PATH, as the installer's
-# Step 25 runs python from PATH (the .sh harness had the same check)
-if (-not (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue)) {
-    Write-Output "  FAIL pwsh is not on PATH: the .ps1 installer blocks cannot be tested on Windows"
-    exit 1
-}
-
 $WORK = New-TestTempRoot "test-install"
 # NWORK: the temp root in the mixed form (C:/...), long (New-TestTempRoot expands
 # 8.3 components): the form the Git Bash harness passed (cygpath -m). H: the case HOME.
@@ -126,20 +115,8 @@ switch ($env:WRITER_MODE) {
 exit 0
 '@
 
-    # Stub relay sync (Step 25): one stdout and one stderr line, a marker file (it
-    # ran), exit SYNC_RC (default 0). The .sh harness's sync.ps1, unchanged.
-    WriteLf "$WORK/sync.ps1" @'
-Write-Output "sync-out-line"
-[Console]::Error.WriteLine("sync-err-line")
-[IO.File]::WriteAllText($env:SYNC_MARK, "ran")
-$c = 0
-if ($env:SYNC_RC) { $c = [int]$env:SYNC_RC }
-exit $c
-'@
-
-    # Harness: the two installer blocks, then MODE (step5 / step3 PATH / logprobe /
-    # relaysync), then a last log line and the counters (reaching "END" = the
-    # installer went on). The .sh harness's harness.ps1, unchanged.
+    # Harness: the two installer blocks, then MODE (step5 / step3 PATH / logprobe),
+    # then a last log line and the counters (reaching "END" = the installer went on).
     WriteLf "$WORK/harness.ps1" @'
 param([string]$Repo, [string]$Mode, [string]$ReposPath = "")
 . (Join-Path $Repo "scripts/aitools-lib.ps1")
@@ -163,10 +140,6 @@ switch ($Mode) {
         catch { Write-Output "CAUGHT: $($_.Exception.Message)" }
         finally { $ErrorActionPreference = "Continue"; if ($hold) { $hold.Dispose() } }
     }
-    "relaysync" {
-        $rc = Invoke-RelaySync "pwsh" @("-NoProfile", "-NonInteractive", "-File", $env:SYNC)
-        Write-Output "SYNC-RC=$rc"
-    }
 }
 Log "harness end"
 Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
@@ -182,11 +155,10 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
         $e = @{}
         foreach ($k in @("AITOOLS_ENVIRONMENT", "AITOOLS_RUN_ID", "AITOOLS_DRY_RUN", "AITOOLS_FORCE",
                 "AITOOLS_PRESERVE_SUMMARY", "AITOOLS_PROFILE_PS1", "AITOOLS_USER_REPO_PATH",
-                "AITOOLS_SYNC_DEPLOY_LOG", "AITOOLS_SUPPRESS_SUMMARY_DISPLAY")) { $e[$k] = $null }
+                "AITOOLS_SUPPRESS_SUMMARY_DISPLAY")) { $e[$k] = $null }
         $e["HOME"] = $H; $e["USERPROFILE"] = $H
         $e["AITOOLS_LOG_DIR"] = "$H/.aitools/logs"; $e["AITOOLS_SUMMARY_FILE"] = "$H/summary.txt"
-        $e["WRITER"] = "$NWORK/writer.ps1"; $e["WRITER_MODE"] = "quiet"
-        $e["SYNC"] = "$NWORK/sync.ps1"; $e["SYNC_MARK"] = "$H/sync.mark"; $e["SYNC_RC"] = "0"; $e["LOCK_LOG"] = "0"
+        $e["WRITER"] = "$NWORK/writer.ps1"; $e["WRITER_MODE"] = "quiet"; $e["LOCK_LOG"] = "0"
         return $e
     }
 
@@ -260,14 +232,6 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
         want_out $Name "[aitools-install] [warn] probe-warn"
         want_out $Name "[aitools-install] [error] probe-error"
         want_no_out $Name 'CAUGHT|Exception|Add-Content|tee:|Is a directory|Permission denied|cannot access|being used by another process'
-    }
-    # The sync ran (marker), returned WANT_RC, and the installer went on (a failed
-    # sync is one warning of the installer: the library's Invoke-RelaySync)
-    function want_sync([string]$Name, [string]$WantRc, [int]$Warnings = 0) {
-        want_end $Name "errors=0 warnings=$Warnings"
-        want_out $Name "SYNC-RC=$WantRc"
-        if (Test-Path -LiteralPath "$H/sync.mark" -PathType Leaf) { ok "${Name}: the sync ran" } else { bad "${Name}: the sync did not run" }
-        want_no_out $Name 'Exception|Add-Content|Is a directory|Permission denied|cannot access'
     }
 
     # Get-JsonlLines PATH -- the lines of a deploy.jsonl as the .sh's perl read them
@@ -423,23 +387,6 @@ Write-Output "END errors=$($script:errors) warnings=$($script:warnings)"
     fresh; New-Item -ItemType Directory -Path "$H/.aitools/logs/deploy.log" -Force | Out-Null
     run_h logprobe
     want_probe "log-blocked ($impl)"
-
-    # Step 25 relay sync (the library's Invoke-RelaySync): its output (stdout and
-    # stderr) reaches deploy.log ...
-    fresh; run_h relaysync
-    want_sync "relaysync-ok ($impl)" 0
-    log_has "relaysync-ok ($impl)" "sync-out-line"
-    log_has "relaysync-ok ($impl)" "sync-err-line"
-    want_sum "relaysync-ok ($impl)" ""
-    # ... its exit code comes back, and a failure is one warning "relay sync" with
-    # its reason ...
-    fresh; run_h relaysync -Vars @{ SYNC_RC = "3" }
-    want_sync "relaysync-rc ($impl)" 3 1
-    want_sum_prefix "relaysync-rc ($impl)" "WARN|relay sync|relay -> AGENTS.md sync failed (exit 3, non-fatal): "
-    # ... and a deploy.log that cannot be written neither skips it nor ends the run
-    fresh; New-Item -ItemType Directory -Path "$H/.aitools/logs/deploy.log" -Force | Out-Null
-    run_h relaysync
-    want_sync "relaysync-blocked ($impl)" 0
 
     # Incident #174, bash: deploy.log without write permission (mode 000) is a case of
     # the bash installer (macOS/Linux, tests/profile/test-install.sh)

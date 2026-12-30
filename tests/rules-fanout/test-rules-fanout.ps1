@@ -560,18 +560,15 @@ foreach ($n in @("a.md", "A.MD", "b.Md", "x.md.bak.1", "X.MD.BAK.2026", "odd.bak
     # The full adopt path, from one log line (a split match could pass on
     # "adopt=none" plus the deploy destination's ".../.claude/rules/p.md")
     Check "adopt map ${L}: shared -> aitools shared/rules" (AdoptIs s.md shared (Join-Path $A "shared/rules/s.md"))
-    Check "adopt map ${L}: aitools -> aitools .claude/rules" (AdoptIs p.md aitools (Join-Path $A ".claude/rules/p.md"))
-    Check "adopt map ${L}: dotprofile -> dotprofile claude/rules" (AdoptIs d.md dotprofile (Join-Path $DP "claude/rules/d.md"))
+    Check "adopt map ${L}: aitools -> none (dead branch removed)" (AdoptIs p.md aitools none)
+    Check "adopt map ${L}: dotprofile -> none (dead branch removed)" (AdoptIs d.md dotprofile none)
     Check "adopt map ${L}: no repo file -> none" (AdoptIs z.md dotprofile none)
 
     if ($havePty) {
-        WriteLf (Join-Path $script:C "$L/.claude/rules/d.md") "## dot d`nmy edit $L`n"
-        WriteLf (Join-Path $script:C "$L/.claude/rules/p.md") "## project p`nmy edit $L`n"
-        Run-Pty 'a\na\n'
-        $subj = (Native { & git -C $DP log -1 --format=%s 2>&1 }) -join "`n"
-        Check "adopt ${L}: dotprofile rule written to the dotprofile and committed" ((FileHasLine (Join-Path $DP "claude/rules/d.md") "my edit $L") -and ($subj -cmatch 'd.md'))
-        Check "adopt ${L}: aitools rule written to the aitools working tree" (FileHasLine (Join-Path $A ".claude/rules/p.md") "my edit $L")
-        Check "adopt ${L}: DETAIL rows" ((Row 'DETAIL|claude rules|accept & adopt: d.md') -and (Row 'DETAIL|claude rules|accept & adopt: p.md'))
+        WriteLf (Join-Path $script:C "$L/.claude/rules/s.md") "## shared s`nmy edit $L`n"
+        Run-Pty 'a\n'
+        Check "adopt ${L}: shared rule written to the aitools working tree" (FileHasLine (Join-Path $A "shared/rules/s.md") "my edit $L")
+        Check "adopt ${L}: DETAIL row" (Row 'DETAIL|claude rules|accept & adopt: s.md')
         # abort: exit 2 from the library, no claude rules row, the local file kept
         WriteLf (Join-Path $script:C "$L/.claude/rules/s.md") "## shared s`nlocal $L`n"
         Run-Pty 'x\n'
@@ -579,9 +576,9 @@ foreach ($n in @("a.md", "A.MD", "b.Md", "x.md.bak.1", "X.MD.BAK.2026", "odd.bak
     } else {
         Skip "adopt and abort on a pty (python3 not found; on Windows also pywinpty)"
     }
-    WriteLf (Join-Path $A ".claude/rules/p.md") "## project p`n"
+    WriteLf (Join-Path $A "shared/rules/s.md") "## shared s`n"
 
-    # Run from a package payload (no .git): no adopt into it, dotprofile adopt kept
+    # Run from a package payload (no .git): no adopt into it (all sources adopt=none)
     $script:REPO = $PAYLOAD
     Case-Run payload {
         Manifest @('d.md|dotprofile', 'p.md|aitools', 's.md|shared')
@@ -589,7 +586,7 @@ foreach ($n in @("a.md", "A.MD", "b.Md", "x.md.bak.1", "X.MD.BAK.2026", "odd.bak
         WriteLf (Join-Path $PAYLOAD "shared/rules/s.md") "## shared s`n"; WriteLf (Join-Path $PAYLOAD ".claude/rules/p.md") "## project p`n"
     }
     $script:REPO = $A
-    Check "payload ${L}: no adopt into a checkout without .git" ((AdoptIs s.md shared none) -and (AdoptIs p.md aitools none) -and (AdoptIs d.md dotprofile (Join-Path $DP "claude/rules/d.md")))
+    Check "payload ${L}: no adopt into a checkout without .git" ((AdoptIs s.md shared none) -and (AdoptIs p.md aitools none) -and (AdoptIs d.md dotprofile none))
     Parity payload
 
     # ---------------------------------------------------------------------------

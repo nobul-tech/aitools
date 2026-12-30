@@ -1,17 +1,18 @@
 # setup-user-skills.ps1 — Deploys user-level skills for Claude Code and Cursor on Windows
 # Safe to re-run — uses managed file deployment with diff review.
 #
-# Discovers skills dynamically from shared\skills\ (framework) and dotprofile
-# repo claude\skills\ (personal). Dotprofile skills take priority over shared.
-# Deploys to %USERPROFILE%\.claude\skills\ and %USERPROFILE%\.cursor\skills\.
+# Discovers skills dynamically from shared\skills\ (framework). Deploys to
+# %USERPROFILE%\.claude\skills\ (Windows is local; Cursor reads ~/.agents/skills
+# via setup-user-agents.ps1).
 # Reverse discovery: detects user-created skills in deploy target and offers
-# to adopt them to the dotprofile repo. Never offered: aitool-ops and
-# aitool-eval, aitools skills retired (PR 129) before the skills manifest.
+# to adopt them to the dotprofile repo. Never offered: retired aitools skills
+# (aitool-continue, aitool-eval, aitool-ops, tool-adopt).
 #
 # Fallback deployer (FD-9, plans/skills-and-rules-fanout.md FO-6): when
 # %USERPROFILE%\.aitools\skills exists (deploy-harness has run), the fan-out
 # owns the skills -- setup-user-claude writes .claude\skills (row "claude
-# skills") and setup-user-cursor writes .cursor\skills (row "cursor skills").
+# skills"), setup-user-agents writes .agents\skills (row "agents skills"), and
+# setup-user-cursor writes .cursor\skills in cursor-cloud only (row "cursor skills").
 # This script then deploys nothing, writes neither row, writes OK "skills"
 # "n/a (fanned out)" and keeps reverse discovery, which treats every name in
 # .aitools\skills (an entry or a manifest line, any source) and every backup or
@@ -61,7 +62,7 @@ $skillsRowTool = "claude skills"
 if (Test-Path -LiteralPath $skillsHarnessDir -PathType Container) {
     $skillsFannedOut = $true
     $skillsRowTool = "skills"
-    Log "Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills) and setup-user-cursor (cursor skills): not deploying them here"
+    Log "Skills are fanned out from ~/.aitools/skills by setup-user-claude (claude skills), setup-user-agents (agents skills), and setup-user-cursor (cursor skills, cursor-cloud only): not deploying them here"
     Write-Summary "OK" "skills" "n/a (fanned out)"
 }
 
@@ -96,19 +97,10 @@ if ($urpRc -ne 0 -and $urpRc -ne 1) {
         Log "Dotprofile unresolved (resolver error above) -- skills not deployed, so shared copies cannot replace dotprofile versions"
     }
 }
-$dotprofileSkills = $null
-if ($userRepoPath) {
-    $dpSkillsPath = Join-Path $userRepoPath "claude\skills"
-    if (Test-Path $dpSkillsPath) {
-        $dotprofileSkills = $dpSkillsPath
-    }
-}
-
 $skillsDest = Join-Path (Join-Path $env:USERPROFILE ".claude") "skills"
-$skillsDestCursor = Join-Path (Join-Path $env:USERPROFILE ".cursor") "skills"
-$allSkillDests = @($skillsDest, $skillsDestCursor)
+$allSkillDests = @($skillsDest)
 
-# --- Discover skills from shared and dotprofile ---
+# --- Discover skills from shared\skills ---
 $skillNames = @()
 if ($skillsBlocked) {
     # resolver error: nothing is discovered, deployed or offered for adoption
@@ -121,31 +113,21 @@ if ($skillsBlocked) {
         }
     }
 }
-# Add dotprofile skills not already in shared
-if ($dotprofileSkills -and -not $skillsFannedOut) {
-    foreach ($skillDir in Get-ChildItem -Path $dotprofileSkills -Directory) {
-        if ((Test-Path (Join-Path $skillDir.FullName "SKILL.md")) -and ($skillDir.Name -notin $skillNames)) {
-            $skillNames += $skillDir.Name
-        }
-    }
-}
 
 if ($skillNames.Count -eq 0 -and -not $skillsBlocked -and -not $skillsFannedOut) {
-    Write-AitWarn "claude skills" "no skills found in shared\skills\ or the dotprofile -- nothing deployed"
+    Write-AitWarn "claude skills" "no skills found in shared\skills\ -- nothing deployed"
 }
 
 # --- Deploy function ---
 function Deploy-Skill {
     param([string]$SkillName, [string]$DestBase, [string]$ToolName)
 
-    # Determine source: dotprofile wins over shared
+    # Source: shared\skills\ only
     $src = $null
-    if ($dotprofileSkills -and (Test-Path (Join-Path (Join-Path $dotprofileSkills $SkillName) "SKILL.md"))) {
-        $src = Join-Path (Join-Path $dotprofileSkills $SkillName) "SKILL.md"
-    } elseif (Test-Path (Join-Path (Join-Path $skillsSrc $SkillName) "SKILL.md")) {
+    if (Test-Path (Join-Path (Join-Path $skillsSrc $SkillName) "SKILL.md")) {
         $src = Join-Path (Join-Path $skillsSrc $SkillName) "SKILL.md"
     } else {
-        Write-AitError $ToolName "cannot deploy $SkillName" "SKILL.md not found in the dotprofile or shared\skills"
+        Write-AitError $ToolName "cannot deploy $SkillName" "SKILL.md not found in shared\skills"
         Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $SkillName
         return
     }
@@ -161,8 +143,7 @@ function Deploy-Skill {
         return
     }
 
-    # Adopt target: the file actually read (the dotprofile copy when that was
-    # the source, else shared\skills in the aitools repo). The library writes it.
+    # Adopt target: the shared\skills file in the aitools repo. The library writes it.
     $skillResult = Deploy-ManagedFile -Content $srcContent -DestPath $dest -ToolName $ToolName -ItemName $SkillName -AdoptPath $src
 
     switch ($skillResult) {
@@ -205,14 +186,6 @@ if ($skillNames.Count -gt 0) {
         Deploy-Skill $skillName $skillsDest "claude skills"
     }
     Write-DeployTrackerSummary -ToolName "claude skills"
-
-    # --- Deploy to Cursor ---
-    Log "Deploying skills to $skillsDestCursor..."
-    Initialize-DeployTracker
-    foreach ($skillName in $skillNames) {
-        Deploy-Skill $skillName $skillsDestCursor "cursor skills"
-    }
-    Write-DeployTrackerSummary -ToolName "cursor skills"
 }
 
 # --- Harness skill names (fan-out mode only) ---
@@ -264,14 +237,12 @@ function Get-HarnessSkillNames {
 }
 
 # --- Reverse discovery ---
-# Skills aitools retired before the skills manifest existed: PR 129 deleted
-# aitool-ops and aitool-eval from shared\skills, the old setup-user-skills had
-# deployed them to .claude\skills, and no skills manifest lists them. A copy
-# left there is an old aitools copy, not a user-created skill, so it is never
-# offered for adoption, in either mode (S3-Merge2-Review125 N2). Compared
-# case-insensitively. Parity: RETIRED_SKILL_NAMES (.sh).
+# Retired aitools skills (aitool-ops and aitool-eval from PR 129; aitool-continue
+# and tool-adopt from Me7bd-013): a copy left in .claude\skills is an old
+# aitools copy, not a user-created skill, so it is never offered for adoption,
+# in either mode. Compared case-insensitively. Parity: RETIRED_SKILL_NAMES (.sh).
 $retiredSkillNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-foreach ($n in @("aitool-eval", "aitool-ops")) { [void]$retiredSkillNames.Add($n) }
+foreach ($n in @("aitool-continue", "aitool-eval", "aitool-ops", "tool-adopt")) { [void]$retiredSkillNames.Add($n) }
 
 # Scan deployed skills for user-created skills not in shared or dotprofile.
 # Fan-out mode: only with a dotprofile (the adopt target) and the harness names.
@@ -312,8 +283,8 @@ if ($destSkillDirs.Count -gt 0) {
 
         # Skip if in shared
         if (Test-Path (Join-Path $skillsSrc $skillName)) { continue }
-        # Skip if in dotprofile
-        if ($dotprofileSkills -and (Test-Path (Join-Path $dotprofileSkills $skillName))) { continue }
+        # Skip if already adopted to dotprofile
+        if ($userRepoPath -and (Test-Path (Join-Path $userRepoPath "claude\skills\$skillName"))) { continue }
 
         # Found a user-created skill
         if ($userRepoPath) {
