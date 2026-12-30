@@ -88,12 +88,13 @@ environment only where a recorded decision names that environment (e.g.
 D-CHR2 for the Claude Code web chrome-devtools args).
 
 - **Detect** only through the library API: `is_claude_code_web` /
-  `Test-ClaudeCodeWeb`, `$AITOOLS_ENVIRONMENT` / `$AitoolsEnvironment`
-  (`claude-code-web` or `local`; `cursor-cloud` is proposed, pending decision
-  P-2, and today detects as `local`), `$AITOOLS_PLATFORM` / `$AitoolsPlatform`.
-  Never read `CLAUDE_CODE_REMOTE` directly. Override: `AITOOLS_ENVIRONMENT`.
-  `claude-code-web` exists only on Linux. Detail:
-  `@reference/cross-platform-detail.md` "Environment detection".
+  `Test-ClaudeCodeWeb`, `is_cursor_cloud` / `Test-CursorCloud`,
+  `is_local_environment` / `Test-LocalEnvironment`, `$AITOOLS_ENVIRONMENT` /
+  `$AitoolsEnvironment` (`local`, `claude-code-web`, or `cursor-cloud` — P-2
+  ratified via RFI `e7bd-17`), `$AITOOLS_PLATFORM` / `$AitoolsPlatform`. Never
+  read `CLAUDE_CODE_REMOTE` or `CURSOR_AGENT_SOCKET` directly. Override:
+  `AITOOLS_ENVIRONMENT`. `claude-code-web` and `cursor-cloud` exist only on
+  Linux. Detail: `@reference/cross-platform-detail.md` "Environment detection".
 - **PowerShell parity** is at the library level. A `.ps1` behind the Windows
   guard never branches on the environment (always `local` there, so the branch
   is dead code); the `.sh` header says so.
@@ -106,8 +107,9 @@ D-CHR2 for the Claude Code web chrome-devtools args).
 - **Not applicable here**: report one `OK` row `n/a (<environment>)` with
   `write_environment_skip` / `Write-EnvironmentSkip`. Not `WARN`, not "skipped"
   (a governed deployment outcome).
-- **Test** both values with `CLAUDE_CODE_REMOTE` / `AITOOLS_ENVIRONMENT` set
-  per case, under an isolated `HOME`; never against the live user config.
+- **Test** all values with `CLAUDE_CODE_REMOTE` / `CURSOR_AGENT_SOCKET` /
+  `AITOOLS_ENVIRONMENT` set per case, under an isolated `HOME`; never against
+  the live user config.
 
 ### OS guard patterns
 

@@ -25,6 +25,12 @@ Detail and background for `.claude/rules/cross-platform.md`. This file is
 referenced by `@` links from the rules file — it loads on demand, not every
 session.
 
+v1.2 (2026-12-29, mission `M9638-002-lib-p2-toml-deploy-harness`): ratifies P-2
+`cursor-cloud` environment detection (commander RFI `e7bd-17`) via
+`AITOOLS_ENVIRONMENT=cursor-cloud` or Linux `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}`
+socket (`is_cursor_cloud` / `Test-CursorCloud`, pure `-CursorSocketExists`
+parameter on `Resolve-AitoolsEnvironment`) and adds
+`tests/cross-platform/test-environment-detection.{sh,ps1}`.
 v1.1 (2026-12-11, mission `96a8-1-xplat-logging`): updated for multi-harness
 Python 3.10+ hooks (`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/`),
 `HAK-11`/`HAK-12`, `Q-HAK-2` (`scripts/register-hooks.py`), Step `4b` `.ps1`
@@ -44,7 +50,7 @@ other docs point here and do not repeat it. aitools supports only:
 | Platform | Linux: Ubuntu 24.04 and 22.04 | `linux` | `.deb` (one, `Architecture: all`) |
 | Environment | local (an agent on any platform above: Claude Code, Antigravity, Cursor / Grok Build) | `local` | the platform's package |
 | Environment | Claude Code web (Ubuntu 24.04 VM) | `claude-code-web` | `.deb`, from the environment setup script |
-| Environment | Cursor cloud (Ubuntu VM) | `cursor-cloud` (proposed, pending decision P-2) | `.deb`, from the install command of the project's Cursor `environment.json` |
+| Environment | Cursor cloud (Ubuntu VM) | `cursor-cloud` (ratified 2026-12-29, P-2 / RFI `e7bd-17`) | `.deb`, from the install command of the project's Cursor `environment.json` |
 
 Each is first-class. Anything else (other Linux distributions or package-manager
 families such as dnf, WSL as a target) is unsupported: scripts may run there but
@@ -78,21 +84,23 @@ Rule: `.claude/rules/cross-platform.md` "Environment branches". Decisions D-ENV1
 1. **Platform** from `uname -s` (bash) or `$IsWindows`/`$IsMacOS`/`$IsLinux` (PowerShell;
    PS 5.1, where they are undefined, is `windows`): `macos`, `linux`, `windows`,
    `unknown`.
-2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web` or
-   `local`
-   (case-sensitive) is an override; otherwise `CLAUDE_CODE_REMOTE=true` gives
-   `claude-code-web`; otherwise `local`.
-3. `claude-code-web` exists only on Linux: on any other platform the environment
-   is `local`.
-4. An override that is invalid, or `claude-code-web` off Linux, is replaced by
-   the resolved
-   value; `logging_init` / `Initialize-Logging` logs one warning. When `AITOOLS_ENVIRONMENT`
-   came from the process environment it stays exported with the resolved value,
-   so child
+2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web`,
+   `cursor-cloud`, or `local` (case-sensitive) is an override; otherwise
+   `CLAUDE_CODE_REMOTE=true` gives `claude-code-web`; otherwise on Linux when
+   `${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists as a Unix-domain socket
+   (`[ -S ... ]` in bash; testable pure `-CursorSocketExists` boolean defaulting
+   to `$false` on `Resolve-AitoolsEnvironment` in PowerShell) gives
+   `cursor-cloud`; otherwise `local`.
+3. `claude-code-web` and `cursor-cloud` exist only on Linux: on any other
+   platform the environment is clamped to `local`.
+4. An override that is invalid, or `claude-code-web` / `cursor-cloud` off
+   Linux, is replaced by the resolved value; `logging_init` /
+   `Initialize-Logging` logs one warning. When `AITOOLS_ENVIRONMENT` came from
+   the process environment it stays exported with the resolved value, so child
    scripts resolve the same value without repeating the warning.
 5. Every `logging_init` / `Initialize-Logging` writes one detail line:
    `platform=<p> environment=<e> (AITOOLS_ENVIRONMENT='...'
-   CLAUDE_CODE_REMOTE='...' type='...')`.
+   CLAUDE_CODE_REMOTE='...' CURSOR_AGENT_SOCKET='...' type='...')`.
    `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` is logged, not used.
 
 Signals: `CLAUDE_CODE_REMOTE=true` is documented by Claude Code for hooks and
@@ -113,29 +121,27 @@ explicitly.
 |---|---|---|
 | `AITOOLS_PLATFORM` | `$AitoolsPlatform` | `macos`, `linux`, `windows`, `unknown` |
 | `IS_MACOS`, `IS_WINDOWS`, `IS_LINUX` | (`$IsWindows` etc. built in) | `true` / `false` |
-| `AITOOLS_ENVIRONMENT` | `$AitoolsEnvironment` | `claude-code-web` or `local` (`cursor-cloud` proposed, not yet a value) |
+| `AITOOLS_ENVIRONMENT` | `$AitoolsEnvironment` | `local`, `claude-code-web`, or `cursor-cloud` |
 | `is_claude_code_web` | `Test-ClaudeCodeWeb` | true in Claude Code web |
+| `is_cursor_cloud` | `Test-CursorCloud` | true in Cursor cloud (P-2, RFI `e7bd-17`) |
 | `is_local_environment` | `Test-LocalEnvironment` | true for a local agent |
 | `write_environment_skip TOOL REASON` | `Write-EnvironmentSkip -Tool -Reason` | info line + `OK` row `n/a (<environment>)` |
-| -- | `Resolve-AitoolsPlatform`, `Resolve-AitoolsEnvironment` | pure resolvers (testable from any platform) |
+| -- | `Resolve-AitoolsPlatform`, `Resolve-AitoolsEnvironment` | pure resolvers (testable from any platform; `-CursorSocketExists` defaults to `$false`) |
 
 The value list is closed. A new environment is added by decision: a new value,
-its signal,
-and the scripts that branch on it.
+its signal, and the scripts that branch on it.
 
 Cursor cloud is a supported environment (commander, 2026-10-26; "Supported
-platforms and
-environments" above), but its value is not decided. Proposed (decision P-2): value
-`cursor-cloud`, set explicitly as `AITOOLS_ENVIRONMENT=cursor-cloud` by the
-install command of the project's Cursor `environment.json`; secondary signal:
-the Cursor metadata socket
-`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists, on Linux only (Cursor
-documents that
-API as preview). Until the library implements it, the resolution above is
-unchanged: a Cursor
-cloud run resolves to `local`, and `AITOOLS_ENVIRONMENT=cursor-cloud` is an
-invalid override
-(item 4).
+platforms and environments" above), ratified via decision P-2 (commander RFI
+`e7bd-17`, 2026-12-29): value `cursor-cloud`, set explicitly as
+`AITOOLS_ENVIRONMENT=cursor-cloud` (e.g. by the install command of the project's
+Cursor `environment.json`) or detected on Linux when the Cursor metadata socket
+`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists as a Unix-domain socket
+(`[ -S ... ]`). On non-Linux platforms, `cursor-cloud` is clamped to `local`
+(with the standard override warning when explicitly requested via
+`AITOOLS_ENVIRONMENT`). Unit tests:
+`tests/cross-platform/test-environment-detection.sh` and
+`tests/cross-platform/test-environment-detection.ps1`.
 
 ### Hooks
 

@@ -85,6 +85,8 @@ lib_run() {
             "$@"
             if [ "$1" = grok_config_merge ]; then
                 printf "STATUS=%s\nREASON=%s\n--RESULT--\n%s\n" "$GROK_CONFIG_STATUS" "$GROK_CONFIG_REASON" "$GROK_CONFIG_RESULT" > "'"$C"'/vars"
+            elif [ "$1" = toml_config_merge ]; then
+                printf "STATUS=%s\nREASON=%s\n--RESULT--\n%s\n" "$TOML_CONFIG_STATUS" "$TOML_CONFIG_REASON" "$TOML_CONFIG_RESULT" > "'"$C"'/vars"
             fi
         ' _ "$LIB" "$@"
 }
@@ -536,6 +538,77 @@ env -u AITOOLS_USER_REPO_PATH \
     "$TB" "$CURSOR_SCRIPT" < /dev/null > "$C/out" 2>&1
 echo $? > "$C/rc"
 check "nb6 trailing slash: exit 0 and no //config.toml in log" "[ \"\$(cat '$C/rc')\" = 0 ] && ! perl -pe 's/\e\[[0-9;]*m//g' '$C/logs/deploy.log' | grep -F '//config.toml' >/dev/null"
+
+# --- generic toml_config_render / toml_config_merge (Me7bd-013 Batch 2) ------
+# 1. Custom dotted PROFILE_KEY (codex.config)
+setup_case toml-codex-key
+mkdir -p "$C/codex"
+printf '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml codex.config: exit 0, TOML_CONFIG_STATUS=created, expected keys written" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'model = \"gpt-5.4\"' '$C/codex/config.toml' && grep -qxF 'fast = true' '$C/codex/config.toml'"
+check "toml codex.config: custom LOG_LABEL logged to deploy.log" \
+    "grep -F 'codex config: STATUS: created' '$C/logs/deploy.log' >/dev/null"
+
+# 2. DEFAULTS_JSON with empty PROFILE_PATH
+setup_case toml-defaults-empty-profile
+mkdir -p "$C/codex"
+DEFAULTS_CODEX='{"approval_policy":"on-request","features":{"fast":false,"sandbox":"workspace-write"}}'
+lib_run toml_config_merge "" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + empty profile: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml' && grep -qxF 'sandbox = \"workspace-write\"' '$C/codex/config.toml'"
+
+# 3. DEFAULTS_JSON with missing PROFILE_PATH file
+setup_case toml-defaults-missing-profile
+mkdir -p "$C/codex"
+lib_run toml_config_merge "$C/does-not-exist/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + missing profile file: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml'"
+
+# 4. DEFAULTS_JSON when profile.json lacks PROFILE_KEY
+setup_case toml-defaults-missing-key
+mkdir -p "$C/codex"
+printf '{"grok":{"config":{"models":{"default":"x"}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + profile lacking codex.config: created from DEFAULTS_JSON" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'fast = false' '$C/codex/config.toml' && ! grep -F 'models' '$C/codex/config.toml' >/dev/null"
+
+# 5. DEFAULTS_JSON deep-merged BEFORE profile.json's PROFILE_KEY (profile overrides overlapping leaves, keeps siblings)
+setup_case toml-defaults-override
+mkdir -p "$C/codex"
+printf '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}\n' > "$C/profile.json"
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+echo $? > "$C/rc"
+check "toml defaults + profile override: profile overrides fast=true & adds model while keeping default siblings" \
+    "[ \"\$(cat '$C/rc')\" = 0 ] && [ \"\$(var STATUS)\" = created ] && grep -qxF 'approval_policy = \"on-request\"' '$C/codex/config.toml' && grep -qxF 'model = \"gpt-5.4\"' '$C/codex/config.toml' && grep -qxF 'fast = true' '$C/codex/config.toml' && grep -qxF 'sandbox = \"workspace-write\"' '$C/codex/config.toml'"
+
+# 6. Idempotent re-run preserves mtime and backup count
+touch -t 202001010000 "$C/codex/config.toml"
+M_CODEX=$(mtime "$C/codex/config.toml")
+lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "$DEFAULTS_CODEX" "codex config" > "$C/out" 2>&1
+check "toml idempotent re-run: status unchanged, mtime & backup count preserved" \
+    "[ \"\$(var STATUS)\" = unchanged ] && [ \"\$(mtime '$C/codex/config.toml')\" = '$M_CODEX' ] && [ \"\$(baks '$C/codex')\" = 0 ]"
+
+# 7. Backup + rollback on validation failure
+setup_case toml-rollback
+mkdir -p "$C/codex"
+printf 'model = "old-model"\n' > "$C/codex/config.toml"
+cp "$C/codex/config.toml" "$C/orig.toml"
+printf '{"codex":{"config":{"model":"gpt-5.4"}}}\n' > "$C/profile.json"
+AITOOLS_TEST_TOML_RENDER_BROKEN=1 lib_run toml_config_merge "$C/profile.json" "$C/codex/config.toml" false "codex.config" "" "codex config" > "$C/out" 2>&1
+check "toml validation rollback: status error-validate, backup created, original bytes restored, zero temp files" \
+    "[ \"\$(var STATUS)\" = error-validate ] && cmp -s '$C/codex/config.toml' '$C/orig.toml' && [ \"\$(baks '$C/codex')\" = 1 ] && [ \"\$(others '$C/codex')\" = 0 ]"
+
+# 8. Invalid DEFAULTS_JSON -> error-profile without writing target
+setup_case toml-bad-defaults
+mkdir -p "$C/codex"
+lib_run toml_config_render "" "$C/codex/config.toml" "$C/merged.toml" "codex.config" "{not-json" > "$C/out" 2> "$C/err"
+check "toml bad defaults JSON: error-profile, nothing written" \
+    "grep -qxF 'STATUS: error-profile' '$C/out' && [ ! -e '$C/merged.toml' ]"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

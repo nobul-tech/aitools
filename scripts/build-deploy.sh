@@ -2074,6 +2074,18 @@ while IFS= read -r _mdm_cli; do
         exit 1
     fi
 done <<< "$MDM_BIN"
+# Shared user instructions fallback template for staged ~/.aitools/instructions/USER.md
+if [ -f "$REPO_ROOT/shared/claude-shared.md" ]; then
+    _mdm_rc=0
+    perl -e 'open my $m, ">>", $ARGV[0] or die "cannot write $ARGV[0]: $!\n"; print $m "$ARGV[1]\t$ARGV[2]\t$ARGV[3]\n"; close $m or die "cannot write $ARGV[0]: $!\n"' \
+        "$MDM_MANIFEST" "aitools/shared/claude-shared.md" "$REPO_ROOT/shared/claude-shared.md" "0" 2> "$MDM_TMP/shared-tpl.err" || _mdm_rc=$?
+    if [ "$_mdm_rc" -ne 0 ]; then
+        write_error "build-deploy" "harness snapshot: cannot add shared/claude-shared.md" "$(error_reason "$(cat "$MDM_TMP/shared-tpl.err")" "$_mdm_rc")"
+        exit 1
+    fi
+else
+    write_warn "build-deploy" "harness snapshot: shared/claude-shared.md not found -- not embedded (deploy-harness skips USER.md without a dotprofile template)"
+fi
 MDM_FILES=$(perl -ne '$n++ unless /\/\.aitools-mdm-ls-files\t/; END { print $n + 0 }' "$MDM_MANIFEST")
 MDM_RECORDS=$(perl -ne '$n++; END { print $n + 0 }' "$MDM_MANIFEST")
 log "Harness snapshot: $MDM_FILES files from $MDM_DIRS source directories (+ bin)"

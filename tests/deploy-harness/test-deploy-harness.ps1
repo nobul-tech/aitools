@@ -1055,6 +1055,54 @@ foreach ($x in $r.Invalid) { [void]$out.Append("invalid`t$x`n") }
     Check "hooks manifest: reappearing hook returns to shared/hooks and deploys" ($rc -eq 0 -and (GrepX (HM) "ait_hooks/ir.py${T}shared/hooks") -and (GrepX "$(A)\hooks\ait_hooks\ir.py" '# restored hook IR'))
 
     # ---------------------------------------------------------------------------
+    # Staged ~/.aitools/instructions/USER.md (Me7bd-013 Batch 2)
+    # ---------------------------------------------------------------------------
+    Setup-Case user-md-shared
+    W "$R\shared\claude-shared.md" "# Shared User Instructions`nUser: {{PROFILE_NAME}}`n"
+    Gitc @("-C", $R, "add", "shared/claude-shared.md"); Gitc @("-C", $R, "commit", "-q", "-m", "add-shared-tpl")
+    Run-DH "" @('-DryRun')
+    Check "user.md shared dry-run: exit 0, counts 18 create, writes nothing" ($rc -eq 0 -and (Row 'OK|harness files|dry-run: 18 create, 0 update') -and -not (Exists "$(A)\instructions\USER.md"))
+    Run-DH
+    Check "user.md shared: exit 0, 18 added, USER.md staged with Machine-Specific footer" ($rc -eq 0 -and (Row 'OK|harness files|18 added') -and (IsFile "$(A)\instructions\USER.md") -and (GrepX "$(A)\instructions\USER.md" '# Shared User Instructions') -and (GrepX "$(A)\instructions\USER.md" '## Machine-Specific'))
+    Run-DH
+    Check "user.md shared rerun: 18 verified, USER.md not reported preserved" ($rc -eq 0 -and (Row 'OK|harness files|18 verified') -and -not (GrepQ $LOG 'Preserved: .*USER\.md'))
+    W "$(A)\instructions\USER.md" "local edit`n"
+    Run-DH
+    Check "user.md shared overwrite: NoReview overwrites with backup and zero WARN rows" ($rc -eq 0 -and (GrepX "$(A)\instructions\USER.md" '# Shared User Instructions') -and (HasPrefix "$(A)\instructions" "USER.md.bak.") -and -not (GrepQ "$C\summary" '^WARN\|'))
+
+    Setup-Case user-md-dotprofile
+    Copy-Item -LiteralPath "$root\scripts\aitools-profile.ps1", "$root\scripts\aitools-json.ps1" -Destination "$R\scripts\"
+    W "$R\shared\claude-shared.md" "# Shared Fallback`n"
+    Gitc @("-C", $R, "add", "shared/claude-shared.md", "scripts/aitools-profile.ps1", "scripts/aitools-json.ps1"); Gitc @("-C", $R, "commit", "-q", "-m", "add-profile-and-shared")
+    $null = Invoke-TestScript -FilePath $pwshExe -ArgumentList @("-NoProfile", "-NonInteractive", "-File", "$R\scripts\aitools-profile.ps1", "machine-id") -Environment @{ HOME = $H; USERPROFILE = $H; AITOOLS_LOG_DIR = "$C\logs" } -OutFile "$C\mid.out"
+    $mid = ((ReadText "$C\mid.out") -replace "`r", "").Trim()
+    W "$D\claude\CLAUDE.md" "# Personal Instructions`nName: {{PROFILE_NAME}}`nCompany: {{PROFILE_COMPANY}}`nGit: {{IDENTITY_GIT_NAME}} <{{IDENTITY_GIT_EMAIL}}>`nRepo: {{USER_REPO_PATH}}`n"
+    $profJson = "{`n  `"version`": 2,`n  `"identity`": { `"name`": `"Jose Test`", `"github`": `"tester`", `"git`": { `"name`": `"Jose P`", `"email`": `"jose@example.test`" } },`n  `"profiles`": {`n    `"$mid`": {`n      `"alias`": `"test-win`",`n      `"name`": `"Jose Test`",`n      `"company`": `"NobulTest`",`n      `"machine`": { `"id`": `"$mid`", `"hostname`": `"test-host`", `"os`": `"win32`", `"shell`": `"pwsh`" }`n    }`n  }`n}`n"
+    W "$D\profile.json" $profJson
+    Gitc @("-C", $D, "add", "-A"); Gitc @("-C", $D, "commit", "-q", "-m", "add-personal-claude")
+    Run-DH
+    Check "user.md dotprofile: exit 0, prefers dotprofile claude/CLAUDE.md and interpolates profile.json" ($rc -eq 0 -and (IsFile "$(A)\instructions\USER.md") -and (GrepX "$(A)\instructions\USER.md" '# Personal Instructions') -and (GrepX "$(A)\instructions\USER.md" 'Name: Jose Test') -and (GrepX "$(A)\instructions\USER.md" 'Company: NobulTest') -and (GrepX "$(A)\instructions\USER.md" 'Git: Jose P <jose@example.test>') -and (GrepQ "$(A)\instructions\USER.md" 'profile test-win\)'))
+
+    W "$(A)\instructions\USER.md" "personal-preserved`n"
+    $failRes = "$C\fail-resolver.ps1"
+    W $failRes ("[Console]::Out.WriteLine(`"via``tnone`")`n[Console]::Out.WriteLine(`"error``tstub resolver failure`")`nexit 2`n")
+    Run-DH "" @() @{ AITOOLS_PROFILE_PS1 = $failRes }
+    Check "user.md resolver error (URP_RC=3): exits 1 and preserves existing USER.md without shared fallback overwrite" ($rc -eq 1 -and (GrepX "$(A)\instructions\USER.md" 'personal-preserved') -and (GrepQ $LOG 'instructions/USER\.md'))
+
+    # ---------------------------------------------------------------------------
+    # Retiring & pruning stale aitool-continue and tool-adopt skills (Me7bd-013)
+    # ---------------------------------------------------------------------------
+    Setup-Case retire-stale-skills
+    Run-DH
+    New-Dirs @("$(A)\skills\aitool-continue", "$(A)\skills\tool-adopt")
+    W "$(A)\skills\aitool-continue\SKILL.md" "# stale aitool-continue`n"
+    W "$(A)\skills\tool-adopt\SKILL.md" "# stale tool-adopt`n"
+    W "$(A)\skills\.aitools-skills-manifest" "# aitools skills manifest v1`naitool-continue`tshared`ns1`tshared`ns2`tshared`ntool-adopt`tshared`n"
+    Fresh-Log
+    Run-DH
+    Check "retire stale skills: aitool-continue and tool-adopt backed up, removed, marked retired, DETAIL rows emitted" ($rc -eq 0 -and -not (Exists "$(A)\skills\aitool-continue") -and -not (Exists "$(A)\skills\tool-adopt") -and (N-Bak "aitool-continue") -ge 1 -and (N-Bak "tool-adopt") -ge 1 -and (GrepX "$(A)\skills\.aitools-skills-manifest" "aitool-continue${T}retired") -and (GrepX "$(A)\skills\.aitools-skills-manifest" "tool-adopt${T}retired") -and (Row 'DETAIL|harness files|retired: skills/aitool-cont...') -and (Row 'DETAIL|harness files|retired: skills/tool-adopt'))
+
+    # ---------------------------------------------------------------------------
     # Arguments
     # ---------------------------------------------------------------------------
     Setup-Case args

@@ -607,6 +607,86 @@ try {
         Render $P $bf
         Check "nb4/nb5 $($bc.Name): rejected as error-corrupt" { (IsClean) -and ((St) -ceq "error-corrupt") -and ($null -eq $R.Content) }
     }
+
+    # --- generic Get-TomlConfigMerge / Invoke-TomlConfigMerge (Me7bd-013) -------
+    $defaultsCodex = '{"approval_policy":"on-request","features":{"fast":false,"sandbox":"workspace-write"}}'
+
+    # 1. Custom dotted ProfileKey (codex.config) + custom LogLabel
+    Setup-Case toml-codex-key
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml codex.config: clean, created, expected keys written" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('model = "gpt-5.4"') -and $ctText.Contains('fast = true') }
+    $mainLog = [IO.File]::ReadAllText((Join-Path $tmpRoot "logs/deploy.log"))
+    Check "toml codex.config: custom LogLabel logged to deploy.log" { $mainLog.Contains("codex config: STATUS: created") }
+
+    # 2. DefaultsJson with empty ProfilePath
+    Setup-Case toml-defaults-empty-profile
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"
+    MkDirs @($CD)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath "" -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + empty profile: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') -and $ctText.Contains('sandbox = "workspace-write"') }
+
+    # 3. DefaultsJson with missing ProfilePath file
+    Setup-Case toml-defaults-missing-profile
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"
+    MkDirs @($CD)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath (Join-Path $C "missing/profile.json") -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + missing profile file: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') }
+
+    # 4. DefaultsJson when profile.json lacks ProfileKey
+    Setup-Case toml-defaults-missing-key
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"grok":{"config":{"models":{"default":"x"}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + profile lacking codex.config: created from DefaultsJson" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('fast = false') -and (-not $ctText.Contains('models')) }
+
+    # 5. DefaultsJson deep-merged BEFORE profile.json's ProfileKey
+    Setup-Case toml-defaults-override
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4","features":{"fast":true}}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    $ctText = if (Exists $CT) { [IO.File]::ReadAllText($CT) } else { "" }
+    Check "toml defaults + profile override: profile overrides fast=true & adds model while keeping default siblings" { (IsClean) -and ((St) -ceq "created") -and $ctText.Contains('approval_policy = "on-request"') -and $ctText.Contains('model = "gpt-5.4"') -and $ctText.Contains('fast = true') -and $ctText.Contains('sandbox = "workspace-write"') }
+
+    # 6. Idempotent re-run preserves mtime & backup count
+    [IO.File]::SetLastWriteTimeUtc($CT, [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $mCodex = [IO.File]::GetLastWriteTimeUtc($CT)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson $defaultsCodex -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Check "toml idempotent re-run: status unchanged, mtime & backup count preserved" { (IsClean) -and ((St) -ceq "unchanged") -and ([IO.File]::GetLastWriteTimeUtc($CT) -eq $mCodex) -and ((Baks $CD) -eq 0) }
+
+    # 7. Backup + rollback on validation failure
+    Setup-Case toml-rollback
+    $CD = Join-Path $C "codex"; $CT = Join-Path $CD "config.toml"; $CP = Join-Path $C "profile.json"; $CO = Join-Path $C "orig.toml"
+    MkDirs @($CD)
+    [IO.File]::WriteAllText($CT, "model = `"old-model`"`n", $Utf8)
+    Copy-Item -LiteralPath $CT -Destination $CO
+    [IO.File]::WriteAllText($CP, '{"codex":{"config":{"model":"gpt-5.4"}}}' + "`n", $Utf8)
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    Set-TestEnvVar "AITOOLS_TEST_TOML_RENDER_BROKEN" "1"
+    try { Save-Call @(Invoke-TomlConfigMerge -ProfilePath $CP -TargetPath $CT -ProfileKey "codex.config" -LogLabel "codex config" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Set-TestEnvVar "AITOOLS_TEST_TOML_RENDER_BROKEN" $null
+    Check "toml validation rollback: error-validate, backup created, original bytes restored, zero temp files" { (IsClean) -and ((St) -ceq "error-validate") -and (SameFile $CT $CO) -and ((Baks $CD) -eq 1) -and ((Others $CD) -eq 0) }
+
+    # 8. Invalid DefaultsJson -> error-profile
+    Setup-Case toml-bad-defaults
+    $CT = Join-Path $C "config.toml"
+    $script:R = $null; $script:Thrown = $null; $script:Errs = @()
+    try { Save-Call @(Get-TomlConfigMerge -ProfilePath "" -TargetPath $CT -ProfileKey "codex.config" -DefaultsJson "{not-json" 2>&1) } catch { $script:Thrown = $_.Exception.Message }
+    Check "toml bad defaults JSON: error-profile, Content is null" { (IsClean) -and ((St) -ceq "error-profile") -and ($null -eq $R.Content) }
 } finally {
     Remove-TestTempRoot $tmpRoot
 }
