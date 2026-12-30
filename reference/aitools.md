@@ -11,16 +11,21 @@ new agent or maintainer gets oriented in one read.
 ### Scope
 
 The big picture, the repo map, the learning loop, and pointers to the detail.
-NOT component definitions (`reference/harness.md`). NOT deploy mechanics
-(`reference/managed-file-deployment.md`, `.claude/rules/deploy-paths.md`). NOT
-rule and skill anatomy (`reference/rules.md`, `reference/skills.md`). NOT
-install steps (`README.md`).
+Excludes component definitions (`reference/harness.md`), deploy mechanics and
+5-harness fan-out guardrails (`reference/deploy-harness-fanout.md`,
+`reference/managed-file-deployment.md`, `.claude/rules/deploy-paths.md`), rule
+and skill anatomy (`reference/rules.md`, `reference/skills.md`), and install
+steps (`README.md`).
 
 ### Audience
 
 Anyone new to aitools, every agent that needs the map before the detail, and
 the commander when explaining aitools.
 
+v1.4 (2026-12-30): links `reference/deploy-harness-fanout.md` (deployed at
+`~/.aitools/reference/deploy-harness-fanout.md`) for the full 5-harness
+user-scope fan-out topology, Antigravity Option AGY-Direct budget/collision
+flow, and forbidden global paths.
 v1.3 (2026-12-30): updates for Option AGY-Direct (RFIs `e7bd-14`, `e7bd-15`,
 `e7bd-28`) and cross-harness fan-out (RFIs `e7bd-16`, `e7bd-17`) -- retires
 the former Antigravity bootstrap plugin, adds `setup-user-agents`
@@ -112,7 +117,10 @@ into `~/.aitools/instructions/USER.md`, plus `profile.json`). Under R-8 and S-7,
 deployed rules and skills come from `shared/rules/` and `shared/skills/` only.
 `setup-user-agents` fans shared skills into `~/.agents/skills/` (universal hub
 for Antigravity, Cursor, Grok Build, Codex, and OpenCode), while
-`setup-user-claude` fans them into `~/.claude/skills/`.
+`setup-user-claude` fans them into `~/.claude/skills/`. For the full 5-harness
+fan-out topology, Antigravity budget/collision flow, and forbidden global
+paths, see `reference/deploy-harness-fanout.md` (deployed to
+`~/.aitools/reference/deploy-harness-fanout.md`).
 
 ## 2. The learning loop
 
@@ -264,6 +272,7 @@ Both platforms, every flag: `README.md` "Quick start".
 
 | You want | Read |
 |----------|------|
+| User-scope staging and 5-harness fan-out map (ASCII) | `reference/deploy-harness-fanout.md` |
 | The components and how they relate | `reference/harness.md` |
 | What rules and skills are, and their scopes | `reference/rules.md`, `reference/skills.md` |
 | How a file gets deployed (menus, adopt, backups) | `reference/managed-file-deployment.md` |
