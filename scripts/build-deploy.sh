@@ -1732,8 +1732,6 @@ log "Generating deploy/setup-user-skills.ps1 (with embedded skills)"
 # --- Deploy skills (embedded at build time) ---
 
 $skillsDest = Join-Path (Join-Path $env:USERPROFILE ".claude") "skills"
-$skillsDestCursor = Join-Path (Join-Path $env:USERPROFILE ".cursor") "skills"
-$allSkillDests = @($skillsDest, $skillsDestCursor)
 
 SKILLS_PS1_HEADER
     # Emit helper function for diff-reviewed embedded skill deployment

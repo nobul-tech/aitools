@@ -845,11 +845,11 @@ if (Test-Path $chromeScript) {
 # ============================================================
 # Immediately before Step 24 user-config consumers and after AI merge backends
 # (Claude Code Step 15) are installed (Issue #236 H4). deploy-harness fills
-# .aitools\{reference,registries,hooks,rules,skills,antigravity,bin}. When
+# .aitools\{reference,registries,hooks,rules,skills,instructions,bin}. When
 # Step 12 ran the config writer, deploy-harness gets -SkipConfig, so the writer
 # runs once per install (OK "config.json" "n/a (written by installer)"). When
 # Step 12 skipped it (repos path unusable, writer missing), deploy-harness runs
-# the writer itself. Exit 2 ([x]abort) stops the install before Step 24/25.
+# the writer itself. Exit 2 ([x]abort) stops the install before Step 24.
 Log "Step 23: Deployed harness"
 
 $harnessStepArgs = if ($configWriterRan) { @{ SkipConfig = $true } } else { @{} }

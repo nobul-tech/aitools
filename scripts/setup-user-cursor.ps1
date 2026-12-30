@@ -1,6 +1,6 @@
 # setup-user-cursor.ps1 — Sets up Cursor CLI + dependencies on Windows
 # Safe to re-run — checks each step and skips what's already done.
-# Install commands reference: /tool-registry skill (registries/tool-registry.json)
+# Install commands reference: /tool-registry skill
 #
 # Does six things:
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
@@ -23,11 +23,11 @@
 #     blank lines, key spelling, spacing and trailing comments of managed keys
 # %USERPROFILE%\.cursor\rules\ (additive deploy, pruned against the rules manifest):
 #   Managed: one <name>.mdc per .aitools\rules\<name>.md that
-#            .aitools\rules\.aitools-rules-manifest does not retire: shared,
-#            aitools and dotprofile rules alike, and a rule the manifest does
-#            not list (commander decision 2026-10-26, RECONCILE Q3: "cursor
-#            should get project level rules too in user space"). *.bak.*
-#            backups, hidden files (the manifest) and non-.md files are not
+#            .aitools\rules\.aitools-rules-manifest does not retire
+#            (staged from aitools shared\rules\), plus
+#            user-preferences.mdc from .aitools\instructions\USER.md,
+#            and any rule the manifest does not list. *.bak.* backups,
+#            hidden files (the manifest) and non-.md files are not
 #            fanned out; names are compared case-insensitively.
 #   Removed (backup kept): <name>.mdc of a retired rule, only if the fan-out
 #            created it (the aitools-fanout marker line, or, for files from
@@ -211,11 +211,10 @@ Log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/
 # needs a leading --- frontmatter block, so each Claude Code .md rule is
 # converted (ConvertTo-CursorRule). Adopt is not offered (-AdoptPath ""): the
 # harness copy is not the repo source, and the deployed file is a converted
-# form of it. Cursor gets every harness rule except the ones the rules
-# manifest (deploy-harness, PR #100 contract) retires -- project rules
-# included (commander decision 2026-10-26, RECONCILE Q3; reverses PR #110's
-# user-level filter), as setup-user-claude fans them out to Claude Code. The
-# .mdc of a retired rule is removed when the fan-out created it.
+# form of it. Cursor gets every harness rule in .aitools\rules (staged from
+# aitools shared\rules\) except the ones the rules manifest (deploy-harness,
+# PR #100 contract) retires, as setup-user-claude fans them out to Claude Code.
+# The .mdc of a retired rule is removed when the fan-out created it.
 # Parity: step 4 in setup-user-cursor.sh.
 
 Log "Step 4: Cursor user rules"
@@ -341,11 +340,13 @@ $userPrefsSrc = Join-Path $env:USERPROFILE ".aitools\instructions\USER.md"
 $cursorInstalled = Test-Path -LiteralPath $cursorDir -PathType Container
 
 # --- 4a. Safe one-time cleanup of zombie %USERPROFILE%\.cursor\AGENTS.md relay section ---
-# Runs only when %USERPROFILE%\.cursor exists. If AGENTS.md contains the retired
-# "## Agent relay channel" heading or "*Canonical source: .aitools/channel/relay.md*",
-# back it up (verified byte-identical copy before any modification) and strip
-# from the relay heading through EOF (deleting the file if empty after stripping).
-# User-owned AGENTS.md without relay markers is left 100% untouched.
+# Runs only when %USERPROFILE%\.cursor exists. Uses one line-anchored regex for
+# both detection and stripping: matches line-start "## Agent relay channel" or
+# line-start "*Canonical source: `.aitools/channel/relay.md`" (backticked or
+# unbackticked). Only when matched: backs up AGENTS.md (verified byte-identical
+# copy with collision suffix) and strips from the matched line through EOF
+# (deleting the file if empty after stripping). User-owned AGENTS.md without
+# line-start relay markers (including mid-line mentions) is left 100% untouched.
 if ($cursorInstalled) {
     $zombieAgentsMd = Join-Path $cursorDir "AGENTS.md"
     if (Test-Path -LiteralPath $zombieAgentsMd -PathType Leaf) {
@@ -362,58 +363,63 @@ if ($cursorInstalled) {
             } catch {
                 Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
             }
-            if ($null -ne $zRaw -and ($zRaw.Contains("## Agent relay channel") -or $zRaw.Contains("*Canonical source: .aitools/channel/relay.md*"))) {
-                $zNorm = $zRaw -replace "`r`n", "`n"
-                if ([regex]::IsMatch($zNorm, '(?ms)^## Agent relay channel')) {
-                    $zKept = [regex]::Replace($zNorm, '(?ms)^## Agent relay channel.*\z', '')
-                } else {
-                    $zKept = [regex]::Replace($zNorm, '(?ms)^[^\n]*\*Canonical source: \.aitools/channel/relay\.md\*.*\z', '')
-                }
-                $zKept = $zKept -replace '[ \t\n]+\z', ''
-                $zHasContent = ($zKept -match '\S')
-                if ($DryRun) {
-                    if ($zHasContent) {
-                        Log "[DRY RUN] Would back up and strip Agent relay channel section from $zombieAgentsMd"
-                    } else {
-                        Log "[DRY RUN] Would back up and remove zombie $zombieAgentsMd (relay-only)"
-                    }
-                } else {
-                    $zBak = "$zombieAgentsMd.bak.$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHHmmssZ'))"
-                    $zBakOk = $false
-                    try {
-                        Copy-Item -LiteralPath $zombieAgentsMd -Destination $zBak -Force -ErrorAction Stop
-                        if ((Test-Path -LiteralPath $zBak -PathType Leaf) -and [Linq.Enumerable]::SequenceEqual([System.IO.File]::ReadAllBytes($zombieAgentsMd), [System.IO.File]::ReadAllBytes($zBak))) {
-                            $zBakOk = $true
+            if ($null -ne $zRaw) {
+                $zNorm = ($zRaw -replace '^\uFEFF', '') -replace "`r`n", "`n"
+                $zPattern = '(?ms)^(?:## Agent relay channel\b|\*Canonical source: \x60?\.aitools/channel/relay\.md\x60?)[^\n]*(?:\n.*)?\z'
+                if ([regex]::IsMatch($zNorm, $zPattern)) {
+                    $zKept = [regex]::Replace($zNorm, $zPattern, '')
+                    $zKept = $zKept -replace '[ \t\n]+\z', ''
+                    $zHasContent = ($zKept -match '\S')
+                    if ($DryRun) {
+                        if ($zHasContent) {
+                            Log "[DRY RUN] Would back up and strip Agent relay channel section from $zombieAgentsMd"
                         } else {
-                            Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $zBak missing or different after copy"
+                            Log "[DRY RUN] Would back up and remove zombie $zombieAgentsMd (relay-only)"
                         }
-                    } catch {
-                        Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $(Get-AitErrorReason -ErrorRecord $_)"
-                    }
-                    if ($zBakOk) {
-                        Log "Backed up $zombieAgentsMd"
-                        if (-not $zHasContent) {
-                            try {
-                                Remove-Item -LiteralPath $zombieAgentsMd -Force -ErrorAction Stop
-                                if (Test-Path -LiteralPath $zombieAgentsMd) {
-                                    Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "still present after Remove-Item"
-                                } else {
-                                    Log "Removed zombie $zombieAgentsMd (relay-only; backup kept)"
-                                }
-                            } catch {
-                                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                    } else {
+                        $zTs = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHHmmssZ')
+                        $zBak = "$zombieAgentsMd.bak.$zTs"
+                        $zBn = 1
+                        while (Test-Path -LiteralPath $zBak) {
+                            $zBn++
+                            $zBak = "$zombieAgentsMd.bak.${zTs}-${zBn}"
+                        }
+                        $zBakOk = $false
+                        try {
+                            Copy-Item -LiteralPath $zombieAgentsMd -Destination $zBak -Force -ErrorAction Stop
+                            if ((Test-Path -LiteralPath $zBak -PathType Leaf) -and [Linq.Enumerable]::SequenceEqual([System.IO.File]::ReadAllBytes($zombieAgentsMd), [System.IO.File]::ReadAllBytes($zBak))) {
+                                $zBakOk = $true
+                            } else {
+                                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $zBak missing or different after copy"
                             }
-                        } else {
-                            $zTmp = Join-Path $cursorDir (".agents-strip." + [Guid]::NewGuid().ToString("N"))
-                            try {
-                                [System.IO.File]::WriteAllText($zTmp, ($zKept + "`n"), [System.Text.UTF8Encoding]::new($false))
-                                Move-Item -LiteralPath $zTmp -Destination $zombieAgentsMd -Force -ErrorAction Stop
-                                Log "Stripped Agent relay channel section from $zombieAgentsMd (backup kept)"
-                            } catch {
-                                if (Test-Path -LiteralPath $zTmp) {
-                                    try { Remove-Item -LiteralPath $zTmp -Force -ErrorAction Stop } catch { LogDetail "cursor rules: could not remove temp file ${zTmp}: $_" }
+                        } catch {
+                            Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "backup failed: $(Get-AitErrorReason -ErrorRecord $_)"
+                        }
+                        if ($zBakOk) {
+                            Log "Backed up $zombieAgentsMd"
+                            if (-not $zHasContent) {
+                                try {
+                                    Remove-Item -LiteralPath $zombieAgentsMd -Force -ErrorAction Stop
+                                    if (Test-Path -LiteralPath $zombieAgentsMd) {
+                                        Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "still present after Remove-Item"
+                                    } else {
+                                        Log "Removed zombie $zombieAgentsMd (relay-only; backup kept)"
+                                    }
+                                } catch {
+                                    Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
                                 }
-                                Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                            } else {
+                                $zTmp = Join-Path $cursorDir (".agents-strip." + [Guid]::NewGuid().ToString("N"))
+                                try {
+                                    [System.IO.File]::WriteAllText($zTmp, ($zKept + "`n"), [System.Text.UTF8Encoding]::new($false))
+                                    Move-Item -LiteralPath $zTmp -Destination $zombieAgentsMd -Force -ErrorAction Stop
+                                    Log "Stripped Agent relay channel section from $zombieAgentsMd (backup kept)"
+                                } catch {
+                                    if (Test-Path -LiteralPath $zTmp) {
+                                        try { Remove-Item -LiteralPath $zTmp -Force -ErrorAction Stop } catch { LogDetail "cursor rules: could not remove temp file ${zTmp}: $_" }
+                                    }
+                                    Write-AitError "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                                }
                             }
                         }
                     }
@@ -671,6 +677,7 @@ if ($rulesGo) {
                         { $_ -in @("created", "updated", "verified", "skipped", "failed") } { }
                         "accept & adopt" {
                             Write-AitError "cursor rules" "failed: $prefDest" "unexpected accept & adopt (no adopt target)"
+                            $prefResult = "failed"
                         }
                         default {
                             Write-AitError "cursor rules" "failed: $prefDest" "unexpected deploy result: $prefResult"

@@ -222,6 +222,35 @@ run_script
 check "oversized AGENTS.md: exit 1, ERROR antigravity agents mentioning 24,000, AGENTS.md NOT written" \
     "[ '$CASE_RC' = 1 ] && grep -E '^ERROR\|antigravity agents\|.*24,000' '$C/summary' >/dev/null && [ ! -e '$H/.gemini/config/AGENTS.md' ]"
 
+# Leading YAML frontmatter in USER.md -> rejected with ERROR and does NOT deploy malformed AGENTS.md
+setup_case frontmatter-agents-md
+stage_harness "$H"
+printf -- '---\ntitle: invalid\n---\n# User Preferences\n' > "$H/.aitools/instructions/USER.md"
+mkdir -p "$H/.gemini/config"
+run_script
+check "frontmatter AGENTS.md (fresh): exit 1, ERROR rejecting YAML frontmatter, AGENTS.md NOT created" \
+    "[ '$CASE_RC' = 1 ] && grep -qxF 'ERROR|antigravity agents|validation failed: AGENTS.md|YAML frontmatter is not allowed in AGENTS.md' '$C/summary' && [ ! -e '$H/.gemini/config/AGENTS.md' ]"
+
+# Existing valid AGENTS.md is preserved untouched when USER.md gains leading YAML frontmatter (even with UTF-8 BOM + CRLF)
+setup_case frontmatter-agents-md-existing
+stage_harness "$H"
+mkdir -p "$H/.gemini/config"
+run_script
+cp "$H/.gemini/config/AGENTS.md" "$C/agents.valid.orig"
+perl -e 'binmode STDOUT, ":raw"; print "\xEF\xBB\xBF---\r\ntitle: bad\r\n---\r\n# Bad\r\n"' > "$H/.aitools/instructions/USER.md"
+run_script
+check "frontmatter AGENTS.md (existing): exit 1, ERROR rejecting YAML frontmatter, existing AGENTS.md untouched" \
+    "[ '$CASE_RC' = 1 ] && grep -qxF 'ERROR|antigravity agents|validation failed: AGENTS.md|YAML frontmatter is not allowed in AGENTS.md' '$C/summary' && cmp -s '$C/agents.valid.orig' '$H/.gemini/config/AGENTS.md'"
+
+# Mid-document horizontal rule --- in USER.md is NOT frontmatter -> deploys cleanly
+setup_case horizontal-rule-agents-md
+stage_harness "$H"
+printf '# User Preferences\n\n---\n\nSection two.\n' > "$H/.aitools/instructions/USER.md"
+mkdir -p "$H/.gemini/config"
+run_script
+check "horizontal-rule AGENTS.md: exit 0, mid-doc --- allowed and deployed verbatim" \
+    "[ '$CASE_RC' = 0 ] && cmp -s '$H/.aitools/instructions/USER.md' '$H/.gemini/config/AGENTS.md'"
+
 # =========================================================================
 # 5. Rules fan-out edge cases: >= 24,000 B cap, retired-rule backup outside rules/,
 #    unmanaged user rule preservation, > 60,000 B aggregate budget warning
@@ -368,6 +397,59 @@ run_script --force
 check "skills-corrupt (--force): exit 0, backup kept, valid skills.json written" \
     "[ '$CASE_RC' = 0 ] && ls '$H/.gemini/config/'skills.json.bak.* >/dev/null 2>&1 && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"exclude\"] == [\"/.agents/skills/chrome-devtools\"]' '$H/.gemini/config/skills.json'"
 
+# 6f. Non-colliding third-party plugin skills (not in ~/.aitools/skills/ or retired) are NOT excluded
+setup_case skills-non-colliding-plugin
+stage_harness "$H"
+mkdir -p "$H/.aitools/skills/retired-skill" \
+    "$H/.gemini/config/plugins/foo-plugin/skills/third-party-only" \
+    "$H/.gemini/config/plugins/foo-plugin/skills/retired-skill"
+printf '# retired skill\n' > "$H/.aitools/skills/retired-skill/SKILL.md"
+printf 'retired-skill\tretired\n' >> "$H/.aitools/skills/.aitools-skills-manifest"
+printf '{"name":"foo-plugin"}\n' > "$H/.gemini/config/plugins/foo-plugin/plugin.json"
+printf '# third party\n' > "$H/.gemini/config/plugins/foo-plugin/skills/third-party-only/SKILL.md"
+printf '# retired\n' > "$H/.gemini/config/plugins/foo-plugin/skills/retired-skill/SKILL.md"
+printf '{"plugins":{"foo-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+
+run_script
+check "skills-non-colliding (only non-colliding + retired): exit 0, skills.json stays absent" \
+    "[ '$CASE_RC' = 0 ] && [ ! -e '$H/.gemini/config/skills.json' ] && grep -qxF 'OK|antigravity skills|verified (no collisions)' '$C/summary'"
+
+mkdir -p "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools"
+printf '{"name":"chrome-devtools-plugin"}\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/plugin.json"
+printf '# marketplace\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools/SKILL.md"
+printf '{"plugins":{"foo-plugin":{"enabled":true},"chrome-devtools-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+
+run_script
+check "skills-non-colliding (mixed with colliding plugin): excludes ONLY colliding harness skill" \
+    "[ '$CASE_RC' = 0 ] && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"exclude\"] == [\"/.agents/skills/chrome-devtools\"], d' '$H/.gemini/config/skills.json'"
+
+# 6g. Uninstalling an enabled colliding plugin cleanly removes its managed exclude while preserving user excludes
+setup_case skills-uninstall-colliding-plugin
+stage_harness "$H"
+mkdir -p "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools"
+printf '{"name":"chrome-devtools-plugin"}\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/plugin.json"
+printf '# marketplace\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools/SKILL.md"
+printf '{"plugins":{"chrome-devtools-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+printf '{\n  "inherits": true,\n  "entries": [{"path": "~/my-skills"}],\n  "customKey": 7,\n  "exclude": ["/.agents/skills/my-private-skill", "custom-glob"]\n}\n' \
+    > "$H/.gemini/config/skills.json"
+
+run_script
+check "skills-uninstall (before uninstall): adds colliding plugin exclude alongside user excludes" \
+    "[ '$CASE_RC' = 0 ] && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"exclude\"] == [\"/.agents/skills/my-private-skill\", \"custom-glob\", \"/.agents/skills/chrome-devtools\"], d' '$H/.gemini/config/skills.json'"
+
+rm -rf "$H/.gemini/config/plugins/chrome-devtools-plugin"
+printf '{"plugins":{}}\n' > "$H/.gemini/config/config.json"
+run_script
+check "skills-uninstall (after uninstall): removes colliding exclude and preserves user keys/excludes" \
+    "[ '$CASE_RC' = 0 ] && python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d[\"inherits\"] is True
+assert d[\"entries\"] == [{\"path\": \"~/my-skills\"}]
+assert d[\"customKey\"] == 7
+assert d[\"exclude\"] == [\"/.agents/skills/my-private-skill\", \"custom-glob\"], d
+' '$H/.gemini/config/skills.json'"
+
 # =========================================================================
 # 7. POSIX python3 fallback (node hidden from PATH)
 # =========================================================================
@@ -375,12 +457,16 @@ setup_case python3-fallback
 stage_harness "$H"
 mkdir -p "$H/.gemini/config/plugins/aitools/rules" \
     "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools" \
+    "$H/.gemini/config/plugins/foo-plugin/skills/third-party-only" \
     "$C/no-node-bin"
 printf '{"name":"aitools","version":"0.100.0"}\n' > "$H/.gemini/config/plugins/aitools/plugin.json"
 printf '{"name":"chrome-devtools-plugin","version":"1.14.0"}\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/plugin.json"
 printf '{"version":"1.14.0"}' > "$H/.gemini/config/plugins/chrome-devtools-plugin/installed_version.json"
 printf '# marketplace\n' > "$H/.gemini/config/plugins/chrome-devtools-plugin/skills/chrome-devtools/SKILL.md"
-printf '{"plugins":{"chrome-devtools-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+printf '{"name":"foo-plugin"}\n' > "$H/.gemini/config/plugins/foo-plugin/plugin.json"
+printf '# third party\n' > "$H/.gemini/config/plugins/foo-plugin/skills/third-party-only/SKILL.md"
+printf '{"plugins":{"chrome-devtools-plugin":{"enabled":true},"foo-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+printf '{\n  "customKey": 99,\n  "exclude": ["/.agents/skills/my-private-skill"]\n}\n' > "$H/.gemini/config/skills.json"
 
 for util in bash sh perl python3 mkdir cp rm mv cat cmp diff wc tr date uname basename dirname sed grep sort find chmod ln ls mktemp env head tail awk cut id stat; do
     u_path=$(command -v "$util" 2>/dev/null || true)
@@ -394,8 +480,19 @@ env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_ANTIGRAVITY_CONFIG_DIR \
     PATH="$C/no-node-bin" HOME="$H" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
     "$TB" "$SCRIPT" < /dev/null > "$C/out" 2>&1
 CASE_RC=$?
-check "python3 fallback (node hidden): exit 0, legacy plugin cleaned, AGENTS.md + rules + skills.json all succeed" \
-    "[ '$CASE_RC' = 0 ] && [ ! -e '$H/.gemini/config/plugins/aitools' ] && [ -f '$H/.gemini/config/AGENTS.md' ] && [ -f '$H/.gemini/config/rules/delegation.md' ] && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"exclude\"] == [\"/.agents/skills/chrome-devtools\"]' '$H/.gemini/config/skills.json'"
+check "python3 fallback (node hidden): exit 0, legacy plugin cleaned, AGENTS.md + rules + intersected skills.json succeed" \
+    "[ '$CASE_RC' = 0 ] && [ ! -e '$H/.gemini/config/plugins/aitools' ] && [ -f '$H/.gemini/config/AGENTS.md' ] && [ -f '$H/.gemini/config/rules/delegation.md' ] && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"customKey\"] == 99 and d[\"exclude\"] == [\"/.agents/skills/my-private-skill\", \"/.agents/skills/chrome-devtools\"], d' '$H/.gemini/config/skills.json'"
+
+# Uninstall colliding plugin while node remains hidden -> removes chrome-devtools exclude, keeps user custom exclude & ignores non-colliding foo-plugin
+rm -rf "$H/.gemini/config/plugins/chrome-devtools-plugin"
+printf '{"plugins":{"foo-plugin":{"enabled":true}}}\n' > "$H/.gemini/config/config.json"
+: > "$C/summary"
+env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_ANTIGRAVITY_CONFIG_DIR \
+    PATH="$C/no-node-bin" HOME="$H" AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+    "$TB" "$SCRIPT" < /dev/null > "$C/out" 2>&1
+CASE_RC=$?
+check "python3 fallback (node hidden, uninstall colliding plugin): removes colliding exclude, preserves user exclude, ignores non-colliding plugin" \
+    "[ '$CASE_RC' = 0 ] && python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d[\"customKey\"] == 99 and d[\"exclude\"] == [\"/.agents/skills/my-private-skill\"], d' '$H/.gemini/config/skills.json'"
 
 # =========================================================================
 # 8. --dry-run preview without writes

@@ -143,8 +143,7 @@ function Deploy-Skill {
         return
     }
 
-    # Adopt target: the file actually read (the dotprofile copy when that was
-    # the source, else shared\skills in the aitools repo). The library writes it.
+    # Adopt target: the shared\skills file in the aitools repo. The library writes it.
     $skillResult = Deploy-ManagedFile -Content $srcContent -DestPath $dest -ToolName $ToolName -ItemName $SkillName -AdoptPath $src
 
     switch ($skillResult) {

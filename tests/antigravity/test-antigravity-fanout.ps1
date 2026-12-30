@@ -296,6 +296,40 @@ try {
         (-not (Test-Path -LiteralPath (Join-Path $script:H ".gemini\config\AGENTS.md")))
     }
 
+    Setup-Case "frontmatter-agents-md"
+    Stage-Harness $script:H
+    Write-Utf8 (Join-Path $script:H ".aitools\instructions\USER.md") "---`ntitle: invalid`n---`n# User Preferences`n"
+    MkDirs @((Join-Path $script:H ".gemini\config"))
+    Run-Setup
+    Check "frontmatter AGENTS.md (fresh): exit 1, ERROR rejecting YAML frontmatter, AGENTS.md NOT created" {
+        ($script:CaseRc -eq 1) -and
+        (Summary-HasLine "ERROR|antigravity agents|validation failed: AGENTS.md|YAML frontmatter is not allowed in AGENTS.md") -and
+        (-not (Test-Path -LiteralPath (Join-Path $script:H ".gemini\config\AGENTS.md")))
+    }
+
+    Setup-Case "frontmatter-agents-md-existing"
+    Stage-Harness $script:H
+    MkDirs @((Join-Path $script:H ".gemini\config"))
+    Run-Setup
+    Copy-Item -LiteralPath (Join-Path $script:H ".gemini\config\AGENTS.md") -Destination (Join-Path $script:C "agents.valid.orig")
+    [System.IO.File]::WriteAllBytes((Join-Path $script:H ".aitools\instructions\USER.md"), ([byte[]](0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::UTF8.GetBytes("---`r`ntitle: bad`r`n---`r`n# Bad`r`n")))
+    Run-Setup
+    Check "frontmatter AGENTS.md (existing): exit 1, ERROR rejecting YAML frontmatter, existing AGENTS.md untouched" {
+        ($script:CaseRc -eq 1) -and
+        (Summary-HasLine "ERROR|antigravity agents|validation failed: AGENTS.md|YAML frontmatter is not allowed in AGENTS.md") -and
+        (Same-Bytes (Join-Path $script:C "agents.valid.orig") (Join-Path $script:H ".gemini\config\AGENTS.md"))
+    }
+
+    Setup-Case "horizontal-rule-agents-md"
+    Stage-Harness $script:H
+    Write-Utf8 (Join-Path $script:H ".aitools\instructions\USER.md") "# User Preferences`n`n---`n`nSection two.`n"
+    MkDirs @((Join-Path $script:H ".gemini\config"))
+    Run-Setup
+    Check "horizontal-rule AGENTS.md: exit 0, mid-doc --- allowed and deployed verbatim" {
+        ($script:CaseRc -eq 0) -and
+        (Same-Bytes (Join-Path $script:H ".aitools\instructions\USER.md") (Join-Path $script:H ".gemini\config\AGENTS.md"))
+    }
+
     # =========================================================================
     # 5. Rules fan-out edge cases
     # =========================================================================
@@ -452,6 +486,67 @@ try {
         $baks = @(Get-ChildItem -LiteralPath $cfgDir -Filter "skills.json.bak.*" -ErrorAction SilentlyContinue)
         $ex = @($skObj.exclude)
         ($script:CaseRc -eq 0) -and ($baks.Count -ge 1) -and ($ex.Count -eq 1) -and ($ex[0] -ceq "/.agents/skills/chrome-devtools")
+    }
+
+    Setup-Case "skills-non-colliding-plugin"
+    Stage-Harness $script:H
+    $cfgDir = Join-Path $script:H ".gemini\config"
+    $fooPlugin = Join-Path $cfgDir "plugins\foo-plugin"
+    MkDirs @(
+        (Join-Path $script:H ".aitools\skills\retired-skill"),
+        (Join-Path $fooPlugin "skills\third-party-only"),
+        (Join-Path $fooPlugin "skills\retired-skill")
+    )
+    Write-Utf8 (Join-Path $script:H ".aitools\skills\retired-skill\SKILL.md") "# retired skill`n"
+    $smPath = Join-Path $script:H ".aitools\skills\.aitools-skills-manifest"
+    Write-Utf8 $smPath (([System.IO.File]::ReadAllText($smPath, $Utf8)) + "retired-skill`tretired`n")
+    Write-Utf8 (Join-Path $fooPlugin "plugin.json") '{"name":"foo-plugin"}'
+    Write-Utf8 (Join-Path $fooPlugin "skills\third-party-only\SKILL.md") "# third party`n"
+    Write-Utf8 (Join-Path $fooPlugin "skills\retired-skill\SKILL.md") "# retired`n"
+    Write-Utf8 (Join-Path $cfgDir "config.json") '{"plugins":{"foo-plugin":{"enabled":true}}}'
+    Run-Setup
+    Check "skills-non-colliding (only non-colliding + retired): exit 0, skills.json stays absent" {
+        ($script:CaseRc -eq 0) -and
+        (-not (Test-Path -LiteralPath (Join-Path $cfgDir "skills.json"))) -and
+        (Summary-HasLine "OK|antigravity skills|verified (no collisions)")
+    }
+    $cdPlugin = Join-Path $cfgDir "plugins\chrome-devtools-plugin"
+    MkDirs @((Join-Path $cdPlugin "skills\chrome-devtools"))
+    Write-Utf8 (Join-Path $cdPlugin "plugin.json") '{"name":"chrome-devtools-plugin"}'
+    Write-Utf8 (Join-Path $cdPlugin "skills\chrome-devtools\SKILL.md") "# marketplace`n"
+    Write-Utf8 (Join-Path $cfgDir "config.json") '{"plugins":{"foo-plugin":{"enabled":true},"chrome-devtools-plugin":{"enabled":true}}}'
+    Run-Setup
+    Check "skills-non-colliding (mixed with colliding plugin): excludes ONLY colliding harness skill" {
+        $skObj = ([System.IO.File]::ReadAllText((Join-Path $cfgDir "skills.json"), $Utf8)) | ConvertFrom-Json -NoEnumerate
+        $ex = @($skObj.exclude)
+        ($script:CaseRc -eq 0) -and ($ex.Count -eq 1) -and ($ex[0] -ceq "/.agents/skills/chrome-devtools")
+    }
+
+    Setup-Case "skills-uninstall-colliding-plugin"
+    Stage-Harness $script:H
+    $cfgDir = Join-Path $script:H ".gemini\config"
+    $cdPlugin = Join-Path $cfgDir "plugins\chrome-devtools-plugin"
+    MkDirs @((Join-Path $cdPlugin "skills\chrome-devtools"))
+    Write-Utf8 (Join-Path $cdPlugin "plugin.json") '{"name":"chrome-devtools-plugin"}'
+    Write-Utf8 (Join-Path $cdPlugin "skills\chrome-devtools\SKILL.md") "# marketplace`n"
+    Write-Utf8 (Join-Path $cfgDir "config.json") '{"plugins":{"chrome-devtools-plugin":{"enabled":true}}}'
+    Write-Utf8 (Join-Path $cfgDir "skills.json") "{`n  `"inherits`": true,`n  `"entries`": [{`"path`": `"~/my-skills`"}],`n  `"customKey`": 7,`n  `"exclude`": [`"/.agents/skills/my-private-skill`", `"custom-glob`"]`n}`n"
+    Run-Setup
+    Check "skills-uninstall (before uninstall): adds colliding plugin exclude alongside user excludes" {
+        $skObj = ([System.IO.File]::ReadAllText((Join-Path $cfgDir "skills.json"), $Utf8)) | ConvertFrom-Json -NoEnumerate
+        $ex = @($skObj.exclude)
+        ($script:CaseRc -eq 0) -and (($ex -join ",") -ceq "/.agents/skills/my-private-skill,custom-glob,/.agents/skills/chrome-devtools")
+    }
+    Remove-Item -LiteralPath $cdPlugin -Recurse -Force
+    Write-Utf8 (Join-Path $cfgDir "config.json") '{"plugins":{}}'
+    Run-Setup
+    Check "skills-uninstall (after uninstall): removes colliding exclude and preserves user keys/excludes" {
+        $skObj = ([System.IO.File]::ReadAllText((Join-Path $cfgDir "skills.json"), $Utf8)) | ConvertFrom-Json -NoEnumerate
+        $ex = @($skObj.exclude)
+        ($script:CaseRc -eq 0) -and
+        ($skObj.inherits -eq $true) -and ($skObj.customKey -eq 7) -and
+        (@($skObj.entries).Count -eq 1) -and ($skObj.entries[0].path -ceq "~/my-skills") -and
+        (($ex -join ",") -ceq "/.agents/skills/my-private-skill,custom-glob")
     }
 
     # =========================================================================

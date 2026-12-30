@@ -862,6 +862,38 @@ try {
         ($rc -eq 0) -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-before") -and ([IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md") -eq $zMtime) -and (-not (LsAny "$H/.cursor" '^AGENTS\.md\.bak\.'))
     }
 
+    Setup-Case zombie-midline-mention
+    Put "$H/.cursor/AGENTS.md" "# My Personal Notes`r`n`r`nNotes: retired ``## Agent relay channel`` and ``*Canonical source: .aitools/channel/relay.md*`` long ago.`r`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    [IO.File]::SetLastWriteTimeUtc("$H/.cursor/AGENTS.md", [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $zMtime = [IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md")
+    Run-Script
+    $zRc1 = $rc
+    $zOut1HasStrip = (OutMatch 'Stripped Agent relay channel') -or (OutMatch 'Removed zombie')
+    Run-Script
+    Check "zombie midline mention (repeated runs): exit 0, AGENTS.md 100% untouched (bytes & mtime), 0 backups, 0 strip logs" {
+        ($zRc1 -eq 0) -and ($rc -eq 0) -and (-not $zOut1HasStrip) -and (-not (OutMatch 'Stripped Agent relay channel')) -and (-not (OutMatch 'Removed zombie')) -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-before") -and ([IO.File]::GetLastWriteTimeUtc("$H/.cursor/AGENTS.md") -eq $zMtime) -and (-not (LsAny "$H/.cursor" '^AGENTS\.md\.bak\.'))
+    }
+
+    Setup-Case zombie-backticked-canonical
+    Put "$H/.cursor/AGENTS.md" "# My Cursor Notes`n`nKeep this line.`n`n*Canonical source: ``.aitools/channel/relay.md`` in the **aitools** git repo.*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Put "$C/agents-want" "# My Cursor Notes`n`nKeep this line.`n"
+    Run-Script
+    Check "zombie backticked canonical (edited heading): exit 0, stripped cleanly, user content preserved, verified backup" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (Exists "$H/.cursor/AGENTS.md") -and (SameBytes "$H/.cursor/AGENTS.md" "$C/agents-want") -and (-not (FileMatch "$H/.cursor/AGENTS.md" 'Canonical source:')) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
+    Setup-Case zombie-backticked-only
+    Put "$H/.cursor/AGENTS.md" "*Canonical source: ``.aitools/channel/relay.md`` in the **aitools** git repo.*`n`nRelay body.`n"
+    Copy-Item -LiteralPath "$H/.cursor/AGENTS.md" -Destination "$C/agents-before"
+    Run-Script
+    Check "zombie backticked canonical only: exit 0, AGENTS.md deleted, verified backup matches original" {
+        $bak = @(ListNames -Dir "$H/.cursor" | Where-Object { $_ -cmatch '^AGENTS\.md\.bak\.' }) | Select-Object -First 1
+        ($rc -eq 0) -and (-not (Exists "$H/.cursor/AGENTS.md")) -and ($null -ne $bak) -and (SameBytes "$H/.cursor/$bak" "$C/agents-before")
+    }
+
     # 4. RFI e7bd-17: Step 5 (~/.cursor/skills/) skipped on Windows local
     Setup-Case skills-gate-local
     MkDirs @("$H/.aitools/skills/s1")

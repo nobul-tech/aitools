@@ -83,15 +83,8 @@ if (-not (Test-Path -LiteralPath $geminiConfigDir -PathType Container)) {
 }
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repoDir = Split-Path -Parent $scriptDir
 $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-
-$adoptRepo = ""
-if ((Test-Path -LiteralPath (Join-Path $repoDir ".git")) -and
-        (Test-Path -LiteralPath (Join-Path (Join-Path $repoDir "shared") "skills") -PathType Container)) {
-    $adoptRepo = $repoDir
-}
 
 function Copy-AgyTree([string]$Src, [string]$Dest) {
     $s = [IO.Path]::GetFullPath($Src).TrimEnd([IO.Path]::DirectorySeparatorChar)
@@ -137,6 +130,14 @@ function Test-RetiringAgyPluginJson([string]$Path) {
         LogDetail "legacy plugin.json parse failed ($Path): $($_.Exception.Message)"
         return $false
     }
+}
+
+function Test-AgyHasYamlFrontmatter([string]$Text) {
+    return [regex]::IsMatch($Text, '\A(?:\uFEFF)?---[ \t]*(?:\r?\n|\z)')
+}
+
+function Test-AgyRuleHasAlwaysOn([string]$Text) {
+    return [regex]::IsMatch($Text, '\A(?:\uFEFF)?---[ \t]*\r?\ntrigger:[ \t]*always_on[ \t]*\r?\n---[ \t]*(?:\r?\n|\z)')
 }
 
 # =========================================================================
@@ -271,38 +272,60 @@ if (-not (Test-Path -LiteralPath $userMdSrc -PathType Leaf)) {
             $readOk = $false
         }
         if ($readOk) {
-            $aRes = Deploy-ManagedFile -Content $userContent -DestPath $agentsDest -ToolName "antigravity agents" -ItemName "AGENTS.md" -AdoptPath ""
-            if ($aRes -is [array]) { $aRes = $aRes[-1] }
-            switch ($aRes) {
-                { $_ -in @("created", "updated", "verified", "skipped", "failed") } { }
-                "accept & adopt" {
-                    Write-AitError "antigravity agents" "failed: AGENTS.md" "unexpected accept & adopt (no adopt target)"
-                    $aRes = "failed"
+            if (Test-AgyHasYamlFrontmatter $userContent) {
+                Write-AitError "antigravity agents" "validation failed: AGENTS.md" "YAML frontmatter is not allowed in AGENTS.md"
+                Record-DeployOutcome -Outcome "failed" -ToolName "antigravity agents" -ItemName "AGENTS.md"
+            } else {
+                $agentsHadExisting = $false
+                $agentsOrigBytes = $null
+                if (-not $DryRun -and (Test-Path -LiteralPath $agentsDest -PathType Leaf)) {
+                    $agentsHadExisting = $true
+                    try { $agentsOrigBytes = [IO.File]::ReadAllBytes($agentsDest) } catch { LogDetail "AGENTS.md rollback capture failed: $_" }
                 }
-                default {
-                    Write-AitError "antigravity agents" "unexpected deploy result for AGENTS.md" "$aRes"
-                    $aRes = "failed"
-                }
-            }
-            if ($DryRun) {
-                $agyAgentsBytes = $preChk.Bytes
-            } elseif ($aRes -in @("created", "updated", "verified")) {
-                try {
-                    $postChk = Test-AntigravityRuleBytes -Path $agentsDest
-                    if (-not $postChk.Ok) {
-                        Write-AitError "antigravity agents" "validation failed: AGENTS.md" $postChk.Reason
+                $aRes = Deploy-ManagedFile -Content $userContent -DestPath $agentsDest -ToolName "antigravity agents" -ItemName "AGENTS.md" -AdoptPath ""
+                if ($aRes -is [array]) { $aRes = $aRes[-1] }
+                switch ($aRes) {
+                    { $_ -in @("created", "updated", "verified", "skipped", "failed") } { }
+                    "accept & adopt" {
+                        Write-AitError "antigravity agents" "failed: AGENTS.md" "unexpected accept & adopt (no adopt target)"
                         $aRes = "failed"
-                    } else {
-                        $agyAgentsBytes = $postChk.Bytes
                     }
-                } catch {
-                    Write-AitError "antigravity agents" "validation failed: AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
-                    $aRes = "failed"
+                    default {
+                        Write-AitError "antigravity agents" "unexpected deploy result for AGENTS.md" "$aRes"
+                        $aRes = "failed"
+                    }
                 }
-            } elseif ($aRes -ceq "skipped" -and (Test-Path -LiteralPath $agentsDest -PathType Leaf)) {
-                try { $agyAgentsBytes = (Test-AntigravityRuleBytes -Path $agentsDest).Bytes } catch { LogDetail "skipped AGENTS.md byte count unavailable: $_" }
+                if ($DryRun) {
+                    $agyAgentsBytes = $preChk.Bytes
+                } elseif ($aRes -in @("created", "updated", "verified")) {
+                    try {
+                        $postChk = Test-AntigravityRuleBytes -Path $agentsDest
+                        if (-not $postChk.Ok) {
+                            Write-AitError "antigravity agents" "validation failed: AGENTS.md" $postChk.Reason
+                            $aRes = "failed"
+                        } else {
+                            $postAgentsText = [IO.File]::ReadAllText($agentsDest, $utf8NoBom)
+                            if (Test-AgyHasYamlFrontmatter $postAgentsText) {
+                                Write-AitError "antigravity agents" "validation failed: AGENTS.md" "YAML frontmatter is not allowed in AGENTS.md"
+                                if ($aRes -ceq "updated" -and $agentsHadExisting -and $null -ne $agentsOrigBytes) {
+                                    try { [IO.File]::WriteAllBytes($agentsDest, $agentsOrigBytes) } catch { LogDetail "AGENTS.md rollback restore failed: $_" }
+                                } elseif ($aRes -ceq "created") {
+                                    try { Remove-Item -LiteralPath $agentsDest -Force -ErrorAction Stop } catch { LogDetail "invalid AGENTS.md cleanup failed: $_" }
+                                }
+                                $aRes = "failed"
+                            } else {
+                                $agyAgentsBytes = $postChk.Bytes
+                            }
+                        }
+                    } catch {
+                        Write-AitError "antigravity agents" "validation failed: AGENTS.md" (Get-AitErrorReason -ErrorRecord $_)
+                        $aRes = "failed"
+                    }
+                } elseif ($aRes -ceq "skipped" -and (Test-Path -LiteralPath $agentsDest -PathType Leaf)) {
+                    try { $agyAgentsBytes = (Test-AntigravityRuleBytes -Path $agentsDest).Bytes } catch { LogDetail "skipped AGENTS.md byte count unavailable: $_" }
+                }
+                Record-DeployOutcome -Outcome $aRes -ToolName "antigravity agents" -ItemName "AGENTS.md"
             }
-            Record-DeployOutcome -Outcome $aRes -ToolName "antigravity agents" -ItemName "AGENTS.md"
         }
     }
 
@@ -502,7 +525,13 @@ if ($rulesGo) {
                     Write-AitError "antigravity rules" "validation failed: $destName" $postSz.Reason
                     $rRes = "failed"
                 } else {
-                    $agyTotalBytes += $postSz.Bytes
+                    $postRuleText = [IO.File]::ReadAllText($destPath, $utf8NoBom)
+                    if (-not (Test-AgyRuleHasAlwaysOn $postRuleText)) {
+                        Write-AitError "antigravity rules" "validation failed: $destName" "missing leading YAML frontmatter trigger: always_on"
+                        $rRes = "failed"
+                    } else {
+                        $agyTotalBytes += $postSz.Bytes
+                    }
                 }
             } catch {
                 Write-AitError "antigravity rules" "validation failed: $destName" (Get-AitErrorReason -ErrorRecord $_)
@@ -641,20 +670,10 @@ if (Test-Path -LiteralPath $vendoredManifest -PathType Leaf) {
 $skillsJson = Join-Path $geminiConfigDir "skills.json"
 Log "Step 5: Antigravity skills.json exclude guard ($skillsJson)"
 
-$pluginInfo = Get-AntigravityEnabledPluginInfo -GeminiConfigDir $geminiConfigDir -ExcludePlugin "aitools"
-$wantedOwners = $pluginInfo.Skills
-$wantedNames = [string[]]@($wantedOwners.Keys)
-[Array]::Sort($wantedNames, [StringComparer]::Ordinal)
-$wantedExcludes = New-Object System.Collections.Generic.List[string]
-$wantedExcludesSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-foreach ($sk in $wantedNames) {
-    $entry = "/.agents/skills/$sk"
-    $wantedExcludes.Add($entry)
-    [void]$wantedExcludesSet.Add($entry)
-}
-
-# Compute managed_pool (case-insensitive): non-retired skills in .aitools\skills +
+# Compute non-retired harnessSkills (case-insensitive -> actual name) and
+# managedPool (case-insensitive): non-retired skills in .aitools\skills +
 # all installed (enabled + disabled) non-aitools plugin skills under .gemini\config\plugins
+$harnessSkills = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
 $managedPool = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $harnessSkillsDir = Join-Path (Join-Path $homeDir ".aitools") "skills"
 $retiredSkills = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -674,10 +693,13 @@ if (Test-Path -LiteralPath $skillsManifest -PathType Leaf) {
 }
 if (Test-Path -LiteralPath $harnessSkillsDir -PathType Container) {
     try {
-        foreach ($d in [IO.Directory]::GetDirectories($harnessSkillsDir)) {
+        $hsDirs = [string[]]@([IO.Directory]::GetDirectories($harnessSkillsDir))
+        [Array]::Sort($hsDirs, [StringComparer]::Ordinal)
+        foreach ($d in $hsDirs) {
             $dn = [IO.Path]::GetFileName($d)
             if (-not $dn -or $dn.StartsWith(".") -or $dn -like "*.bak.*") { continue }
             if ($retiredSkills.Contains($dn)) { continue }
+            if (-not $harnessSkills.ContainsKey($dn)) { $harnessSkills[$dn] = $dn }
             [void]$managedPool.Add($dn)
         }
     } catch {
@@ -701,7 +723,26 @@ if (Test-Path -LiteralPath $pluginsRoot -PathType Container) {
         LogWarn "could not list plugins ${pluginsRoot}: $($_.Exception.Message)"
     }
 }
-foreach ($sk in $wantedNames) { [void]$managedPool.Add($sk) }
+
+$pluginInfo = Get-AntigravityEnabledPluginInfo -GeminiConfigDir $geminiConfigDir -ExcludePlugin "aitools"
+$wantedOwners = @{}
+foreach ($sk in @($pluginInfo.Skills.Keys | Sort-Object -CaseSensitive)) {
+    if (-not $harnessSkills.ContainsKey($sk)) { continue }
+    $hName = $harnessSkills[$sk]
+    if (-not $wantedOwners.ContainsKey($hName)) {
+        $wantedOwners[$hName] = $pluginInfo.Skills[$sk]
+    }
+}
+$wantedNames = [string[]]@($wantedOwners.Keys)
+[Array]::Sort($wantedNames, [StringComparer]::Ordinal)
+$wantedExcludes = New-Object System.Collections.Generic.List[string]
+$wantedExcludesSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+foreach ($sk in $wantedNames) {
+    $entry = "/.agents/skills/$sk"
+    $wantedExcludes.Add($entry)
+    [void]$wantedExcludesSet.Add($entry)
+    [void]$managedPool.Add($sk)
+}
 
 # Read existing skills.json
 $skExists = Test-Path -LiteralPath $skillsJson -PathType Leaf

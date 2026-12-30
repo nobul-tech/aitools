@@ -903,6 +903,33 @@ run_script
 check "zombie user-only: exit 0, AGENTS.md 100% untouched (bytes & mtime), no backup" \
     "[ \"\$(rc)\" = 0 ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-before' && [ \"\$(mtime_of '$H/.cursor/AGENTS.md')\" = '$Z_MTIME' ] && ! ls '$H/.cursor' | grep '^AGENTS\.md\.bak\.' >/dev/null"
 
+setup_case zombie-midline-mention
+printf '# My Personal Notes\r\n\r\nNotes: retired `## Agent relay channel` and `*Canonical source: .aitools/channel/relay.md*` long ago.\r\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+touch -t 202001010000 "$H/.cursor/AGENTS.md"
+Z_MTIME=$(mtime_of "$H/.cursor/AGENTS.md")
+run_script
+Z_RC1=$(rc)
+Z_OUT1=$(cat "$C/out")
+run_script
+check "zombie midline mention (repeated runs): exit 0, AGENTS.md 100% untouched (bytes & mtime), 0 backups, 0 strip logs" \
+    "[ '$Z_RC1' = 0 ] && [ \"\$(rc)\" = 0 ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-before' && [ \"\$(mtime_of '$H/.cursor/AGENTS.md')\" = '$Z_MTIME' ] && ! ls '$H/.cursor' | grep '^AGENTS\.md\.bak\.' >/dev/null && ! grep 'Stripped Agent relay channel' '$C/out' >/dev/null && ! grep 'Removed zombie' '$C/out' >/dev/null && ! printf '%s' \"\$Z_OUT1\" | grep 'Stripped Agent relay channel' >/dev/null"
+
+setup_case zombie-backticked-canonical
+printf '# My Cursor Notes\n\nKeep this line.\n\n*Canonical source: `.aitools/channel/relay.md` in the **aitools** git repo.*\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+printf '# My Cursor Notes\n\nKeep this line.\n' > "$C/agents-want"
+run_script
+check "zombie backticked canonical (edited heading): exit 0, stripped cleanly, user content preserved, verified backup" \
+    "[ \"\$(rc)\" = 0 ] && [ -f '$H/.cursor/AGENTS.md' ] && cmp -s '$H/.cursor/AGENTS.md' '$C/agents-want' && ! grep 'Canonical source:' '$H/.cursor/AGENTS.md' >/dev/null && bak=\$(ls '$H/.cursor'/AGENTS.md.bak.* 2>/dev/null | sed -n '1p') && [ -n \"\$bak\" ] && cmp -s \"\$bak\" '$C/agents-before'"
+
+setup_case zombie-backticked-only
+printf '*Canonical source: `.aitools/channel/relay.md` in the **aitools** git repo.*\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
+cp "$H/.cursor/AGENTS.md" "$C/agents-before"
+run_script
+check "zombie backticked canonical only: exit 0, AGENTS.md deleted, verified backup matches original" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$H/.cursor/AGENTS.md' ] && bak=\$(ls '$H/.cursor'/AGENTS.md.bak.* 2>/dev/null | sed -n '1p') && [ -n \"\$bak\" ] && cmp -s \"\$bak\" '$C/agents-before'"
+
 setup_case zombie-bak-fail
 printf '## Agent relay channel\n\nRelay body.\n' > "$H/.cursor/AGENTS.md"
 cp "$H/.cursor/AGENTS.md" "$C/agents-before"

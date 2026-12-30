@@ -81,12 +81,6 @@ if [ ! -d "$GEMINI_CONFIG_DIR" ]; then
     exit 0
 fi
 
-REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-ADOPT_REPO=""
-if [ -e "$REPO_DIR/.git" ] && [ -d "$REPO_DIR/shared/skills" ]; then
-    ADOPT_REPO="$REPO_DIR"
-fi
-
 AGY_WORK=""
 _ag_mk_rc=0
 AGY_WORK=$(mktemp -d 2>&1) || _ag_mk_rc=$?
@@ -121,6 +115,40 @@ sys.exit(0 if isinstance(d, dict) and d.get("name") == "aitools" else 1)
         return 1
     fi
     return 1
+}
+
+# Helper: exit 0 when file $1 starts with YAML frontmatter (optional UTF-8 BOM +
+# "---" followed by horizontal whitespace and LF/CRLF/EOF), exit 1 when not,
+# exit 2 when unreadable (reason on stderr).
+_agy_has_yaml_frontmatter() {
+    perl -e '
+        use strict; use warnings;
+        my $f = shift @ARGV;
+        my $fh;
+        if (!defined $f || $f eq "" || !open $fh, "<:raw", $f) {
+            print STDERR "cannot read " . (defined $f ? $f : "") . ": $!\n";
+            exit 2;
+        }
+        local $/; my $t = <$fh>; close $fh; $t = "" unless defined $t;
+        exit(($t =~ /\A(?:\xEF\xBB\xBF)?---[ \t]*(?:\r?\n|\z)/) ? 0 : 1);
+    ' -- "$1"
+}
+
+# Helper: exit 0 when deployed rule file $1 starts with leading YAML frontmatter
+# "---\ntrigger: always_on\n---" (LF or CRLF, optional UTF-8 BOM), exit 1 when not,
+# exit 2 when unreadable (reason on stderr).
+_agy_rule_has_always_on() {
+    perl -e '
+        use strict; use warnings;
+        my $f = shift @ARGV;
+        my $fh;
+        if (!defined $f || $f eq "" || !open $fh, "<:raw", $f) {
+            print STDERR "cannot read " . (defined $f ? $f : "") . ": $!\n";
+            exit 2;
+        }
+        local $/; my $t = <$fh>; close $fh; $t = "" unless defined $t;
+        exit(($t =~ /\A(?:\xEF\xBB\xBF)?---[ \t]*\r?\ntrigger:[ \t]*always_on[ \t]*\r?\n---[ \t]*(?:\r?\n|\z)/) ? 0 : 1);
+    ' -- "$1"
 }
 
 # =========================================================================
@@ -223,49 +251,84 @@ else
         deploy_tracker_record "failed" "antigravity agents" "AGENTS.md"
     else
         _ag_a_pre_bytes="$AITLIB_AGY_RULE_BYTES"
-        _ag_a_content=""
-        _ag_a_rc=0
-        _ag_a_content=$(cat "$USER_MD_SRC" 2> "$AGY_WORK/user-md.err") || _ag_a_rc=$?
-        if [ "$_ag_a_rc" -ne 0 ]; then
-            write_error "antigravity agents" "cannot read USER.md" "$(error_reason "$(cat "$AGY_WORK/user-md.err")" "$_ag_a_rc")"
+        _ag_a_fm_rc=0
+        _ag_a_fm_err=$(_agy_has_yaml_frontmatter "$USER_MD_SRC" 2>&1) || _ag_a_fm_rc=$?
+        if [ "$_ag_a_fm_rc" -eq 0 ]; then
+            write_error "antigravity agents" "validation failed: AGENTS.md" "YAML frontmatter is not allowed in AGENTS.md"
+            deploy_tracker_record "failed" "antigravity agents" "AGENTS.md"
+        elif [ "$_ag_a_fm_rc" -ne 1 ]; then
+            write_error "antigravity agents" "validation failed: AGENTS.md" "$(error_reason "$_ag_a_fm_err" "$_ag_a_fm_rc")"
             deploy_tracker_record "failed" "antigravity agents" "AGENTS.md"
         else
-            deploy_managed_file "$_ag_a_content" "$AGENTS_DEST" "antigravity agents" "AGENTS.md" ""
-            _ag_a_res="$MANAGED_FILE_RESULT"
-            case "$_ag_a_res" in
-                created|updated|verified|skipped|failed) ;;
-                "accept & adopt")
-                    write_error "antigravity agents" "failed: AGENTS.md" "unexpected accept & adopt (no adopt target)"
-                    _ag_a_res="failed" ;;
-                *)
-                    write_error "antigravity agents" "unexpected deploy result for AGENTS.md" "$_ag_a_res"
-                    _ag_a_res="failed" ;;
-            esac
-
-            if [ "$DRY_RUN" = "true" ]; then
-                AGY_AGENTS_BYTES="$_ag_a_pre_bytes"
+            _ag_a_content=""
+            _ag_a_rc=0
+            _ag_a_content=$(cat "$USER_MD_SRC" 2> "$AGY_WORK/user-md.err") || _ag_a_rc=$?
+            if [ "$_ag_a_rc" -ne 0 ]; then
+                write_error "antigravity agents" "cannot read USER.md" "$(error_reason "$(cat "$AGY_WORK/user-md.err")" "$_ag_a_rc")"
+                deploy_tracker_record "failed" "antigravity agents" "AGENTS.md"
             else
+                _ag_a_had_existing=false
+                if [ "$DRY_RUN" != "true" ] && [ -f "$AGENTS_DEST" ]; then
+                    _ag_a_had_existing=true
+                    _ag_a_orig_rc=0
+                    _ag_a_orig_out=$(cp "$AGENTS_DEST" "$AGY_WORK/agents.md.orig" 2>&1) || _ag_a_orig_rc=$?
+                    if [ "$_ag_a_orig_rc" -ne 0 ]; then
+                        log_warn "Could not stage rollback copy of $(display_path "$AGENTS_DEST"): $(error_reason "$_ag_a_orig_out" "$_ag_a_orig_rc")"
+                    fi
+                fi
+                deploy_managed_file "$_ag_a_content" "$AGENTS_DEST" "antigravity agents" "AGENTS.md" ""
+                _ag_a_res="$MANAGED_FILE_RESULT"
                 case "$_ag_a_res" in
-                    created|updated|verified)
-                        _ag_a_post_rc=0
-                        antigravity_rule_check_bytes "$AGENTS_DEST" > /dev/null || _ag_a_post_rc=$?
-                        if [ "$_ag_a_post_rc" -ne 0 ]; then
-                            write_error "antigravity agents" "validation failed: AGENTS.md" "$AITLIB_AGY_RULE_REASON"
-                            _ag_a_res="failed"
-                        else
-                            AGY_AGENTS_BYTES="$AITLIB_AGY_RULE_BYTES"
-                        fi ;;
-                    skipped)
-                        if [ -f "$AGENTS_DEST" ]; then
-                            _ag_skip_rc=0
-                            antigravity_rule_check_bytes "$AGENTS_DEST" > /dev/null || _ag_skip_rc=$?
-                            if [ "${AITLIB_AGY_RULE_BYTES:-0}" -gt 0 ]; then
-                                AGY_AGENTS_BYTES="$AITLIB_AGY_RULE_BYTES"
-                            fi
-                        fi ;;
+                    created|updated|verified|skipped|failed) ;;
+                    "accept & adopt")
+                        write_error "antigravity agents" "failed: AGENTS.md" "unexpected accept & adopt (no adopt target)"
+                        _ag_a_res="failed" ;;
+                    *)
+                        write_error "antigravity agents" "unexpected deploy result for AGENTS.md" "$_ag_a_res"
+                        _ag_a_res="failed" ;;
                 esac
+
+                if [ "$DRY_RUN" = "true" ]; then
+                    AGY_AGENTS_BYTES="$_ag_a_pre_bytes"
+                else
+                    case "$_ag_a_res" in
+                        created|updated|verified)
+                            _ag_a_post_rc=0
+                            antigravity_rule_check_bytes "$AGENTS_DEST" > /dev/null || _ag_a_post_rc=$?
+                            if [ "$_ag_a_post_rc" -ne 0 ]; then
+                                write_error "antigravity agents" "validation failed: AGENTS.md" "$AITLIB_AGY_RULE_REASON"
+                                _ag_a_res="failed"
+                            else
+                                _ag_a_post_bytes="$AITLIB_AGY_RULE_BYTES"
+                                _ag_a_pfm_rc=0
+                                _ag_a_pfm_err=$(_agy_has_yaml_frontmatter "$AGENTS_DEST" 2>&1) || _ag_a_pfm_rc=$?
+                                if [ "$_ag_a_pfm_rc" -eq 0 ]; then
+                                    write_error "antigravity agents" "validation failed: AGENTS.md" "YAML frontmatter is not allowed in AGENTS.md"
+                                    if [ "$_ag_a_res" = "updated" ] && [ "$_ag_a_had_existing" = "true" ] && [ -f "$AGY_WORK/agents.md.orig" ]; then
+                                        _ag_rb_out=$(cp "$AGY_WORK/agents.md.orig" "$AGENTS_DEST" 2>&1) || log_warn "Rollback of $(display_path "$AGENTS_DEST") failed: $_ag_rb_out"
+                                    elif [ "$_ag_a_res" = "created" ]; then
+                                        _ag_rb_out=$(rm -f "$AGENTS_DEST" 2>&1) || log_warn "Cleanup of invalid $(display_path "$AGENTS_DEST") failed: $_ag_rb_out"
+                                    fi
+                                    _ag_a_res="failed"
+                                elif [ "$_ag_a_pfm_rc" -ne 1 ]; then
+                                    write_error "antigravity agents" "validation failed: AGENTS.md" "$(error_reason "$_ag_a_pfm_err" "$_ag_a_pfm_rc")"
+                                    _ag_a_res="failed"
+                                else
+                                    AGY_AGENTS_BYTES="$_ag_a_post_bytes"
+                                fi
+                            fi ;;
+                        skipped)
+                            if [ -f "$AGENTS_DEST" ]; then
+                                _ag_skip_rc=0
+                                antigravity_rule_check_bytes "$AGENTS_DEST" > /dev/null || _ag_skip_rc=$?
+                                if [ "${AITLIB_AGY_RULE_BYTES:-0}" -gt 0 ]; then
+                                    AGY_AGENTS_BYTES="$AITLIB_AGY_RULE_BYTES"
+                                fi
+                            fi ;;
+                    esac
+                fi
+                deploy_tracker_record "$_ag_a_res" "antigravity agents" "AGENTS.md"
             fi
-            deploy_tracker_record "$_ag_a_res" "antigravity agents" "AGENTS.md"
         fi
     fi
 
@@ -518,7 +581,18 @@ if [ "$AGY_RULES_GO" = "true" ]; then
                         write_error "antigravity rules" "validation failed: $_ag_dest_name" "$AITLIB_AGY_RULE_REASON"
                         _ag_rres="failed"
                     else
-                        AGY_TOTAL_BYTES=$((AGY_TOTAL_BYTES + AITLIB_AGY_RULE_BYTES))
+                        _ag_post_bytes="$AITLIB_AGY_RULE_BYTES"
+                        _ag_rfm_rc=0
+                        _ag_rfm_err=$(_agy_rule_has_always_on "$AGY_RULES_DIR/$_ag_dest_name" 2>&1) || _ag_rfm_rc=$?
+                        if [ "$_ag_rfm_rc" -eq 0 ]; then
+                            AGY_TOTAL_BYTES=$((AGY_TOTAL_BYTES + _ag_post_bytes))
+                        elif [ "$_ag_rfm_rc" -eq 1 ]; then
+                            write_error "antigravity rules" "validation failed: $_ag_dest_name" "missing leading YAML frontmatter trigger: always_on"
+                            _ag_rres="failed"
+                        else
+                            write_error "antigravity rules" "validation failed: $_ag_dest_name" "$(error_reason "$_ag_rfm_err" "$_ag_rfm_rc")"
+                            _ag_rres="failed"
+                        fi
                     fi ;;
                 skipped)
                     if [ -f "$AGY_RULES_DIR/$_ag_dest_name" ]; then
@@ -696,22 +770,10 @@ const pluginsRoot = process.argv[4];
 const outFile = process.argv[5];
 const force = process.argv[6] === "true";
 
-// 1. Parse wanted enabled-plugin skills: "<skill>\t<plugin>"
-const wantedOwners = {};
-const wantedLines = fs.readFileSync(wantedFile, "utf8").split(/\r?\n/);
-for (const l of wantedLines) {
-    if (!l) continue;
-    const idx = l.indexOf("\t");
-    const sk = (idx >= 0 ? l.slice(0, idx) : l).trim();
-    const owner = idx >= 0 ? l.slice(idx + 1).trim() : "";
-    if (sk && !(sk in wantedOwners)) wantedOwners[sk] = owner;
-}
-const wantedSkillNames = Object.keys(wantedOwners).sort();
-const wantedExcludes = wantedSkillNames.map(s => "/.agents/skills/" + s);
-const wantedExcludesSet = new Set(wantedExcludes);
-
-// 2. Compute managed_pool (lowercased): non-retired skills in ~/.aitools/skills +
+// 1. Compute non-retired harnessSkills (lowercased -> actual name) and
+//    managedPool (lowercased): non-retired skills in ~/.aitools/skills +
 //    all installed (enabled + disabled) non-aitools plugin skills under ~/.gemini/config/plugins
+const harnessSkills = new Map();
 const managedPool = new Set();
 const retiredSet = new Set();
 const manifestPath = path.join(harnessSkillsDir, ".aitools-skills-manifest");
@@ -729,12 +791,16 @@ if (fs.existsSync(manifestPath)) {
     }
 }
 try {
-    for (const ent of fs.readdirSync(harnessSkillsDir)) {
+    for (const ent of fs.readdirSync(harnessSkillsDir).sort()) {
         if (!ent || ent.startsWith(".") || /\.bak\./i.test(ent)) continue;
-        if (retiredSet.has(ent.toLowerCase())) continue;
+        const lc = ent.toLowerCase();
+        if (retiredSet.has(lc)) continue;
         const p = path.join(harnessSkillsDir, ent);
         try {
-            if (fs.statSync(p).isDirectory()) managedPool.add(ent.toLowerCase());
+            if (fs.statSync(p).isDirectory()) {
+                if (!harnessSkills.has(lc)) harnessSkills.set(lc, ent);
+                managedPool.add(lc);
+            }
         } catch (e) { /* skip unreadable */ }
     }
 } catch (e) {
@@ -756,6 +822,23 @@ try {
 } catch (e) {
     if (e.code !== "ENOENT") console.error("WARN: could not list plugins: " + e.message);
 }
+
+// 2. Parse wanted enabled-plugin skills ("<skill>\t<plugin>") and intersect with non-retired harnessSkills
+const wantedOwners = {};
+const wantedLines = fs.readFileSync(wantedFile, "utf8").split(/\r?\n/);
+for (const l of wantedLines) {
+    if (!l) continue;
+    const idx = l.indexOf("\t");
+    const sk = (idx >= 0 ? l.slice(0, idx) : l).trim();
+    const owner = idx >= 0 ? l.slice(idx + 1).trim() : "";
+    const lc = sk.toLowerCase();
+    if (!sk || !harnessSkills.has(lc)) continue;
+    const hName = harnessSkills.get(lc);
+    if (!(hName in wantedOwners)) wantedOwners[hName] = owner;
+}
+const wantedSkillNames = Object.keys(wantedOwners).sort();
+const wantedExcludes = wantedSkillNames.map(s => "/.agents/skills/" + s);
+const wantedExcludesSet = new Set(wantedExcludes);
 for (const sk of wantedSkillNames) managedPool.add(sk.toLowerCase());
 
 // 3. Read existing skills.json
@@ -853,25 +936,7 @@ import errno, json, os, re, sys
 skills_json_path, wanted_file, harness_skills_dir, plugins_root, out_file, force_arg = sys.argv[1:7]
 force = force_arg == "true"
 
-wanted_owners = {}
-with open(wanted_file, "r", encoding="utf-8") as f:
-    for line in f:
-        line = line.rstrip("\r\n")
-        if not line:
-            continue
-        if "\t" in line:
-            sk, owner = line.split("\t", 1)
-        else:
-            sk, owner = line, ""
-        sk = sk.strip()
-        owner = owner.strip()
-        if sk and sk not in wanted_owners:
-            wanted_owners[sk] = owner
-
-wanted_skill_names = sorted(wanted_owners.keys())
-wanted_excludes = ["/.agents/skills/" + s for s in wanted_skill_names]
-wanted_excludes_set = set(wanted_excludes)
-
+harness_skills = {}
 managed_pool = set()
 retired_set = set()
 manifest_path = os.path.join(harness_skills_dir, ".aitools-skills-manifest")
@@ -887,13 +952,16 @@ if os.path.isfile(manifest_path):
         sys.stderr.write("WARN: could not read skills manifest: " + str(e) + "\n")
 
 try:
-    for ent in os.listdir(harness_skills_dir):
+    for ent in sorted(os.listdir(harness_skills_dir)):
         if not ent or ent.startswith(".") or re.search(r"\.bak\.", ent, re.I):
             continue
-        if ent.lower() in retired_set:
+        lc = ent.lower()
+        if lc in retired_set:
             continue
         if os.path.isdir(os.path.join(harness_skills_dir, ent)):
-            managed_pool.add(ent.lower())
+            if lc not in harness_skills:
+                harness_skills[lc] = ent
+            managed_pool.add(lc)
 except OSError as e:
     if e.errno != errno.ENOENT:
         sys.stderr.write("WARN: could not list harness skills: " + str(e) + "\n")
@@ -916,6 +984,28 @@ except OSError as e:
     if e.errno != errno.ENOENT:
         sys.stderr.write("WARN: could not list plugins: " + str(e) + "\n")
 
+wanted_owners = {}
+with open(wanted_file, "r", encoding="utf-8") as f:
+    for line in f:
+        line = line.rstrip("\r\n")
+        if not line:
+            continue
+        if "\t" in line:
+            sk, owner = line.split("\t", 1)
+        else:
+            sk, owner = line, ""
+        sk = sk.strip()
+        owner = owner.strip()
+        lc = sk.lower()
+        if not sk or lc not in harness_skills:
+            continue
+        h_name = harness_skills[lc]
+        if h_name not in wanted_owners:
+            wanted_owners[h_name] = owner
+
+wanted_skill_names = sorted(wanted_owners.keys())
+wanted_excludes = ["/.agents/skills/" + s for s in wanted_skill_names]
+wanted_excludes_set = set(wanted_excludes)
 for sk in wanted_skill_names:
     managed_pool.add(sk.lower())
 

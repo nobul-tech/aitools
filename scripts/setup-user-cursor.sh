@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-user-cursor.sh — Sets up Cursor CLI + dependencies on macOS/Linux
 # Safe to re-run — checks each step and skips what's already done.
-# Install commands reference: /tool-registry skill (registries/tool-registry.json)
+# Install commands reference: /tool-registry skill
 #
 # Does six things:
 #   1. Installs ripgrep (rg) if not already present (required by Cursor CLI)
@@ -24,11 +24,11 @@
 #     blank lines, key spelling, spacing and trailing comments of managed keys
 # ~/.cursor/rules/ (additive deploy, pruned against the rules manifest):
 #   Managed: one <name>.mdc per ~/.aitools/rules/<name>.md that
-#            ~/.aitools/rules/.aitools-rules-manifest does not retire: shared,
-#            aitools and dotprofile rules alike, and a rule the manifest does
-#            not list (commander decision 2026-10-26, RECONCILE Q3: "cursor
-#            should get project level rules too in user space"). *.bak.*
-#            backups, hidden files (the manifest) and non-.md files are not
+#            ~/.aitools/rules/.aitools-rules-manifest does not retire
+#            (staged from aitools shared/rules/), plus
+#            user-preferences.mdc from ~/.aitools/instructions/USER.md,
+#            and any rule the manifest does not list. *.bak.* backups,
+#            hidden files (the manifest) and non-.md files are not
 #            fanned out; names are compared case-insensitively.
 #   Removed (backup kept): <name>.mdc of a retired rule, only if the fan-out
 #            created it (the aitools-fanout marker line, or, for files from
@@ -209,11 +209,11 @@ log "Step 3: ~/.cursor/cli-config.json is no longer managed (Grok Build reads ~/
 # frontmatter block, so each Claude Code .md rule is converted
 # (cursor_rule_from_md). Adopt is not offered (ADOPT_PATH ""): ~/.aitools/rules
 # is the harness copy, not the repo source, and the deployed file is a
-# converted form of it. Cursor gets every harness rule except the ones the
-# rules manifest (deploy-harness, PR #100 contract) retires -- project rules
-# included (commander decision 2026-10-26, RECONCILE Q3; reverses PR #110's
-# user-level filter), as setup-user-claude fans them out to Claude Code. The
-# .mdc of a retired rule is removed when the fan-out created it.
+# converted form of it. Cursor gets every harness rule in ~/.aitools/rules
+# (staged from aitools shared/rules/) except the ones the rules manifest
+# (deploy-harness, PR #100 contract) retires, as setup-user-claude fans them
+# out to Claude Code. The .mdc of a retired rule is removed when the fan-out
+# created it.
 # Parity: step 4 in setup-user-cursor.ps1.
 
 log "Step 4: Cursor user rules"
@@ -338,34 +338,44 @@ if [ -d "$CURSOR_DIR" ]; then
 fi
 
 # --- 4a. Safe one-time cleanup of zombie ~/.cursor/AGENTS.md relay section ---
-# Runs only when ~/.cursor exists. If ~/.cursor/AGENTS.md contains the retired
-# "## Agent relay channel" heading or "*Canonical source: .aitools/channel/relay.md*",
-# back it up (verified byte-identical copy before any modification) and strip
-# from the relay heading through EOF (deleting the file if empty after stripping).
-# User-owned AGENTS.md without relay markers is left 100% untouched.
+# Runs only when ~/.cursor exists. Uses one line-anchored regex for both
+# detection and stripping: matches line-start "## Agent relay channel" or
+# line-start "*Canonical source: `.aitools/channel/relay.md`" (backticked or
+# unbackticked). Only when matched: backs up AGENTS.md (verified byte-identical
+# copy with collision suffix) and strips from the matched line through EOF
+# (deleting the file if empty after stripping). User-owned AGENTS.md without
+# line-start relay markers (including mid-line mentions) is left 100% untouched.
 if [ "$CURSOR_INSTALLED" = "true" ]; then
     ZOMBIE_AGENTS_MD="$CURSOR_DIR/AGENTS.md"
     if [ -f "$ZOMBIE_AGENTS_MD" ] && [ ! -L "$ZOMBIE_AGENTS_MD" ]; then
         if [ ! -r "$ZOMBIE_AGENTS_MD" ]; then
             write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "cannot read $(display_path "$ZOMBIE_AGENTS_MD"): permission denied"
-        elif grep -F '## Agent relay channel' "$ZOMBIE_AGENTS_MD" >/dev/null \
-            || grep -F '*Canonical source: .aitools/channel/relay.md*' "$ZOMBIE_AGENTS_MD" >/dev/null; then
+        else
             z_kept=""
             z_strip_rc=0
+            # Exit 0 = relay marker matched (stripped content on stdout),
+            # exit 1 = no line-start relay marker (leave file untouched),
+            # exit 2 = unreadable file (error on stderr).
             z_kept=$(perl -e '
+                use strict; use warnings;
                 my $f = shift @ARGV;
-                open my $fh, "<:raw", $f or die "cannot read $f: $!\n";
-                local $/; my $t = <$fh>; close $fh; $t = "" unless defined $t;
-                $t =~ s/\r\n/\n/g;
-                if ($t =~ s/^## Agent relay channel[^\n]*(?:\n.*)?\z//ms) {
-                    # stripped from ## Agent relay channel through EOF
-                } else {
-                    $t =~ s/^[^\n]*\*Canonical source: \.aitools\/channel\/relay\.md\*[^\n]*(?:\n.*)?\z//ms;
+                my $fh;
+                if (!open $fh, "<:raw", $f) {
+                    print STDERR "cannot read $f: $!\n";
+                    exit 2;
                 }
+                local $/; my $t = <$fh>; close $fh; $t = "" unless defined $t;
+                $t =~ s/\A\xEF\xBB\xBF//;
+                $t =~ s/\r\n/\n/g;
+                my $matched = ($t =~ s/^(?:## Agent relay channel\b|\*Canonical source: \x60?\.aitools\/channel\/relay\.md\x60?)[^\n]*(?:\n.*)?\z//ms) ? 1 : 0;
+                exit(1) unless $matched;
                 $t =~ s/[ \t\n]+\z//s;
                 if ($t =~ /\S/) { print $t, "\n"; }
+                exit(0);
             ' "$ZOMBIE_AGENTS_MD" 2>&1) || z_strip_rc=$?
-            if [ "$z_strip_rc" -ne 0 ]; then
+            if [ "$z_strip_rc" -eq 1 ]; then
+                : # No line-start relay marker -- leave user-owned AGENTS.md 100% untouched
+            elif [ "$z_strip_rc" -ne 0 ]; then
                 write_error "cursor rules" "cannot clean zombie ~/.cursor/AGENTS.md" "$(error_reason "$z_kept" "$z_strip_rc")"
             elif [ "$DRY_RUN" = "true" ]; then
                 if [ -n "$z_kept" ]; then
@@ -374,7 +384,13 @@ if [ "$CURSOR_INSTALLED" = "true" ]; then
                     log "[DRY RUN] Would back up and remove zombie $(display_path "$ZOMBIE_AGENTS_MD") (relay-only)"
                 fi
             else
-                z_bak="$ZOMBIE_AGENTS_MD.bak.$(date -u +%Y-%m-%dT%H%M%SZ)"
+                z_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+                z_bak="$ZOMBIE_AGENTS_MD.bak.$z_ts"
+                z_bn=1
+                while [ -e "$z_bak" ] || [ -L "$z_bak" ]; do
+                    z_bn=$((z_bn + 1))
+                    z_bak="$ZOMBIE_AGENTS_MD.bak.${z_ts}-${z_bn}"
+                done
                 z_bak_rc=0
                 z_bak_out=$(cp "$ZOMBIE_AGENTS_MD" "$z_bak" 2>&1) || z_bak_rc=$?
                 if [ "$z_bak_rc" -ne 0 ]; then
@@ -722,7 +738,8 @@ if [ "$RULES_GO" = "true" ]; then
                     case "$MANAGED_FILE_RESULT" in
                         created|updated|verified|skipped|failed) ;;
                         "accept & adopt")
-                            write_error "cursor rules" "failed: $pref_dest" "unexpected accept & adopt (no adopt target)" ;;
+                            write_error "cursor rules" "failed: $pref_dest" "unexpected accept & adopt (no adopt target)"
+                            MANAGED_FILE_RESULT="failed" ;;
                         *)
                             write_error "cursor rules" "failed: $pref_dest" "unexpected deploy result: $MANAGED_FILE_RESULT"
                             MANAGED_FILE_RESULT="failed" ;;
