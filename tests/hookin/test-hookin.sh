@@ -263,7 +263,7 @@ if $HAVE_PTY; then
     run_install
     printf 'local edit\n' > "$H/.aitools/hooks/h1.sh"
     run_install 'x\n'
-    check "install abort: exit 2, Step 24 and Step 25 not run" \
+    check "install abort: exit 2, Step 24 not run" \
         "[ \"\$(rc)\" = 2 ] && ! grep -q 'Step 24: Deploy configurations' '$C/out' && [ ! -s '$H/calls' ]"
     # one WARN record, by the relay (--abort-warn); no ERROR record (logging.md 8.3)
     check "install abort: one WARN row, no ERROR row, file unchanged" \

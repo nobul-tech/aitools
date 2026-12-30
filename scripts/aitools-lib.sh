@@ -8,7 +8,7 @@
 # tool_exception_record,
 # logging_init, log/log_ok/log_error/log_warn/log_detail,
 # write_warn/write_action/write_error, error_reason, invoke_ai, write_summary,
-# summary_begin/summary_end, show_summary, run_child_relayed, run_relay_sync,
+# summary_begin/summary_end, show_summary, run_child_relayed,
 # SORT_KEYS_JS, normalize_json, mcp_profile_chrome_devtools_args,
 # antigravity_config_dir, antigravity_is_installed,
 # antigravity_enabled_plugin_info, antigravity_check_plugin_version_lag,
@@ -1557,38 +1557,6 @@ summary_end() {
     AITLIB_SUMMARY_OWNER=false
     show_summary
     unset AITOOLS_SUMMARY_FILE
-}
-
-# ---------------------------------------------------------------------------
-# run_relay_sync CMD ARGS... -- run the relay -> Cursor AGENTS.md sync (CMD ARGS =
-# the python command, sync-relay-to-cursor-agents.py and its options; moved here
-# from the installers, plan step I1, so the installers and the entry points share
-# one copy). Its output (stdout and stderr) is captured and logged through the
-# library: each non-empty line a detail line on success. A failure is one
-# warning, write_warn "relay sync" "relay -> AGENTS.md sync failed (exit N,
-# non-fatal): <reason>" (the reason from error_reason, which logs the output as
-# detail lines); CMD not found is "relay -> AGENTS.md sync not run (non-fatal):
-# CMD not found" (returns 127). The caller records nothing more for it. A
-# deploy.log that cannot be written never skips the sync (fail-safe logging,
-# logging.md section 5). Returns the sync's exit code. Parity: Invoke-RelaySync.
-# ---------------------------------------------------------------------------
-run_relay_sync() {
-    local out="" rc=0 line
-    # command -v exempt: an existence check; the branch is the fallback
-    if ! command -v "${1:-}" >/dev/null 2>&1; then
-        write_warn "relay sync" "relay -> AGENTS.md sync not run (non-fatal): ${1:-(no command)} not found"
-        return 127
-    fi
-    out=$("$@" 2>&1) || rc=$?
-    if [ "$rc" -ne 0 ]; then
-        write_warn "relay sync" "relay -> AGENTS.md sync failed (exit $rc, non-fatal): $(error_reason "$out" "$rc")"
-        return "$rc"
-    fi
-    while IFS= read -r line; do
-        line="${line//$'\r'/}"
-        if [ -n "$line" ]; then log_detail "relay sync: $line"; fi
-    done <<< "$out"
-    return 0
 }
 
 # ---------------------------------------------------------------------------

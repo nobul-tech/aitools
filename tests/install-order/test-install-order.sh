@@ -3,7 +3,8 @@
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified deploy_configs / Deploy-Configs order in scripts/aitools and scripts/aitools.ps1
 #   - H6 POSIX in-session PATH hygiene ($HOME/.local/bin ahead of brew; $HOME/.cargo/bin on PATH)
-#   - H7 Step 25 & deploy_configs Python lookup via harness_python / Get-HarnessPython
+#   - H7 harness_python / Get-HarnessPython lookup (uv shim first)
+#   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
 #   - H3 macOS setup-perl.sh checks system perl (>= 5.10) before requiring brew
 #   - Preservation of extraction markers and deploy-harness Step 23 exit-2 abort semantics
 #
@@ -113,7 +114,6 @@ my @expected_steps = (
     'Step 22: Google Chrome',
     'Step 23: Deployed harness',
     'Step 24: Deploy configurations',
-    'Step 25: Relay',
 );
 
 my @found;
@@ -218,42 +218,49 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
 ' '$ROOT/scripts/aitools.ps1'"
 
 # ---------------------------------------------------------------------------
-# 3. H7: Static Python lookup checks (harness_python / Get-HarnessPython)
+# 3. Agent Relay Channel retirement checks (Commander 2026-12-29)
 # ---------------------------------------------------------------------------
-check "H7 static: aitools-install.sh Step 25 uses harness_python (no dead py -3 on POSIX)" "perl -e '
-    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
-    my \$s25 = index(\$t, \"Step 25:\");
-    exit 1 if \$s25 < 0;
-    my \$tail = substr(\$t, \$s25);
-    exit((\$tail =~ /harness_python/ && \$tail !~ /command -v py\\b/) ? 0 : 1);
-' '$ROOT/scripts/aitools-install.sh'"
+check "relay retired: 6 Agent Relay Channel files are removed" \
+    "[ ! -e '$ROOT/scripts/sync-relay-to-cursor-agents.py' ] && [ ! -e '$ROOT/scripts/relay-outbound-prompt.sh' ] && [ ! -e '$ROOT/scripts/relay-outbound-prompt.ps1' ] && [ ! -e '$ROOT/tests/relay-outbound/test-relay-outbound.sh' ] && [ ! -e '$ROOT/tests/relay-outbound/test-relay-outbound.ps1' ] && [ ! -e '$ROOT/.aitools/channel/relay.md' ]"
 
-check "H7 static: scripts/aitools deploy_configs uses harness_python (no dead py -3 on POSIX)" "perl -e '
-    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
-    my \$p = index(\$t, \"sync-relay-to-cursor-agents.py\");
-    exit 1 if \$p < 0;
-    my \$seg = substr(\$t, \$p, 1200);
-    exit((\$seg =~ /harness_python/ && \$seg !~ /command -v py\\b/) ? 0 : 1);
-' '$ROOT/scripts/aitools'"
+check "relay retired: aitools-install.{sh,ps1} have no Step 25 or relay sync caller" "perl -e '
+    for my \$p (@ARGV) {
+        local \$/; open my \$f, \"<\", \$p or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+        exit 1 if \$t =~ /Step 25:|sync-relay-to-cursor-agents\\.py|run_relay_sync|Invoke-RelaySync/;
+    }
+    exit 0;
+' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
 
-check "H7 static: aitools-install.ps1 Step 25 uses Get-HarnessPython" "perl -e '
-    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
-    my \$s25 = index(\$t, \"Step 25:\");
-    exit 1 if \$s25 < 0;
-    my \$tail = substr(\$t, \$s25);
-    exit((\$tail =~ /Get-HarnessPython/) ? 0 : 1);
-' '$ROOT/scripts/aitools-install.ps1'"
+check "relay retired: scripts/aitools and scripts/aitools.ps1 have no relay sync or outbound prompt callers" "perl -e '
+    for my \$p (@ARGV) {
+        local \$/; open my \$f, \"<\", \$p or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+        exit 1 if \$t =~ /sync-relay-to-cursor-agents\\.py|Sync-RelayToCursorAgents|relay-outbound-prompt|run_relay_sync|Invoke-RelaySync|relay_outbound_prompt|Invoke-RelayOutboundPrompt/;
+    }
+    exit 0;
+' '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1'"
 
-check "H7 static: scripts/aitools.ps1 Sync-RelayToCursorAgents uses Get-HarnessPython" "perl -e '
-    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
-    my \$p = index(\$t, \"function Sync-RelayToCursorAgents\");
-    exit 1 if \$p < 0;
-    my \$seg = substr(\$t, \$p, 1400);
-    exit((\$seg =~ /Get-HarnessPython/) ? 0 : 1);
-' '$ROOT/scripts/aitools.ps1'"
+check "relay retired: scripts/build-deploy.sh has no sync-relay-to-cursor-agents.py check" \
+    "! grep -F 'sync-relay-to-cursor-agents.py' '$ROOT/scripts/build-deploy.sh' >/dev/null"
+
+check "relay retired: scripts/hh.{sh,ps1} have no relay.md or relay-outbound-prompt callers" "perl -e '
+    for my \$p (@ARGV) {
+        local \$/; open my \$f, \"<\", \$p or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+        exit 1 if \$t =~ /relay\\.md|relay-outbound-prompt|relay_outbound_prompt|Invoke-RelayOutboundPrompt/;
+    }
+    exit 0;
+' '$ROOT/scripts/hh.sh' '$ROOT/scripts/hh.ps1'"
+
+check "relay retired: aitools-lib.{sh,ps1} removed run_relay_sync/Invoke-RelaySync while preserving child-log relay" "perl -e '
+    sub readf { local \$/; open my \$f, \"<\", \$_[0] or exit 1; my \$s = <\$f>; \$s =~ s/\\r//g; return \$s; }
+    my \$sh = readf(\$ARGV[0]);
+    my \$ps = readf(\$ARGV[1]);
+    exit 1 if \$sh =~ /\\brun_relay_sync\\b/ || \$ps =~ /\\bInvoke-RelaySync\\b/;
+    exit 1 unless \$sh =~ /\\brun_child_relayed\\(\\)\\s*\\{/ && \$ps =~ /function Invoke-ChildRelayed\\b/ && \$ps =~ /function Test-AitLibRelayed\\b/;
+    exit 0;
+' '$ROOT/scripts/aitools-lib.sh' '$ROOT/scripts/aitools-lib.ps1'"
 
 # ---------------------------------------------------------------------------
-# 4. H6 & live runtime order + Step 23 abort + Step 25 harness_python
+# 4. H6 & live runtime order + Step 23 abort + H7 harness_python
 # ---------------------------------------------------------------------------
 check "H6 static: aitools-install.sh wires \$HOME/.local/bin and \$HOME/.cargo/bin on PATH" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>;
@@ -306,16 +313,6 @@ exit 0
 STUB
         chmod +x "$r/scripts/$s.sh"
     done
-
-    cat > "$r/scripts/sync-relay-to-cursor-agents.py" <<'PYSTUB'
-#!/usr/bin/env python3
-import os, sys
-with open(os.path.join(os.environ["HOME"], "trace-order"), "a") as f:
-    f.write("sync-relay-to-cursor-agents.py\n")
-with open(os.path.join(os.environ["HOME"], "trace-relay-py"), "w") as f:
-    f.write(sys.executable + "\n")
-PYSTUB
-    chmod +x "$r/scripts/sync-relay-to-cursor-agents.py"
 
     cat > "$b/node" <<'NODE'
 #!/usr/bin/env bash
@@ -371,8 +368,7 @@ setup-user-mcp
 setup-cursor-ide-mcp
 setup-user-skills
 setup-user-settings
-setup-user-hooks
-sync-relay-to-cursor-agents.py"
+setup-user-hooks"
 
 check "live install: exits 0 under isolated HOME" "[ \"\$(cat '$C/rc')\" = 0 ]"
 check "live install: runtime execution order matches exact Phases A-E sequence" \
@@ -382,30 +378,21 @@ check "H6 live: setup-python sees \$HOME/.local/bin FIRST on PATH (ahead of brew
 check "H6 live: setup-datadog sees \$HOME/.cargo/bin on PATH" \
     "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-datadog has '$C/home/.cargo/bin'"
 
-# H7 behavioral: uv shim at $HOME/.local/bin/python3 wins in Step 25
-build_install_fixture "live-h7-shim"
-mkdir -p "$C/home/.local/bin"
+# H7 behavioral: uv shim at $HOME/.local/bin/python3 wins in harness_python
+C="$TMP_ROOT/live-h7-shim"
+mkdir -p "$C/home/.local/bin" "$C/bin"
 cat > "$C/home/.local/bin/python3" <<'PYSHIM'
 #!/usr/bin/env bash
-printf 'UV_SHIM_CALLED|%s\n' "$*" > "$HOME/shim-called"
 exit 0
 PYSHIM
 chmod +x "$C/home/.local/bin/python3"
-env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_SUPPRESS_SUMMARY_DISPLAY \
-    HOME="$C/home" \
-    PATH="$C/bin:/usr/bin:/bin" \
-    AITOOLS_LOG_DIR="$C/logs" \
-    AITOOLS_SUMMARY_FILE="$C/summary" \
-    AITOOLS_SUPPRESS_SUMMARY_DISPLAY=1 \
-    "$TB" "$C/repo/scripts/aitools-install.sh" \
-    --skip-gh-auth --skip-drive-detection --repos-path "$C/repos" \
-    < /dev/null > "$C/out" 2>&1
-printf '%s\n' "$?" > "$C/rc"
+H7_GOT=$(env HOME="$C/home" PATH="$C/bin:/usr/bin:/bin" \
+    "$TB" -c 'source "$1"; harness_python' _ "$ROOT/scripts/aitools-lib.sh" 2>"$C/out")
+H7_RC=$?
+check "H7 live: harness_python resolves \$HOME/.local/bin/python3 uv shim first" \
+    "[ '$H7_RC' = 0 ] && [ '$H7_GOT' = '$C/home/.local/bin/python3' ]"
 
-check "H7 live: Step 25 resolves \$HOME/.local/bin/python3 uv shim via harness_python" \
-    "[ \"\$(cat '$C/rc')\" = 0 ] && [ -f '$C/home/shim-called' ] && grep 'sync-relay-to-cursor-agents.py' '$C/home/shim-called' >/dev/null"
-
-# Step 23 deploy-harness abort (exit 2) stops BEFORE Step 24 and Step 25
+# Step 23 deploy-harness abort (exit 2) stops BEFORE Step 24
 build_install_fixture "live-abort"
 cat > "$C/repo/scripts/deploy-harness.sh" <<'ABORT'
 #!/usr/bin/env bash
@@ -425,8 +412,8 @@ env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_SUPPRESS_SU
 printf '%s\n' "$?" > "$C/rc"
 
 check "Step 23 abort: deploy-harness exit 2 stops installer with exit 2" "[ \"\$(cat '$C/rc')\" = 2 ]"
-check "Step 23 abort: Phase D (setup-google-chrome) ran before Step 23 abort, and Step 24/25 did NOT run" \
-    "grep -qx 'setup-google-chrome' '$C/home/trace-order' && ! grep -E '^(setup-user-claude|setup-user-cursor|setup-user-hooks|sync-relay-to-cursor-agents\.py)$' '$C/home/trace-order' >/dev/null"
+check "Step 23 abort: Phase D (setup-google-chrome) ran before Step 23 abort, and Step 24 did NOT run" \
+    "grep -qx 'setup-google-chrome' '$C/home/trace-order' && ! grep -E '^(setup-user-claude|setup-user-cursor|setup-user-hooks)$' '$C/home/trace-order' >/dev/null"
 
 # ---------------------------------------------------------------------------
 # 5. H3: macOS setup-perl.sh checks system perl before failing on missing brew
@@ -489,12 +476,16 @@ else
         "[ \"\$(cat '$C/rc')\" = 0 ] && grep '^OK|perl|' '$C/summary' >/dev/null"
 fi
 
-# --- 6. CLI usage text reflects Step 25 (no stale Step 22 relay reference) ---
-check "usage: scripts/aitools --help cites Step 25 (not Step 22) for relay sync" \
-    "'$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 25' >/dev/null && ! '$TB' '$ROOT/scripts/aitools' --help | grep -F 'install Step 22' >/dev/null"
+# --- 6. CLI usage text has no retired relay / Step 25 references ---
+check "usage: scripts/aitools --help has no retired relay or Step 25 text" \
+    "! '$TB' '$ROOT/scripts/aitools' --help | grep -iE 'Step 25|Step 22|relay|AGENTS\\.md' >/dev/null"
 
-check "usage: scripts/aitools.ps1 Show-Usage cites Step 25 (not Step 22) for relay sync" \
-    "grep -F 'install Step 25' '$ROOT/scripts/aitools.ps1' >/dev/null && ! grep -F 'install Step 22' '$ROOT/scripts/aitools.ps1' >/dev/null"
+check "usage: scripts/aitools.ps1 Show-Usage has no retired relay or Step 25 text" "perl -e '
+    local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
+    \$t =~ /function Show-Usage \\{(.*?)\\n\\}/s or exit 1;
+    my \$u = \$1;
+    exit((\$u !~ /Step 25|Step 22|relay|AGENTS\\.md/i) ? 0 : 1);
+' '$ROOT/scripts/aitools.ps1'"
 
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$SKIP" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"

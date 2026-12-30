@@ -1234,28 +1234,6 @@ deploy_configs() {
         return "$errors"
     fi
 
-    # Best-effort: mirror relay.md into ~/.cursor/AGENTS.md (Cursor IDE). The
-    # library's run_relay_sync logs the sync's output as detail lines and records a
-    # failure as one "relay sync" warning, with its reason.
-    local sync_py="$script_dir/sync-relay-to-cursor-agents.py"
-    if [ -f "$sync_py" ]; then
-        local sync_args=()
-        if $dry_run; then sync_args+=(--dry-run); fi
-        # Deploy-formatted line comes from Python when AITOOLS_SYNC_DEPLOY_LOG=1 (not --dry-run).
-        if ! $dry_run; then export AITOOLS_SYNC_DEPLOY_LOG=1; fi
-        local sync_py_exe=""
-        if sync_py_exe=$(harness_python); then
-            if run_relay_sync "$sync_py_exe" "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
-                if $dry_run; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
-            fi
-        else
-            write_warn "relay sync" "Python not found -- relay -> AGENTS.md sync skipped"
-        fi
-        unset AITOOLS_SYNC_DEPLOY_LOG
-    else
-        write_warn "relay sync" "sync-relay-to-cursor-agents.py not found -- sync skipped"
-    fi
-
     unset AITOOLS_DEPLOY
     unset AITOOLS_DRY_RUN
     unset AITOOLS_FORCE
@@ -1335,11 +1313,9 @@ Usage: aitools [COMMAND] [OPTIONS]
 
 Commands:
   (none)               Sync configs: pull + rebuild + deploy all configurations
-                       (deploy includes relay → ~/.cursor/AGENTS.md when Python is available)
   gitpull [--patch]    Update source: pull + rebuild + deploy + changelog + version tag
                        --patch: bump patch (v0.14.0 -> v0.14.1) instead of minor
   install              Full setup: pull + rebuild + install tools + deploy configs
-                       (install Step 25 / deploy: relay → Cursor AGENTS.md mirror)
   mcp                  Show MCP server status for current project
   user init            Set up user repo, register this machine's profile, configure session archiving hook
   user init --alias A  Same, registering this machine as profile A without a prompt
@@ -2310,15 +2286,6 @@ fi
 
 # The panel, only when this process created the run summary file (summary_begin)
 summary_end
-
-# Relay outbound: prompt if relay.md is dirty or main is ahead of origin (cross-machine OL)
-_rob="$repo_path/scripts/relay-outbound-prompt.sh"
-if [ -f "$_rob" ]; then
-    # shellcheck source=relay-outbound-prompt.sh
-    # shellcheck disable=SC1090
-    source "$_rob"
-    relay_outbound_prompt "$repo_path" || return $?
-fi
 
 unset AITOOLS_RUN_ID
 

@@ -57,11 +57,10 @@ if ($env:AITOOLS_DRY_RUN -eq "1") { $DryRun = [switch]::Present }
 if ($DryRun) { $env:AITOOLS_DRY_RUN = "1" }
 
 # --- BEGIN install log helpers (tests/profile/test-config.sh extracts this block) ---
-# deploy.jsonl records (Write-JsonlRecord), the child relay (Invoke-ChildRelayed)
-# and the relay sync (Invoke-RelaySync) come from aitools-lib: one copy for the
-# installers, user init and deploy-harness (audit A-1). A record that cannot be
-# written is one warning and the run goes on (A-16). This block keeps only the
-# installer's own Step 11 / Step 12 helpers.
+# deploy.jsonl records (Write-JsonlRecord) and the child relay (Invoke-ChildRelayed)
+# come from aitools-lib: one copy for the installers, user init and deploy-harness
+# (audit A-1). A record that cannot be written is one warning and the run goes on
+# (A-16). This block keeps only the installer's own Step 11 / Step 12 helpers.
 
 # Invoke-ConfigWriter WRITER ARGS -- Step 12: run setup-user-config.ps1 in-process
 # through the lib relay. The writer logs and records its own warnings and errors;
@@ -882,35 +881,6 @@ foreach ($script in $deployScripts) {
     } else {
         Write-AitWarn (Get-InstallTool $script) "$script not found -- skipped (MDM deploy)"
     }
-}
-
-# ============================================================
-# 25. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
-# ============================================================
-Log "Step 25: Relay → Cursor AGENTS.md mirror"
-
-# Invoke-RelaySync (aitools-lib) logs the sync's output as detail lines and records
-# a failure as one warning, "relay sync" (with its reason); nothing more here.
-# Resolves Python via Get-HarnessPython (uv shim -> python3 -> python; Issue #236 H7),
-# falling back to `py -3` on Windows only.
-$syncPy = Join-Path $PSScriptRoot "sync-relay-to-cursor-agents.py"
-if (Test-Path $syncPy) {
-    if (-not $DryRun) { $env:AITOOLS_SYNC_DEPLOY_LOG = "1" }
-    $target = Join-Path $env:USERPROFILE ".cursor\AGENTS.md"
-    $syncArgs = @($syncPy, "--target", $target)
-    if ($DryRun) { $syncArgs += "--dry-run" }
-    $exitCode = -1
-    $syncPyExe = Get-HarnessPython
-    if ($syncPyExe) {
-        $exitCode = Invoke-RelaySync $syncPyExe $syncArgs
-    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
-        $pyArgs = @("-3") + $syncArgs
-        $exitCode = Invoke-RelaySync "py" $pyArgs
-    } else {
-        Write-AitWarn "relay sync" "Python not found -- relay -> AGENTS.md sync skipped"
-    }
-    if ($exitCode -eq 0 -and $DryRun) { LogOk "relay -> AGENTS.md sync (dry-run)" }
-    if (Test-Path Env:\AITOOLS_SYNC_DEPLOY_LOG) { Remove-Item Env:\AITOOLS_SYNC_DEPLOY_LOG }
 }
 
 # --- Cleanup ---

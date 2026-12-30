@@ -1,5 +1,26 @@
 # Cross-Platform Detail
 
+## Intent
+
+### Purpose
+
+Document the authoritative supported platforms and environments list,
+cross-platform APIs, PowerShell 7 baseline, Windows gotchas, console I/O
+handling, and Windows test execution rules behind
+`.claude/rules/cross-platform.md`.
+
+### Scope
+
+Platform and environment detection APIs, PowerShell encoding and UTF-8 BOM
+guard, Windows hook runners, console input mode and spinner details, and
+Windows `.ps1` test suite inventory. Governing rules stay in
+`.claude/rules/cross-platform.md`.
+
+### Audience
+
+Agents and maintainers writing, testing, or reviewing cross-platform scripts
+and suites in aitools.
+
 Detail and background for `.claude/rules/cross-platform.md`. This file is
 referenced by `@` links from the rules file — it loads on demand, not every
 session.
@@ -55,23 +76,33 @@ Rule: `.claude/rules/cross-platform.md` "Environment branches". Decisions D-ENV1
 ### Resolution (both libraries, at load time)
 
 1. **Platform** from `uname -s` (bash) or `$IsWindows`/`$IsMacOS`/`$IsLinux` (PowerShell;
-   PS 5.1, where they are undefined, is `windows`): `macos`, `linux`, `windows`, `unknown`.
-2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web` or `local`
+   PS 5.1, where they are undefined, is `windows`): `macos`, `linux`, `windows`,
+   `unknown`.
+2. **Environment**: an `AITOOLS_ENVIRONMENT` already set to `claude-code-web` or
+   `local`
    (case-sensitive) is an override; otherwise `CLAUDE_CODE_REMOTE=true` gives
    `claude-code-web`; otherwise `local`.
-3. `claude-code-web` exists only on Linux: on any other platform the environment is `local`.
-4. An override that is invalid, or `claude-code-web` off Linux, is replaced by the resolved
+3. `claude-code-web` exists only on Linux: on any other platform the environment
+   is `local`.
+4. An override that is invalid, or `claude-code-web` off Linux, is replaced by
+   the resolved
    value; `logging_init` / `Initialize-Logging` logs one warning. When `AITOOLS_ENVIRONMENT`
-   came from the process environment it stays exported with the resolved value, so child
+   came from the process environment it stays exported with the resolved value,
+   so child
    scripts resolve the same value without repeating the warning.
 5. Every `logging_init` / `Initialize-Logging` writes one detail line:
-   `platform=<p> environment=<e> (AITOOLS_ENVIRONMENT='...' CLAUDE_CODE_REMOTE='...' type='...')`.
+   `platform=<p> environment=<e> (AITOOLS_ENVIRONMENT='...'
+   CLAUDE_CODE_REMOTE='...' type='...')`.
    `CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE` is logged, not used.
 
-Signals: `CLAUDE_CODE_REMOTE=true` is documented by Claude Code for hooks and setup scripts
-to detect a cloud session. Rejected signals: a `config.json` key (lost on container reclaim),
-a CLI flag (does not reach hooks or children), `profile.json` (shared across machines), and a
-root + no-display probe (would apply the sandbox-off chrome-devtools args to any root Linux
+Signals: `CLAUDE_CODE_REMOTE=true` is documented by Claude Code for hooks and
+setup scripts
+to detect a cloud session. Rejected signals: a `config.json` key (lost on
+container reclaim),
+a CLI flag (does not reach hooks or children), `profile.json` (shared across
+machines), and a
+root + no-display probe (would apply the sandbox-off chrome-devtools args to any
+root Linux
 host). The environment Setup script runs before Claude Code starts and is not documented
 to receive `CLAUDE_CODE_REMOTE` (unverified); it sets `AITOOLS_ENVIRONMENT=claude-code-web`
 explicitly.
@@ -88,16 +119,22 @@ explicitly.
 | `write_environment_skip TOOL REASON` | `Write-EnvironmentSkip -Tool -Reason` | info line + `OK` row `n/a (<environment>)` |
 | -- | `Resolve-AitoolsPlatform`, `Resolve-AitoolsEnvironment` | pure resolvers (testable from any platform) |
 
-The value list is closed. A new environment is added by decision: a new value, its signal,
+The value list is closed. A new environment is added by decision: a new value,
+its signal,
 and the scripts that branch on it.
 
-Cursor cloud is a supported environment (commander, 2026-10-26; "Supported platforms and
+Cursor cloud is a supported environment (commander, 2026-10-26; "Supported
+platforms and
 environments" above), but its value is not decided. Proposed (decision P-2): value
 `cursor-cloud`, set explicitly as `AITOOLS_ENVIRONMENT=cursor-cloud` by the
-install command of the project's Cursor `environment.json`; secondary signal: the Cursor metadata socket
-`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists, on Linux only (Cursor documents that
-API as preview). Until the library implements it, the resolution above is unchanged: a Cursor
-cloud run resolves to `local`, and `AITOOLS_ENVIRONMENT=cursor-cloud` is an invalid override
+install command of the project's Cursor `environment.json`; secondary signal:
+the Cursor metadata socket
+`${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}` exists, on Linux only (Cursor
+documents that
+API as preview). Until the library implements it, the resolution above is
+unchanged: a Cursor
+cloud run resolves to `local`, and `AITOOLS_ENVIRONMENT=cursor-cloud` is an
+invalid override
 (item 4).
 
 ### Hooks
@@ -130,12 +167,18 @@ copy with the library is planned for when one does.
 
 ### Reporting a step that does not apply
 
-`write_environment_skip` / `Write-EnvironmentSkip` logs one info line and writes one `OK`
-record with status `n/a (<environment>)`, matching the tool platform state `n/a`. The panel
-shows it as the tool's green line unless a warning or an error is recorded under the same
-tool name (`reference/logging.md` 8.5). Not a warning: a warning reports something that is
-wrong or that still needs the user (`reference/logging.md` 8.3 "What is a warning"), and a
-step that does not apply here is neither. Not "skipped": that word is governed as the
+`write_environment_skip` / `Write-EnvironmentSkip` logs one info line and writes
+one `OK`
+record with status `n/a (<environment>)`, matching the tool platform state
+`n/a`. The panel
+shows it as the tool's green line unless a warning or an error is recorded under
+the same
+tool name (`reference/logging.md` 8.5). Not a warning: a warning reports
+something that is
+wrong or that still needs the user (`reference/logging.md` 8.3 "What is a
+warning"), and a
+step that does not apply here is neither. Not "skipped": that word is governed
+as the
 user's choice in managed file deployment.
 
 ### Example (setup-user-mcp.sh, D-CHR2)
@@ -166,9 +209,7 @@ scripts — harmless on PS 7, cleanup deferred. Patterns you'll see:
 PowerShell 5.1 (which reads such a file as ANSI) cannot parse it. Its
 `#Requires -Version 7.0` line makes 5.1 refuse it with a version message instead
 of parse errors, whether it is run with `-File` or through the profile's `hh`
-function (verified with 5.1.26100). `scripts/relay-outbound-prompt.ps1` stays
-ASCII: `scripts/aitools.ps1`, which loads it, has no version requirement and
-parses under 5.1.
+function (verified with 5.1.26100).
 
 ## PowerShell `.ps1` UTF-8 BOM guard (Step `4b`)
 
@@ -182,7 +223,9 @@ anchors (`^#`) and introduces spurious diff noise.
 `0xEF 0xBB 0xBF` (`HAK-12`):
 
 - Without `--fix` / `-Fix`: fails Step `4b` naming the affected `.ps1` files.
-- With `--fix` / `-Fix`: strips the 3-byte BOM (`PERLIO=:perlio perl -i -0777 -pe 's/\A\xEF\xBB\xBF//'` on macOS/Linux; `[System.IO.File]::WriteAllBytes` slicing bytes `3..` on Windows) and re-stages the file.
+- With `--fix` / `-Fix`: strips the 3-byte BOM (`PERLIO=:perlio perl -i -0777
+  -pe 's/\A\xEF\xBB\xBF//'` on macOS/Linux; `[System.IO.File]::WriteAllBytes`
+  slicing bytes `3..` on Windows) and re-stages the file.
 
 ## Multi-harness hook runners & Python validation (Windows)
 
@@ -281,7 +324,8 @@ with `-File` and through `Invoke-Expression`).
 ## Git Bash PATH shadowing (Windows)
 
 Git for Windows bundles tools in its `usr/bin/` directory (notably `perl`).
-When Claude Code's Bash tool (Git Bash) spawns `pwsh`, the child process inherits Git
+When Claude Code's Bash tool (Git Bash) spawns `pwsh`, the child process
+inherits Git
 Bash's PATH where `usr/bin/` may appear before managed tool install
 directories (e.g., `C:\Strawberry\perl\bin`).
 
@@ -293,7 +337,8 @@ v5.38.2 when this was first written).
 
 **Resolution in check scripts**: `check-lib.ps1` explicitly prepends the
 managed Strawberry Perl install path on Windows, ensuring it takes priority
-over Git's bundled version. Per the no-silent-failures rule (user CLAUDE.md USO "No silent failures in reusable code"): if the managed tool
+over Git's bundled version. Per the no-silent-failures rule (user CLAUDE.md USO
+"No silent failures in reusable code"): if the managed tool
 is not installed, the script fails — no fallback to Git's bundled version.
 
 **Resolution in other contexts**: Use `Refresh-Path` (aitools-lib.ps1) or
@@ -353,13 +398,6 @@ next key arrives, and that key leaks into the following prompt.
   VIRTUAL_TERMINAL_INPUT off), the read, then the previous mode put back in a
   `finally`. Off Windows or with redirected stdin nothing is compiled or
   changed; EOF still returns `""` with a warning.
-- The `[RELAY]` prompt (`Read-RelayOutboundChoice` in
-  `scripts/relay-outbound-prompt.ps1`) reads through `Read-MenuChoice` too
-  (v0.77.1). Under `hh.ps1`, which does not load the library, it dot-sources
-  the library inside the function. Its own `[Console]::ReadLine()` loop is left
-  only as the fallback when the library is missing; with a raw console that
-  loop hangs (seen on a pseudo-terminal: all input sent, the read never
-  returned). The file is ASCII so Windows PowerShell 5.1 can parse it.
 - `Save-ConsoleInputMode` / `Restore-ConsoleInputMode` (same file) guard a
   child run in this console: Step 2 (build-deploy) of `scripts/aitools.ps1`.
 - One Add-Type type, `AitConsoleInput`, compiled lazily, at most once per
@@ -462,10 +500,11 @@ So:
 
 ### How to run the tests
 
-The `.ps1` suites: every tracked `tests/*/test-*.ps1`, 39 post-PR-#227 (34 as
-of PR #166); the Windows CI job runs each of them, and
+The `.ps1` suites: every tracked `tests/*/test-*.ps1`; the Windows CI job runs
+each of them, and
 `scripts/check-ci-suites.pl` fails CI when one is missing from the windows job
-or runs in another. The twelve that were on main before PR #166:
+or runs in another. The eleven remaining suites from before PR #166 (the
+`relay-outbound` suite was retired with the Agent Relay Channel on 2026-12-29):
 
 | Suite | Tests |
 |---|---|
@@ -479,7 +518,6 @@ or runs in another. The twelve that were on main before PR #166:
 | `tests/managed-files/test-adopt-push.ps1` | dotprofile adopt, commit and push |
 | `tests/menus/test-menu-choice.ps1` | `Read-MenuChoice` and the real menus, AI-merge preview included |
 | `tests/pywinpty/test-setup-pywinpty.ps1` | `setup-pywinpty.ps1`, dev and MDM |
-| `tests/relay-outbound/test-relay-outbound.ps1` | the OS guards of `relay-outbound-prompt.ps1` and `.sh` on Windows (the `.ps1` loads, the `.sh` refuses), and the `scripts/aitools` hand-off before its relay source line |
 | `tests/setup-user-shell/test-setup-user-shell.ps1` | `setup-user-shell.ps1` PowerShell profile block |
 
 The 22 added by PR #166 are the native harnesses of the suites whose `.sh`
@@ -526,7 +564,9 @@ From Claude Code (or Antigravity `run_command` / Cursor):
   PATH.
 - From the Bash tool (Git Bash), give the suite's absolute path and redirect the
   output to a log in the session scratch directory (`.claude/rules/smoke-test-pattern.md`):
-  `pwsh -NoProfile -File C:/Users/<you>/repos/aitools/tests/menus/test-menu-choice.ps1 > <scratch>/menus-ps1.log 2>&1`.
+  `pwsh -NoProfile -File
+  C:/Users/<you>/repos/aitools/tests/menus/test-menu-choice.ps1 >
+  <scratch>/menus-ps1.log 2>&1`.
   This pwsh inherits Git Bash's PATH (issue 1 below).
 - Run the `.ps1` and Python suites your change touches. The cross-platform bash
   suites (`tests/hooks/test-*.sh`, `tests/build-deploy/`,
@@ -582,7 +622,8 @@ Each was seen in aitools on Windows. The ones marked "probe" were re-checked on
    `/` in the ref and a path that starts with a dot directory is rewritten too,
    as a Windows path list (the `:` read as its separator):
    `origin/main:.aitools/channel/relay.md` reaches `git.exe` as
-   `origin\main;.aitools\channel\relay.md` and the lookup fails, while `origin/main:reference/x.md` and
+   `origin\main;.aitools\channel\relay.md` and the lookup fails, while
+   `origin/main:reference/x.md` and
    `HEAD:.aitools/x.md` pass unchanged (probe). `MSYS_NO_PATHCONV=1` turns the
    rewriting off (`tests/profile/test-config.sh` sets it so a `--drives-json`
    value is not rewritten), and then a `/c/Users/...` path reaches the program

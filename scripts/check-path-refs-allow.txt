@@ -12,6 +12,8 @@ shared/skills/handoff/SKILL.md|plans/mission-command-briefing/handoff-2026-03-19
 reference/claude-code-effectiveness.md|.claude/rules/surface-silent-failures.md|history: rule added 2026-02-19, later folded into script-standards
 reference/path-targeted-hooks-analysis.md|reference/dependency-map.json|history: a 2026-03-13 proposal that was never built (the file says so)
 reference/do-what-feels-right.md|.claude/rules/relay-outbound.md|history: the original briefing, preserved verbatim; the rule was deleted 2026-11-13
+reference/do-what-feels-right.md|scripts/relay-outbound-prompt.sh|history: the original briefing, preserved verbatim; Agent Relay Channel retired 2026-12-29
+reference/do-what-feels-right.md|scripts/relay-outbound-prompt.ps1|history: the original briefing, preserved verbatim; Agent Relay Channel retired 2026-12-29
 reference/artifact-harvesting.md|reference/framework-artifact-harvesting.md|history: the version line records the document merged into this one (deleted 2026-11-13)
 
 # Planned files (framework pending adoption)
@@ -22,7 +24,6 @@ reference/framework-provenance.md|shared/skills/provenance/SKILL.md|planned arti
 reference/tool-support-decision-tree.md|scripts/gen-tool-specs.py|planned: the tool spec generator (M2 B1)
 reference/tool-support-decision-tree.md|generated/tool-specs/|planned: generated tool specs (M2 B1)
 reference/tool-support-decision-tree.md|generated/|planned: generated, tracked directory (M2 B1; git-safety.md row R15)
-shared/skills/tool-adopt/SKILL.md|scripts/gen-tool-specs.py|planned: the tool spec generator (M2 B1)
 
 # Pair notation (one stem, two extensions; both files exist)
 .claude/rules/deploy-paths.md|scripts/aitools-json.pl/.ps1|pair notation: scripts/aitools-json.pl and scripts/aitools-json.ps1 both exist

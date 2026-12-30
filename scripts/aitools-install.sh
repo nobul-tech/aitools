@@ -118,8 +118,8 @@ esac
 if $DRY_RUN; then export AITOOLS_DRY_RUN=1; fi
 
 # --- BEGIN install log helpers (tests/profile/test-config.sh extracts this block) ---
-# deploy.jsonl records, the child relay and the relay sync come from aitools-lib
-# (jsonl_record, run_child_relayed, run_relay_sync: one copy for the installers,
+# deploy.jsonl records and the child relay come from aitools-lib
+# (jsonl_record, run_child_relayed: one copy for the installers,
 # user init and deploy-harness; audit A-1). A record that cannot be written is one
 # warning and the run goes on (A-16). This block keeps only the installer's own
 # Step 11 / Step 12 helpers.
@@ -1029,30 +1029,6 @@ for script in $DEPLOY_SCRIPTS; do
         write_warn "$(install_tool "$script")" "$script not found -- skipped (MDM deploy)"
     fi
 done
-
-# ============================================================
-# 25. Relay → Cursor AGENTS.md (mirror; same as aitools deploy)
-# ============================================================
-log "Step 25: Relay → Cursor AGENTS.md mirror"
-
-# run_relay_sync (aitools-lib) logs the sync's output as detail lines and records
-# a failure as one warning, "relay sync" (with its reason); nothing more here.
-# Resolves Python via harness_python (uv shim -> python3 -> python; Issue #236 H7).
-sync_py="$SCRIPT_DIR/sync-relay-to-cursor-agents.py"
-if [ -f "$sync_py" ]; then
-    sync_args=()
-    if $DRY_RUN; then sync_args+=(--dry-run); fi
-    if ! $DRY_RUN; then export AITOOLS_SYNC_DEPLOY_LOG=1; fi
-    sync_py_exe=""
-    if sync_py_exe=$(harness_python); then
-        if run_relay_sync "$sync_py_exe" "$sync_py" ${sync_args[@]+"${sync_args[@]}"}; then
-            if $DRY_RUN; then log_ok "relay -> AGENTS.md sync (dry-run)"; fi
-        fi
-    else
-        write_warn "relay sync" "Python not found -- relay -> AGENTS.md sync skipped"
-    fi
-    unset AITOOLS_SYNC_DEPLOY_LOG
-fi
 
 # The panel, only when this installer created the run summary file (summary_begin)
 summary_end

@@ -17,15 +17,41 @@ script modifications themselves (tracked by the remediation GitHub issue).
 **Audience**: Maintainers, agents adopting or reordering tools in `scripts/`,
 and the commander reviewing installation order decisions.
 
-v1.1 (2026-12-12, mission `689c-4-reorder-install-tools`, closes Issue `#236`): Remediated ordering hazards **H1–H7** in `scripts/aitools-install.{sh,ps1}`, `scripts/aitools`, `scripts/aitools.ps1`, and `scripts/setup-perl.sh`. Implemented the Phase A–E execution order (`brew -> uv -> python -> pywinpty -> perl -> bash -> node -> rust -> go -> gh/config/shell -> apps -> deploy-harness -> unified setup-user-* -> sync-relay`), unified daily `deploy_configs` / `Deploy-Configs` with Step 24, added POSIX in-session `PATH` hygiene (`$HOME/.local/bin` ahead of Homebrew + `$HOME/.cargo/bin`), switched Step 25 & daily relay sync to `harness_python` / `Get-HarnessPython`, fixed macOS `setup-perl.sh` to verify system `perl` before requiring `brew`, updated Step 3 Python description to reflect unpinned `setup-python` (PR `#240`), and added TDD ordering test suites `tests/install-order/test-install-order.{sh,ps1}` in 3-OS CI. H8 (`GB-20`) and H9 (`#14`) remain open tracked follow-ups.
+v1.2 (2026-12-29): Retired the Agent Relay Channel (commander 2026-12-29) —
+removed Step 25 (`sync-relay-to-cursor-agents.py`) and the daily sync relay tail
+from `scripts/aitools-install.{sh,ps1}`, `scripts/aitools`, and
+`scripts/aitools.ps1`; harness/user config script count is now 10.
 
-v1.0 (2026-12-12, mission `689c-1-tool-deps-order`): Initial cross-platform dependency audit of all 23 managed tools (22 existing entries in the `/tool-registry` skill plus newly adopted `brew`), 4 managed MCP servers, and 11 harness/user-configuration scripts across all supported platforms and environments (`reference/cross-platform-detail.md` "Supported platforms and environments"). Incorporates commander decisions of 2026-12-12: adopting `brew` (macOS-only, `brew update` only) near the start of `aitools-install`, and promoting `uv` and `python` ahead of applications (`brew -> uv -> python -> ... -> apps -> deploy configs`).
+v1.1 (2026-12-12, mission `689c-4-reorder-install-tools`, closes Issue `#236`):
+Remediated ordering hazards **H1–H7** in `scripts/aitools-install.{sh,ps1}`,
+`scripts/aitools`, `scripts/aitools.ps1`, and `scripts/setup-perl.sh`.
+Implemented the Phase A–E execution order (`brew -> uv -> python -> pywinpty ->
+perl -> bash -> node -> rust -> go -> gh/config/shell -> apps -> deploy-harness
+-> unified setup-user-* -> sync-relay`), unified daily `deploy_configs` /
+`Deploy-Configs` with Step 24, added POSIX in-session `PATH` hygiene
+(`$HOME/.local/bin` ahead of Homebrew + `$HOME/.cargo/bin`), switched Step 25 &
+daily relay sync to `harness_python` / `Get-HarnessPython`, fixed macOS
+`setup-perl.sh` to verify system `perl` before requiring `brew`, updated Step 3
+Python description to reflect unpinned `setup-python` (PR `#240`), and added TDD
+ordering test suites `tests/install-order/test-install-order.{sh,ps1}` in 3-OS
+CI. H8 (`GB-20`) and H9 (`#14`) remain open tracked follow-ups.
+
+v1.0 (2026-12-12, mission `689c-1-tool-deps-order`): Initial cross-platform
+dependency audit of all 23 managed tools (22 existing entries in the
+`/tool-registry` skill plus newly adopted `brew`), 4 managed MCP servers, and 11
+harness/user-configuration scripts across all supported platforms and
+environments (`reference/cross-platform-detail.md` "Supported platforms and
+environments"). Incorporates commander decisions of 2026-12-12: adopting `brew`
+(macOS-only, `brew update` only) near the start of `aitools-install`, and
+promoting `uv` and `python` ahead of applications (`brew -> uv -> python -> ...
+-> apps -> deploy configs`).
 
 ---
 
 ## 1. Platform & Environment Scope
 
-Authoritative platform and environment list: `reference/cross-platform-detail.md` "Supported platforms and environments".
+Authoritative platform and environment list:
+`reference/cross-platform-detail.md` "Supported platforms and environments".
 
 This analysis covers every supported platform and environment with equal visibility:
 
@@ -41,9 +67,16 @@ This analysis covers every supported platform and environment with equal visibil
 
 ## 2. Complete Per-Tool Dependency Matrix
 
-Every managed tool in the `/tool-registry` skill (plus newly adopted `brew`), verified against live code in `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`, `scripts/aitools-install.sh`, `scripts/aitools-install.ps1`, `scripts/aitools`, `scripts/aitools.ps1`, `scripts/aitools-lib.sh`, `scripts/aitools-lib.ps1`, and every `scripts/setup-*.sh/.ps1` pair.
+Every managed tool in the `/tool-registry` skill (plus newly adopted `brew`),
+verified against live code in `scripts/bootstrap.sh`, `scripts/bootstrap.ps1`,
+`scripts/aitools-install.sh`, `scripts/aitools-install.ps1`, `scripts/aitools`,
+`scripts/aitools.ps1`, `scripts/aitools-lib.sh`, `scripts/aitools-lib.ps1`, and
+every `scripts/setup-*.sh/.ps1` pair.
 
-Legend for dependency types: **Hard** = fails if absent; **Preferred** = used first with fallback; **Optional/Cleanup** = used only if present (e.g., removing non-preferred installs or optional build prereq); **Runtime** = needed when the tool runs, not to install it.
+Legend for dependency types: **Hard** = fails if absent; **Preferred** = used
+first with fallback; **Optional/Cleanup** = used only if present (e.g., removing
+non-preferred installs or optional build prereq); **Runtime** = needed when the
+tool runs, not to install it.
 
 ### 2.1 Bootstrap & OS Prerequisites (Non-Registry Foundations)
 
@@ -59,8 +92,8 @@ Legend for dependency types: **Hard** = fails if absent; **Preferred** = used fi
 | # | Tool (Registry Slug) | Platform Support (macOS / Win / Linux) | Dependencies — macOS | Dependencies — Windows 11 | Dependencies — Linux (Local / Cloud) | Reverse Dependents (What Needs This Tool) | Current Step (`.sh` / `.ps1`) | Target Phase & Step |
 |---|---|---|---|---|---|---|---|---|
 | 1 | **Homebrew** (`brew`) *(adopted PR #235)* | `supported` / `n/a` / `n/a` | **Hard**: `curl`, `bash`, Xcode CLT (handled by official installer); runs `brew update` only | `n/a` | `n/a` | macOS: `uv`, `perl` (fallback), `bash`, `node`, `go`, `gh-cli`, `antigravity`, `antigravity-ide`, `vercel-cli`, `pandoc`, `typst`, `datadog-pup`, `pwsh`, `ripgrep` (`setup-user-cursor`), `setup-rust` (cleanup) | **Phase A, Step 1** (`setup-brew.sh/.ps1`) | **Phase A, Step 1** |
-| 2 | **uv** (`uv`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` | **Hard**: `winget` (`astral-sh.uv`) | **Gap**: `setup-uv.sh` fresh install is Homebrew-only (`#14`); upgrades existing `uv` via `uv self update` | **Hard**: `python` (`setup-python`). **Preferred**: `modal-cli` (`uv tool`). **Auto-prereq**: `datadog-pup` on Windows (`uv tool install cmake`). **Transitive**: `pywinpty`, `setup-user-hooks`, `sync-relay-to-cursor-agents.py`, Python hooks | **Phase B, Step 2** (`setup-uv.sh/.ps1`) | **Phase B, Step 2** |
-| 3 | **Python** (`python`) | `supported` / `supported` / `supported` | **Hard**: `uv` (unpinned latest stable via `setup-python` PR `#240`, `uv python install --default` / `uv python upgrade`); `~/.local/bin` before Homebrew/system in `PATH` | **Hard**: `uv`; `%USERPROFILE%\.local\bin` before Store/system Python in `PATH` | **Hard**: `uv`; `~/.local/bin` on `PATH` | **Hard**: `pywinpty` (Win), `setup-user-hooks` / `register-hooks.py` (>= 3.10 non-shim), all Python hooks (`dispatch.py`), `~/.aitools/bin/*.py` CLIs, Step 25 `sync-relay-to-cursor-agents.py`. **Fallback**: `modal-cli` (`pip`), `setup-user-antigravity.sh` JSON check | **Phase B, Step 3** (`setup-python.sh/.ps1`) | **Phase B, Step 3** |
+| 2 | **uv** (`uv`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` | **Hard**: `winget` (`astral-sh.uv`) | **Gap**: `setup-uv.sh` fresh install is Homebrew-only (`#14`); upgrades existing `uv` via `uv self update` | **Hard**: `python` (`setup-python`). **Preferred**: `modal-cli` (`uv tool`). **Auto-prereq**: `datadog-pup` on Windows (`uv tool install cmake`). **Transitive**: `pywinpty`, `setup-user-hooks`, Python hooks | **Phase B, Step 2** (`setup-uv.sh/.ps1`) | **Phase B, Step 2** |
+| 3 | **Python** (`python`) | `supported` / `supported` / `supported` | **Hard**: `uv` (unpinned latest stable via `setup-python` PR `#240`, `uv python install --default` / `uv python upgrade`); `~/.local/bin` before Homebrew/system in `PATH` | **Hard**: `uv`; `%USERPROFILE%\.local\bin` before Store/system Python in `PATH` | **Hard**: `uv`; `~/.local/bin` on `PATH` | **Hard**: `pywinpty` (Win), `setup-user-hooks` / `register-hooks.py` (>= 3.10 non-shim), all Python hooks (`dispatch.py`), `~/.aitools/bin/*.py` CLIs. **Fallback**: `modal-cli` (`pip`), `setup-user-antigravity.sh` JSON check | **Phase B, Step 3** (`setup-python.sh/.ps1`) | **Phase B, Step 3** |
 | 4 | **pywinpty** (`pywinpty`) *(managed library)* | `n/a` / `supported` / `n/a` | `n/a` (stdlib `pty`) | **Hard**: `python` (CPython >= 3.10) + `pip` + `scripts/requirements-pywinpty.txt` pin | `n/a` (stdlib `pty`) | Windows PTY test suites (`tests/menus/`, `tests/managed-files/`) | **Phase B, Step 3b** (`setup-pywinpty.sh/.ps1`) | **Phase B, Step 3b** |
 | 5 | **Perl** (`perl`) | `supported` / `supported` / `supported` | **Preferred**: system `/usr/bin/perl` (>= 5.10). **Fallback**: `brew` (H3 fixed: checks `command -v perl` before requiring `brew`) | **Hard**: `winget` (`StrawberryPerl.StrawberryPerl`) | **Hard**: system `perl` (verify-only; advises `apt-get install perl`) | **Hard (POSIX)**: `aitools-lib.sh` (`error_reason`, `deploy_managed_file`, `backup_file`, `grok_config_merge`, `fanout_harness_skills`), `setup-user-config.sh` (`aitools-json.pl`), `setup-user-shell.sh`, `setup-bash.sh`, `setup-google-chrome.sh`, `deploy-harness.sh`, `build-deploy.sh`. **Hard (All)**: `check-menu-parity.pl`, `check-ci-suites.pl`, `check-lib.ps1` (Strawberry Perl) | **Phase B, Step 4** (`setup-perl.sh/.ps1`) | **Phase B, Step 4** |
 | 6 | **Bash** (`bash`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install bash` >= 5.0), `perl` (version parsing in `setup-bash.sh`) | **Hard**: Git for Windows (`Git.Git` via `winget`; `setup-bash.ps1` verifies known Git Bash paths only, never WSL) | **Hard**: system `bash` >= 5.0 (verify-only), `perl` (version parsing) | All `.sh` scripts (macOS/Linux), `build-deploy.sh` & `build-package.sh` (Git Bash on Windows), `shared/hooks/legacy/workflow-delegation-guard.sh`, Claude Code Windows shell | **Phase B, Step 5** (`setup-bash.sh/.ps1`) | **Phase B, Step 5** |
@@ -91,7 +124,7 @@ Legend for dependency types: **Hard** = fails if absent; **Preferred** = used fi
 | **Webflow MCP** (`webflow-mcp`) | Remote HTTP | **Config**: `claude` CLI / `node` (JSON merge); **Runtime**: browser OAuth | `setup-user-mcp.sh/.ps1`, `setup-cursor-ide-mcp.sh/.ps1` | Disabled by default in Cursor and Antigravity |
 | **Datadog MCP** (`datadog-mcp`) | Remote HTTP / stdio | Active Datadog account (Preview); not yet registered by `setup-user-mcp` | Registry-only (manual) | Tracked in `/tool-registry` |
 
-### 2.4 Harness Staging & User Configuration Scripts (11 Scripts)
+### 2.4 Harness Staging & User Configuration Scripts (10 Scripts)
 
 | Script Pair | Dependencies (Tools & Prior Steps) | Outputs / Artifacts Produced | Current Step (`install` / `aitools` sync) | Target Step |
 |---|---|---|---|---|
@@ -106,13 +139,15 @@ Legend for dependency types: **Hard** = fails if absent; **Preferred** = used fi
 | `scripts/setup-user-skills.sh/.ps1` | Fallback-only no-op when `~/.aitools/skills` exists from `deploy-harness`; otherwise reads `shared/skills/` + dotprofile | Fallback `~/.claude/skills/` & `~/.cursor/skills/` + reverse discovery | **Phase E, Step 24.6** / Sync #7 | **Phase E, Step 24.6** / Sync #7 |
 | `scripts/setup-user-settings.sh/.ps1` | **Hard**: `node` (`sync_managed_json`), dotprofile `profile.json` | `~/.claude/settings.json` (all keys except `hooks`) | **Phase E, Step 24.7** / Sync #8 | **Phase E, Step 24.7** / Sync #8 |
 | `scripts/setup-user-hooks.sh/.ps1` | **Hard fail-fast (`Q-HAK-4`)**: `deploy-harness` (`~/.aitools/hooks/`, `hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`). **Hard**: non-shim `python` >= 3.10. **Optional**: `setup-user-settings` first | `~/.claude/settings.json` (`hooks`), `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, `.deployed-harnesses.json` | **Phase E, Step 24.8** / Sync #9 | **Phase E, Step 24.8** / Sync #9 |
-| `scripts/sync-relay-to-cursor-agents.py` | **Hard**: `harness_python` / `Get-HarnessPython` (uv shim, `python3`, `python`, or `py -3` on Windows; H7 fixed). **Soft**: `~/.cursor/` | `~/.cursor/AGENTS.md` (relay mirror) | **Phase E, Step 25** / Sync tail | **Phase E, Step 25** / Sync tail |
 
 ---
 
 ## 3. ASCII Graph #1 — Cross-Platform Dependency DAG
 
-Every arrow `A --> B` means **`B` depends on `A`** (`A` must be available before `B` runs). Platform tags: `[mac]` = macOS, `[win]` = Windows 11, `[lin]` = Linux, `[ccw]` = `claude-code-web`, `[all]` = all platforms, `(fb)` = fallback, `(opt)` = optional/cleanup.
+Every arrow `A --> B` means **`B` depends on `A`** (`A` must be available before
+`B` runs). Platform tags: `[mac]` = macOS, `[win]` = Windows 11, `[lin]` =
+Linux, `[ccw]` = `claude-code-web`, `[all]` = all platforms, `(fb)` = fallback,
+`(opt)` = optional/cleanup.
 
 ```text
 ====================================================================================================
@@ -207,11 +242,8 @@ TIER 4: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT                    |
                +------------->|cursor-ide-mcp |   | user-   |               | user-hooks  |
                               | <-- node      |   | skills  |               | (Q-HAK-4 +  |
                               +---------------+   |(fallback|               |  py >= 3.10)|
-                                     |            |  no-op) |               +-------------+
-                                     v (python3/python)
-                              +--------------------------------+
-                              | sync-relay-to-cursor-agents.py |
-                              +--------------------------------+
+                                                  |  no-op) |               +-------------+
+                                                  +---------+
 ```
 
 ---
@@ -220,7 +252,9 @@ TIER 4: HARNESS STAGING & USER CONFIGURATION DEPLOYMENT                    |
 
 ### 4.1 Historical Pre-Remediation Order (Prior to Issue `#236`)
 
-Retained for historical context (`v1.0` audit). Annotations `[H1]`–`[H7]` below were remediated in `v1.1` (Issue `#236`); `[H8]` and `[H9]` remain open follow-ups.
+Retained for historical context (`v1.0` audit). Annotations `[H1]`–`[H7]` below
+were remediated in `v1.1` (Issue `#236`); `[H8]` and `[H9]` remain open
+follow-ups.
 
 ```text
 HISTORICAL PRE-REMEDIATION ORDER (scripts/aitools-install.sh & .ps1 prior to Issue #236)
@@ -277,7 +311,9 @@ HISTORICAL PRE-REMEDIATION ORDER (scripts/aitools-install.sh & .ps1 prior to Iss
 
 ### 4.2 Authoritative Execution Order (Implemented in Issue `#236`)
 
-Honors the commander's target sequence (`brew -> uv -> python -> ... -> apps -> deploy configs`) with zero backward dependency edges and strict `.sh` / `.ps1` parity (enforced by `tests/install-order/test-install-order.{sh,ps1}`):
+Honors the commander's target sequence (`brew -> uv -> python -> ... -> apps ->
+deploy configs`) with zero backward dependency edges and strict `.sh` / `.ps1`
+parity (enforced by `tests/install-order/test-install-order.{sh,ps1}`):
 
 ```text
 IMPLEMENTED EXECUTION ORDER (macOS/Linux .sh  <==>  Windows 11 .ps1 parity)
@@ -359,16 +395,14 @@ IMPLEMENTED EXECUTION ORDER (macOS/Linux .sh  <==>  Windows 11 .ps1 parity)
   |         |   24.7  setup-user-settings      (~/.claude/settings.json non-hook keys; node)     |
   |         |   24.8  setup-user-hooks         (register-hooks.py -> CC/AGY/Cursor; py >= 3.10)  |
   +----------------------------------------------------------------------------------------------+
-       |
-       v
-  +----------------------------------------------------------------------------------------------+
-  | Step 25 | Relay Mirror  (`sync-relay-to-cursor-agents.py`) -> ~/.cursor/AGENTS.md (python)   |
-  +----------------------------------------------------------------------------------------------+
 ```
 
 ### 4.3 Daily Sync (`aitools` / `aitools.ps1` `deploy_configs`) Alignment
 
-Daily `aitools` sync does not reinstall CLI tools; it runs Phase E only. `deploy_configs` in `scripts/aitools` and `Deploy-Configs` in `scripts/aitools.ps1` are unified with Steps 23–25, eliminating the historical order drift where `setup-cursor-ide-mcp` ran before `setup-user-cursor`:
+Daily `aitools` sync does not reinstall CLI tools; it runs Phase E only.
+`deploy_configs` in `scripts/aitools` and `Deploy-Configs` in
+`scripts/aitools.ps1` are unified with Steps 23–24, eliminating the historical
+order drift where `setup-cursor-ide-mcp` ran before `setup-user-cursor`:
 
 ```text
   deploy-harness
@@ -380,14 +414,14 @@ Daily `aitools` sync does not reinstall CLI tools; it runs Phase E only. `deploy
     --> setup-user-skills
     --> setup-user-settings
     --> setup-user-hooks         (Q-HAK-4 fail-fast requires deploy-harness + python >= 3.10)
-    --> sync-relay-to-cursor-agents.py
 ```
 
 ---
 
 ## 5. Verified Findings & Ordering Hazards
 
-Every finding below was verified directly against live source scripts during the `v1.0` audit (2026-12-12); H1–H7 were remediated in `v1.1` (Issue `#236`):
+Every finding below was verified directly against live source scripts during the
+`v1.0` audit (2026-12-12); H1–H7 were remediated in `v1.1` (Issue `#236`):
 
 | ID | Severity | Finding / Hazard | Affected Platforms | Evidence in Code | Recommended Remediation |
 |---|---|---|---|---|---|
@@ -405,12 +439,19 @@ Every finding below was verified directly against live source scripts during the
 
 ## 6. Cross-References
 
-- **Managed tool metadata, install commands, versions, and provenance**: `/tool-registry` skill
+- **Managed tool metadata, install commands, versions, and provenance**:
+  `/tool-registry` skill
 - **Tool evaluation criteria and lifecycle gates**: `/tool-eval` skill,
   `.claude/rules/tool-lifecycle.md`, `/tool-adopt` skill
-- **Authoritative platform and environment list**: `reference/cross-platform-detail.md` ("Supported platforms and environments")
+- **Authoritative platform and environment list**:
+  `reference/cross-platform-detail.md` ("Supported platforms and environments")
 - **Big-picture architecture and repo map**: `reference/aitools.md`
-- **Deployment paths and MDM run order (`deploy-harness` before `setup-user-*`)**: `.claude/rules/deploy-paths.md`
+- **Deployment paths and MDM run order (`deploy-harness` before
+  `setup-user-*`)**: `.claude/rules/deploy-paths.md`
 - **Multi-harness hook two-stage deployment (`Q-HAK-4`)**: `.claude/rules/hook-lifecycle.md`
-- **Per-harness operational references**: `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`, `reference/tool-ops-google-chrome.md`
-- **Build prerequisites and failure diagnostics**: `.claude/rules/script-standards.md` ("Build prerequisite validation"), `reference/script-standards-detail.md`
+- **Per-harness operational references**: `reference/tool-ops-claude-code.md`,
+  `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`,
+  `reference/tool-ops-google-chrome.md`
+- **Build prerequisites and failure diagnostics**:
+  `.claude/rules/script-standards.md` ("Build prerequisite validation"),
+  `reference/script-standards-detail.md`

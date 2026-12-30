@@ -141,11 +141,10 @@ the structured line itself, to stderr:
 printf '[%s] [<name>] [error] This script is for macOS/Linux. ...\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2
 ```
 
-So does a file sourced into another script (`relay-outbound-prompt.sh/.ps1`):
-loading init-logging there would re-initialize the caller's log. A sourced
-`.sh` guard returns 1 instead of exiting
-(`[ "${BASH_SOURCE[0]}" = "$0" ] || return 1`, then `exit 1`), so the refusal
-does not end the caller's shell.
+A sourced `.sh` file with an OS guard also writes the structured line itself
+(loading init-logging there would re-initialize the caller's log) and returns 1
+instead of exiting (`[ "${BASH_SOURCE[0]}" = "$0" ] || return 1`, then
+`exit 1`), so the refusal does not end the caller's shell.
 
 **Test suites** (commander, 2026-11-14: "sh scripts and tests should only run
 on linux/mac and ps1 on windows"). Every `tests/<dir>/test-*.sh` carries the
@@ -159,7 +158,7 @@ and Linux, the `.ps1` runs the `.ps1` scripts on Windows with native pwsh
 compare against the same golden files, while the check-suite ports
 (check-pre-push, check-post-push, check-pre-commit) write the same
 expectations in each harness (golden files are a follow-up). The older twins
-(managed-files, adopt-push, logging, menus, setup-user-shell, relay-outbound)
+(managed-files, adopt-push, logging, menus, setup-user-shell)
 do not yet share cases (known gaps, different case counts, no golden files).
 Test harnesses have no logging library: the guard prints to stderr, first
 thing after `set` / `param` and, in a `.ps1`, its `-Help` handler (help is
@@ -201,7 +200,7 @@ the table below); a `.sh` suite is never run past its guard, and `uname`,
 | Shell alias modules | `shared/shell/aliases.sh/.ps1` | Sourced into shell profiles |
 | Build scripts | `build-deploy.sh`, `build-package.sh` (approved, commander 2026-11-14) | Bash-only builders, run in Git Bash on Windows; see cross-language exceptions |
 | Scratch/test files | `.scratch/*.sh` | Temporary, not deployed |
-| Entry points sourced or run on any platform (rationale unrecorded, pending approval) | `bootstrap.ps1`, `hh.ps1` | Bootstrap/shell helpers: `bootstrap.ps1` and `hh.ps1` are the Windows entry points (no guard yet). `bootstrap.sh`, `hh.sh`, `init-hh-hooks.sh` and `analyze-session.sh` carry the POSIX guard since 2026-11-14 (commander: "add an OS guard to all of them"); `relay-outbound-prompt.sh` the POSIX guard and `relay-outbound-prompt.ps1` the Windows guard (commander, 2026-11-14: "relay-outbound.sh/.ps1 need os guards they are not exempt") |
+| Entry points sourced or run on any platform (rationale unrecorded, pending approval) | `bootstrap.ps1`, `hh.ps1` | Bootstrap/shell helpers: `bootstrap.ps1` and `hh.ps1` are the Windows entry points (no guard yet). `bootstrap.sh`, `hh.sh`, `init-hh-hooks.sh` and `analyze-session.sh` carry the POSIX guard since 2026-11-14 (commander: "add an OS guard to all of them") |
 | Helper modules (commander, 2026-11-14) | `aitools-json.ps1`, `_validate-ps1.ps1` | Dot-sourced / called by other scripts, never a setup entry point |
 | Entry points with Windows branches (2026-11-01, review-after; `aitools` reason 2026-11-14) | `aitools-install.sh`, `aitools`, `scripts/githooks/pre-commit` | Run on every platform: on Windows (Git Bash) `aitools-install.sh` forwards to `aitools-install.ps1`, `aitools` (the extensionless bash entry point) forwards to `aitools.ps1` (`pwsh -File`) before its library loads, so no bash library code runs on Windows (commander, 2026-11-14, RFI 38dc-3), the git hook runs in Git Bash |
 | Package launchers (2026-11-01, review-after) | `packaging/macos/*`, `packaging/linux/*`, `packaging/windows/*.ps1` | Run by the package installer on its one platform (design: `@plans/build-package/design.md`) |

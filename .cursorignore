@@ -19,7 +19,7 @@ harvesting/
 .aitools/harness.db-shm
 .aitools/harness.db-wal
 
-# Huge channel artifacts — relay.md stays available; full sessions are for intentional deep reads
+# Huge channel artifacts — full sessions are for intentional deep reads
 .aitools/channel/*-full-session.md
 .aitools/channel/pre-failure-mode/
 

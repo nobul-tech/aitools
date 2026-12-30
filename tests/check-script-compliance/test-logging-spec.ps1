@@ -440,13 +440,12 @@ Out-File -FilePath $logFile  # N4
     WriteSh (Join-Path $S "zz-entry") "#!/usr/bin/env bash`necho x >> `"`$LOG_FILE`"  # X1"
     WriteSh (Join-Path $S "zz-tool") "#!/usr/bin/env python3`nprint(1) >> `"`$LOG_FILE`"  # X2"
     WriteSh (Join-Path $S "githooks/pre-commit") "#!/bin/sh`necho x >> `"`$LOG_FILE`"  # X3"
-    foreach ($f in @("bootstrap.sh", "hh.sh", "relay-outbound-prompt.sh", "check-lib.sh", "check-zz.sh")) {
+    foreach ($f in @("bootstrap.sh", "hh.sh", "check-lib.sh", "check-zz.sh")) {
         WriteSh (Join-Path $S $f) "#!/usr/bin/env bash`nprintf x >> `"`$LOG_FILE`"  # EX`nlog() { :; }  # EX2"
     }
     foreach ($f in @("bootstrap.ps1", "hh.ps1", "check-lib.ps1", "check-zz.ps1")) {
         WritePs (Join-Path $S $f) "Add-Content -Path `$logFile -Value x  # EX`nfunction Log(`$m) { }  # EX2"
     }
-    WritePs (Join-Path $S "relay-outbound-prompt.ps1") "Add-Content -Path `$logFile -Value x  # RO"
     $bd = Join-Path $S "build-deploy.sh"
     WriteSh $bd @'
 #!/usr/bin/env bash
@@ -478,10 +477,10 @@ BLOCK
     Check "W X1: an extensionless bash file is scanned (scripts/zz-entry:2(log-append))" (Listed "scripts/zz-entry:2(log-append)" $outFile)
     Check "W X2: an extensionless python file is not" (-not (Has "scripts/zz-tool" $outFile))
     Check "W X3: scripts/githooks/ is scanned (scripts/githooks/pre-commit:2(log-append))" (Listed "scripts/githooks/pre-commit:2(log-append)" $outFile)
-    foreach ($f in @("bootstrap.sh", "hh.sh", "relay-outbound-prompt.sh", "check-lib.sh", "check-zz.sh", "bootstrap.ps1", "hh.ps1", "check-lib.ps1", "check-zz.ps1", "aitools-lib.sh", "aitools-lib.ps1")) {
+    foreach ($f in @("bootstrap.sh", "hh.sh", "check-lib.sh", "check-zz.sh", "bootstrap.ps1", "hh.ps1", "check-lib.ps1", "check-zz.ps1", "aitools-lib.sh", "aitools-lib.ps1")) {
         Check "W 8.1: scripts/$f is not listed" (-not (Has "scripts/${f}:" $outFile))
     }
-    Check "W 8.1: scripts/relay-outbound-prompt.ps1 is in scope (listed)" (Listed "scripts/relay-outbound-prompt.ps1:1(log-append)" $outFile)
+    Check "W 8.1: retired relay-outbound-prompt.sh exemption removed from logspec program" (-not $progPs.Contains("relay-outbound-prompt"))
     $n = LineOf "E1" $bd
     Check "W 8.1 E1: build-deploy.sh's truncation guard line $n is not listed" ($n -and -not (Listed "scripts/build-deploy.sh:$n" $outFile))
     $n = LineOf "E2" $bd

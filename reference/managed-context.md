@@ -2,8 +2,8 @@
 
 **Intent**: **Purpose**: Explain, with ASCII diagrams, how aitools builds and
 maintains the user-scope context files that agents load as instructions
-(the user `CLAUDE.md` above all, the Antigravity `<2 KB` bootstrap plugin rule,
-and the Cursor `AGENTS.md` relay mirror),
+(the user `CLAUDE.md` above all and the Antigravity `<2 KB` bootstrap plugin
+rule),
 from the shared template and the dotprofile template to the file on disk,
 including every diff an agent or the commander sees along the way, on
 macOS, Linux and Windows. **Scope**: User-scope context files: their
@@ -17,7 +17,6 @@ themselves). **Audience**: Agents and maintainers editing
 `shared/claude-shared.md`, a dotprofile `claude/CLAUDE.md`,
 `shared/antigravity/rules/aitools-bootstrap.md`,
 `scripts/setup-user-claude.sh/.ps1`, `scripts/setup-user-antigravity.sh/.ps1`,
-`scripts/sync-relay-to-cursor-agents.py`
 or `build-deploy.sh`, and the commander deciding what to do at a CLAUDE.md
 review menu.
 
@@ -41,6 +40,9 @@ Antigravity plugin rule delivery (`~/.gemini/config/plugins/aitools/rules/aitool
 `~/.claude/CLAUDE.md` and rules, why `aitools` avoids user-global
 `~/.gemini/GEMINI.md` and `~/.gemini/config/AGENTS.md`, and the
 `~/.gemini/config/mcp_config.json` vs plugin MCP scope boundary.
+v1.5, 2026-12-29: retires the Agent Relay Channel and its `~/.cursor/AGENTS.md`
+mirror (`sync-relay-to-cursor-agents.py` and `relay.md` removed per commander
+2026-12-29).
 
 Legend for the diagrams: `ERROR "<what>"` (or `ERROR "<tool>" "<what>"`) is
 one error, recorded with `write_error` (WHAT the failed step, REASON why it
@@ -51,7 +53,7 @@ is one warning (`write_warn`, or `log_warn`, which names the script);
 
 ## 1. What is managed, and for which tool
 
-```
+```text
   CONTEXT FILE (user scope)            LOADED BY               WRITTEN BY                  SOURCE
   -------------------------            ---------               ----------                  ------
   ~/.claude/CLAUDE.md                  Claude Code, every      setup-user-claude           dotprofile claude/CLAUDE.md,
@@ -60,8 +62,6 @@ is one warning (`write_warn`, or `log_warn`, which names the script);
   ~/.claude/skills/<n>/**                                                                  artifact-manifests.md)
   ~/.cursor/rules/*.mdc                Cursor IDE + CLI        setup-user-cursor fan-out   ~/.aitools/rules
   ~/.cursor/skills/<n>/**              Cursor                  setup-user-cursor fan-out   ~/.aitools/skills
-  ~/.cursor/AGENTS.md                  Grok Build only         sync-relay-to-cursor-       <aitools>/.aitools/channel/
-                                       (see 2; not Cursor IDE) agents.py (direct write)    relay.md
   ~/.gemini/config/plugins/aitools/    Antigravity (live +     setup-user-antigravity      ~/.aitools/antigravity/
     rules/aitools-bootstrap.md         self subagents,         (deploy_managed_file;       (shared/antigravity/)
                                        trigger: always_on)     presence-guarded)
@@ -113,43 +113,17 @@ duplicating it in user-scope `mcp_config.json` while preserving user
 
 ## 2. Are we doing anything for AGENTS.md?
 
-One thing — ignored by Cursor IDE and legacy Cursor CLI, but loaded by
-Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
+No. The former Agent Relay Channel (`relay.md`) and its `~/.cursor/AGENTS.md`
+mirror (`sync-relay-to-cursor-agents.py`) were retired on 2026-12-29 (commander
+decision).
 
-```
-  <aitools>/.aitools/channel/relay.md            (tracked; the agent relay channel)
-        |
-        |  scripts/sync-relay-to-cursor-agents.py
-        |    run by: `aitools` (end of deploy_configs, after the setup scripts)
-        |            `aitools install` Step 25
-        |    uses harness_python / Get-HarnessPython (uv shim, python3, python, or `py -3` on Windows); missing -> WARN, skipped
-        |    failure -> WARN "(non-fatal)"
-        v
-  ~/.cursor/AGENTS.md
-     everything ABOVE the line "## Agent relay channel" is kept as is
-     everything from that line down is replaced by:
-        "## Agent relay channel" + a canonical-source note + relay.md with its
-        "# Agent Relay Channel" title removed and every heading demoted one level
-     no such line -> the relay section is appended (stderr warning)
-```
-
-- **Not a managed file.** The script writes the target directly: no
-  `deploy_managed_file`, no backup, no review menu, no adopt. A dry run
-  (`aitools --dry-run`) writes a unified diff of old vs new into
-  `deploy.log` instead of writing the file. (`.aitools/channel/relay.md` says the deploy goes through
-  `deploy_managed_file`; the code does not.)
-- **Not read by Cursor IDE; loaded by Grok Build.** Cursor IDE's rules
-  loader reads `<workspace or ancestor>/AGENTS.md`, so for a workspace
-  under `~` it would read `~/AGENTS.md`, not `~/.cursor/AGENTS.md`
-  (`@reference/tool-ops-grok-build.md` "Known gaps"). Grok Build (the agent
-  CLI since 2026-12-10) does load `~/.cursor/AGENTS.md` into every session
-  and subagent unless `compat.cursor.agents = false`
-  (`@reference/tool-ops-grok-build.md` "Context sources and switches", F-2,
-  F-10).
-- **Not on the MDM or package paths**: the relay file lives in the repo's
-  `.aitools/`, which `deploy/` and the package payload do not carry (row
-  OK `relay sync` `n/a (package)`; `.claude/rules/deploy-paths.md`
-  "Equivalence" item 6).
+- **Cursor IDE and Grok Build:** Cursor IDE's rules loader reads
+  `<workspace or ancestor>/AGENTS.md` (not `~/.cursor/AGENTS.md`;
+  `@reference/tool-ops-grok-build.md` "Known gaps"). Grok Build (the agent CLI
+  since 2026-12-10) loads `~/.cursor/AGENTS.md` if present unless
+  `compat.cursor.agents = false` (`@reference/tool-ops-grok-build.md` "Context
+  sources and switches", F-2, F-10), so `aitools` no longer writes a relay
+  section there.
 - **Nothing for Claude Code.** aitools writes no `AGENTS.md` for Claude
   Code; its user-scope context is `~/.claude/CLAUDE.md` plus
   `~/.claude/rules/`. Whether Claude Code would read an `AGENTS.md` is not
@@ -169,7 +143,7 @@ Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
 `scripts/setup-user-claude.sh` (macOS/Linux) and `setup-user-claude.ps1`
 (Windows), step 2 of `deploy_configs` (`aitools`) and installer Step 9.
 
-```
+```text
   (1) RESOLVE ---------------------------------------------------------------
       resolve_user_repo_path / Resolve-UserRepoPath  (one resolver, SD-7)
          rc 0  dotprofile found ............... USER_REPO_PATH set
@@ -225,7 +199,7 @@ Grok Build (the agent CLI since 2026-12-10; F-2, F-10):
 
 ### 3.1 Tokens, rendered per platform
 
-```
+```text
   TOKEN                   VALUE FROM                    macOS / Linux example        Windows example
   -----                   ----------                    ---------------------        ---------------
   {{PROFILE_NAME}}        machine profile (resolver)    Jose                         Jose
@@ -245,7 +219,7 @@ value are never special.
 
 ### 3.2 The footer, per platform
 
-```
+```text
   macOS / Linux (setup-user-claude.sh)          Windows (setup-user-claude.ps1)
   ------------------------------------          -------------------------------
   ## Machine-Specific                           ## Machine-Specific
@@ -271,7 +245,7 @@ filter removes it before anything is written back (4.3).
 
 Three different comparisons exist. Only the first is automatic.
 
-```
+```text
   (A) deploy-time   rendered SOURCE  vs  ~/.claude/CLAUDE.md     every run, by deploy_managed_file
   (B) adopt-back    ~/.claude/CLAUDE.md -> filter -> template    only on [a] or [m]
   (C) template      shared/claude-shared.md vs dotprofile        never automatic (4.5)
@@ -280,7 +254,7 @@ Three different comparisons exist. Only the first is automatic.
 
 ### 4.1 The deploy-time diff (A), as shown at the review menu
 
-```
+```text
   [REVIEW] ~/.claude/CLAUDE.md differs from source.
 
     red - = only on this machine   green + = only in the repo
@@ -314,7 +288,7 @@ Three different comparisons exist. Only the first is automatic.
 
 ### 4.2 The menu, and what each choice does, by template source
 
-```
+```text
                          SOURCE = DOTPROFILE TEMPLATE         SOURCE = SHARED TEMPLATE
                          (<dotprofile>/claude/CLAUDE.md)      (shared/claude-shared.md)
   ----------------       ------------------------------       ------------------------
@@ -351,7 +325,7 @@ agree, so the next run verifies the file and asks nothing.
 `claude_md_adopt_filter` (bash) / `$claudeMdAdoptFilter` (PowerShell), passed
 to `deploy_managed_file` as its adopt filter:
 
-```
+```text
   ~/.claude/CLAUDE.md (LOCAL, or the AI merge)
      |
      |  1. cut at the first line starting "## Machine-Specific"; drop trailing
@@ -392,7 +366,7 @@ the template's git diff; review the commit.
 
 ### 4.4 Non-interactive runs, `--force`, dry run
 
-```
+```text
   no terminal (MDM, CI, piped)  -> overwrite, WARN "local edits overwritten
                                    (non-interactive run, backup kept): ...";
                                    no adopt, no AI merge
@@ -414,7 +388,7 @@ back (the previous file is kept as `CLAUDE.md.bak.<timestamp>`, at most 20).
 
 ### 4.5 Template vs template (C): shared and dotprofile drift
 
-```
+```text
   aitools repo                                     dotprofile repo
   shared/claude-shared.md  <---- kept in sync ---->  claude/CLAUDE.md
   (fallback, MDM source when                        (primary; wins whenever it
@@ -435,7 +409,7 @@ the commander's identity, coaching items, standing orders); what must stay
 aligned is the shared structure and the managed-tool rows. To see the
 drift, compare them yourself:
 
-```
+```text
   macOS / Linux (bash, from the aitools clone)
     git diff --no-index -- shared/claude-shared.md ~/repos/aitools-<user>/claude/CLAUDE.md
 
@@ -448,7 +422,7 @@ differences only, never machine values.
 
 ## 5. Delivery paths
 
-```
+```text
                  DEV (aitools / aitools install)   MDM (<dotprofile>/deploy/)         PACKAGE (build-package)
   template       live dotprofile claude/CLAUDE.md, live dotprofile template when    neutral fleet template, or
                  else shared/claude-shared.md      the endpoint has the dotprofile;   n/a (no dotprofile);
@@ -461,8 +435,6 @@ differences only, never machine values.
                                                    live dotprofile                    non-interactive)
   review menu    interactive terminal only         normally non-interactive ->        non-interactive ->
                                                    overwrite                          overwrite
-  AGENTS.md      relay mirror written              not written                        not written
-  mirror
   Antigravity    ~/.aitools/antigravity/           pure-extract setup-user-           dev scripts from pinned
   bootstrap      (fallback shared/antigravity/);   antigravity.* reads                payload; non-interactive
                  presence-guarded; adopt to        ~/.aitools/antigravity/ staged     overwrite, no adopt
@@ -476,7 +448,7 @@ templates with tokens, and each endpoint renders its own
 
 ## 6. Failure handling
 
-```
+```text
   dotprofile resolver error (rc 3)   ERROR, exit 1, CLAUDE.md untouched
   no template / unreadable / empty   ERROR, exit 1, untouched
   interpolation failed               ERROR, exit 1, untouched
@@ -494,7 +466,7 @@ templates with tokens, and each endpoint renders its own
 
 ## 7. Editing the right file
 
-```
+```text
   you want to change...                       edit                                  then
   ---------------------                       ----                                  ----
   your user CLAUDE.md on every machine        <dotprofile>/claude/CLAUDE.md         commit + push the dotprofile;
@@ -509,8 +481,6 @@ templates with tokens, and each endpoint renders its own
   ~/.claude/CLAUDE.md                         choose [a] at the CLAUDE.md review    dotprofile template and pushes it
   Cursor's user-level instructions            shared/cursor-rules/user-rules.md,    or a shared rule (fanned out to
                                               then paste into Cursor Settings       ~/.cursor/rules/*.mdc)
-  the relay text agents should see            .aitools/channel/relay.md             commit (channel exception);
-                                                                                    `aitools` rewrites the mirror
   Antigravity bootstrap rule or               shared/antigravity/rules/             PR to aitools (keep rule
   plugin manifest                             aitools-bootstrap.md or               <2,048 B with trigger: always_on);
                                               shared/antigravity/plugin.json        next `aitools` deploys (or [a]dopt)
@@ -535,7 +505,7 @@ templates with tokens, and each endpoint renders its own
 
 ## 9. Paths
 
-```
+```text
   WHAT                          macOS / Linux                         Windows
   ----                          -------------                         -------
   user CLAUDE.md                ~/.claude/CLAUDE.md                   %USERPROFILE%\.claude\CLAUDE.md
@@ -547,9 +517,6 @@ templates with tokens, and each endpoint renders its own
   profile.json                  ~/repos/aitools-<user>/profile.json   %USERPROFILE%\repos\aitools-<user>\profile.json
   config.json (userRepoPath)    ~/.aitools/config.json                %USERPROFILE%\.aitools\config.json
   deploy log (diff records)     ~/.aitools/logs/deploy.log            %USERPROFILE%\.aitools\logs\deploy.log
-  Cursor AGENTS.md mirror       ~/.cursor/AGENTS.md                   %USERPROFILE%\.cursor\AGENTS.md
-  relay source                  ~/repos/aitools/.aitools/channel/     %USERPROFILE%\repos\aitools\.aitools\
-                                relay.md                              channel\relay.md
   writer                        scripts/setup-user-claude.sh          scripts/setup-user-claude.ps1
                                 (bash; Linux = same as macOS)         (pwsh 7; run by `aitools` from Git Bash)
   Antigravity plugin target     ~/.gemini/config/plugins/aitools/     %USERPROFILE%\.gemini\config\plugins\
@@ -584,5 +551,4 @@ and Bash in Git Bash, but setup-user-claude.ps1 itself runs in PowerShell 7.
   plugin + collision-guarded skills), `scripts/setup-user-mcp.sh` / `.ps1`
   (Claude Code + Antigravity `mcp_config.json`), `scripts/aitools-lib.sh` / `.ps1`
   (`deploy_managed_file`, `prompt_diff_review`, `_review_diff`,
-  `dotprofile_commit_push`, `antigravity_reconcile_mcp`),
-  `scripts/sync-relay-to-cursor-agents.py`
+  `dotprofile_commit_push`, `antigravity_reconcile_mcp`)

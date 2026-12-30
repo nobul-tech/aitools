@@ -71,25 +71,18 @@ if (-not $NoPull -and $env:HH_NO_PULL -ne "1") {
 Write-Host "-- Branch --"
 git status -sb
 Write-Host ""
-Write-Host "-- Harness paths (relay, shared, deploy, build script, .cursorignore) --"
+Write-Host "-- Harness paths (shared, deploy, build script, .cursorignore) --"
 git status --short -- `
-    .aitools/channel/relay.md `
     shared/ `
     deploy/ `
     scripts/build-deploy.sh `
     .cursorignore `
     2>$null
 Write-Host ""
-Write-Host "Reminder: commit/push relay + shared when ready; aitools syncs relay -> `$env:USERPROFILE\.cursor\AGENTS.md ([RELAY] after aitools/hh -n if uncommitted or unpushed)."
+Write-Host "Reminder: commit/push shared/ changes when ready."
 Write-Host ""
 
 if ($n -or $StatusOnly) {
-    $rob = Join-Path $repo "scripts\relay-outbound-prompt.ps1"
-    if (Test-Path $rob) {
-        . $rob
-        $relayRc = Invoke-RelayOutboundPrompt -RepoPath $repo
-        if ($relayRc -eq 2) { exit 2 }
-    }
     exit 0
 }
 

@@ -1,5 +1,24 @@
 # Managed File Deployment
 
+## Intent
+
+### Purpose
+
+Specify the interactive managed-file deployment system (`deploy_managed_file` /
+`Deploy-ManagedFile`), its review menus, AI merge flow, `[x]abort` contract,
+non-interactive fallbacks, and JSON field-level review.
+
+### Scope
+
+Deployment state machine, return values, menu choices, console I/O helpers,
+abort semantics, backup and restore guarantees, and JSON config review across
+bash and PowerShell setup scripts.
+
+### Audience
+
+Agents and maintainers modifying `scripts/aitools-lib.{sh,ps1}` or any setup
+script calling `deploy_managed_file` / `Deploy-ManagedFile`.
+
 Specification for the interactive file deployment system used by setup scripts
 (`deploy-harness` (`~/.aitools`), `setup-user-claude`, `setup-user-cursor`,
 `setup-user-antigravity`, `setup-user-skills` (fallback), `setup-user-hooks`
@@ -7,7 +26,10 @@ Specification for the interactive file deployment system used by setup scripts
 `setup-user-mcp` (Claude Code + Antigravity MCP), the library's skills
 fan-out, and the skill and harness blocks that `build-deploy.sh` generates).
 
-v1.2 (2026-12-12, mission `689c-5-fix-uv-python-upgrade`): adds `setup-python` (`scripts/setup-python.sh/.ps1`) to `read_menu_choice` / `Read-MenuChoice` users for its interactive Python minor/major upgrade menu (`[u/i/s/x]` + `[y/n]` default prompt).
+v1.2 (2026-12-12, mission `689c-5-fix-uv-python-upgrade`): adds `setup-python`
+(`scripts/setup-python.sh/.ps1`) to `read_menu_choice` / `Read-MenuChoice`
+users for its interactive Python minor/major upgrade menu (`[u/i/s/x]` +
+`[y/n]` default prompt).
 v1.1 (2026-12-11, mission `1d6c-37-w4-2a-deploy-config-refs`): updated for
 shipped Antigravity plugin deployment (`shared/antigravity/` ->
 `~/.aitools/antigravity/` -> `~/.gemini/config/plugins/aitools/`),
@@ -70,7 +92,7 @@ helpers (`Initialize-DeployState`, `Get-DeployState`, `Update-DeployState`,
 
 bash:
 
-```
+```text
 deploy_managed_file SRC_CONTENT DEST TOOL_NAME ITEM_NAME [ADOPT_PATH [ADOPT_FILTER]]
     sets MANAGED_FILE_RESULT
 prompt_diff_review DEST NEW_CONTENT ADOPT_OFFERED(0|1) [CUR_CONTENT]
@@ -80,7 +102,7 @@ review_json_fields SRC_FILE DEST ADOPT_PATH
 
 PowerShell:
 
-```
+```text
 Deploy-ManagedFile -Content -DestPath -ToolName -ItemName [-AdoptPath] [-AdoptFilter]
 Prompt-DiffReview -FilePath -NewContent -AdoptOffered [-CurrentContent]
 Review-JsonFields -SourceFile -DestPath -AdoptPath
@@ -107,7 +129,7 @@ Target model, approved 2026-10-21 (`.claude/rules/agentic-standards.md`
 there is no ancestor and no deploy state. Implemented in
 `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1` (mission SOURCE-TRUTH).
 
-```
+```text
 Source content
     |
     +-- LOCAL missing          --> write SOURCE --> "created"
@@ -143,7 +165,7 @@ menu says what each choice does to those lines. With an adopt target
 `[REVIEW]` line is the only text above the legend; the diff headers name
 both files:
 
-```
+```text
 [REVIEW] <LOCAL path> differs from source.
 
   red - = only on this machine   green + = only in the repo
@@ -167,7 +189,7 @@ both files:
 Without an adopt target (`ADOPT_OFFERED=0`), adopt and merge are not
 offered, and the `+++` header reads `source (embedded)`:
 
-```
+```text
 --- this machine  <LOCAL path>
 +++ repo          source (embedded)
 ...
@@ -193,7 +215,7 @@ to deploy.log at `detail`. The answer is read with `read_menu_choice` /
 One review per differing field (key path; a whole array is one field),
 showing the LOCAL and SOURCE values. With an adopt target:
 
-```
+```text
   [o]verwrite      : source value -> local          (or: remove from local (not in source))
   [a]ccept & adopt : keep the local value -> write it to the repo now
   [s]kip           : leave this field unchanged; asked again next run
@@ -215,7 +237,7 @@ Every choice menu reads its answer through one helper pair in
 `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1`, which reads through
 `read_tty_choice` / `Read-ConsoleChoice`:
 
-```
+```text
 read_menu_choice VAR "VALID" DEFAULT "DEFAULT_DESC" "CONTEXT" "PROMPT"
 $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -Prompt <p>
 ```
@@ -242,15 +264,11 @@ $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -P
 Users: the review menus, the AI merge preview (`y r n`, EOF `n`), the
 user-init menus and confirms in `scripts/aitools` / `aitools.ps1`,
 reverse discovery in `setup-user-hooks` / `setup-user-skills` (`a adopt s
-skip`, EOF `s`), the Python minor/major upgrade menu in
+skip`, EOF `s`), and the Python minor/major upgrade menu in
 `scripts/setup-python.sh` / `setup-python.ps1` (`u i s x`, EOF `s`, `[x]abort`
-exit 2; plus `y yes n no`, EOF `n` for `[i]nstall` default confirmation),
-and the PowerShell relay-outbound prompt
-(`Read-RelayOutboundChoice` in `scripts/relay-outbound-prompt.ps1`; under
-`hh.ps1` it dot-sources the library itself, inside the function, and logs as
-`relay-outbound`; without the library it falls back to a local loop).
-`shared/shell/aliases.*` cannot load the library and the bash relay-outbound
-prompt does not: they loop the same way locally, without logging.
+exit 2; plus `y yes n no`, EOF `n` for `[i]nstall` default confirmation).
+`shared/shell/aliases.*` cannot load the library: it loops the same way
+locally, without logging.
 
 ### [x]abort
 
@@ -263,7 +281,7 @@ which runner launched it (kept by the commander 2026-10-26):
 
 | Script that exits 2 | Installer (`aitools install`, or run directly) | `aitools` sync (no arguments, `gitpull`) |
 |---|---|---|
-| `deploy-harness` | Step 23 (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Steps 24-25 do not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no relay mirror to `~/.cursor/AGENTS.md`, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
+| `deploy-harness` | Step 23 (`run_harness_step` in `@scripts/aitools-install.sh` / `Invoke-HarnessStep` in `@scripts/aitools-install.ps1`) records one warning, `write_warn "harness files" "aborted by user"`, renders the summary and exits 2: Step 24 does not run. `aitools install` reads the exit 2, logs "Installer aborted by user", renders the summary and exits 2 | `deploy_configs` in `@scripts/aitools` / `Deploy-Configs` in `@scripts/aitools.ps1` call `deploy_abort` / `Invoke-DeployAbort` (one warning, `write_warn "harness files" "aborted by user"`) and stop: no further deploy script, no version tag (`gitpull`). The entry point renders the summary and exits 2 |
 | Any other setup script (`setup-user-*`, `setup-cursor-ide-mcp`, tool setup scripts) | `validate_and_run` / `Invoke-ValidatedScript` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted in the installer's error count; the install continues | `deploy_configs` / `Deploy-Configs` treat it as a failure: the relay records one error, WHAT `<label> failed (exit 2)`, REASON `aborted by user`, counted as an error; the remaining deploy scripts run |
 
 `aitools user init` launches `setup-user-hooks` directly: exit 2 there logs
@@ -351,7 +369,8 @@ On `failed` the library has already restored every file it backed up and
 recorded the error once, at the source (`@reference/logging.md` 8.3,
 "Recorded at the source"): `write_error` / `Write-AitError` under the tool
 name the caller passed, WHAT the step that failed (with the item), REASON
-the write, AI merge, adopt filter or validation error. On `skipped` it has recorded one warning under the tool
+the write, AI merge, adopt filter or validation error. On `skipped` it has
+recorded one warning under the tool
 name: the item was skipped at the review and still differs from SOURCE.
 The caller records the outcome (`deploy_tracker_record failed ...` /
 `Record-DeployOutcome failed ...`), writes no second WARN or ERROR record,
@@ -419,6 +438,7 @@ verified) and deleted it.
     Each ACTION record is written once per run (`_aitlib_action_once` /
     `Write-AitLibActionOnce`). A failed commit or push never changes the
     deploy result: it stays `accept & adopt` and the run continues.
+
 - **Several LOCALs for one SOURCE** (a harness rule or skill file and its
   Claude Code, Cursor, and Antigravity copies): each LOCAL goes through
   `deploy_managed_file` in its own fan-out (`setup-user-claude`,
@@ -445,6 +465,7 @@ Removed 2026-10-21: there is no ancestor and no deploy state. See
 ## Normalization
 
 Before comparing SOURCE and LOCAL, both are normalized:
+
 - Trailing whitespace: collapse `[\r\n]+$` to single `\n`
 - Prevents round-trip diff noise (deploy --> adopt strips blanks --> deploy
   sees diff)
@@ -525,11 +546,23 @@ everything from `## Machine-Specific` on and turns profile values back into
 content before writing `ADOPT_PATH`.
 
 **Scripts**:
-- `setup-user-claude.sh/.ps1` — CLAUDE.md, the rules fan-out (`claude rules`), the skills fan-out (`claude skills`)
-- `setup-user-cursor.sh/.ps1` — the rules fan-out (converted `.mdc`, `cursor rules`), the skills fan-out (`cursor skills`)
-- `setup-user-antigravity.sh/.ps1` — presence-guarded on `~/.gemini/config` (skips with `n/a (not installed)` when absent): deploys `plugin.json` and `rules/aitools-bootstrap.md` (`antigravity plugin`, validating YAML `---` frontmatter and `< 2048`-byte budget), runs a read-only version-lag notice against `scripts/vendored-skills.json`, and fans out non-colliding shared skills (`antigravity skills`) via `fanout_harness_skills` with the 3-state enabled-plugin collision guard
-- `setup-user-skills.sh/.ps1` — fallback skill deployer (SKILL.md only) when `~/.aitools/skills` does not exist; reverse discovery
-- `deploy-harness.sh/.ps1` — `~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}` (`harness files`)
+
+- `setup-user-claude.sh/.ps1` — CLAUDE.md, the rules fan-out (`claude rules`),
+  the skills fan-out (`claude skills`)
+- `setup-user-cursor.sh/.ps1` — the rules fan-out (converted `.mdc`, `cursor
+  rules`), the skills fan-out (`cursor skills`)
+- `setup-user-antigravity.sh/.ps1` — presence-guarded on `~/.gemini/config`
+  (skips with `n/a (not installed)` when absent): deploys `plugin.json` and
+  `rules/aitools-bootstrap.md` (`antigravity plugin`, validating YAML `---`
+  frontmatter and `< 2048`-byte budget), runs a read-only version-lag notice
+  against `scripts/vendored-skills.json`, and fans out non-colliding shared
+  skills (`antigravity skills`) via `fanout_harness_skills` with the 3-state
+  enabled-plugin collision guard
+- `setup-user-skills.sh/.ps1` — fallback skill deployer (SKILL.md only) when
+  `~/.aitools/skills` does not exist; reverse discovery
+- `deploy-harness.sh/.ps1` —
+  `~/.aitools/{reference,registries,hooks,rules,skills,antigravity,bin}`
+  (`harness files`)
 
 ### JSON config files
 
@@ -560,6 +593,7 @@ dispatched by OS guards or the harness adapters — see "Platform-Specific
 Config Values" below.
 
 **Scripts**:
+
 - `setup-user-settings.sh/.ps1` — `~/.claude/settings.json` (`sync_managed_json`,
   mirror at `profile.json` `claude.settings`, every key except `hooks`)
 - `setup-user-hooks.sh/.ps1` — thin `aitools-lib` wrapper (`Q-HAK-2`,
@@ -626,6 +660,7 @@ scripts under `shared/hooks/`) plus `~/.aitools/bin/{harness-db.py,
 read-session.py, read-session-full.py, ait-harvest.py, register-hooks.py}`.
 
 **Pattern**: two-stage deployment (`Q-HAK-2`, `Q-HAK-4`):
+
 1. `deploy-harness.sh/.ps1` deploys `shared/hooks/**` recursively (`tree`)
    into `~/.aitools/hooks/` and the five Python CLIs into `~/.aitools/bin/`
    via `deploy_managed_file` (same interactive review menu as markdown, with
@@ -643,13 +678,20 @@ read-session.py, read-session-full.py, ait-harvest.py, register-hooks.py}`.
 
 **Content source**: `shared/hooks/` in the aitools repo only (SD-2: one hook
 version, in `shared/hooks/`; project-level hook directories are no longer a
-`deploy-harness` source). The canonical hook runtime is Python 3.10+ stdlib (`dispatch.py` + `ait_hooks/`),
+`deploy-harness` source). The canonical hook runtime is Python 3.10+ stdlib
+(`dispatch.py` + `ait_hooks/`),
 with `legacy/workflow-delegation-guard.sh` run as a subprocess handler where
 configured.
 
 **Scripts**:
-- `deploy-harness.sh/.ps1` — stages `shared/hooks/**` (`tree`) into `~/.aitools/hooks/` + `.aitools-hooks-manifest` and `register-hooks.py` + `ait-harvest.py` into `~/.aitools/bin/`
-- `setup-user-hooks.sh/.ps1` + `scripts/register-hooks.py` — registers every active harness from `hooks-manifest.json` v2.0, migrates retired/migrated legacy files out of `~/.claude/hooks/`, and runs reverse discovery for user-created `~/.claude/hooks/*.sh`
+
+- `deploy-harness.sh/.ps1` — stages `shared/hooks/**` (`tree`) into
+  `~/.aitools/hooks/` + `.aitools-hooks-manifest` and `register-hooks.py` +
+  `ait-harvest.py` into `~/.aitools/bin/`
+- `setup-user-hooks.sh/.ps1` + `scripts/register-hooks.py` — registers every
+  active harness from `hooks-manifest.json` v2.0, migrates retired/migrated
+  legacy files out of `~/.claude/hooks/`, and runs reverse discovery for
+  user-created `~/.claude/hooks/*.sh`
 
 ## Content Sources
 
@@ -764,6 +806,7 @@ concurrent Claude Code, Antigravity, and Cursor sessions. See the
 and `register-hooks.py` validate an absolute, non-shim Python 3.10+ executable
 (rejecting `WindowsApps`, `System32`, and `Sysnative` shims on both the raw
 path and resolved realpath) and embed it directly into each generated command:
+
 - **Claude Code (`~/.claude/settings.json`)**: forward-slash paths on all OSes
   because Claude Code runs hook commands via `sh -c` on POSIX and Git Bash on
   Windows (`@reference/tool-ops-claude-code.md` item #8).
@@ -920,7 +963,7 @@ and retired skills".
 SOURCE (trailing newlines normalized to one LF, UTF-8) to temp files and run
 the same command, so bash and PS1 print identical hunks:
 
-```
+```text
 git -c core.quotePath=false -c diff.suppressBlankEmpty=false \
     -c diff.interHunkContext=0 diff --no-index --no-color --no-ext-diff \
     --no-textconv --text --diff-algorithm=myers --indent-heuristic -U3 \
@@ -974,12 +1017,14 @@ when an adopt target exists: an accepted merge is written to LOCAL and copied
 to the adopt target. Merge is adopt.
 
 **Invocation parameters:**
+
 - Speed tier: `balanced` (Sonnet)
 - Permission tier: `none` (text-only, no file/shell access)
 - Validation: `_merge_validate` / `_MergeValidateWrapper`
 - Max retries: 1
 
 **Prompt structure** (RCFT pattern per `@.claude/rules/agentic-standards.md`):
+
 1. Role: "You are merging a managed configuration file"
 2. Context: file description, SOURCE/LOCAL content in XML delimiters
 3. Task: merge preserving local customizations
@@ -997,6 +1042,7 @@ to the adopt target. Merge is adopt.
 | 5 | Headers | < 60% of expected headers preserved |
 
 **Post-merge flow:**
+
 1. Defense-in-depth: strip code fences even if validation passed
 2. Preview first 30 lines in terminal (preview before write)
 3. User chooses: `[y]es` accept, `[r]efine` with feedback, `[n]o` reject;
@@ -1066,6 +1112,7 @@ are NOT deployed to persistent shell profiles unless explicitly approved.
 | `AITOOLS_DRY_RUN` | `aitools-install` | Script invocation | Preview changes without writing |
 
 When adding a new env var:
+
 1. Document in this table
 2. Choose scope: build-time, script-invocation, or shell-profile
 3. Shell-profile vars require deployment in both `aliases.sh` and `aliases.ps1`
@@ -1077,11 +1124,13 @@ Aitools setup scripts NEVER write, modify, or delete authentication
 files. Auth configs are tool-owned and user-managed.
 
 Setup scripts only CHECK auth status and report:
+
 - Authenticated: silent (no output)
 - Not authenticated: one `write_action` / `Write-AitAction` call, whose
   warning says what to do and whose ACTION is the login command:
   `write_action "<tool>" "not authenticated -- run: <cmd>" "<cmd> -- <what it does>"`
-  (for example `write_action "vercel cli" "not authenticated -- run: vercel login" "vercel login -- authenticate vercel CLI"`).
+  (for example `write_action "vercel cli" "not authenticated -- run: vercel
+  login" "vercel login -- authenticate vercel CLI"`).
   It logs the warning, counts it, and writes one WARN and one ACTION
   record (`@reference/logging.md` 8.2); no separate `log_warn` or
   `write_summary` call

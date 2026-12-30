@@ -14,10 +14,6 @@
 # ~/.aitools/rules (aitools shared/rules only, commander 2026-11-06). Its config.json
 # writer (setup-user-config + aitools-profile + aitools-json) is copied alongside.
 #
-# Relay → ~/.cursor/AGENTS.md: NOT embedded here. That step needs the live repo file
-# `.aitools/channel/relay.md` and runs from `scripts/sync-relay-to-cursor-agents.py`
-# during `aitools` / `aitools install` (see scripts/aitools deploy_configs).
-#
 # Usage: bash scripts/build-deploy.sh   (run from repo root)
 #
 # Safety (incident #86): the build runs in a temp dir. Before it, the current
@@ -222,13 +218,6 @@ else
     fi
     log "Preflight OK: $_rm_out"
 fi
-
-# Cursor AGENTS mirror (repo runtime — requires .aitools/channel/relay.md; not in deploy/)
-if [ ! -f "$SCRIPTS_DIR/sync-relay-to-cursor-agents.py" ]; then
-    log_error "Required script not found: $SCRIPTS_DIR/sync-relay-to-cursor-agents.py"
-    exit 1
-fi
-log "Found sync-relay-to-cursor-agents.py (relay→AGENTS runs from aitools deploy, not from deploy/)"
 
 # (Hook contents are NOT read into variables here -- the embed loops read each
 # file directly from the hooks-manifest.json list. Keeping per-hook variables

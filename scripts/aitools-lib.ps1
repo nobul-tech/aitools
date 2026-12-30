@@ -8,7 +8,7 @@
 # Log/LogOk/LogError/LogWarn/LogDetail, Write-AitWarn/Write-AitAction/Write-AitError,
 # Get-AitErrorReason, Invoke-AI (Write-AiLog), Write-Summary, Start-AitSummary,
 # Complete-AitSummary, Show-Summary, Invoke-ChildRelayed, Invoke-NativeRelayed,
-# Send-ChildLog, Invoke-RelaySync, Refresh-Path, Log-WingetOutput, Repair-UvToolEnv,
+# Send-ChildLog, Refresh-Path, Log-WingetOutput, Repair-UvToolEnv,
 # Remove-OrphanedPythonDirs, Normalize-JsonForComparison,
 # Get-McpProfileChromeDevtoolsArgs, Get-AntigravityConfigDir,
 # Test-AntigravityInstalled, Get-AntigravityEnabledPluginInfo,
@@ -444,7 +444,6 @@ function Set-ToolException([string]$Slug, [string]$Method, [string]$Path, [strin
 #                                            its stdout line by line as it comes;
 #                                            tee its stderr (kept, and still
 #                                            written to this console's stderr)
-#   Invoke-RelaySync EXE ARGS                installer Step 25 (relay -> AGENTS.md)
 # Results (read after the call):
 #   $script:AitLibChildWarnings / $script:AitLibChildErrors: the child's own
 #     warn / error lines (the exit footer "COMPLETED with ..." / "FAILED with ..."
@@ -922,36 +921,6 @@ function Invoke-NativeRelayed {
     if ($tail.Count -gt 20) { $tail = $tail[($tail.Count - 20)..($tail.Count - 1)] }
     return (Complete-AitLibChildRun -Label $Label -Name $name -ErrBefore $errBefore -AbortBefore $abortBefore `
         -Threw $false -Exception "" -ReasonLines $tail -AbortAsWarning ([bool]$AbortAsWarning))
-}
-
-# Invoke-RelaySync EXE ARGS -- installer Step 25: run the relay -> Cursor
-# AGENTS.md sync (EXE ARGS = the python command, the sync script and its
-# options). Its output (stdout and stderr) is logged as detail lines
-# (fail-safe: an unwritable deploy.log ends nothing, logging.md section 5). A
-# failure is one warning, Write-AitWarn "relay sync" "relay -> AGENTS.md sync
-# failed (exit N, non-fatal): REASON" (REASON from Get-AitErrorReason over the
-# output); EXE not found is "relay -> AGENTS.md sync not run (non-fatal): EXE
-# not found". The caller adds no warning of its own. Returns the sync's exit
-# code (127 when EXE is not found). Parity: run_relay_sync in aitools-lib.sh.
-function Invoke-RelaySync([string]$Exe, [string[]]$SyncArgs) {
-    # Get-Command exempt: command-existence check; the branch is the fallback
-    if (-not (Get-Command $Exe -ErrorAction SilentlyContinue)) {
-        Write-AitWarn "relay sync" "relay -> AGENTS.md sync not run (non-fatal): $Exe not found"
-        return 127
-    }
-    $global:LASTEXITCODE = 0
-    $out = @(& $Exe @SyncArgs 2>&1)
-    $rc = if ($null -eq $LASTEXITCODE) { 0 } else { [int]$LASTEXITCODE }
-    if ($rc -eq 0) {
-        foreach ($o in $out) {
-            $t = if ($o -is [System.Management.Automation.ErrorRecord]) { $o.Exception.Message } else { "$o" }
-            if ($t) { LogDetail "relay sync: $t" }
-        }
-        return 0
-    }
-    $reason = Get-AitErrorReason -Output $out -ExitCode $rc
-    Write-AitWarn "relay sync" "relay -> AGENTS.md sync failed (exit $rc, non-fatal): $reason"
-    return $rc
 }
 
 # ---------------------------------------------------------------------------

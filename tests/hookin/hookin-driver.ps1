@@ -47,7 +47,6 @@ if ($Mode -eq "loop") {
     $DryRun = $false
     $Force = $false
     function Show-CloudMcp { }
-    function Sync-RelayToCursorAgents { }
     Load-Functions (Join-Path $RepoRoot "scripts/aitools.ps1") @("Invoke-DeployAbort", "Deploy-Configs")
     $script:deployAborted = $false
     $rc = Deploy-Configs $ScriptsDir

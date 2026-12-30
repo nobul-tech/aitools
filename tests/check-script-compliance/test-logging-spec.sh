@@ -57,9 +57,8 @@
 #                  extensionless bash file and scripts/githooks/; the look-alikes
 #                  are not; the 8.1 exceptions are not (the library, check-lib,
 #                  the check scripts, bootstrap.*, hh.*,
-#                  relay-outbound-prompt.sh, build-deploy.sh's truncation guard
-#                  line), while relay-outbound-prompt.ps1 and another
-#                  build-deploy.sh append are; STRICT false: WARN, true: FAIL
+#                  build-deploy.sh's truncation guard line), while another
+#                  build-deploy.sh append is; STRICT false: WARN, true: FAIL
 #   E   end to end the copied check: step 3 does not list the exit 1 after
 #                  write_error and lists the uncovered one; steps 7 and 11 do
 #                  not list a comment line and list the code line; as shipped
@@ -459,13 +458,12 @@ W_PS1
 printf '#!/usr/bin/env bash\necho x >> "$LOG_FILE"  # X1\n' > "$R/scripts/zz-entry"
 printf '#!/usr/bin/env python3\nprint(1) >> "$LOG_FILE"  # X2\n' > "$R/scripts/zz-tool"
 printf '#!/bin/sh\necho x >> "$LOG_FILE"  # X3\n' > "$R/scripts/githooks/pre-commit"
-for f in bootstrap.sh hh.sh relay-outbound-prompt.sh check-lib.sh check-zz.sh; do
+for f in bootstrap.sh hh.sh check-lib.sh check-zz.sh; do
     printf '#!/usr/bin/env bash\nprintf x >> "$LOG_FILE"  # EX\nlog() { :; }  # EX2\n' > "$R/scripts/$f"
 done
 for f in bootstrap.ps1 hh.ps1 check-lib.ps1 check-zz.ps1; do
     printf 'Add-Content -Path $logFile -Value x  # EX\nfunction Log($m) { }  # EX2\n' > "$R/scripts/$f"
 done
-printf 'Add-Content -Path $logFile -Value x  # RO\n' > "$R/scripts/relay-outbound-prompt.ps1"
 cat > "$R/scripts/build-deploy.sh" <<'W_BD'
 #!/usr/bin/env bash
 cat <<'BLOCK'
@@ -496,10 +494,10 @@ done
 check "W X1: an extensionless bash file is scanned (scripts/zz-entry:2(log-append))" "listed 'scripts/zz-entry:2(log-append)' '$OUT'"
 check "W X2: an extensionless python file is not" "! has 'scripts/zz-tool' '$OUT'"
 check "W X3: scripts/githooks/ is scanned (scripts/githooks/pre-commit:2(log-append))" "listed 'scripts/githooks/pre-commit:2(log-append)' '$OUT'"
-for f in bootstrap.sh hh.sh relay-outbound-prompt.sh check-lib.sh check-zz.sh bootstrap.ps1 hh.ps1 check-lib.ps1 check-zz.ps1 aitools-lib.sh aitools-lib.ps1; do
+for f in bootstrap.sh hh.sh check-lib.sh check-zz.sh bootstrap.ps1 hh.ps1 check-lib.ps1 check-zz.ps1 aitools-lib.sh aitools-lib.ps1; do
     check "W 8.1: scripts/$f is not listed" "! has 'scripts/$f:' '$OUT'"
 done
-check "W 8.1: scripts/relay-outbound-prompt.ps1 is in scope (listed)" "listed 'scripts/relay-outbound-prompt.ps1:1(log-append)' '$OUT'"
+check "W 8.1: retired relay-outbound-prompt.sh exemption removed from logspec program" "! has 'relay-outbound-prompt' '$PROG'"
 n=$(line_of E1 "$R/scripts/build-deploy.sh")
 check "W 8.1 E1: build-deploy.sh's truncation guard line $n is not listed" "[ -n '$n' ] && ! listed 'scripts/build-deploy.sh:$n' '$OUT'"
 n=$(line_of E2 "$R/scripts/build-deploy.sh")

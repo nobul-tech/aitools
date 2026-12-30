@@ -4,7 +4,7 @@
 # Resolves the aitools repo (walk up from cwd when PWD is non-empty, then
 # ~/.aitools/config.json repoPath via node).
 # Usage:
-#   hh                  # git pull + status + aitools (rebuild deploy, relay→AGENTS; aitools pulls again)
+#   hh                  # git pull + status + aitools (rebuild + deploy; aitools pulls again)
 #   hh -n               # git pull + status only (no aitools)
 #   hh --status-only    # same as -n
 #   hh --no-pull        # skip git pull (offline / you pulled already)
@@ -104,9 +104,8 @@ echo "-- Branch --"
 git status -sb
 echo ""
 
-echo "-- Harness paths (relay, shared, deploy, build script, .cursorignore) --"
+echo "-- Harness paths (shared, deploy, build script, .cursorignore) --"
 git status --short -- \
-  .aitools/channel/relay.md \
   shared/ \
   deploy/ \
   scripts/build-deploy.sh \
@@ -114,16 +113,10 @@ git status --short -- \
   2>/dev/null || true
 
 echo ""
-echo "Reminder: commit/push relay + shared when ready; aitools syncs relay → ~/.cursor/AGENTS.md ([RELAY] after aitools/hh -n if uncommitted or unpushed)."
+echo "Reminder: commit/push shared/ changes when ready."
 echo ""
 
 if $STATUS_ONLY; then
-  _rob="$REPO_ROOT/scripts/relay-outbound-prompt.sh"
-  if [ -f "$_rob" ]; then
-    # shellcheck disable=SC1090
-    source "$_rob"
-    relay_outbound_prompt "$REPO_ROOT" || exit $?
-  fi
   exit 0
 fi
 

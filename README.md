@@ -1,6 +1,26 @@
 # aitools
 
-Cross-machine AI tooling hub — shared configs, rules, and scripts for Claude Code, Cursor, and MCP on macOS, Windows, Linux (Ubuntu), Claude Code web and Cursor cloud. Supported list: `reference/cross-platform-detail.md` "Supported platforms and environments".
+## Intent
+
+### Purpose
+
+Introduce the aitools repository, explain its layout and deployment workflows,
+and provide quick-start installation and verification commands.
+
+### Scope
+
+Top-level repository overview, directory guide, install/deploy quick start,
+`hh` usage, verification checklists, and shell aliases. Detailed specs live in
+`reference/` and `.claude/rules/`.
+
+### Audience
+
+Developers, maintainers, and agents encountering or operating the aitools repo.
+
+Cross-machine AI tooling hub — shared configs, rules, and scripts for Claude
+Code, Cursor, and MCP on macOS, Windows, Linux (Ubuntu), Claude Code web and
+Cursor cloud. Supported list: `reference/cross-platform-detail.md` "Supported
+platforms and environments".
 
 ## What's here
 
@@ -26,22 +46,42 @@ Cross-machine AI tooling hub — shared configs, rules, and scripts for Claude C
 
 ## How it works
 
-`shared/` is the single source of truth for shared framework content. `scripts/build-deploy.sh` reads from `shared/` **and the user's dotprofile repo**, then embeds the content into self-contained, personalized deploy scripts written to **`<userRepoPath>/deploy/`** (the user's `aitools-<user>` repo) — not the shared `aitools/deploy/`, which is now frozen/historical. Deploy scripts need only bash or PowerShell on the target machine — no repo clone required. The workflow is: edit `shared/` (framework) or your dotprofile repo (personal config) → run `build-deploy.sh` → commit the generated `deploy/` **in your dotprofile repo** → deploy to endpoints.
+`shared/` is the single source of truth for shared framework content.
+`scripts/build-deploy.sh` reads from `shared/` **and the user's dotprofile
+repo**, then embeds the content into self-contained, personalized deploy
+scripts written to **`<userRepoPath>/deploy/`** (the user's `aitools-<user>`
+repo) — not the shared `aitools/deploy/`, which is now frozen/historical.
+Deploy scripts need only bash or PowerShell on the target machine — no repo
+clone required. The workflow is: edit `shared/` (framework) or your dotprofile
+repo (personal config) → run `build-deploy.sh` → commit the generated `deploy/`
+**in your dotprofile repo** → deploy to endpoints.
 
-A third, parallel path, `scripts/build-package.sh` (v1.0 scaffolding: `--dry-run` works; package builds are stubs until plan batches B2/B8–B10), builds installable packages for a fleet of users: a Windows Intune Win32 app (`.intunewin`), an unsigned macOS PKG (Intune, Jamf) and a Linux `.deb` for Ubuntu 24.04 and 22.04 (VMs and containers, including Claude Code web and Cursor cloud). The dev and MDM paths stay as they are. Design: `plans/build-package/design.md`.
+A third, parallel path, `scripts/build-package.sh` (v1.0 scaffolding:
+`--dry-run` works; package builds are stubs until plan batches B2/B8–B10),
+builds installable packages for a fleet of users: a Windows Intune Win32 app
+(`.intunewin`), an unsigned macOS PKG (Intune, Jamf) and a Linux `.deb` for
+Ubuntu 24.04 and 22.04 (VMs and containers, including Claude Code web and
+Cursor cloud). The dev and MDM paths stay as they are. Design:
+`plans/build-package/design.md`.
 
 ## Quick start
 
 ### Install on a new machine
 
-**One-liner (recommended)** — installs prerequisites (package manager + git; on Windows also PowerShell 7, which runs the installer even when the one-liner starts in Windows PowerShell 5.1), clones the repo, runs the full installer, then (interactive only) `aitools user init` to load your dotprofile. Idempotent; re-run anytime.
+**One-liner (recommended)** — installs prerequisites (package manager + git; on
+Windows also PowerShell 7, which runs the installer even when the one-liner
+starts in Windows PowerShell 5.1), clones the repo, runs the full installer,
+then (interactive only) `aitools user init` to load your dotprofile.
+Idempotent; re-run anytime.
 
 macOS/Linux:
+
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/nobul-tech/aitools/main/scripts/bootstrap.sh)"
 ```
 
 Windows (PowerShell):
+
 ```powershell
 irm https://raw.githubusercontent.com/nobul-tech/aitools/main/scripts/bootstrap.ps1 | iex
 ```
@@ -49,12 +89,14 @@ irm https://raw.githubusercontent.com/nobul-tech/aitools/main/scripts/bootstrap.
 **Manual** — clone the repo and run the installer yourself:
 
 macOS/Linux:
+
 ```bash
 git clone https://github.com/nobul-tech/aitools.git ~/repos/aitools
 bash ~/repos/aitools/scripts/aitools-install.sh
 ```
 
 Windows (PowerShell):
+
 ```powershell
 git clone https://github.com/nobul-tech/aitools.git ~\repos\aitools
 ~\repos\aitools\scripts\aitools-install.ps1
@@ -83,9 +125,18 @@ aitools dashboard [--stop|--status|--snapshot|--background]  # Mission control d
 
 ### Deploy to a machine (no repo clone needed)
 
-`build-deploy.sh` generates self-contained, MDM-ready scripts in your dotprofile repo's `deploy/` (`aitools-<user>/deploy/`). Copy that directory to the endpoint and run `deploy-harness` **first**: it fills `~/.aitools` (rules, reference, registries, hooks, skills, bin, config.json). The other scripts read from it: the rules and skills fan-outs in `setup-user-claude` and `setup-user-cursor` read `~/.aitools/rules` and `~/.aitools/skills`. Run before it, the rules fan-outs report `n/a (no harness rules)` and deploy no rules, and `setup-user-skills` deploys skills as the fallback (with `~/.aitools/skills` present it deploys nothing and reports `n/a (fanned out)`).
+`build-deploy.sh` generates self-contained, MDM-ready scripts in your dotprofile
+repo's `deploy/` (`aitools-<user>/deploy/`). Copy that directory to the
+endpoint and run `deploy-harness` **first**: it fills `~/.aitools` (rules,
+reference, registries, hooks, skills, bin, config.json). The other scripts read
+from it: the rules and skills fan-outs in `setup-user-claude` and
+`setup-user-cursor` read `~/.aitools/rules` and `~/.aitools/skills`. Run before
+it, the rules fan-outs report `n/a (no harness rules)` and deploy no rules, and
+`setup-user-skills` deploys skills as the fallback (with `~/.aitools/skills`
+present it deploys nothing and reports `n/a (fanned out)`).
 
 macOS/Linux:
+
 ```bash
 bash deploy/deploy-harness.sh          # ~/.aitools harness files (run first)
 bash deploy/setup-user-claude.sh       # Claude Code CLAUDE.md + rules + skills fan-out
@@ -99,6 +150,7 @@ bash deploy/setup-<tool>.sh            # one per managed tool (gh-cli, pandoc, r
 ```
 
 Windows (PowerShell):
+
 ```powershell
 .\deploy\deploy-harness.ps1            # ~/.aitools harness files (run first)
 .\deploy\setup-user-claude.ps1         # Claude Code CLAUDE.md + rules + skills fan-out
@@ -111,21 +163,35 @@ Windows (PowerShell):
 .\deploy\setup-<tool>.ps1              # one per managed tool
 ```
 
-On an endpoint where `aitools-install` never ran, `deploy-harness` deploys the harness files but reports `ERROR config.json not generated` (it needs the bootstrap keys `reposPath`/`repoPath`).
+On an endpoint where `aitools-install` never ran, `deploy-harness` deploys the
+harness files but reports `ERROR config.json not generated` (it needs the
+bootstrap keys `reposPath`/`repoPath`).
 
 ### Honest harness (`hh`)
 
-`hh` runs **`git pull --ff-only`** first (skip with **`--no-pull`** or **`HH_NO_PULL=1`** if offline), then **git status** for harness paths (relay, `shared/`, `deploy/`, `build-deploy.sh`, `.cursorignore`), then **`aitools`** (unless `-n` / `--status-only`). Use it when you want one habit instead of remembering pull vs relay vs shared vs deploy.
+`hh` runs **`git pull --ff-only`** first (skip with **`--no-pull`** or
+**`HH_NO_PULL=1`** if offline), then **git status** for harness paths
+(`shared/`, `deploy/`, `build-deploy.sh`, `.cursorignore`), then **`aitools`**
+(unless `-n` / `--status-only`). Use it when you want one habit instead of
+remembering pull vs shared vs deploy.
 
-- **`[RELAY]` prompt:** After **`aitools`** (or **`hh -n`**), if `.aitools/channel/relay.md` is uncommitted or **`main`** is ahead of **`origin/main`**, the harness may prompt (`scripts/relay-outbound-prompt.sh` / `.ps1`). Set **`AITOOLS_SKIP_RELAY_PROMPT=1`** to skip. Inbound pull is automatic; outbound commit/push is not.
-- **Install:** `aitools install` copies `hh` to `~/.local/bin` (macOS/Linux) and `hh.ps1` + a `hh` function in PowerShell (Windows). Requires `~/.local/bin` on `PATH` (installer usually wires this).
-- **Optional pre-commit** (`scripts/githooks/pre-commit`; enable with `bash scripts/init-hh-hooks.sh` on macOS/Linux, or `git config core.hooksPath scripts/githooks` on any platform): when `shared/` or `scripts/build-deploy.sh` is staged, it runs `build-deploy.sh`, which rebuilds your **dotprofile** `deploy/` (backup + swap). Commit that change in the dotprofile repo. Do not enable it in agent worktrees: it runs against the real `HOME`.
+- **Install:** `aitools install` copies `hh` to `~/.local/bin` (macOS/Linux)
+  and `hh.ps1` + a `hh` function in PowerShell (Windows). Requires
+  `~/.local/bin` on `PATH` (installer usually wires this).
+- **Optional pre-commit** (`scripts/githooks/pre-commit`; enable with
+  `bash scripts/init-hh-hooks.sh` on macOS/Linux, or
+  `git config core.hooksPath scripts/githooks` on any platform): when `shared/`
+  or `scripts/build-deploy.sh` is staged, it runs `build-deploy.sh`, which
+  rebuilds your **dotprofile** `deploy/` (backup + swap). Commit that change in
+  the dotprofile repo. Do not enable it in agent worktrees: it runs against the
+  real `HOME`.
 
 ### Develop / maintain configs
 
 Work inside the repo to update shared configuration:
 
 macOS/Linux:
+
 ```bash
 vim shared/claude-shared.md
 bash scripts/build-deploy.sh        # rebuilds the dotprofile deploy/ (backs up to deploy.bak.<UTC>/, swaps in only on success)
@@ -134,6 +200,7 @@ git add shared/ && git commit -m "Update shared config"
 ```
 
 Windows (PowerShell):
+
 ```powershell
 # Edit shared source files in your editor, then rebuild deploy scripts:
 bash scripts/build-deploy.sh             # bash-only build step (uses Git Bash on Windows); rebuilds the dotprofile deploy/ (backup + swap)
@@ -145,6 +212,7 @@ git add shared/; git commit -m "Update shared config"   # the dotprofile deploy/
 Run before commit, push, and after push -- replaces ad-hoc commands:
 
 macOS/Linux:
+
 ```bash
 bash scripts/check-pre-commit.sh         # 21 steps (3 and 10 retired); --fix repairs line endings and exec bits
 bash scripts/check-pre-push.sh           # 10 steps, read-only (step 7 rebuilds into a temp copy of the dotprofile)
@@ -152,13 +220,19 @@ bash scripts/check-post-push.sh          # all post-push steps (1-32; 2, 7, 15 a
 ```
 
 Windows (PowerShell):
+
 ```powershell
 .\scripts\check-pre-commit.ps1           # 21 steps (3 and 10 retired); -Fix repairs line endings and exec bits
 .\scripts\check-pre-push.ps1             # 10 steps, read-only
 .\scripts\check-post-push.ps1            # all post-push steps (1-32; 2, 7, 15 and 28 always SKIP)
 ```
 
-`--fix` / `-Fix` never runs `build-deploy.sh` (incident #136): it only repairs line endings of staged `.sh` files (step 4) and exec bits of tracked `.sh` files outside the frozen aitools `deploy/` (step 6). The dotprofile `deploy/` is checked by `check-pre-push` step 7, which rebuilds into a temporary copy when a dotprofile is configured (it SKIPs without one). No step of the `check-*` scripts reads the frozen aitools `deploy/` (incidents #136, #176).
+`--fix` / `-Fix` never runs `build-deploy.sh` (incident #136): it only repairs
+line endings of staged `.sh` files (step 4) and exec bits of tracked `.sh`
+files outside the frozen aitools `deploy/` (step 6). The dotprofile `deploy/`
+is checked by `check-pre-push` step 7, which rebuilds into a temporary copy
+when a dotprofile is configured (it SKIPs without one). No step of the
+`check-*` scripts reads the frozen aitools `deploy/` (incidents #136, #176).
 
 See `reference/` for deeper setup notes and practices.
 
@@ -174,7 +248,8 @@ source ~/repos/aitools/shared/shell/aliases.sh
 . "$HOME\repos\aitools\shared\shell\aliases.ps1"
 ```
 
-Key aliases: `cc` (Claude Code with CLAUDE.md check), `ccr`/`ccs` (resume/pick sessions), `clip2md` (clipboard to markdown).
+Key aliases: `cc` (Claude Code with CLAUDE.md check), `ccr`/`ccs` (resume/pick
+sessions), `clip2md` (clipboard to markdown).
 
 **Clipboard to Markdown** (requires pandoc; optional: claude CLI for auto-naming):
 

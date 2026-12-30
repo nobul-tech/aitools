@@ -382,7 +382,6 @@ my %EXEMPT_FILE = (
     "scripts/bootstrap.ps1"            => "executes before the repository is cloned",
     "scripts/hh.sh"                    => "installed alone in ~/.local/bin",
     "scripts/hh.ps1"                   => "the Windows hh, no library",
-    "scripts/relay-outbound-prompt.sh" => "sourced into its caller",
 );
 # The check scripts, which log through the check library
 my $EXEMPT_CHECK = qr{\Ascripts/check-[^/]+[.](?:sh|ps1)\z};
