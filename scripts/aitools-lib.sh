@@ -13,6 +13,7 @@
 # toml_config_render, toml_config_merge, grok_config_render, grok_config_merge,
 # agents_skills_applicable, render_user_instructions,
 # antigravity_config_dir, antigravity_is_installed,
+# codex_config_dir, codex_is_installed,
 # ANTIGRAVITY_FANOUT_MARKER, antigravity_rule_from_md,
 # antigravity_rule_is_fanout, antigravity_rule_check_bytes,
 # antigravity_rules_check_budget, antigravity_enabled_plugin_info,
@@ -6196,6 +6197,33 @@ antigravity_is_installed() {
         return 0
     fi
     if command -v agy >/dev/null 2>&1; then
+        return 0
+    fi
+    return 1
+}
+
+# codex_config_dir -- global OpenAI Codex config directory (${CODEX_HOME:-~/.codex}).
+# Trims any trailing slash unless root "/".
+codex_config_dir() {
+    local d="${CODEX_HOME:-$HOME/.codex}"
+    if [ "$d" != "/" ]; then
+        d="${d%/}"
+    fi
+    printf '%s' "$d"
+}
+
+# codex_is_installed -- 0 if Codex config dir exists or codex CLI binary is present
+# (on PATH or standalone ~/.local/bin/codex).
+codex_is_installed() {
+    local cfg_dir
+    cfg_dir="$(codex_config_dir)"
+    if [ -d "$cfg_dir" ]; then
+        return 0
+    fi
+    if command -v codex >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ -x "$HOME/.local/bin/codex" ]; then
         return 0
     fi
     return 1
