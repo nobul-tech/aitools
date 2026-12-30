@@ -374,8 +374,9 @@ line, or `header-bad`.
                   (WARN + ACTION); directories the fan-out did not deploy are preserved.
                   Antigravity reads ~/.agents/skills/ directly; setup-user-antigravity step 5
                   reconciles ~/.gemini/config/skills.json "exclude" with anchored
-                  "/.agents/skills/<skill-name>" for skills owned by enabled non-aitools
-                  plugins (3-state read-only config.json.plugins guard; omits "entries").
+                  "/.agents/skills/<skill-name>" for enabled non-aitools plugin skills that
+                  collide with non-retired ~/.aitools/skills/ (3-state read-only
+                  config.json.plugins guard; omits "entries").
 
  PRUNE:   every RETIRED name whose copy is found in the tool's directory
           (names compared case-insensitively)
@@ -390,8 +391,9 @@ including `AGENTS.md`; `@reference/rules.md`,
 `@reference/tool-ops-antigravity.md`). Antigravity reads shared skills directly
 from `~/.agents/skills/` (deployed by `setup-user-agents`), and
 `setup-user-antigravity` step 5 writes anchored `"/.agents/skills/<skill-name>"`
-exclusions in `~/.gemini/config/skills.json` for skills owned by enabled
-non-aitools plugins (omitting `"entries"` per RFI `e7bd-15`).
+exclusions in `~/.gemini/config/skills.json` for enabled non-aitools plugin
+skills that collide with non-retired `~/.aitools/skills/` (omitting `"entries"`
+per RFI `e7bd-15`).
 
 ### 4.3 The prune decision: is this copy ours?
 
@@ -404,8 +406,9 @@ non-aitools plugins (omitting `"entries"` per RFI `e7bd-15`).
                            (fanout_text_equal; trailing CR/LF ignored)
      rules  (cursor):      carries the aitools-fanout marker line, or equals the
                            conversion of the harness copy or of a backup (pre-marker files)
-     rules  (antigravity): carries the aitools-fanout marker line, or equals the
-                           conversion of the harness copy or of a backup
+     rules  (antigravity): carries the aitools-fanout marker line only
+                           (antigravity_rule_is_fanout / Test-AntigravityFanoutRule;
+                           no legacy content or backup fallback)
      skills (all 3):       every file matches ~/.aitools/skills/<name>/ or <name>.bak.*/
                            (fanout_dir_matches; OS junk like .DS_Store ignored;
                             any symlink or special file inside = not ours)
@@ -433,12 +436,14 @@ non-aitools plugins (omitting `"entries"` per RFI `e7bd-15`).
      |           Reverse discovery: a directory in ~/.claude/skills is "user-created"
      |           (offered for adoption into the dotprofile) only if its name is in
      |           NEITHER ~/.aitools/skills NOR the skills manifest (any source,
-     |           retired included). Manifest unreadable -> ERROR, discovery not run,
-     |           so a harness skill is never mistaken for a user's own.
+     |           retired included) NOR RETIRED_SKILL_NAMES (aitool-continue,
+     |           aitool-eval, aitool-ops, tool-adopt). Manifest unreadable -> ERROR,
+     |           discovery not run, so a harness skill is never mistaken for a user's own.
      |
-     +-- no ---> fallback: deploys SKILL.md files from shared/skills and the
-                 dotprofile claude/skills (dotprofile wins a name clash); owns the
-                 "claude skills" / "cursor skills" rows
+     +-- no ---> fallback: deploys SKILL.md files from shared/skills only (no dotprofile
+                 claude/skills deploy or clash win) -> ~/.claude/skills ("claude skills"),
+                 plus ~/.cursor/skills ("cursor skills") ONLY in Linux cursor-cloud when
+                 ~/.cursor exists; reverse discovery still skips RETIRED_SKILL_NAMES
 ```
 
 ## 5. Hooks spec manifest (`hooks-manifest.json` v2.0) and registration
@@ -448,7 +453,7 @@ non-aitools plugins (omitting `"entries"` per RFI `e7bd-15`).
      |   harnesses{}:      6 harness specs (Tier-1: claude-code, antigravity, cursor;
      |                     Tier-2 metadata: grok-tui, codex, gemini-cli)
      |   capabilities{}:   7 cross-harness tool capability matchers
-     |   hooks[]:          23 entries (22 Python modules under ait_hooks/hooks/ +
+     |   hooks[]:          24 entries (23 Python modules under ait_hooks/hooks/ +
      |                     1 subprocess: legacy/workflow-delegation-guard.sh)
      |                     with per-harness mode maps (enforce | observe)
      |   retired[]:        5 retired legacy filenames to remove from ~/.claude/hooks/

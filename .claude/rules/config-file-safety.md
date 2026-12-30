@@ -233,11 +233,16 @@ on validation failure.
 #### Markdown configs (`CLAUDE.md`, `AGENTS.md`, rules)
 
 Check non-empty file and required structure (e.g., `## Machine-Specific` for
-`CLAUDE.md`; no YAML frontmatter and `< 24,000`-byte cap for
-`~/.gemini/config/AGENTS.md`; `---` YAML frontmatter `trigger: always_on`,
-`< 24,000`-byte per-file cap, and `60,000`-byte advisory aggregate warning for
-`~/.gemini/config/rules/*.md`; `---` frontmatter check for
-`~/.cursor/rules/*.mdc`).
+`CLAUDE.md`; pre-deploy and post-write no-YAML-frontmatter validation via
+`_agy_has_yaml_frontmatter` / `Test-AgyHasYamlFrontmatter` in
+`@scripts/setup-user-antigravity.sh` / `.ps1` and `< 24,000`-byte cap via
+`antigravity_rule_check_bytes` / `Test-AntigravityRuleBytes` for
+`~/.gemini/config/AGENTS.md`; post-write `---` YAML frontmatter
+`trigger: always_on` validation via `_agy_rule_has_always_on` /
+`Test-AgyRuleHasAlwaysOn`, `< 24,000`-byte per-file cap, and `60,000`-byte
+advisory aggregate warning via `antigravity_rules_check_budget` /
+`Test-AntigravityRulesBudget` for `~/.gemini/config/rules/*.md`; `---`
+frontmatter check for `~/.cursor/rules/*.mdc`).
 
 #### TOML configs (`config.toml`)
 

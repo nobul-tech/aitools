@@ -53,8 +53,9 @@ scripts written to **`<userRepoPath>/deploy/`** (the user's `aitools-<user>`
 repo) — not the shared `aitools/deploy/`, which is now frozen/historical.
 Deploy scripts need only bash or PowerShell on the target machine — no repo
 clone required. The workflow is: edit `shared/` (framework) or your dotprofile
-repo (personal config) → run `build-deploy.sh` → commit the generated `deploy/`
-**in your dotprofile repo** → deploy to endpoints.
+repo (personal config) → run `build-deploy.sh` (which writes gitignored,
+machine-local build output to `<userRepoPath>/deploy/` — not committed) →
+deploy the built `deploy/` scripts to endpoints.
 
 A third, parallel path, `scripts/build-package.sh` (v1.0 scaffolding:
 `--dry-run` works; package builds are stubs until plan batches B2/B8–B10),
@@ -189,9 +190,9 @@ remembering pull vs shared vs deploy.
   `bash scripts/init-hh-hooks.sh` on macOS/Linux, or
   `git config core.hooksPath scripts/githooks` on any platform): when `shared/`
   or `scripts/build-deploy.sh` is staged, it runs `build-deploy.sh`, which
-  rebuilds your **dotprofile** `deploy/` (backup + swap). Commit that change in
-  the dotprofile repo. Do not enable it in agent worktrees: it runs against the
-  real `HOME`.
+  rebuilds your **dotprofile** `deploy/` (backup + swap; gitignored
+  machine-local build output, not committed). Do not enable it in agent
+  worktrees: it runs against the real `HOME`.
 
 ### Develop / maintain configs
 

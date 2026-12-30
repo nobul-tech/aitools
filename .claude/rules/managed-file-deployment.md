@@ -114,11 +114,12 @@ Deployed content originates from two repos:
   `~/.gemini/config/rules/*.md`, (4) logs a read-only `chrome-devtools-plugin`
   version-lag notice against `scripts/vendored-skills.json`, and (5)
   read-then-merges `~/.gemini/config/skills.json` `"exclude"` with anchored
-  `"/.agents/skills/<name>"` entries for skills owned by enabled non-aitools
-  plugins (3-state read-only `config.json.plugins` guard + POSIX `python3`
-  fallback; omits `"entries"` per RFI `e7bd-15`; preserves user keys & custom
-  excludes). Summary tool names: `"antigravity"`, `"antigravity agents"`,
-  `"antigravity rules"`, `"antigravity skills"`.
+  `"/.agents/skills/<name>"` entries for enabled non-aitools plugin skills that
+  collide with non-retired `~/.aitools/skills/` (3-state read-only
+  `config.json.plugins` guard + POSIX `python3` fallback; omits `"entries"` per
+  RFI `e7bd-15`; preserves user keys & custom excludes). Summary tool names:
+  `"antigravity"`, `"antigravity agents"`, `"antigravity rules"`,
+  `"antigravity skills"`.
 - **Skills**: user-level skills in `shared/skills/` (aitools-authored;
   `chrome-devtools` and `a11y-debugging` vendored from upstream) are the only
   harness skills; project skills in `.claude/skills/` load only in aitools
@@ -182,12 +183,17 @@ These apply equally regardless of file type:
    required-key validation with backup restore). TOML: `toml_config_merge()` /
    `Invoke-TomlConfigMerge` re-renders the written file and requires status
    `unchanged`, rolling back on failure. Markdown: non-empty + required
-   structure (`~/.gemini/config/AGENTS.md` checks no YAML frontmatter and
-   `< 24,000`-byte cap; `~/.gemini/config/rules/*.md` checks `---` YAML
-   frontmatter `trigger: always_on`, `< 24,000`-byte per-file cap, and
-   `60,000`-byte advisory aggregate warning; `~/.cursor/rules/*.mdc` checks
-   `---` frontmatter). Shell/Python scripts: non-empty + executable bit
-   preserved where source is executable.
+   structure (`~/.gemini/config/AGENTS.md` enforces pre-deploy and post-write
+   no-YAML-frontmatter validation via `_agy_has_yaml_frontmatter` /
+   `Test-AgyHasYamlFrontmatter` in `@scripts/setup-user-antigravity.sh` /
+   `.ps1` and `< 24,000`-byte cap via `antigravity_rule_check_bytes` /
+   `Test-AntigravityRuleBytes`; `~/.gemini/config/rules/*.md` enforces
+   post-write `---` YAML frontmatter `trigger: always_on` via
+   `_agy_rule_has_always_on` / `Test-AgyRuleHasAlwaysOn`, `< 24,000`-byte
+   per-file cap, and `60,000`-byte advisory aggregate warning via
+   `antigravity_rules_check_budget` / `Test-AntigravityRulesBudget`;
+   `~/.cursor/rules/*.mdc` checks `---` frontmatter). Shell/Python scripts:
+   non-empty + executable bit preserved where source is executable.
 4. **Outcome tracking**: every deployment must resolve to a governed
    outcome and report it through the `aitools-lib` helpers
    (`@reference/logging.md` section 8): the tool's status as an OK record

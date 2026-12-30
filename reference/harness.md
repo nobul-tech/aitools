@@ -282,12 +282,13 @@ The fan-out consumers read the manifest and prune retired names.
   their own copies and preserve every other file, and never write into a
   skill entry that is a symlink or a plain file. In Antigravity,
   `setup-user-antigravity` reconciles `~/.gemini/config/skills.json`
-  `"exclude"` with anchored `"/.agents/skills/<skill-name>"` entries via the
-  dynamic 3-state enabled-plugin guard (`antigravity_enabled_plugin_info()`
-  in `@scripts/aitools-lib.sh` / `Get-AntigravityEnabledPluginInfo` in
-  `@scripts/aitools-lib.ps1`, with POSIX `python3` fallback when `node` is
-  absent) so skills owned by enabled non-aitools plugins are excluded cleanly
-  rather than shadowed.
+  `"exclude"` with anchored `"/.agents/skills/<skill-name>"` entries for
+  enabled non-aitools plugin skills that collide with non-retired
+  `~/.aitools/skills/` via the dynamic 3-state enabled-plugin guard
+  (`antigravity_enabled_plugin_info()` in `@scripts/aitools-lib.sh` /
+  `Get-AntigravityEnabledPluginInfo` in `@scripts/aitools-lib.ps1`, with
+  POSIX `python3` fallback when `node` is absent) so colliding plugin-owned
+  skills are excluded cleanly rather than shadowed.
 - **No deletion, except retired rules, skills, hooks, and legacy Antigravity
   staging.** A file in `~/.aitools` with no source (a renamed or removed
   source, a file the user added) is preserved and logged on every run. The

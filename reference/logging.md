@@ -1,19 +1,28 @@
 # Logging Standard (aitools)
 
-**Intent**: **Purpose**: Single source of truth for the aitools logging
-standard: where logs live, how they rotate, how paths are formed per
-platform, the log-line format, which code may write logs, and how warnings
-and errors are recorded across the scripts of one run and shown in the
-end-of-run panel. **Scope**: The decided standard and its rationale,
-including the run summary file format and the panel template (section 8),
-and the effect each logging helper has on logs, counts and the run summary
-file. NOT when a script should use which helper, or the script block order
-(`@.claude/rules/script-standards.md` +
+## Intent
+
+### Purpose
+
+Single source of truth for the aitools logging standard: where logs live, how
+they rotate, how paths are formed per platform, the log-line format, which code
+may write logs, and how warnings and errors are recorded across the scripts of
+one run and shown in the end-of-run panel.
+
+### Scope
+
+The decided standard and its rationale, including the run summary file format
+and the panel template (section 8), and the effect each logging helper has on
+logs, counts and the run summary file. NOT when a script should use which
+helper, or the script block order (`@.claude/rules/script-standards.md` +
 `@reference/script-standards-detail.md`, which point here for the helpers'
-effects). NOT check-vs-setup semantics beyond noting they share the
-directory. **Audience**: Every agent or script that emits logs, and anyone
-changing the logging substrate (`aitools-lib.{sh,ps1}`, `harness-db.py`,
-`ait-harvest.py`, `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/runtime.py`,
+effects). NOT check-vs-setup semantics beyond noting they share the directory.
+
+### Audience
+
+Every agent or script that emits logs, and anyone changing the logging
+substrate (`aitools-lib.{sh,ps1}`, `harness-db.py`, `ait-harvest.py`,
+`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/runtime.py`,
 `scripts/register-hooks.py`, hooks, `check-lib`).
 
 v2.0 (2026-11-15): section 8 added: log entries, warnings and errors across

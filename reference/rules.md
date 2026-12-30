@@ -198,7 +198,7 @@ as the model of a user rule.
    is written as a version, committed, and
    listed old -> new under "Review after" for the commander (D-DEL5, user
    rule `delegation.md`). Not every rule has
-   one yet (e.g. `@.claude/rules/deploy-paths.md`, `@.claude/rules/git-safety.md`).
+   one yet (e.g. `@.claude/rules/script-standards.md`, `@.claude/rules/git-safety.md`).
 4. **Decisions table** (`| ID | Decision | Date | By |`) when the rule
    records commander decisions (`delegation.md` D-DEL1..D-DEL4,
    `@.claude/rules/hook-lifecycle.md` SD-2).

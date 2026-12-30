@@ -140,7 +140,8 @@ on `~/.gemini/config` -- never creates it when absent):
    natively loads skills from `~/.agents/skills/` (fanned out by
    `setup-user-agents`). Step 5 read-then-merges `~/.gemini/config/skills.json`
    `"exclude"` with anchored `"/.agents/skills/<skill-name>"` entries for
-   skills owned by enabled non-aitools plugins (3-state read-only
+   enabled non-aitools plugin skills that collide with non-retired
+   `~/.aitools/skills/` (3-state read-only
    `config.json.plugins` guard with POSIX `python3` fallback when `node` is
    absent; omits `"entries"` by default per RFI `e7bd-15`; preserves user
    keys and custom excludes; summary tool `antigravity skills`).
@@ -172,8 +173,9 @@ Yes for Antigravity (`~/.gemini/config/AGENTS.md`); cleanup-only for Cursor
 - **Cursor IDE and Grok Build (`~/.cursor/AGENTS.md`):** **Cleanup only.**
   The former Agent Relay Channel (`relay.md`) and `sync-relay-to-cursor-agents.py`
   were retired on 2026-12-29. `setup-user-cursor` step 4a (when `~/.cursor`
-  exists) inspects `~/.cursor/AGENTS.md` for retired relay markers
-  (`## Agent relay channel` or `*Canonical source: .aitools/channel/relay.md*`):
+  exists) inspects `~/.cursor/AGENTS.md` using a line-anchored regex for
+  retired relay markers (`## Agent relay channel` or
+  `*Canonical source: .aitools/channel/relay.md*`):
   if found, it creates a verified byte-identical backup, strips the relay
   section through EOF, deletes the file if empty, and preserves any non-relay
   user content untouched. User-level instructions reach Cursor via
@@ -285,8 +287,10 @@ value are never special.
 
   - Machine: Darwin arm64 (nobul-mac;           - Machine: Microsoft Windows 11 Pro
     profile nobul-mac)                            (<host>; profile <alias>)
-  - Shell: zsh                                  - Shell: bash (Claude Code requires
-                                                  Git Bash on Windows)
+  - Shell: zsh                                  - Shell: PowerShell and Git Bash
+                                                  (Claude Code on Windows: a PowerShell
+                                                  tool, and a Bash tool that runs
+                                                  Git Bash)
 
   Machine: `uname -s` `uname -m`                Machine: Win32_OperatingSystem Caption
                                                 (CIM; "Windows" if that fails)
