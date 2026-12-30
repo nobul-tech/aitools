@@ -1906,7 +1906,9 @@ function Write-ManagedFiles {
             $ok = $false
             break
         }
-        if ((Get-Item -LiteralPath $e.Path).Length -eq 0) {
+        # FileInfo.Length (Get-Item) returns 0 for NTFS symbolic links on Windows;
+        # measure target bytes via ReadAllBytes so live symlinks validate accurately.
+        if (([IO.File]::ReadAllBytes($e.Path)).Length -eq 0) {
             $script:ManagedWriteError = "validation failed: $($e.Path) is empty after the write"
             $ok = $false
             break

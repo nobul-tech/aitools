@@ -529,14 +529,14 @@ try {
     # --- 2. Outdated rerun upgrade -------------------------------------------
     $c = Run-CodexCase -Name "upgrade-outdated" -ExistingVer "0.177.4" -UpgMode "upgrade" -UpgTarget "0.180.0"
     Check "upgrade-outdated: exit 0" ((Rc $c) -eq "0")
-    Check "upgrade-outdated: codex update invoked" ((FileText (Join-Path $c "codex.calls")) -match '(?m)^update$')
+    Check "upgrade-outdated: codex update invoked" ((FileText (Join-Path $c "codex.calls")) -match '(?m)^update\r?$')
     Check "upgrade-outdated: OK|codex|0.180.0 emitted" (HasRow $c "OK|codex|0.180.0")
     Check "upgrade-outdated: no WARN or ERROR rows" (-not (RowLike $c '^(WARN|ERROR)\|'))
 
     # --- 3. Already up-to-date idempotency -----------------------------------
     $c = Run-CodexCase -Name "uptodate" -ExistingVer "0.180.0" -UpgMode "uptodate" -UpgTarget "0.180.0"
     Check "uptodate: exit 0" ((Rc $c) -eq "0")
-    Check "uptodate: codex update invoked" ((FileText (Join-Path $c "codex.calls")) -match '(?m)^update$')
+    Check "uptodate: codex update invoked" ((FileText (Join-Path $c "codex.calls")) -match '(?m)^update\r?$')
     Check "uptodate: OK|codex|0.180.0 emitted" (HasRow $c "OK|codex|0.180.0")
     Check "uptodate: zero WARN and zero ERROR rows" (-not (RowLike $c '^(WARN|ERROR)\|'))
 
@@ -638,7 +638,7 @@ try {
     $binItem = Get-Item -LiteralPath (Join-Path $codexParent "bin") -Force -ErrorAction SilentlyContinue
     Check "legacy-flat-bin-standalone-path: exit 0" ((Rc $c) -eq "0")
     Check "legacy-flat-bin-standalone-path: legacy flat dir backed up to bin.bak.<UTC>" ($bakDirs.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $bakDirs[0].FullName "legacy-marker.txt")))
-    Check "legacy-flat-bin-standalone-path: routed to install.ps1 instead of codex update" (((FileText (Join-Path $c "install.calls")) -match 'install\.ps1 CODEX_NON_INTERACTIVE=1') -and ((FileText (Join-Path $c "codex.calls")) -notmatch '(?m)^update$'))
+    Check "legacy-flat-bin-standalone-path: routed to install.ps1 instead of codex update" (((FileText (Join-Path $c "install.calls")) -match 'install\.ps1 CODEX_NON_INTERACTIVE=1') -and ((FileText (Join-Path $c "codex.calls")) -notmatch '(?m)^update\r?$'))
     Check "legacy-flat-bin-standalone-path: new bin is a ReparsePoint junction" ($null -ne $binItem -and [bool]($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint))
     Check "legacy-flat-bin-standalone-path: WARN + OK|codex|0.180.0 + no ERROR" ((RowLike $c '^WARN\|codex\|') -and (HasRow $c "OK|codex|0.180.0") -and (-not (RowLike $c '^ERROR\|')))
 
@@ -750,7 +750,7 @@ Write-Output "BOUNDARY_GOOD=$goodOk BOUNDARY_EVIL=$evilOk"
     # --- 21. Dry-run existing via AITOOLS_DRY_RUN=1 --------------------------
     $c = Run-CodexCase -Name "dryrun-existing-env" -ExistingVer "0.180.0" -UpgMode "fail" -ExtraEnv @{ AITOOLS_DRY_RUN = "1" }
     Check "dryrun-existing-env: exit 0" ((Rc $c) -eq "0")
-    Check "dryrun-existing-env: codex update NOT called" ((FileText (Join-Path $c "codex.calls")) -notmatch '(?m)^update$')
+    Check "dryrun-existing-env: codex update NOT called" ((FileText (Join-Path $c "codex.calls")) -notmatch '(?m)^update\r?$')
     Check "dryrun-existing-env: OK|codex|dry-run: would upgrade" (HasRow $c "OK|codex|dry-run: would upgrade")
 
     # --- 22. -Help flag ------------------------------------------------------
