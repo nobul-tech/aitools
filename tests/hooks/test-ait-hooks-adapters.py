@@ -2416,5 +2416,253 @@ class TestCursorAdapter(unittest.TestCase):
                 self.assertIsInstance(parsed_back, dict)
 
 
+class TestCodexAdapterFixes(unittest.TestCase):
+    """TDD tests for Me7bd-004 CodexAdapter & hooks-manifest.json fixes."""
+
+    def setUp(self) -> None:
+        self.adapter = get_adapter("codex")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.ctx = _make_ctx(Path(self._tmp.name), harness="codex")
+
+    def test_codex_manifest_and_default_matchers_apply_patch_and_spawn_agent(self) -> None:
+        real_manifest = json.loads(
+            (HOOKS_DIR / "hooks-manifest.json").read_text(encoding="utf-8")
+        )
+        caps = real_manifest["capabilities"]
+        self.assertEqual(caps["file_write"]["codex"], "apply_patch|Edit|Write")
+        self.assertEqual(caps["subagent"]["codex"], "spawn_agent|Agent|Task")
+        # file_read MUST stay empty so standing_order_guard skips dedicated file-op checks on Codex
+        self.assertEqual(caps["file_read"]["codex"], "")
+
+        by_id = {h["id"]: h for h in real_manifest["hooks"]}
+        for hid in (
+            "subagent-skills-list",
+            "compaction-handoff-session-start",
+            "compaction-handoff-compact",
+            "compaction-handoff-stop",
+        ):
+            self.assertIn("codex", by_id[hid]["harnesses"], f"{hid} missing codex harness")
+
+        # HAK-11 observe-first soak preserved on Codex PreToolUse guards
+        self.assertEqual(by_id["standing-order-guard"]["mode"]["codex"], "observe")
+        self.assertEqual(by_id["delegation-duty-guard"]["mode"]["codex"], "observe")
+
+        # Real manifest config generation
+        cfg = self.adapter.generate_config(
+            real_manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        hooks = cfg["hooks"]
+        for ev_name in (
+            "SessionStart",
+            "SessionEnd",
+            "SubagentStart",
+            "PreCompact",
+            "PostCompact",
+            "PreToolUse",
+            "PostToolUse",
+            "Stop",
+        ):
+            self.assertIn(ev_name, hooks, f"Missing Codex event {ev_name}")
+
+        post_matchers = [g["matcher"] for g in hooks["PostToolUse"]]
+        self.assertIn("apply_patch|Edit|Write", post_matchers)
+
+        pre_matchers = [g["matcher"] for g in hooks["PreToolUse"]]
+        self.assertIn("spawn_agent|Agent|Task", pre_matchers)
+        self.assertIn("Bash", pre_matchers)
+
+        ss_by_matcher = {g["matcher"]: g for g in hooks["SessionStart"]}
+        self.assertIn("", ss_by_matcher)
+        self.assertIn("compact", ss_by_matcher)
+        self.assertIn("--group session_start", ss_by_matcher[""]["hooks"][0]["command"])
+        self.assertIn("--group compaction", ss_by_matcher["compact"]["hooks"][0]["command"])
+
+        for ev_name, expected_group in (
+            ("SubagentStart", "subagent_start"),
+            ("PreCompact", "compaction"),
+            ("PostCompact", "compaction"),
+        ):
+            grp = hooks[ev_name][0]
+            self.assertEqual(grp["matcher"], "")
+            h = grp["hooks"][0]
+            self.assertIn(f"--harness codex --event {ev_name} --group {expected_group}", h["command"])
+            self.assertIn("commandWindows", h)
+            self.assertIn(f"--harness codex --event {ev_name} --group {expected_group}", h["commandWindows"])
+
+        # Fallback _DEFAULT_CAPABILITY_MATCHERS (manifest omits capabilities)
+        minimal_manifest: dict[str, Any] = {
+            "hooks": [
+                {
+                    "id": "sh-file-fixup",
+                    "module": "ait_hooks.hooks.sh_file_fixup",
+                    "event": "post_tool_use",
+                    "group": "file_write",
+                    "capabilities": ["file_write"],
+                    "harnesses": ["codex"],
+                },
+                {
+                    "id": "delegation-duty-guard",
+                    "module": "ait_hooks.hooks.delegation_duty_guard",
+                    "event": "pre_tool_use",
+                    "group": "subagent",
+                    "capabilities": ["subagent"],
+                    "harnesses": ["codex"],
+                },
+            ]
+        }
+        min_cfg = self.adapter.generate_config(
+            minimal_manifest,
+            Path("/Users/test/.aitools/hooks"),
+            "/usr/local/bin/python3",
+            "macos",
+        )
+        self.assertEqual(min_cfg["hooks"]["PostToolUse"][0]["matcher"], "apply_patch|Edit|Write")
+        self.assertEqual(min_cfg["hooks"]["PreToolUse"][0]["matcher"], "spawn_agent|Agent|Task")
+
+    def test_extract_apply_patch_file_paths_multi_file_and_backwards_compat(self) -> None:
+        from ait_hooks.adapters import codex as codex_mod
+
+        extract_all = getattr(codex_mod, "extract_apply_patch_file_paths")
+        extract_one = codex_mod.extract_apply_patch_file_path
+
+        multi_patch = (
+            "*** Begin Patch\n"
+            "*** Update File: README.md\n"
+            "@@\n+doc\n"
+            "*** Update File: scripts/one.sh\n"
+            "@@\n+echo 1\n"
+            "*** Add File: scripts/two.sh\n"
+            "+#!/usr/bin/env bash\n"
+            "*** Update File: scripts/old.sh\n"
+            "*** Move to: scripts/moved.sh\n"
+            "@@\n+echo moved\n"
+            "*** Delete File: scripts/deleted.sh\n"
+            "*** Update File: scripts/one.sh\n"
+            "@@\n+echo 1b\n"
+            "*** End Patch\n"
+        )
+        expected_tuple = ("README.md", "scripts/one.sh", "scripts/two.sh", "scripts/moved.sh")
+        self.assertEqual(extract_all(multi_patch), expected_tuple)
+        self.assertEqual(extract_one(multi_patch), "scripts/one.sh")
+
+        ev_multi = self.adapter.parse_input(
+            {
+                "session_id": "cx-multi",
+                "cwd": "/repo",
+                "tool_name": "apply_patch",
+                "tool_input": {"command": multi_patch},
+            },
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_multi.file_paths, expected_tuple)
+        self.assertEqual(ev_multi.file_path, "scripts/one.sh")
+
+        # Unified diff with multiple .sh targets
+        uni_patch = (
+            "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1 @@\n+a\n"
+            "diff --git a/b.sh b/b.sh\n--- a/b.sh\n+++ b/b.sh\n@@ -1 +1 @@\n+b\n"
+        )
+        self.assertEqual(extract_all(uni_patch), ("a.sh", "b.sh"))
+        self.assertEqual(extract_one(uni_patch), "a.sh")
+
+        # Delete-only and empty inputs
+        self.assertEqual(extract_all("*** Begin Patch\n*** Delete File: gone.sh\n*** End Patch\n"), ())
+        self.assertEqual(extract_all(""), ())
+
+        # Single-file Edit populates both file_path and file_paths
+        ev_edit = self.adapter.parse_input(
+            {"tool_name": "Edit", "tool_input": {"file_path": "scripts/single.sh"}},
+            "PostToolUse",
+            {},
+        )
+        self.assertEqual(ev_edit.file_path, "scripts/single.sh")
+        self.assertEqual(ev_edit.file_paths, ("scripts/single.sh",))
+
+    def test_codex_subagent_start_pre_compact_post_compact_ingress_and_egress(self) -> None:
+        # SubagentStart ingress
+        ev_sub = self.adapter.parse_input(
+            {"session_id": "cx-sub", "cwd": "/repo", "agent_type": "worker"},
+            "SubagentStart",
+            {},
+        )
+        self.assertEqual(ev_sub.event, "subagent_start")
+        self.assertEqual(ev_sub.subagent_type, "worker")
+        self.assertEqual(ev_sub.subagent_context_type, "worker")
+
+        # PreCompact ingress (trigger and source fallback)
+        ev_pre_t = self.adapter.parse_input(
+            {"session_id": "cx-pc", "cwd": "/repo", "trigger": "manual"},
+            "PreCompact",
+            {},
+        )
+        self.assertEqual(ev_pre_t.event, "pre_compact")
+        self.assertEqual(ev_pre_t.compact_trigger, "manual")
+
+        ev_pre_s = self.adapter.parse_input(
+            {"session_id": "cx-pc2", "source": "auto"},
+            "PreCompact",
+            {},
+        )
+        self.assertEqual(ev_pre_s.event, "pre_compact")
+        self.assertEqual(ev_pre_s.compact_trigger, "auto")
+
+        # PostCompact ingress (source and trigger fallback)
+        ev_post_s = self.adapter.parse_input(
+            {"session_id": "cx-post", "source": "auto"},
+            "PostCompact",
+            {},
+        )
+        self.assertEqual(ev_post_s.event, "post_compact")
+        self.assertEqual(ev_post_s.compact_trigger, "auto")
+
+        ev_post_t = self.adapter.parse_input(
+            {"session_id": "cx-post2", "trigger": "manual"},
+            "PostCompact",
+            {},
+        )
+        self.assertEqual(ev_post_t.event, "post_compact")
+        self.assertEqual(ev_post_t.compact_trigger, "manual")
+
+        # Egress for SubagentStart, PreCompact, PostCompact
+        for ev_type, native_name in (
+            ("subagent_start", "SubagentStart"),
+            ("pre_compact", "PreCompact"),
+            ("post_compact", "PostCompact"),
+        ):
+            ev = CanonicalEvent(harness="codex", event=ev_type)  # type: ignore[arg-type]
+            rc, out, err = self.adapter.format_output(
+                HookVerdict(hook_id="h", action="allow", mode="enforce", context="Codex lifecycle ctx"),
+                ev,
+                self.ctx,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertNotIn("\n", out.rstrip("\n"))
+            parsed = json.loads(out)
+            self.assertEqual(
+                parsed,
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": native_name,
+                        "additionalContext": "Codex lifecycle ctx",
+                    }
+                },
+            )
+            _assert_no_foreign_keys(self, parsed, CLAUDE_FORBIDDEN_KEYS)
+
+            # Empty context -> silent (0, "", "")
+            rc0, out0, err0 = self.adapter.format_output(
+                HookVerdict(hook_id="h", action="allow", mode="enforce", context=""),
+                ev,
+                self.ctx,
+            )
+            self.assertEqual((rc0, out0, err0), (0, "", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

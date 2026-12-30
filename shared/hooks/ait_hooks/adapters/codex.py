@@ -2,12 +2,15 @@
 
 Intent:
     Purpose: Translate OpenAI Codex CLI snake_case hook payloads (including
-    `apply_patch` patch-text `.sh` path extraction, `Bash`, `spawn_agent`/
-    `Agent`, and `mcp__*`) into `CanonicalEvent`, format merged `HookVerdict`
-    values into Codex's exact wire contracts with zero foreign harness keys,
-    supply native tool display names, and generate `~/.codex/hooks.json`
-    (`description` + top-level `hooks`, both POSIX `command` and Windows
-    `commandWindows` on every handler, and `SessionEnd` timeout clamped <= 3s).
+    multi-file `apply_patch` patch-text path extraction into `file_paths`/
+    `file_path`, `Bash`, `spawn_agent`/`Agent`/`Task`, `mcp__*`, and
+    `SubagentStart`/`PreCompact`/`PostCompact` lifecycle events) into
+    `CanonicalEvent`, format merged `HookVerdict` values into Codex's exact
+    wire contracts with zero foreign harness keys, supply native tool display
+    names, and generate `~/.codex/hooks.json` (`description` + top-level
+    `hooks`, `apply_patch|Edit|Write` and `spawn_agent|Agent|Task` matchers,
+    both POSIX `command` and Windows `commandWindows` on every handler, and
+    `SessionEnd` timeout clamped <= 3s).
     Scope: `CodexAdapter` implementation only. NOT adapter registry wiring
     (`adapters/__init__.py`) or other harnesses.
     Audience: `shared/hooks/dispatch.py`, `scripts/register-hooks.py`, and
@@ -36,6 +39,9 @@ DEFAULT_DESCRIPTION = "aitools managed hooks for Codex CLI"
 _NATIVE_TO_CANONICAL_EVENT: dict[str, EventType] = {
     "SessionStart": "session_start",
     "SessionEnd": "session_end",
+    "SubagentStart": "subagent_start",
+    "PreCompact": "pre_compact",
+    "PostCompact": "post_compact",
     "UserPromptSubmit": "prompt_submit",
     "PreModelRequest": "pre_model",
     "PreToolUse": "pre_tool_use",
@@ -45,6 +51,9 @@ _NATIVE_TO_CANONICAL_EVENT: dict[str, EventType] = {
     # Canonical pass-through names
     "session_start": "session_start",
     "session_end": "session_end",
+    "subagent_start": "subagent_start",
+    "pre_compact": "pre_compact",
+    "post_compact": "post_compact",
     "prompt_submit": "prompt_submit",
     "pre_model": "pre_model",
     "pre_tool_use": "pre_tool_use",
@@ -55,6 +64,9 @@ _NATIVE_TO_CANONICAL_EVENT: dict[str, EventType] = {
 _CANONICAL_TO_NATIVE_EVENT: dict[str, str] = {
     "session_start": "SessionStart",
     "session_end": "SessionEnd",
+    "subagent_start": "SubagentStart",
+    "pre_compact": "PreCompact",
+    "post_compact": "PostCompact",
     "prompt_submit": "UserPromptSubmit",
     "pre_model": "PreModelRequest",
     "pre_tool_use": "PreToolUse",
@@ -76,9 +88,9 @@ _TOOL_DISPLAY_NAMES: dict[Capability, str] = {
 _DEFAULT_CAPABILITY_MATCHERS: dict[str, str] = {
     "shell": "Bash",
     "file_read": "",
-    "file_write": "Edit|Write",
+    "file_write": "apply_patch|Edit|Write",
     "file_search": "",
-    "subagent": "Agent",
+    "subagent": "spawn_agent|Agent|Task",
     "workflow": "",
     "mcp": "mcp__.*",
 }
@@ -214,17 +226,17 @@ def _clean_patch_path(raw_path: str, *, strip_b_prefix: bool = False) -> str:
     return cleaned
 
 
-def extract_apply_patch_file_path(patch_text: str) -> str:
-    """Extract the primary patched file path from Codex `apply_patch` text.
+def extract_apply_patch_file_paths(patch_text: str) -> tuple[str, ...]:
+    """Extract all unique patched file paths from Codex `apply_patch` text in order.
 
     Supports `*** Update File:`, `*** Add File:`, `*** Move to:`, unified
     `+++ b/`, and shell-wrapped `apply_patch <<'EOF'` payloads. Explicitly
     ignores `*** Delete File:` targets, handles spaces in paths, replaces an
-    updated path with its `*** Move to:` destination, and prefers `.sh` when
-    multiple files are patched in one invocation.
+    updated path with its `*** Move to:` destination, and preserves unique
+    encounter order.
     """
     if not isinstance(patch_text, str) or not patch_text:
-        return ""
+        return ()
 
     lines = patch_text.splitlines()
     has_begin_patch = any(raw_line.rstrip() == "*** Begin Patch" for raw_line in lines)
@@ -277,12 +289,34 @@ def extract_apply_patch_file_path(patch_text: str) -> str:
                 continue
 
     if not candidates:
-        return ""
+        return ()
 
+    seen: set[str] = set()
+    unique: list[str] = []
     for cand in candidates:
+        if cand not in seen:
+            seen.add(cand)
+            unique.append(cand)
+    return tuple(unique)
+
+
+def _select_primary_patch_path(paths: tuple[str, ...]) -> str:
+    """Return the first `.sh` path in `paths`, else `paths[0]`, else `""`."""
+    if not paths:
+        return ""
+    for cand in paths:
         if cand.replace("\\", "/").endswith(".sh"):
             return cand
-    return candidates[0]
+    return paths[0]
+
+
+def extract_apply_patch_file_path(patch_text: str) -> str:
+    """Extract the primary patched file path from Codex `apply_patch` text.
+
+    Backwards-compatible wrapper around `extract_apply_patch_file_paths()` that
+    prefers `.sh` when multiple files are patched in one invocation.
+    """
+    return _select_primary_patch_path(extract_apply_patch_file_paths(patch_text))
 
 
 class CodexAdapter(HarnessAdapter):
@@ -326,6 +360,7 @@ class CodexAdapter(HarnessAdapter):
         capability: Capability = "other"
         command = ""
         file_path = ""
+        file_paths: tuple[str, ...] = ()
         read_range: dict[str, int] = {}
         prompt = ""
         subagent_type = ""
@@ -344,10 +379,15 @@ class CodexAdapter(HarnessAdapter):
         elif native_tool in _FILE_WRITE_TOOLS:
             capability = "file_write"
             file_path = _first_non_empty_str(tool_input, "file_path", "path")
-            if not file_path:
+            if file_path:
+                file_paths = (file_path,)
+            else:
                 patch_text = _first_non_empty_str(tool_input, "command", "patch", "input")
+                if not patch_text and native_tool == "apply_patch" and isinstance(raw_tool_input, str):
+                    patch_text = raw_tool_input
                 if patch_text:
-                    file_path = extract_apply_patch_file_path(patch_text)
+                    file_paths = extract_apply_patch_file_paths(patch_text)
+                    file_path = _select_primary_patch_path(file_paths)
         elif native_tool in _SUBAGENT_TOOLS:
             capability = "subagent"
             prompt = _first_non_empty_str(tool_input, "prompt", "message", "task")
@@ -360,9 +400,24 @@ class CodexAdapter(HarnessAdapter):
         if canonical_event in ("prompt_submit", "pre_model") and not prompt:
             prompt = _first_non_empty_str(raw_dict, "prompt", "user_prompt")
 
+        if canonical_event == "subagent_start":
+            if not subagent_type:
+                subagent_type = _first_non_empty_str(
+                    raw_dict, "agent_type", "subagent_type", "subagentType"
+                )
+            if not subagent_context_type and subagent_type:
+                subagent_context_type = subagent_type
+
         session_source = (
             _first_non_empty_str(raw_dict, "source") if canonical_event == "session_start" else ""
         )
+
+        compact_trigger = ""
+        if canonical_event == "pre_compact":
+            compact_trigger = _first_non_empty_str(raw_dict, "trigger", "source")
+        elif canonical_event == "post_compact":
+            compact_trigger = _first_non_empty_str(raw_dict, "source", "trigger")
+
         continuation_active = raw_dict.get("stop_hook_active") is True
         last_assistant_message = _first_non_empty_str(raw_dict, "last_assistant_message")
         stop_reason = (
@@ -381,6 +436,7 @@ class CodexAdapter(HarnessAdapter):
             native_tool=native_tool,
             command=command,
             file_path=file_path,
+            file_paths=file_paths,
             prompt=prompt,
             subagent_type=subagent_type,
             workflow_script="",
@@ -396,7 +452,7 @@ class CodexAdapter(HarnessAdapter):
             last_assistant_message=last_assistant_message,
             stop_reason=stop_reason,
             subagent_context_type=subagent_context_type,
-            compact_trigger="",
+            compact_trigger=compact_trigger,
             raw=raw_dict,
         )
 
@@ -500,15 +556,16 @@ class CodexAdapter(HarnessAdapter):
                 )
             return 0, "", ""
 
-        if event.event == "session_start":
+        if event.event in ("session_start", "subagent_start", "pre_compact", "post_compact"):
             if verdict.context:
+                native_name = _CANONICAL_TO_NATIVE_EVENT[event.event]
                 capped = _cap_text(verdict.context, ADDITIONAL_CONTEXT_MAX_CHARS)
                 return (
                     0,
                     _json_line(
                         {
                             "hookSpecificOutput": {
-                                "hookEventName": "SessionStart",
+                                "hookEventName": native_name,
                                 "additionalContext": capped,
                             }
                         }
@@ -674,4 +731,5 @@ __all__ = [
     "DEFAULT_TIMEOUT_SEC",
     "SESSION_END_MAX_TIMEOUT_SEC",
     "extract_apply_patch_file_path",
+    "extract_apply_patch_file_paths",
 ]

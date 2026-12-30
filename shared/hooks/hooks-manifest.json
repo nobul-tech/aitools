@@ -3,7 +3,7 @@
     "schemaVersion": "2.0",
     "purpose": "Single source of truth for cross-harness aitools hook registration, capability mapping, per-harness rollout modes, and legacy retirement. Consumed by shared/hooks/dispatch.py (ait_hooks/registry.py), scripts/register-hooks.py, scripts/setup-user-hooks.{sh,ps1}, and scripts/check-hook-parity.py.",
     "reference": "plans/harness-agnostic-hooks/design.md §4 (HAK-8)",
-    "lastUpdated": "2026-12-29"
+    "lastUpdated": "2026-12-30"
   },
   "harnesses": {
     "claude-code": {
@@ -107,7 +107,7 @@
       "antigravity": "write_file|edit_file",
       "cursor": "Write",
       "grok-tui": "write|search_replace",
-      "codex": "Edit|Write",
+      "codex": "apply_patch|Edit|Write",
       "gemini-cli": "write_file|replace"
     },
     "file_search": {
@@ -123,7 +123,7 @@
       "antigravity": "invoke_subagent",
       "cursor": "Task",
       "grok-tui": "spawn_subagent",
-      "codex": "Agent",
+      "codex": "spawn_agent|Agent|Task",
       "gemini-cli": ""
     },
     "workflow": {
@@ -181,7 +181,7 @@
       "session_source": "compact",
       "group": "compaction",
       "capabilities": [],
-      "harnesses": ["claude-code"],
+      "harnesses": ["claude-code", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -191,7 +191,7 @@
       "event": ["pre_compact", "post_compact"],
       "group": "compaction",
       "capabilities": [],
-      "harnesses": ["claude-code", "grok-tui"],
+      "harnesses": ["claude-code", "grok-tui", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -211,7 +211,7 @@
       "event": "stop",
       "group": "stop",
       "capabilities": [],
-      "harnesses": ["claude-code", "grok-tui"],
+      "harnesses": ["claude-code", "grok-tui", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -221,7 +221,7 @@
       "event": "subagent_start",
       "group": "subagent_start",
       "capabilities": [],
-      "harnesses": ["claude-code"],
+      "harnesses": ["claude-code", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
