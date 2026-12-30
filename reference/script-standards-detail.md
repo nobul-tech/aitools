@@ -527,9 +527,9 @@ Write-Summary "DETAIL" "claude settings" "effortLevel: medium -> high"
 
 ### Canonical patterns by file type
 
-Diff lines go to deploy.log fail-safe (`@reference/logging.md` section 5): bash with
-`>> "$LOG_FILE" 2>&1 || true`, PowerShell through the lib's `Add-AitLibLogText`
-(never a bare `Add-Content -Path $logFile`).
+Diff lines go to deploy.log fail-safe (`@reference/logging.md` section 5): bash
+with `>> "$LOG_FILE" 2>&1 || true`, PowerShell through the lib's
+`Add-AitLibLogText` (never a bare `Add-Content -Path $logFile`).
 
 **Text files (.md, .mdc, SKILL.md):**
 
@@ -802,8 +802,8 @@ Write-Summary "ACTION" "" "Add $dir to PATH -- tool not accessible"
 
 ## Python package install pattern (uv-first)
 
-When installing Python packages, check for `uv` first, fall back to `pip`. This provides
-faster installs when uv is available while maintaining compatibility.
+When installing Python packages, check for `uv` first, fall back to `pip`. This
+provides faster installs when uv is available while maintaining compatibility.
 
 ### Bash
 
@@ -1195,8 +1195,9 @@ SIGPIPE (exit status 141, 128 + 13), or, where SIGPIPE is ignored (the GitHub
 Actions linux runner), its write fails and it exits non-zero (`seq`: 1). With
 `pipefail` the pipeline's status is
 that of the last command that exited non-zero (Bash manual, "Pipelines"), so
-`if writer | grep -q P` is false although P matched, and `if ! writer | grep -q P`
-is true. Whether the writer is still writing is a race: the same commit can pass
+`if writer | grep -q P` is false although P matched, and
+`if ! writer | grep -q P` is true. Whether the writer is still writing is a
+race: the same commit can pass
 and fail. CI runs 43640967140 and 43642017937 (check-script-compliance steps 4
 and 5, fixed in v0.77.11) failed this way. On the linux runner (GNU grep
 3.11) `seq 1 300000 | grep -qx 1` under `pipefail` failed 20 runs of 20 with
@@ -1255,9 +1256,9 @@ works but needs a second statement. Evidence (Windows Git Bash 5.3, GNU sed,
 perl 5.42.3, 2026-11-15): under `pipefail`, `seq 1 300000 | head -n 1` exited 141
 in 20 of 20 runs and `seq 1 300000 | grep -qx 1` in 20 of 20, while `sed -n '1p'`,
 `perl -ne 'next if $done; ...'` and `perl -ne '... END { exit(...) }'` exited 0
-in 20 of 20 each. BSD sed: not read and not reproduced here; case D of the step 7
-suite records the macOS runs, with the same caveat as for BSD grep above (a fix
-form that passes where the bad form also passes proves nothing).
+in 20 of 20 each. BSD sed: not read and not reproduced here; case D of the
+step 7 suite records the macOS runs, with the same caveat as for BSD grep above
+(a fix form that passes where the bad form also passes proves nothing).
 
 Perl's `END` and `exit`: perl runs `END` blocks after `exit`, and an `exit` inside
 `END` sets the final status. So `exit 0 if /RE/; END { exit 1 }` always exits 1;
@@ -1365,9 +1366,9 @@ Layer 2 only fires after minutes of wasted compilation.
 
 When a user reports a new build failure:
 
-1. **Read the tool's official documentation** (download page, install guide) to identify
-   supported install methods. Choose method per `reference/tool-evaluation-playbook.md`.
-   Do not choose from memory.
+1. **Read the tool's official documentation** (download page, install guide) to
+   identify supported install methods. Choose method per
+   `reference/tool-evaluation-playbook.md`. Do not choose from memory.
 2. **File a GitHub issue** with the full error output
 3. **Identify the error pattern** — the grep-able string from the build output
 4. **Add to `aitools-lib.ps1`:**

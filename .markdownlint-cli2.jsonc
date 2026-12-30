@@ -38,6 +38,7 @@
     "**/.git/**",
     "**/.scratch/**",
     "**/.aitools/**",
+    "**/node_modules/**",
     "deploy/**",
     "harvesting/**",
     // macOS Finder and AppleDouble metadata files.

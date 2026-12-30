@@ -9,6 +9,11 @@
 #     mac-uptodate                 Homebrew 0.25.0 already installed -> OK|0.25.0, no WARN/ERROR
 #     mac-upgrade-fail             Homebrew 0.24.1, brew upgrade fails -> exit 0, WARN + OK|0.24.1
 #     mac-migrate-colliding-npm    npm copy at <brew-prefix>/bin -> npm uninstall BEFORE brew install
+#     mac-brew-formula-colliding-npm        brew formula installed + colliding npm at <brew-prefix>/bin -> npm uninstall BEFORE brew link
+#     mac-brew-formula-colliding-npm-no-npm brew formula + colliding npm, npm absent -> ERROR + ACTION, symlink kept
+#     mac-brew-formula-noncolliding-unlinked brew formula unlinked + non-colliding npm -> brew link BEFORE npm uninstall
+#     mac-brew-formula-noncolliding-linkfail brew formula unlinked + non-colliding npm, brew link fails -> npm kept, exit 1
+#     mac-brew-formula-colliding-upgfail    brew formula + colliding npm, brew upgrade fails -> ERROR, no false-OK
 #     mac-migrate-noncolliding-npm npm copy at ~/.npm-global/bin -> brew install BEFORE npm uninstall
 #     mac-migrate-brewfail         npm copy at ~/.npm-global/bin, brew install fails -> npm kept, exit 1
 #     mac-unknown-shadow           unknown binary earlier on PATH -> not deleted, exit 1, shadowed ERROR+ACTION
@@ -20,7 +25,8 @@
 #     linux-fresh                  node 22 + npm, absent -> npm install -g @latest, OK|0.25.0
 #     linux-upgrade-outdated       existing 0.23.3 -> npm install -g @latest runs -> OK|0.25.0
 #     linux-uptodate               existing 0.25.0 -> npm install -g @latest runs -> OK|0.25.0, no WARN
-#     linux-upgrade-fail           existing 0.24.1, npm fails -> exit 0, WARN + OK|0.24.1
+#     linux-upgrade-fail           existing 0.24.1 in npm prefix, npm fails -> exit 0, WARN + OK|0.24.1
+#     linux-shadow-install-fail    shadow binary outside npm prefix, npm fails -> exit 1, ERROR + ACTION, no OK
 #     linux-shadow                 unknown binary earlier on PATH -> not deleted, exit 1, shadowed ERROR+ACTION
 #     linux-missing-node           node absent -> exit 1, ERROR + ACTION, npm not called
 #     linux-old-node               node v20.18.0 (< 22) -> exit 1, ERROR + ACTION, npm not called
@@ -31,6 +37,9 @@
 #   Cross-cutting:
 #     help-exit-0                  --help returning exit 0 (not just 2) also parses bare semver
 #     host-default-dryrun          no AITOOLS_MDLINT_PLATFORM override -> uses host AITOOLS_PLATFORM
+#     cli-help-long                --help -> exit 0, prints usage, zero mutations
+#     cli-help-short               -h -> exit 0, prints usage, zero mutations
+#     cli-unknown-flag             unknown flag (--dryrun) -> exit 2, zero mutations
 #
 # Platform: macOS and Linux (POSIX-guarded; Windows twin is
 # tests/markdown/test-setup-markdownlint-cli2.ps1). bash 3.2 compatible.
@@ -154,10 +163,10 @@ make_npm_installed() {
     ln -sf "../lib/node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs" "$prefix/bin/markdownlint-cli2"
 }
 
-# make_brew_stub <brew_prefix> <target_ver> <install_rc> <upgrade_mode> [help_rc]
+# make_brew_stub <brew_prefix> <target_ver> <install_rc> <upgrade_mode> [help_rc] [link_rc]
 # upgrade_mode: "upgrade" | "uptodate" | "fail"
 make_brew_stub() {
-    local prefix="$1" target_ver="$2" inst_rc="$3" upg_mode="$4" help_rc="${5:-2}"
+    local prefix="$1" target_ver="$2" inst_rc="$3" upg_mode="$4" help_rc="${5:-2}" link_rc="${6:-0}"
     mkdir -p "$prefix/bin" "$prefix/var/formulas"
     cat > "$prefix/bin/brew" <<EOF
 #!/usr/bin/env bash
@@ -168,6 +177,7 @@ TARGET_VER="$target_ver"
 INST_RC="$inst_rc"
 UPG_MODE="$upg_mode"
 HELP_RC="$help_rc"
+LINK_RC="$link_rc"
 case "\${1:-}" in
     --prefix)
         printf '%s\n' "\$PREFIX"
@@ -254,6 +264,26 @@ BIN
                     printf '==> Upgrading markdownlint-cli2 -> %s\n' "\$TARGET_VER"
                     exit 0 ;;
             esac
+        fi
+        exit 1 ;;
+    link)
+        if [ "\${2:-}" = "markdownlint-cli2" ]; then
+            if [ "\$LINK_RC" -ne 0 ]; then
+                printf 'Error: brew link markdownlint-cli2 failed (simulated)\n' >&2
+                exit "\$LINK_RC"
+            fi
+            if [ -e "\$PREFIX/bin/markdownlint-cli2" ] || [ -L "\$PREFIX/bin/markdownlint-cli2" ]; then
+                printf 'Error: Could not symlink bin/markdownlint-cli2\nTarget %s/bin/markdownlint-cli2 already exists.\n' "\$PREFIX" >&2
+                exit 1
+            fi
+            if [ ! -f "\$PREFIX/var/formulas/markdownlint-cli2" ]; then
+                printf 'Error: No such keg: %s/Cellar/markdownlint-cli2\n' "\$PREFIX" >&2
+                exit 1
+            fi
+            keg_ver=\$(cat "\$PREFIX/var/formulas/markdownlint-cli2")
+            ln -sf "../Cellar/markdownlint-cli2/\$keg_ver/bin/markdownlint-cli2" "\$PREFIX/bin/markdownlint-cli2"
+            printf 'Linking %s/Cellar/markdownlint-cli2/%s... 1 symlinks created.\n' "\$PREFIX" "\$keg_ver"
+            exit 0
         fi
         exit 1 ;;
 esac
@@ -541,6 +571,89 @@ check "mac-dryrun-npm: zero mutations (no install/upgrade/uninstall)" \
     "! grep -E '^(install|upgrade) ' '$C/brew.calls' >/dev/null 2>&1 && ! grep -E '^(install|uninstall) ' '$C/npm.calls' >/dev/null 2>&1"
 check "mac-dryrun-npm: OK|markdownlint-cli2|dry-run: would migrate" "has_row 'OK|markdownlint-cli2|dry-run: would migrate'"
 
+# --- M13. Brew formula installed + colliding npm at <brew-prefix>/bin --------
+C="$TMP_ROOT/mac-brew-formula-colliding-npm"
+make_brew_stub "$C/brew-prefix" "0.25.0" 0 "uptodate" 2 0
+make_brew_installed "$C/brew-prefix" "0.25.0" 2
+make_npm_stub "$C/brew-prefix/bin" "$C/brew-prefix" "0.24.0" "ok" 0 2
+make_npm_installed "$C/brew-prefix" "0.24.0" 2
+run_case mac-brew-formula-colliding-npm "$C/brew-prefix/bin"
+check "mac-brew-formula-colliding-npm: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "mac-brew-formula-colliding-npm: npm uninstall ran BEFORE brew link" "perl -e '
+    open my \$f, \"<\", \$ARGV[0] or exit 1;
+    my @l = <\$f>; close \$f;
+    my (\$u, \$lk) = (-1, -1);
+    for my \$k (0 .. \$#l) {
+        \$u = \$k if \$u < 0 && \$l[\$k] =~ /^npm uninstall -g markdownlint-cli2\$/;
+        \$lk = \$k if \$lk < 0 && \$l[\$k] =~ /^brew link markdownlint-cli2\$/;
+    }
+    exit((\$u >= 0 && \$lk > \$u) ? 0 : 1);
+' '$C/order.log'"
+check "mac-brew-formula-colliding-npm: symlink restored to Cellar" \
+    "[ -L '$C/brew-prefix/bin/markdownlint-cli2' ] && case \"\$(readlink '$C/brew-prefix/bin/markdownlint-cli2')\" in *Cellar/markdownlint-cli2*) true ;; *) false ;; esac"
+check "mac-brew-formula-colliding-npm: WARN migration + OK|0.25.0 + no ERROR" \
+    "has_row_prefix 'WARN|markdownlint-cli2|' && has_row 'OK|markdownlint-cli2|0.25.0' && ! grep -E '^ERROR\|' '$C/summary' >/dev/null 2>&1"
+
+# --- M14. Brew formula + colliding npm, npm absent -> ERROR + symlink kept ---
+C="$TMP_ROOT/mac-brew-formula-colliding-npm-no-npm"
+make_brew_stub "$C/brew-prefix" "0.25.0" 0 "uptodate" 2 0
+make_brew_installed "$C/brew-prefix" "0.25.0" 2
+make_npm_installed "$C/brew-prefix" "0.24.0" 2
+run_case mac-brew-formula-colliding-npm-no-npm "$C/brew-prefix/bin"
+check "mac-brew-formula-colliding-npm-no-npm: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "mac-brew-formula-colliding-npm-no-npm: working npm symlink NOT deleted" "[ -L '$C/brew-prefix/bin/markdownlint-cli2' ]"
+check "mac-brew-formula-colliding-npm-no-npm: ERROR + ACTION + no OK" \
+    "has_row_prefix 'ERROR|markdownlint-cli2|cannot migrate colliding npm install|' && has_row_prefix 'ACTION||' && ! grep -E '^OK\|markdownlint-cli2\|' '$C/summary' >/dev/null 2>&1"
+
+# --- M15. Brew formula unlinked + non-colliding npm -> brew link BEFORE npm uninstall
+C="$TMP_ROOT/mac-brew-formula-noncolliding-unlinked"
+make_brew_stub "$C/brew-prefix" "0.25.0" 0 "uptodate" 2 0
+make_brew_installed "$C/brew-prefix" "0.25.0" 2
+rm -f "$C/brew-prefix/bin/markdownlint-cli2"
+make_npm_stub "$C/npm-global/bin" "$C/npm-global" "0.24.0" "ok" 0 2
+make_npm_installed "$C/npm-global" "0.24.0" 2
+run_case mac-brew-formula-noncolliding-unlinked "$C/npm-global/bin:$C/brew-prefix/bin"
+check "mac-brew-formula-noncolliding-unlinked: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "mac-brew-formula-noncolliding-unlinked: brew link ran BEFORE npm uninstall" "perl -e '
+    open my \$f, \"<\", \$ARGV[0] or exit 1;
+    my @l = <\$f>; close \$f;
+    my (\$lk, \$u) = (-1, -1);
+    for my \$k (0 .. \$#l) {
+        \$lk = \$k if \$lk < 0 && \$l[\$k] =~ /^brew link markdownlint-cli2\$/;
+        \$u = \$k if \$u < 0 && \$l[\$k] =~ /^npm uninstall -g markdownlint-cli2\$/;
+    }
+    exit((\$lk >= 0 && \$u > \$lk) ? 0 : 1);
+' '$C/order.log'"
+check "mac-brew-formula-noncolliding-unlinked: old npm symlink removed and Cellar linked" \
+    "[ ! -e '$C/npm-global/bin/markdownlint-cli2' ] && case \"\$(readlink '$C/brew-prefix/bin/markdownlint-cli2')\" in *Cellar/markdownlint-cli2*) true ;; *) false ;; esac"
+check "mac-brew-formula-noncolliding-unlinked: OK|0.25.0 + no ERROR" \
+    "has_row 'OK|markdownlint-cli2|0.25.0' && ! grep -E '^ERROR\|' '$C/summary' >/dev/null 2>&1"
+
+# --- M16. Brew formula unlinked + non-colliding npm, brew link fails -> npm kept
+C="$TMP_ROOT/mac-brew-formula-noncolliding-linkfail"
+make_brew_stub "$C/brew-prefix" "0.25.0" 0 "uptodate" 2 1
+make_brew_installed "$C/brew-prefix" "0.25.0" 2
+rm -f "$C/brew-prefix/bin/markdownlint-cli2"
+make_npm_stub "$C/npm-global/bin" "$C/npm-global" "0.24.0" "ok" 0 2
+make_npm_installed "$C/npm-global" "0.24.0" 2
+run_case mac-brew-formula-noncolliding-linkfail "$C/npm-global/bin:$C/brew-prefix/bin"
+check "mac-brew-formula-noncolliding-linkfail: exit 1" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "mac-brew-formula-noncolliding-linkfail: npm uninstall NOT called" "! grep -F 'uninstall' '$C/npm.calls' >/dev/null 2>&1"
+check "mac-brew-formula-noncolliding-linkfail: existing npm binary preserved" "[ -x '$C/npm-global/bin/markdownlint-cli2' ]"
+check "mac-brew-formula-noncolliding-linkfail: ERROR brew link failed + no OK" \
+    "has_row_prefix 'ERROR|markdownlint-cli2|brew link failed|' && ! grep -E '^OK\|markdownlint-cli2\|' '$C/summary' >/dev/null 2>&1"
+
+# --- M17. Brew formula + colliding npm, brew upgrade fails -> ERROR, no false-OK
+C="$TMP_ROOT/mac-brew-formula-colliding-upgfail"
+make_brew_stub "$C/brew-prefix" "0.25.0" 0 "fail" 2 0
+make_brew_installed "$C/brew-prefix" "0.25.0" 2
+make_npm_stub "$C/brew-prefix/bin" "$C/brew-prefix" "0.24.0" "ok" 0 2
+make_npm_installed "$C/brew-prefix" "0.24.0" 2
+run_case mac-brew-formula-colliding-upgfail "$C/brew-prefix/bin"
+check "mac-brew-formula-colliding-upgfail: exit 1 (no false-OK from colliding npm)" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "mac-brew-formula-colliding-upgfail: ERROR brew upgrade failed + no OK" \
+    "has_row_prefix 'ERROR|markdownlint-cli2|brew upgrade failed|' && ! grep -E '^OK\|markdownlint-cli2\|' '$C/summary' >/dev/null 2>&1"
+
 # =============================================================================
 # Linux (Global npm) test cases
 # =============================================================================
@@ -593,6 +706,18 @@ check "linux-upgrade-fail: exit 0 (existing CLI works)" "[ \"\$(cat '$C/rc')\" =
 check "linux-upgrade-fail: WARN npm upgrade failed" "has_row_prefix 'WARN|markdownlint-cli2|npm upgrade failed'"
 check "linux-upgrade-fail: still emits OK|markdownlint-cli2|0.24.1" "has_row 'OK|markdownlint-cli2|0.24.1'"
 check "linux-upgrade-fail: no ERROR rows" "! grep -E '^ERROR\|' '$C/summary' >/dev/null 2>&1"
+
+# --- L4b. Shadow binary outside npm prefix + npm install fails -> ERROR, no OK
+C="$TMP_ROOT/linux-shadow-install-fail"
+make_node_stub "$C/tools/bin" "v22.14.0"
+make_npm_stub "$C/tools/bin" "$C/npm-global" "0.25.0" "fail" 0 2
+make_mdlint_bin "$C/custom/bin/markdownlint-cli2" "0.19.0" 2
+run_case linux-shadow-install-fail "$C/custom/bin:$C/npm-global/bin:$C/tools/bin"
+check "linux-shadow-install-fail: exit 1 (shadow binary must NOT produce false OK)" "[ \"\$(cat '$C/rc')\" = 1 ]"
+check "linux-shadow-install-fail: shadow binary NOT deleted" "[ -x '$C/custom/bin/markdownlint-cli2' ]"
+check "linux-shadow-install-fail: ERROR npm install failed + ACTION" \
+    "has_row_prefix 'ERROR|markdownlint-cli2|npm install failed|' && has_row_prefix 'ACTION||'"
+check "linux-shadow-install-fail: no false-OK emitted" "! grep -E '^OK\|markdownlint-cli2\|' '$C/summary' >/dev/null 2>&1"
 
 # --- L5. Non-preferred shadow binary earlier on PATH -> ERROR shadowed -------
 C="$TMP_ROOT/linux-shadow"
@@ -682,6 +807,35 @@ C="$TMP_ROOT/host-default-dryrun"
 run_case host-default-dryrun "" --dry-run
 check "host-default-dryrun: exit 0 with default AITOOLS_PLATFORM ($PLATFORM)" \
     "[ \"\$(cat '$C/rc')\" = 0 ] && has_row 'OK|markdownlint-cli2|dry-run: would install'"
+
+# --- X3. --help exits 0 with usage and zero mutations ------------------------
+EXTRA_PLATFORM_OVERRIDE="macos"
+C="$TMP_ROOT/cli-help-long"
+make_brew_stub "$C/brew-prefix" "0.25.0" 1 "fail" 2 1
+run_case cli-help-long "$C/brew-prefix/bin" --help
+check "cli-help-long: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "cli-help-long: prints usage" "grep -F 'Usage:' '$C/out' >/dev/null 2>&1"
+check "cli-help-long: zero mutations (brew not called)" "[ ! -s '$C/brew.calls' ]"
+check "cli-help-long: no summary rows emitted" "[ ! -s '$C/summary' ]"
+
+# --- X4. -h exits 0 with usage and zero mutations ----------------------------
+C="$TMP_ROOT/cli-help-short"
+make_brew_stub "$C/brew-prefix" "0.25.0" 1 "fail" 2 1
+run_case cli-help-short "$C/brew-prefix/bin" -h
+check "cli-help-short: exit 0" "[ \"\$(cat '$C/rc')\" = 0 ]"
+check "cli-help-short: prints usage" "grep -F 'Usage:' '$C/out' >/dev/null 2>&1"
+check "cli-help-short: zero mutations (brew not called)" "[ ! -s '$C/brew.calls' ]"
+
+# --- X5. Unknown flag (--dryrun) exits 2 with zero mutations -----------------
+EXTRA_PLATFORM_OVERRIDE="linux"
+C="$TMP_ROOT/cli-unknown-flag"
+make_node_stub "$C/tools/bin" "v22.14.0"
+make_npm_stub "$C/tools/bin" "$C/npm-global" "0.25.0" "ok" 0 2
+run_case cli-unknown-flag "$C/tools/bin" --dryrun
+check "cli-unknown-flag: exit 2" "[ \"\$(cat '$C/rc')\" = 2 ]"
+check "cli-unknown-flag: mentions unknown option" "grep -F 'Unknown option: --dryrun' '$C/out' >/dev/null 2>&1"
+check "cli-unknown-flag: zero mutations (npm not called)" "[ ! -s '$C/npm.calls' ]"
+check "cli-unknown-flag: no OK row emitted" "! grep -E '^OK\|markdownlint-cli2\|' '$C/summary' >/dev/null 2>&1"
 
 printf '\n%d passed, %d failed, %d skipped (%s, bash %s, %d s)\n' \
     "$PASS" "$FAIL" "$SKIP" "$PLATFORM" "$("$TB" -c 'echo $BASH_VERSION')" "$(( $(date +%s) - SUITE_START ))"

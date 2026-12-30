@@ -6,14 +6,15 @@
 # Install source and platform status: the /tool-registry skill, entry "markdownlint-cli2"
 # (official docs: https://github.com/DavidAnson/markdownlint-cli2, verified 2026-12-29).
 #
-# Usage: setup-markdownlint-cli2.ps1 [-DryRun]   (AITOOLS_DRY_RUN=1 is the same)
+# Usage: setup-markdownlint-cli2.ps1 [-DryRun] [-Help]   (AITOOLS_DRY_RUN=1 is the same)
 # Test overrides:
 #   AITOOLS_PERSISTENT_PATH    Semicolon-separated PATH override for persistent PATH
 #                              verification (default: User + Machine Path env vars).
 #   AITOOLS_SKIP_REFRESH_PATH  Set to "1" in isolated tests to skip host registry Refresh-Path.
 
 param(
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$Help
 )
 
 # Env passthrough from parent (aitools CLI)
@@ -29,6 +30,18 @@ if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
     exit 1
 }
 
+if ($Help) {
+    Write-Output "Usage: setup-markdownlint-cli2.ps1 [-DryRun] [-Help]"
+    Write-Output ""
+    Write-Output "Installs or upgrades markdownlint-cli2 globally via npm on Windows (Node.js >= 22)."
+    Write-Output "Safe to re-run -- upgrades on every run; never uses npx/bunx."
+    Write-Output ""
+    Write-Output "Options:"
+    Write-Output "  -DryRun   Preview actions without installing or upgrading (same as AITOOLS_DRY_RUN=1)"
+    Write-Output "  -Help     Show this help message and exit 0"
+    exit 0
+}
+
 # Keep OK status text at or under 30 chars (script-standards.md).
 function Format-ShortDetail([string]$Text) {
     if ($Text.Length -gt 30) { return ($Text.Substring(0, 27) + "...") }
@@ -42,13 +55,36 @@ function Write-OutputDetail([string]$Label, [string]$Output) {
     }
 }
 
+# Run a native command (or .ps1/.cmd shim) safely under strict ErrorActionPreference /
+# PSNativeCommandUseErrorActionPreference so expected non-zero exits (e.g. --help exit 2)
+# never throw NativeCommandExitException, restoring caller preferences and resetting LASTEXITCODE.
+function Invoke-NativeCapture([string]$Command, [string[]]$Arguments) {
+    $prevEap = $ErrorActionPreference
+    $hadNativeVar = Test-Path Variable:\PSNativeCommandUseErrorActionPreference
+    $prevNativeEap = if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference } else { $false }
+    $ErrorActionPreference = "Continue"
+    if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $false }
+    $out = ""
+    $rc = 0
+    try {
+        $global:LASTEXITCODE = 0
+        $out = & $Command @Arguments 2>&1 | Out-String
+        $rc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+        if ($hadNativeVar) { $PSNativeCommandUseErrorActionPreference = $prevNativeEap }
+        $global:LASTEXITCODE = 0
+    }
+    return @{ Output = $out; ExitCode = $rc }
+}
+
 # Extract bare semver X.Y.Z from `markdownlint-cli2 --help` (NEVER invoke --version:
 # markdownlint-cli2 treats --version as a glob and exits 1; --help exits 2 by design).
 # Accepts exit code 0 or 2; returns bare semver or "" on failure.
 function Get-MdlintVersion([string]$Bin = "markdownlint-cli2") {
-    $global:LASTEXITCODE = 0
-    $out = & $Bin --help 2>&1 | Out-String
-    $rc = $LASTEXITCODE
+    $res = Invoke-NativeCapture -Command $Bin -Arguments @("--help")
+    $out = $res.Output
+    $rc = $res.ExitCode
     if ($rc -eq 0 -or $rc -eq 2) {
         if ($out -match '(?m)^markdownlint-cli2 v(\d+\.\d+\.\d+)') {
             return $Matches[1]
@@ -74,7 +110,7 @@ function Get-NormalizedDir([string]$PathText) {
 
 # Check whether a directory is present in persistent Windows PATH (case-insensitive).
 function Test-InPersistentPath([string]$TargetDir) {
-    $persistentRaw = if ($env:AITOOLS_PERSISTENT_PATH) {
+    $persistentRaw = if (Test-Path Env:\AITOOLS_PERSISTENT_PATH) {
         $env:AITOOLS_PERSISTENT_PATH
     } else {
         [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
@@ -114,9 +150,9 @@ if ($DryRun) {
         Write-AitError "markdownlint-cli2" "Node.js not found" "node is not on PATH -- Node.js >= 22 is required (aitools install Step 6)"
         Write-Summary "ACTION" "" "Install Node.js >= 22 and re-run aitools install"
     } else {
-        $global:LASTEXITCODE = 0
-        $nodeVerOut = & node --version 2>&1 | Out-String
-        $nodeVerRc = $LASTEXITCODE
+        $nodeRes = Invoke-NativeCapture -Command "node" -Arguments @("--version")
+        $nodeVerOut = $nodeRes.Output
+        $nodeVerRc = $nodeRes.ExitCode
         if ($nodeVerRc -ne 0 -or ($nodeVerOut -notmatch 'v?(\d+)\.\d+\.\d+')) {
             $prereqsOk = $false
             Write-AitError "markdownlint-cli2" "Node.js version check failed" (Get-AitErrorReason -Output $nodeVerOut -ExitCode $nodeVerRc)
@@ -155,22 +191,44 @@ if ($DryRun) {
             Log "Installing markdownlint-cli2 via global npm..."
         }
 
-        $global:LASTEXITCODE = 0
-        $npmOutput = & npm install -g markdownlint-cli2@latest 2>&1 | Out-String
-        $npmRc = $LASTEXITCODE
+        $npmRes = Invoke-NativeCapture -Command "npm" -Arguments @("install", "-g", "markdownlint-cli2@latest")
+        $npmOutput = $npmRes.Output
+        $npmRc = $npmRes.ExitCode
         if ($env:AITOOLS_SKIP_REFRESH_PATH -ne "1") {
             Refresh-Path
         }
 
         if ($npmRc -ne 0) {
             if ($hadExisting) {
-                $stillVer = Get-MdlintVersion $prevPath
-                if ($stillVer) {
-                    # Standard 3: existing CLI still works -> WARN + OK (exit 0)
-                    Write-AitWarn "markdownlint-cli2" "npm upgrade failed (exit $npmRc): $(Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc)"
-                    Write-Summary "OK" "markdownlint-cli2" (Format-ShortDetail $stillVer)
+                $prefixRes = Invoke-NativeCapture -Command "npm" -Arguments @("prefix", "-g")
+                $npmPrefix = if ($prefixRes.ExitCode -eq 0) { $prefixRes.Output.Trim() } else { "" }
+                $existingInNpmPrefix = $false
+                if ($npmPrefix -and $prevPath) {
+                    $prevDirNorm = Get-NormalizedDir (Split-Path $prevPath -Parent)
+                    $npmPrefixNorm = Get-NormalizedDir $npmPrefix
+                    if ($prevDirNorm -and $npmPrefixNorm -and ($prevDirNorm -ieq $npmPrefixNorm)) {
+                        $existingInNpmPrefix = $true
+                    }
+                }
+
+                if ($existingInNpmPrefix) {
+                    $stillVer = Get-MdlintVersion $prevPath
+                    if ($stillVer) {
+                        # Standard 3: existing preferred npm-global CLI still works -> WARN + OK (exit 0)
+                        Write-AitWarn "markdownlint-cli2" "npm upgrade failed (exit $npmRc): $(Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc)"
+                        Write-Summary "OK" "markdownlint-cli2" (Format-ShortDetail $stillVer)
+                    } else {
+                        Write-AitError "markdownlint-cli2" "npm upgrade failed" (Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc)
+                    }
                 } else {
-                    Write-AitError "markdownlint-cli2" "npm upgrade failed" (Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc)
+                    $errReason = Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc
+                    $prefixDesc = if ($npmPrefix) { $npmPrefix } else { "unknown" }
+                    Write-AitError "markdownlint-cli2" "npm install failed" "$errReason (existing binary at $prevPath is outside global npm prefix $prefixDesc)"
+                    if ($npmPrefix) {
+                        Write-Summary "ACTION" "" "Remove $prevPath or place $npmPrefix ahead of it in persistent PATH, then re-run"
+                    } else {
+                        Write-Summary "ACTION" "" "Resolve npm install failure and verify global npm prefix is ahead of $prevPath in persistent PATH"
+                    }
                 }
             } else {
                 Write-AitError "markdownlint-cli2" "npm install failed" (Get-AitErrorReason -Output $npmOutput -ExitCode $npmRc)
@@ -178,9 +236,9 @@ if ($DryRun) {
         } else {
             Write-OutputDetail "npm-install-markdownlint-cli2" $npmOutput
 
-            $global:LASTEXITCODE = 0
-            $npmPrefixOut = & npm prefix -g 2>&1 | Out-String
-            $npmPrefixRc = $LASTEXITCODE
+            $prefixRes = Invoke-NativeCapture -Command "npm" -Arguments @("prefix", "-g")
+            $npmPrefixOut = $prefixRes.Output
+            $npmPrefixRc = $prefixRes.ExitCode
             $npmPrefix = if ($npmPrefixRc -eq 0) { $npmPrefixOut.Trim() } else { "" }
 
             # Get-Command exempt: command-existence check with if/else fallback

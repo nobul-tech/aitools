@@ -11,23 +11,12 @@
 # Install source and platform status: the /tool-registry skill, entry "markdownlint-cli2"
 # (official docs: https://github.com/DavidAnson/markdownlint-cli2, verified 2026-12-29).
 #
-# Usage: setup-markdownlint-cli2.sh [--dry-run]   (AITOOLS_DRY_RUN=1 is the same)
+# Usage: setup-markdownlint-cli2.sh [--dry-run] [--help]   (AITOOLS_DRY_RUN=1 is the same)
 # Test overrides:
 #   AITOOLS_MDLINT_PLATFORM    macos|linux override for POSIX test suites covering
 #                              both Homebrew (macos) and global-npm (linux) branches.
 
 set -euo pipefail
-
-# --- Flag parsing ---
-DRY_RUN=false
-for arg in "$@"; do
-    case "$arg" in
-        --dry-run) DRY_RUN=true ;;
-    esac
-done
-if [ "${AITOOLS_DRY_RUN:-}" = "1" ]; then
-    DRY_RUN=true
-fi
 
 # --- Shared library ---
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/aitools-lib.sh"
@@ -39,6 +28,34 @@ case "$(uname -s)" in
         log_error "This script is for macOS/Linux. On Windows, use setup-markdownlint-cli2.ps1."
         exit 1 ;;
 esac
+
+# --- Flag parsing ---
+DRY_RUN=false
+SHOW_HELP=false
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY_RUN=true ;;
+        --help|-h) SHOW_HELP=true ;;
+        *)
+            log_error "Unknown option: $arg (use --help for usage)"
+            exit 2 ;;
+    esac
+done
+if $SHOW_HELP; then
+    printf '%s\n' \
+        "Usage: setup-markdownlint-cli2.sh [--dry-run] [--help]" \
+        "" \
+        "Installs or upgrades markdownlint-cli2 globally on macOS (Homebrew) and Linux (npm)." \
+        "Safe to re-run -- upgrades on every run; never uses npx/bunx." \
+        "" \
+        "Options:" \
+        "  --dry-run    Preview actions without installing, upgrading, or uninstalling (same as AITOOLS_DRY_RUN=1)" \
+        "  --help, -h   Show this help message and exit 0"
+    exit 0
+fi
+if [ "${AITOOLS_DRY_RUN:-}" = "1" ]; then
+    DRY_RUN=true
+fi
 
 # Keep OK status text at or under 30 chars (script-standards.md).
 short_detail() {
@@ -225,9 +242,9 @@ case "$TARGET_PLATFORM" in
             if $DRY_RUN; then
                 if $brew_has_formula; then
                     cur_ver=""
-                    if [ -n "$brew_bin_path" ] && [ -x "$brew_bin_path" ]; then
+                    if [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ]; then
                         cur_ver=$(read_mdlint_version "$brew_bin_path") || cur_ver=""
-                    elif [ -n "$mdlint_path" ]; then
+                    elif [ -n "$mdlint_path" ] && is_brew_binary "$mdlint_path"; then
                         cur_ver=$(read_mdlint_version "$mdlint_path") || cur_ver=""
                     fi
                     log "[DRY RUN] Would run: brew upgrade markdownlint-cli2 (current: ${cur_ver:-unknown})"
@@ -245,9 +262,9 @@ case "$TARGET_PLATFORM" in
                 fi
             elif $brew_has_formula; then
                 prev_ver=""
-                if [ -n "$brew_bin_path" ] && [ -x "$brew_bin_path" ]; then
+                if [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ]; then
                     prev_ver=$(read_mdlint_version "$brew_bin_path") || prev_ver=""
-                elif [ -n "$mdlint_path" ]; then
+                elif [ -n "$mdlint_path" ] && is_brew_binary "$mdlint_path"; then
                     prev_ver=$(read_mdlint_version "$mdlint_path") || prev_ver=""
                 fi
                 log "markdownlint-cli2 (${prev_ver:-unknown}) already installed via Homebrew -- checking for updates..."
@@ -269,7 +286,7 @@ case "$TARGET_PLATFORM" in
                     cur_ver=""
                     if [ -n "$mdlint_path" ] && is_brew_binary "$mdlint_path"; then
                         cur_ver=$(read_mdlint_version "$mdlint_path") || cur_ver=""
-                    elif [ -n "$brew_bin_path" ] && [ -x "$brew_bin_path" ]; then
+                    elif [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ]; then
                         cur_ver=$(read_mdlint_version "$brew_bin_path") || cur_ver=""
                     fi
                     if [ -n "$cur_ver" ]; then
@@ -288,25 +305,98 @@ case "$TARGET_PLATFORM" in
                     if ! $upg_uptodate; then
                         write_output_detail "brew-upgrade-markdownlint-cli2" "$upg_out"
                     fi
-                    # If an npm copy was shadowing the Homebrew formula, remove it after verifying brew works.
+                    cleanup_failed=false
+                    migrated_npm=false
+                    # If an npm copy was shadowing the Homebrew formula, clean it up safely.
                     if [ -n "$mdlint_path" ] && is_npm_binary "$mdlint_path"; then
-                        if [ -n "$brew_bin_path" ] && [ -x "$brew_bin_path" ] && read_mdlint_version "$brew_bin_path" >/dev/null; then
-                            write_warn "markdownlint-cli2" "npm copy at $mdlint_path shadows Homebrew -- uninstalling global npm copy"
-                            if command -v npm >/dev/null 2>&1; then
+                        is_colliding_shadow=false
+                        if [ -n "$brew_bin_dir" ] && [ "$(canon_dir "$(dirname "$mdlint_path")")" = "$(canon_dir "$brew_bin_dir")" ]; then
+                            is_colliding_shadow=true
+                        fi
+
+                        if $is_colliding_shadow; then
+                            # Colliding npm symlink occupies <brew-prefix>/bin/markdownlint-cli2:
+                            # uninstall npm first, then `brew link` the Cellar keg.
+                            write_warn "markdownlint-cli2" "npm copy at $mdlint_path shadows Homebrew prefix -- uninstalling global npm copy and relinking Homebrew"
+                            if ! command -v npm >/dev/null 2>&1; then
+                                cleanup_failed=true
+                                write_error "markdownlint-cli2" "cannot migrate colliding npm install" "npm not found on PATH to uninstall $mdlint_path"
+                                write_summary ACTION "" "Remove $mdlint_path manually and run: brew link markdownlint-cli2"
+                            else
                                 uninst_rc=0
                                 uninst_out=$(npm uninstall -g markdownlint-cli2 2>&1) || uninst_rc=$?
                                 if [ "$uninst_rc" -ne 0 ]; then
-                                    write_warn "markdownlint-cli2" "npm uninstall -g markdownlint-cli2 failed: $(error_reason "$uninst_out" "$uninst_rc")"
+                                    cleanup_failed=true
+                                    write_error "markdownlint-cli2" "npm uninstall failed during migration" "$(error_reason "$uninst_out" "$uninst_rc")"
+                                    write_summary ACTION "" "Uninstall global npm markdownlint-cli2 and run: brew link markdownlint-cli2"
                                 else
                                     write_output_detail "npm-uninstall-markdownlint-cli2" "$uninst_out"
+                                    hash -r
+                                    link_rc=0
+                                    link_out=$(brew link markdownlint-cli2 2>&1) || link_rc=$?
+                                    if [ "$link_rc" -ne 0 ]; then
+                                        cleanup_failed=true
+                                        write_error "markdownlint-cli2" "brew link failed" "$(error_reason "$link_out" "$link_rc")"
+                                        write_summary ACTION "" "Run: brew link --overwrite markdownlint-cli2 (or inspect ${brew_bin_path:-/opt/homebrew/bin/markdownlint-cli2})"
+                                    else
+                                        write_output_detail "brew-link-markdownlint-cli2" "$link_out"
+                                        hash -r
+                                        migrated_npm=true
+                                    fi
                                 fi
+                            fi
+                        else
+                            # Non-colliding npm copy (e.g. ~/.npm-global/bin): verify Homebrew binary
+                            # works (running `brew link` first if unlinked) BEFORE uninstalling npm copy.
+                            brew_ready=false
+                            if [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ] && read_mdlint_version "$brew_bin_path" >/dev/null; then
+                                brew_ready=true
+                            else
+                                link_rc=0
+                                link_out=$(brew link markdownlint-cli2 2>&1) || link_rc=$?
+                                if [ "$link_rc" -ne 0 ]; then
+                                    cleanup_failed=true
+                                    write_error "markdownlint-cli2" "brew link failed" "$(error_reason "$link_out" "$link_rc")"
+                                    write_summary ACTION "" "Run: brew link markdownlint-cli2 (keeping existing npm copy at $mdlint_path)"
+                                else
+                                    write_output_detail "brew-link-markdownlint-cli2" "$link_out"
+                                    hash -r
+                                    if [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ] && read_mdlint_version "$brew_bin_path" >/dev/null; then
+                                        brew_ready=true
+                                    else
+                                        cleanup_failed=true
+                                        write_error "markdownlint-cli2" "verification failed after brew link" "Homebrew binary ${brew_bin_path:-unknown} did not respond to --help; keeping existing npm copy"
+                                    fi
+                                fi
+                            fi
+
+                            if $brew_ready; then
+                                write_warn "markdownlint-cli2" "npm copy at $mdlint_path shadows Homebrew -- uninstalling global npm copy"
+                                if command -v npm >/dev/null 2>&1; then
+                                    uninst_rc=0
+                                    uninst_out=$(npm uninstall -g markdownlint-cli2 2>&1) || uninst_rc=$?
+                                    if [ "$uninst_rc" -ne 0 ]; then
+                                        write_warn "markdownlint-cli2" "npm uninstall -g markdownlint-cli2 failed: $(error_reason "$uninst_out" "$uninst_rc")"
+                                    else
+                                        write_output_detail "npm-uninstall-markdownlint-cli2" "$uninst_out"
+                                        migrated_npm=true
+                                    fi
+                                else
+                                    write_warn "markdownlint-cli2" "npm not found on PATH to uninstall old copy at $mdlint_path"
+                                fi
+                                hash -r
                             fi
                         fi
                     fi
-                    if $upg_uptodate; then
-                        verify_mac_brew_result "uptodate" "$brew_bin_dir" "$brew_bin_path" "$prev_ver" || true # errors already recorded via write_error
-                    else
-                        verify_mac_brew_result "upgraded" "$brew_bin_dir" "$brew_bin_path" "$prev_ver" || true # errors already recorded via write_error
+
+                    if ! $cleanup_failed; then
+                        if $migrated_npm; then
+                            verify_mac_brew_result "migrated" "$brew_bin_dir" "$brew_bin_path" "$prev_ver" || true # errors already recorded via write_error
+                        elif $upg_uptodate; then
+                            verify_mac_brew_result "uptodate" "$brew_bin_dir" "$brew_bin_path" "$prev_ver" || true # errors already recorded via write_error
+                        else
+                            verify_mac_brew_result "upgraded" "$brew_bin_dir" "$brew_bin_path" "$prev_ver" || true # errors already recorded via write_error
+                        fi
                     fi
                 fi
             elif [ -n "$mdlint_path" ] && is_npm_binary "$mdlint_path"; then
@@ -354,7 +444,7 @@ case "$TARGET_PLATFORM" in
                     else
                         write_output_detail "brew-install-markdownlint-cli2" "$inst_out"
                         brew_ok=false
-                        if [ -n "$brew_bin_path" ] && [ -x "$brew_bin_path" ] && read_mdlint_version "$brew_bin_path" >/dev/null; then
+                        if [ -n "$brew_bin_path" ] && is_brew_binary "$brew_bin_path" && [ -x "$brew_bin_path" ] && read_mdlint_version "$brew_bin_path" >/dev/null; then
                             brew_ok=true
                         fi
                         if ! $brew_ok; then
@@ -466,19 +556,44 @@ case "$TARGET_PLATFORM" in
                     fi
 
                     if $had_existing; then
-                        still_ver=""
-                        still_ver=$(read_mdlint_version "$existing_path") || still_ver=""
-                        if [ -n "$still_ver" ]; then
-                            # Standard 3: existing CLI still works -> WARN + OK (exit 0)
-                            write_warn "markdownlint-cli2" "npm upgrade failed (exit $npm_rc): $(error_reason "$npm_out" "$npm_rc")"
+                        npm_prefix=""
+                        npm_prefix_rc=0
+                        # 2>/dev/null: npm prefix stderr ignored; checked via npm_prefix_rc
+                        npm_prefix=$(npm prefix -g 2>/dev/null) || npm_prefix_rc=$?
+                        if [ "$npm_prefix_rc" -ne 0 ]; then npm_prefix=""; fi
+
+                        existing_in_npm_prefix=false
+                        if [ -n "$npm_prefix" ] && [ "$(canon_dir "$(dirname "$existing_path")")" = "$(canon_dir "$npm_prefix/bin")" ]; then
+                            existing_in_npm_prefix=true
+                        fi
+
+                        if $existing_in_npm_prefix; then
+                            still_ver=""
+                            still_ver=$(read_mdlint_version "$existing_path") || still_ver=""
+                            if [ -n "$still_ver" ]; then
+                                # Standard 3: existing preferred npm-global CLI still works -> WARN + OK (exit 0)
+                                write_warn "markdownlint-cli2" "npm upgrade failed (exit $npm_rc): $(error_reason "$npm_out" "$npm_rc")"
+                                if $is_eacces; then
+                                    write_summary ACTION "" "Configure a user-writable npm prefix (npm config set prefix ~/.npm-global) and add ~/.npm-global/bin to PATH"
+                                fi
+                                write_summary OK "markdownlint-cli2" "$(short_detail "$still_ver")"
+                            else
+                                write_error "markdownlint-cli2" "npm upgrade failed" "$(error_reason "$npm_out" "$npm_rc")"
+                                if $is_eacces; then
+                                    write_summary ACTION "" "Configure a user-writable npm prefix (npm config set prefix ~/.npm-global) and add ~/.npm-global/bin to PATH"
+                                fi
+                            fi
+                        else
+                            prefix_desc="unknown"
+                            if [ -n "$npm_prefix" ]; then prefix_desc="$npm_prefix/bin"; fi
+                            write_error "markdownlint-cli2" "npm install failed" "$(error_reason "$npm_out" "$npm_rc") (existing binary at $existing_path is outside global npm prefix $prefix_desc)"
                             if $is_eacces; then
                                 write_summary ACTION "" "Configure a user-writable npm prefix (npm config set prefix ~/.npm-global) and add ~/.npm-global/bin to PATH"
                             fi
-                            write_summary OK "markdownlint-cli2" "$(short_detail "$still_ver")"
-                        else
-                            write_error "markdownlint-cli2" "npm upgrade failed" "$(error_reason "$npm_out" "$npm_rc")"
-                            if $is_eacces; then
-                                write_summary ACTION "" "Configure a user-writable npm prefix (npm config set prefix ~/.npm-global) and add ~/.npm-global/bin to PATH"
+                            if [ -n "$npm_prefix" ]; then
+                                write_summary ACTION "" "Remove $existing_path or place $npm_prefix/bin ahead of it in PATH, then re-run"
+                            else
+                                write_summary ACTION "" "Resolve npm install failure and verify global npm bin is ahead of $existing_path in PATH"
                             fi
                         fi
                     else

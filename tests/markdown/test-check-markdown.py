@@ -1922,6 +1922,7 @@ class TestRepoMarkdownlintConfigAndAutoEngine(unittest.TestCase):
             "**/.git/**",
             "**/.scratch/**",
             "**/.aitools/**",
+            "**/node_modules/**",
             "deploy/**",
             "harvesting/**",
             "**/._*",

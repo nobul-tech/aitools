@@ -6,15 +6,22 @@
 #   fresh-install                node 22 + npm, absent -> npm install -g @latest, --help exit 2, OK|0.25.0
 #   upgrade-outdated             existing 0.24.1 -> npm install -g @latest runs (no silent skip) -> OK|0.25.0
 #   uptodate                     existing 0.25.0 -> npm install -g @latest runs -> OK|0.25.0, no WARN/ERROR
-#   upgrade-fail                 existing 0.24.1, npm fails -> exit 0, WARN + OK|0.24.1
+#   upgrade-fail                 existing 0.24.1 in npm prefix, npm fails -> exit 0, WARN + OK|0.24.1
+#   shadow-install-fail          shadow binary outside npm prefix, npm fails -> exit 1, ERROR + ACTION, no OK
 #   shadow-nonpreferred          unknown binary earlier on PATH -> not deleted, exit 1, shadowed ERROR+ACTION
 #   missing-node                 node absent -> exit 1, ERROR + ACTION, npm not called
 #   old-node                     node v20.18.0 (< 22) -> exit 1, ERROR + ACTION, npm not called
 #   missing-npm                  node 22 present, npm absent -> exit 1, ERROR + ACTION
 #   persistent-path-missing      install dir absent from persistent PATH -> exit 1, ERROR + ACTION
+#   persistent-path-empty        explicit empty AITOOLS_PERSISTENT_PATH -> exit 1, no host registry fallback
 #   persistent-path-case         install dir in persistent PATH with different case -> exit 0, OK|0.25.0
 #   dryrun-fresh                 -DryRun absent -> exit 0, dry-run: would install, zero npm calls
 #   dryrun-existing-env          AITOOLS_DRY_RUN=1 existing -> exit 0, dry-run: would upgrade, zero npm calls
+#   cli-help                     -Help -> exit 0, prints usage, zero npm calls, no summary rows
+#   ps1-shim-install             npm .ps1 shim only -> Get-MdlintVersion & PATH check succeed, OK|0.25.0
+#   ps1-shim-shadow              shadow .ps1 shim earlier on PATH -> not deleted, exit 1, shadowed ERROR+ACTION
+#   strict-native-eap            in-process under $ErrorActionPreference=Stop + $PSNativeCommandUseErrorActionPreference=true -> exit 0
+#   strict-native-eap-upgfail    in-process upgrade failure under strict native EAP -> exit 0, WARN + OK
 #   help-exit-0                  --help exit 0 (not just exit 2) also parses bare semver
 #   nobom-crlf                   scripts/setup-markdownlint-cli2.ps1 has zero UTF-8 BOM and CRLF endings
 #
@@ -75,8 +82,7 @@ function Write-NoBom([string]$Path, [string]$Text) {
     [IO.File]::WriteAllText($Path, $Text, $utf8NoBom)
 }
 
-function Make-MdlintStub([string]$Dir, [string]$Ver, [int]$HelpRc = 2) {
-    $ps = Join-Path $Dir "markdownlint-cli2-stub.ps1"
+function Make-MdlintStub([string]$Dir, [string]$Ver, [int]$HelpRc = 2, [string]$ShimType = "cmd") {
     $body = @'
 $A = @($args)
 if ($env:STUB_MDLINT_LOG) { Add-Content -LiteralPath $env:STUB_MDLINT_LOG -Value ($A -join " ") }
@@ -89,13 +95,20 @@ foreach ($x in $A) {
 if ($A.Count -ge 1 -and ($A[0] -eq "--help" -or $A[0] -eq "-h")) {
     Write-Output "markdownlint-cli2 v__VER__ (markdownlint v0.42.2)"
     Write-Output "https://github.com/DavidAnson/markdownlint-cli2"
-    exit __HRC__
+    & "$env:SystemRoot\System32\cmd.exe" /c "exit __HRC__"
+    exit $LASTEXITCODE
 }
 exit 0
 '@
     $body = $body.Replace("__VER__", $Ver).Replace("__HRC__", "$HelpRc")
-    Write-NoBom $ps $body
-    Write-NoBom (Join-Path $Dir "markdownlint-cli2.cmd") "@echo off`r`n`"$pwshExe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+    if ($ShimType -eq "cmd" -or $ShimType -eq "both") {
+        $ps = Join-Path $Dir "markdownlint-cli2-stub.ps1"
+        Write-NoBom $ps $body
+        Write-NoBom (Join-Path $Dir "markdownlint-cli2.cmd") "@echo off`r`n`"$pwshExe`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ps`" %*`r`nexit /b %ERRORLEVEL%`r`n"
+    }
+    if ($ShimType -eq "ps1" -or $ShimType -eq "both") {
+        Write-NoBom (Join-Path $Dir "markdownlint-cli2.ps1") $body
+    }
 }
 
 function Make-NodeStub([string]$Dir, [string]$Ver) {
@@ -128,7 +141,6 @@ if ($A.Count -ge 1 -and $A[0] -eq "install") {
         exit 1
     }
     if (-not (Test-Path -LiteralPath $prefix)) { New-Item -ItemType Directory -Path $prefix -Force | Out-Null }
-    $mdPs = Join-Path $prefix "markdownlint-cli2-stub.ps1"
     $mdBody = @"
 `$M = @(`$args)
 if (`$env:STUB_MDLINT_LOG) { Add-Content -LiteralPath `$env:STUB_MDLINT_LOG -Value (`$M -join " ") }
@@ -141,13 +153,21 @@ foreach (`$x in `$M) {
 if (`$M.Count -ge 1 -and (`$M[0] -eq "--help" -or `$M[0] -eq "-h")) {
     Write-Output "markdownlint-cli2 v$targetVer (markdownlint v0.42.2)"
     Write-Output "https://github.com/DavidAnson/markdownlint-cli2"
-    exit $helpRc
+    & "`$env:SystemRoot\System32\cmd.exe" /c "exit $helpRc"
+    exit `$LASTEXITCODE
 }
 exit 0
 "@
+    $shimType = if ($env:STUB_SHIM_TYPE) { $env:STUB_SHIM_TYPE } else { "cmd" }
     $utf8 = [Text.UTF8Encoding]::new($false)
-    [IO.File]::WriteAllText($mdPs, $mdBody, $utf8)
-    [IO.File]::WriteAllText((Join-Path $prefix "markdownlint-cli2.cmd"), "@echo off`r`n`"$pwsh`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$mdPs`" %*`r`nexit /b %ERRORLEVEL%`r`n", $utf8)
+    if ($shimType -eq "cmd" -or $shimType -eq "both") {
+        $mdPs = Join-Path $prefix "markdownlint-cli2-stub.ps1"
+        [IO.File]::WriteAllText($mdPs, $mdBody, $utf8)
+        [IO.File]::WriteAllText((Join-Path $prefix "markdownlint-cli2.cmd"), "@echo off`r`n`"$pwsh`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$mdPs`" %*`r`nexit /b %ERRORLEVEL%`r`n", $utf8)
+    }
+    if ($shimType -eq "ps1" -or $shimType -eq "both") {
+        [IO.File]::WriteAllText((Join-Path $prefix "markdownlint-cli2.ps1"), $mdBody, $utf8)
+    }
     Write-Output "changed 88 packages in 329ms"
     exit 0
 }
@@ -169,6 +189,8 @@ function Run-MdlintCase {
         [string]$NpmMode = "ok",
         [int]$HelpRc = 2,
         [string]$PersistentPathMode = "match",
+        [string]$ShimType = "cmd",
+        [bool]$StrictNativeEap = $false,
         [string[]]$ScriptArgs = @(),
         [hashtable]$ExtraEnv = @{}
     )
@@ -184,8 +206,8 @@ function Run-MdlintCase {
     }
     if ($WithNode) { Make-NodeStub $toolsDir $NodeVer }
     if ($WithNpm) { Make-NpmStub $toolsDir $npmPrefix $TargetVer $NpmMode $HelpRc }
-    if ($ExistingVer) { Make-MdlintStub $npmPrefix $ExistingVer $HelpRc }
-    if ($ShadowVer) { Make-MdlintStub $shadowDir $ShadowVer $HelpRc }
+    if ($ExistingVer) { Make-MdlintStub $npmPrefix $ExistingVer $HelpRc $ShimType }
+    if ($ShadowVer) { Make-MdlintStub $shadowDir $ShadowVer $HelpRc $ShimType }
 
     $summaryFile = Join-Path $c "summary"
     $npmLog = Join-Path $c "npm.calls"
@@ -205,6 +227,7 @@ function Run-MdlintCase {
         "match"   { $npmPrefix }
         "upper"   { $npmPrefix.ToUpperInvariant() }
         "missing" { Join-Path $c "unrelated-dir" }
+        "empty"   { "" }
         default   { $npmPrefix }
     }
 
@@ -223,7 +246,9 @@ function Run-MdlintCase {
         STUB_TARGET_VER           = $TargetVer
         STUB_NPM_MODE             = $NpmMode
         STUB_HELP_RC              = "$HelpRc"
+        STUB_SHIM_TYPE            = $ShimType
         STUB_PWSH_EXE             = $pwshExe
+        STUB_SETUP_SCRIPT         = $setup
     }
     foreach ($k in $ExtraEnv.Keys) { $vars[$k] = $ExtraEnv[$k] }
 
@@ -233,7 +258,26 @@ function Run-MdlintCase {
         [Environment]::SetEnvironmentVariable($k, $vars[$k])
     }
     try {
-        $null | & $pwshExe -NoProfile -NonInteractive -File $setup @ScriptArgs *> (Join-Path $c "out")
+        if ($StrictNativeEap) {
+            $wrapper = Join-Path $c "strict-eap-wrapper.ps1"
+            $wrapBody = @'
+$ErrorActionPreference = 'Stop'
+if (Test-Path Variable:\PSNativeCommandUseErrorActionPreference) {
+    $PSNativeCommandUseErrorActionPreference = $true
+}
+& $env:STUB_SETUP_SCRIPT @args
+$childRc = $LASTEXITCODE
+$eapOk = ($ErrorActionPreference -eq 'Stop')
+$nativeOk = (-not (Test-Path Variable:\PSNativeCommandUseErrorActionPreference)) -or ($PSNativeCommandUseErrorActionPreference -eq $true)
+Write-Output "STRICT_EAP_RESTORED=$eapOk STRICT_NATIVE_RESTORED=$nativeOk CHILD_RC=$childRc"
+if (-not $eapOk -or -not $nativeOk) { exit 98 }
+exit $childRc
+'@
+            Write-NoBom $wrapper $wrapBody
+            $null | & $pwshExe -NoProfile -NonInteractive -File $wrapper @ScriptArgs *> (Join-Path $c "out")
+        } else {
+            $null | & $pwshExe -NoProfile -NonInteractive -File $setup @ScriptArgs *> (Join-Path $c "out")
+        }
         Write-NoBom (Join-Path $c "rc") "$LASTEXITCODE"
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
@@ -277,6 +321,14 @@ try {
     Check "upgrade-fail: still emits OK|markdownlint-cli2|0.24.1" (HasRow $c "OK|markdownlint-cli2|0.24.1")
     Check "upgrade-fail: no ERROR rows" (-not (RowLike $c '^ERROR\|'))
 
+    # --- 4b. Shadow binary outside npm prefix + npm install fails -> ERROR ---
+    $c = Run-MdlintCase -Name "shadow-install-fail" -ShadowVer "0.19.0" -NpmMode "fail"
+    Check "shadow-install-fail: exit 1 (shadow binary must NOT produce false OK)" ((Rc $c) -eq "1")
+    Check "shadow-install-fail: shadow binary NOT deleted" (Test-Path -LiteralPath (Join-Path $c "custom-bin\markdownlint-cli2.cmd"))
+    Check "shadow-install-fail: ERROR npm install failed" (RowLike $c '^ERROR\|markdownlint-cli2\|npm install failed\|')
+    Check "shadow-install-fail: ACTION emitted" (RowLike $c '^ACTION\|\|')
+    Check "shadow-install-fail: no false-OK emitted" (-not (RowLike $c '^OK\|markdownlint-cli2\|'))
+
     # --- 5. Non-preferred shadow binary -> not deleted, ERROR shadowed -------
     $c = Run-MdlintCase -Name "shadow-nonpreferred" -ShadowVer "0.20.0"
     Check "shadow-nonpreferred: exit 1" ((Rc $c) -eq "1")
@@ -311,6 +363,15 @@ try {
     Check "persistent-path-missing: ERROR installed but not on PATH" (RowLike $c '^ERROR\|markdownlint-cli2\|installed but not on PATH\|')
     Check "persistent-path-missing: ACTION emitted" (RowLike $c '^ACTION\|\|')
 
+    # --- 9b. Explicit empty AITOOLS_PERSISTENT_PATH -> no host registry fallback
+    $c = Run-MdlintCase -Name "persistent-path-empty" -PersistentPathMode "empty"
+    Check "persistent-path-empty: exit 1" ((Rc $c) -eq "1")
+    Check "persistent-path-empty: ERROR installed but not on PATH" (RowLike $c '^ERROR\|markdownlint-cli2\|installed but not on PATH\|')
+    Check "persistent-path-empty: ACTION emitted" (RowLike $c '^ACTION\|\|')
+    Check "persistent-path-empty: no OK emitted" (-not (RowLike $c '^OK\|markdownlint-cli2\|'))
+    $setupSrc = [IO.File]::ReadAllText($setup, $utf8NoBom)
+    Check "persistent-path-empty: setup script checks Test-Path Env:\AITOOLS_PERSISTENT_PATH" ($setupSrc -match 'Test-Path\s+Env:\\AITOOLS_PERSISTENT_PATH')
+
     # --- 10. Persistent PATH case-insensitive match --------------------------
     $c = Run-MdlintCase -Name "persistent-path-case" -PersistentPathMode "upper"
     Check "persistent-path-case: exit 0" ((Rc $c) -eq "0")
@@ -326,6 +387,41 @@ try {
     Check "dryrun-existing-env: exit 0" ((Rc $c) -eq "0")
     Check "dryrun-existing-env: npm NOT called" ([string]::IsNullOrWhiteSpace((FileText (Join-Path $c "npm.calls"))))
     Check "dryrun-existing-env: OK|markdownlint-cli2|dry-run: would upgrade" (HasRow $c "OK|markdownlint-cli2|dry-run: would upgrade")
+
+    # --- 11b. -Help flag -> exit 0, prints usage, zero mutations -------------
+    $c = Run-MdlintCase -Name "cli-help" -NpmMode "fail" -ScriptArgs @("-Help")
+    Check "cli-help: exit 0" ((Rc $c) -eq "0")
+    Check "cli-help: prints usage" ((FileText (Join-Path $c "out")) -match 'Usage:')
+    Check "cli-help: npm NOT called" ([string]::IsNullOrWhiteSpace((FileText (Join-Path $c "npm.calls"))))
+    Check "cli-help: no summary rows emitted" ((Rows $c).Count -eq 0)
+
+    # --- 11c. .ps1-shim install and shadow detection (real npm shim layout) --
+    $c = Run-MdlintCase -Name "ps1-shim-install" -ShimType "ps1"
+    Check "ps1-shim-install: exit 0" ((Rc $c) -eq "0")
+    Check "ps1-shim-install: OK|markdownlint-cli2|0.25.0 emitted" (HasRow $c "OK|markdownlint-cli2|0.25.0")
+    Check "ps1-shim-install: resolved .ps1 shim path logged" ((FileText (Join-Path $c "out")) -match 'markdownlint-cli2\.ps1')
+    Check "ps1-shim-install: --help invoked and --version NEVER invoked" (((FileText (Join-Path $c "mdlint.calls")) -match '--help') -and ((FileText (Join-Path $c "mdlint.calls")) -notmatch '--version'))
+    Check "ps1-shim-install: no WARN or ERROR rows" (-not (RowLike $c '^(WARN|ERROR)\|'))
+
+    $c = Run-MdlintCase -Name "ps1-shim-shadow" -ShimType "ps1" -ShadowVer "0.20.0"
+    Check "ps1-shim-shadow: exit 1" ((Rc $c) -eq "1")
+    Check "ps1-shim-shadow: shadow .ps1 NOT deleted" (Test-Path -LiteralPath (Join-Path $c "custom-bin\markdownlint-cli2.ps1"))
+    Check "ps1-shim-shadow: ERROR shadowed recorded" (RowLike $c '^ERROR\|markdownlint-cli2\|shadowed\|')
+    Check "ps1-shim-shadow: ACTION emitted" (RowLike $c '^ACTION\|\|')
+    Check "ps1-shim-shadow: no false-OK emitted" (-not (RowLike $c '^OK\|markdownlint-cli2\|'))
+
+    # --- 11d. In-process under strict EAP + PSNativeCommandUseErrorActionPreference
+    $c = Run-MdlintCase -Name "strict-native-eap" -ShimType "both" -StrictNativeEap $true
+    Check "strict-native-eap: exit 0 under strict native EAP" ((Rc $c) -eq "0")
+    Check "strict-native-eap: OK|markdownlint-cli2|0.25.0 emitted" (HasRow $c "OK|markdownlint-cli2|0.25.0")
+    Check "strict-native-eap: no NativeCommandExitException" ((FileText (Join-Path $c "out")) -notmatch 'NativeCommandExitException')
+    Check "strict-native-eap: caller EAP and PSNativeCommandUseErrorActionPreference restored" ((FileText (Join-Path $c "out")) -match 'STRICT_EAP_RESTORED=True STRICT_NATIVE_RESTORED=True CHILD_RC=0')
+
+    $c = Run-MdlintCase -Name "strict-native-eap-upgfail" -ExistingVer "0.24.1" -NpmMode "fail" -ShimType "both" -StrictNativeEap $true
+    Check "strict-native-eap-upgfail: exit 0 on failing npm upgrade under strict native EAP" ((Rc $c) -eq "0")
+    Check "strict-native-eap-upgfail: WARN + OK|0.24.1 emitted" ((RowLike $c '^WARN\|markdownlint-cli2\|npm upgrade failed') -and (HasRow $c "OK|markdownlint-cli2|0.24.1"))
+    Check "strict-native-eap-upgfail: no NativeCommandExitException" ((FileText (Join-Path $c "out")) -notmatch 'NativeCommandExitException')
+    Check "strict-native-eap-upgfail: caller EAP restored" ((FileText (Join-Path $c "out")) -match 'STRICT_EAP_RESTORED=True STRICT_NATIVE_RESTORED=True CHILD_RC=0')
 
     # --- 12. --help exit 0 also accepted -------------------------------------
     $c = Run-MdlintCase -Name "help-exit-0" -HelpRc 0
