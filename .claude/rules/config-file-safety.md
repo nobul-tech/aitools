@@ -36,8 +36,9 @@ Agents and maintainers writing or auditing config-writing scripts in `scripts/`.
 Scripts that write JSON config files (`~/.aitools/config.json`,
 `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`,
 `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`,
-`~/.gemini/config/skills.json`) must follow read-then-merge by default. Blind
-overwrites silently drop user data and non-managed fields.
+`~/.gemini/config/skills.json`, and Tier-2 opt-in `~/.codex/hooks.json`) must
+follow read-then-merge by default. Blind overwrites silently drop user data and
+non-managed fields.
 
 ### Default: read-then-merge
 
@@ -76,10 +77,25 @@ document: `# Overwrites: yes (sole owner of this file)`.
   without the corresponding harness — `~/.gemini/config`
   (`setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks`,
   `register-hooks.py`), `~/.cursor` (`setup-user-cursor` steps 4-5),
-  `${GROK_HOME:-~/.grok}` (`setup-user-cursor` step 6), and `~/.agents`
+  `${GROK_HOME:-~/.grok}` (`setup-user-cursor` step 6), `${CODEX_HOME:-~/.codex}`
+  (`setup-user-codex` via `codex_is_installed` / `Test-CodexInstalled`; never
+  created when absent and `codex` is not installed), and `~/.agents`
   (`setup-user-agents` via `agents_skills_applicable` /
   `Test-AgentsSkillsApplicable`; never creates `~/.agents/rules/` or
   `~/.agents/AGENTS.md`).
+- **Codex non-touch paths and preserved tables**:
+  - **`~/.codex/AGENTS.override.md`**: **NEVER modified** (`setup-user-codex`
+    emits a non-blocking `WARN` when present because Codex gives it precedence
+    over `AGENTS.md`).
+  - **`~/.codex/skills/` (incl. `.system/`)**: **NEVER created or written**
+    (Codex consumes universal `~/.agents/skills/` from `setup-user-agents`;
+    mirroring into `~/.codex/skills/` triggers path-only dedup duplicates).
+  - **`~/.codex/rules/`**: **NEVER created or written with Markdown**
+    (`~/.codex/rules/*.rules` is Codex's Starlark `prefix_rule(...)`
+    execpolicy engine only; harness prose rules inline into `~/.codex/AGENTS.md`).
+  - **`~/.codex/config.toml` `[hooks.state]`**: **strictly preserved** by
+    `toml_config_merge()` / `Invoke-TomlConfigMerge` (stores Codex's `/hooks`
+    SHA-256 trust hashes; never inline `[hooks]` in `config.toml`).
 - **Retired `~/.gemini/config/plugins/aitools/`**: retired under Option
   AGY-Direct (`RFI e7bd-14`); `setup-user-antigravity` backs up recognizable
   retiring copies OUTSIDE `plugins/` to
@@ -227,8 +243,8 @@ Use atomic temp+replace write with post-write validation (see
 `_atomic_write_json()` in `@scripts/register-hooks.py`): write UTF-8 LF JSON
 to a sibling `.tmp.<pid>` file, `os.replace`, re-read and verify non-empty
 JSON object + required keys (`["hooks"]` for Claude Code, `["version", "hooks"]`
-for Cursor, generated `aitools-*` keys for Antigravity), restoring the backup
-on validation failure.
+for Cursor, `["description", "hooks"]` for Codex, generated `aitools-*` keys
+for Antigravity), restoring the backup on validation failure.
 
 #### Markdown configs (`CLAUDE.md`, `AGENTS.md`, rules)
 
@@ -242,7 +258,9 @@ Check non-empty file and required structure (e.g., `## Machine-Specific` for
 `Test-AgyRuleHasAlwaysOn`, `< 24,000`-byte per-file cap, and `60,000`-byte
 advisory aggregate warning via `antigravity_rules_check_budget` /
 `Test-AntigravityRulesBudget` for `~/.gemini/config/rules/*.md`; `---`
-frontmatter check for `~/.cursor/rules/*.mdc`).
+frontmatter check for `~/.cursor/rules/*.mdc`; pre-write and post-write
+`1..65,536`-byte UTF-8 check with rollback on violation for
+`~/.codex/AGENTS.md` in `@scripts/setup-user-codex.sh` / `.ps1`).
 
 #### TOML configs (`config.toml`)
 
@@ -264,7 +282,11 @@ violation-free -- always verify copied code against these rules.
   `toml_config_merge()` / `Invoke-TomlConfigMerge` (presence-guarded on
   `${GROK_HOME:-~/.grok}`; merges managed fleet defaults `[compat.cursor]` =
   `false` + `profile.json` `grok.config` into `~/.grok/config.toml`; leaves
-  `~/.cursor/cli-config.json` unchanged)
+  `~/.cursor/cli-config.json` unchanged) and `@scripts/setup-user-codex.sh` /
+  `.ps1` step 2 (presence-guarded via `codex_is_installed` /
+  `Test-CodexInstalled`; merges `project_doc_max_bytes = 65536`,
+  `[features] multi_agent = true`, and `profile.json` `codex.config` into
+  `~/.codex/config.toml` while preserving `[hooks.state]`)
 - Settings sync (field-level review): `@scripts/setup-user-settings.sh` / `.ps1`
   via `sync_managed_json` / `Sync-ManagedJson` (`settings.json` <->
   `profile.json`)

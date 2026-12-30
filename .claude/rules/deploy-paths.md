@@ -61,10 +61,12 @@ MDM paths stay as they are; the package path is added beside them
 For the same git ref, platform, environment and profile, the package path runs
 the same setup scripts in the same order as `aitools install` (by construction),
 so it leaves the same files under `~/.aitools`, `~/.claude`, `~/.agents/skills`,
-`~/.cursor`, `~/.grok`, and `~/.gemini/config` (`AGENTS.md`, `rules/*.md`,
-`skills.json`, MCP, and global `hooks.json` when `~/.gemini/config` exists) and
-the same managed-tool states, except for these differences. Each is reported as
-a summary row, never silent (`@plans/build-package/design.md` section 3(d)):
+`~/.cursor`, `~/.grok`, `~/.gemini/config` (`AGENTS.md`, `rules/*.md`,
+`skills.json`, MCP, and global `hooks.json` when `~/.gemini/config` exists), and
+`~/.codex` (`AGENTS.md`, `config.toml`, and opt-in `hooks.json` when Codex is
+installed) and the same managed-tool states, except for these differences. Each
+is reported as a summary row, never silent (`@plans/build-package/design.md`
+section 3(d)):
 
 1. `repoPath` in `~/.aitools/config.json` is the read-only payload, not a git
    checkout.
@@ -85,8 +87,9 @@ a summary row, never silent (`@plans/build-package/design.md` section 3(d)):
 and `.aitools-hooks-manifest`, and backs up then removes retired legacy
 `~/.aitools/antigravity/`. Downstream scripts depend on it (orchestrator order:
 `deploy-harness`, `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`,
-`setup-user-antigravity`, `setup-user-mcp`, `setup-cursor-ide-mcp`,
-`setup-user-skills`, `setup-user-settings`, `setup-user-hooks`):
+`setup-user-antigravity`, `setup-user-codex`, `setup-user-mcp`,
+`setup-cursor-ide-mcp`, `setup-user-skills`, `setup-user-settings`,
+`setup-user-hooks`):
 
 - `setup-user-claude` reads `~/.aitools/rules` and `~/.aitools/skills`;
   `setup-user-agents` (presence-guarded via `agents_skills_applicable` /
@@ -113,6 +116,17 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
   `chrome-devtools-plugin` version lag, and read-then-merges
   `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<name>"`) using
   `~/.aitools/skills` and the 3-state read-only `config.json.plugins` guard.
+- `setup-user-codex` (presence-guarded via `codex_is_installed` /
+  `Test-CodexInstalled`; never creates `~/.codex` when absent and `codex` is
+  not installed) compiles `~/.codex/AGENTS.md` (`<= 65,536 B` enforced
+  pre/post-write with rollback; non-blocking `WARN` if `AGENTS.override.md`
+  exists) from `~/.aitools/instructions/USER.md` + non-retired
+  `~/.aitools/rules/*.md` and merges managed defaults
+  (`project_doc_max_bytes = 65536`, `[features] multi_agent = true`) +
+  `profile.json` `codex.config` into `~/.codex/config.toml` via
+  `toml_config_merge` / `Invoke-TomlConfigMerge` (preserving `[hooks.state]`).
+  Never creates `~/.codex/skills/` (uses universal `~/.agents/skills/`) or
+  writes Markdown into `~/.codex/rules/` (Starlark execpolicy only).
 - `setup-user-hooks` enforces deterministic fail-fast order (`Q-HAK-4`): it
   requires `~/.aitools/hooks/`, `~/.aitools/hooks/hooks-manifest.json`, and
   `~/.aitools/bin/register-hooks.py`. If `deploy-harness` has not run,
@@ -187,14 +201,15 @@ duplicated logic:
   interpolation, footer, managed-file deploy and the rules and skills fan-outs
   are extracted from `scripts/`; `build-deploy.sh` adds only the profile/template
   source block so the live dotprofile wins over embedded fallbacks; no rules
-  are embedded), and `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli`
+  are embedded), `setup-user-cursor.sh/.ps1` (M3 B5; `cursor.cli`
   substitution retired with GB-19 / PR `#211`: pure-extracted verbatim with the
-  profile resolver embedded).
+  profile resolver embedded), and `setup-user-codex.sh/.ps1` (pure-extracted
+  verbatim with the profile resolver embedded).
 
 Every resolver-consuming deploy script (`setup-user-claude`, `-settings`,
-`-cursor`) resolves the dotprofile (`setup-user-claude` also this machine's
-profile) when it runs, never at build time: no machine's values are interpolated
-into `deploy/`.
+`-cursor`, `-codex`) resolves the dotprofile (`setup-user-claude` also this
+machine's profile) when it runs, never at build time: no machine's values are
+interpolated into `deploy/`.
 
 `deploy-harness.sh/.ps1` is **extract + embed**: `build-deploy.sh` extracts its
 code between its marker spans (`# --- BEGIN/END <name> (...) ---`) and replaces

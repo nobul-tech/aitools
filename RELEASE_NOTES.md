@@ -12,6 +12,52 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.107.0 -- Adopt OpenAI Codex CLI, User-Scope Fan-Out & CodexAdapter Fixes (2026-12-30)
+
+Not tagged. Completes Phase 3-5 adoption of OpenAI Codex CLI (`codex`, Phase 2 approved via RFI `e7bd-24`) across macOS, Windows 11, and Linux: adds standalone installer and rerun-upgrade scripts (`setup-codex`), user-scope fan-out (`setup-user-codex`), fixes all four `CodexAdapter` / `hooks-manifest.json` defects, wires orchestrators, MDM build, `TOOL_CMDS`, and 3-OS CI suites, authors `reference/tool-ops-codex.md`, and updates `/tool-registry`, `/tool-ops`, `shared/claude-shared.md`, repo rules, and reference indices.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | High | `shared/hooks/hooks-manifest.json` & `shared/hooks/ait_hooks/adapters/codex.py`: fixed `capabilities.file_write.codex` to `apply_patch\|Edit\|Write` and `capabilities.subagent.codex` to `spawn_agent\|Agent\|Task`, while keeping `capabilities.file_read.codex` empty so `standing_order_guard.py` auto-skips dedicated file-op checks on Codex. |
+| 2 | High | `shared/hooks/ait_hooks/ir.py`, `codex.py`, & `sh_file_fixup.py`: added `CanonicalEvent.file_paths` and `extract_apply_patch_file_paths()` to extract all unique targets from multi-file `apply_patch` payloads and resolve each via `event.cwd`-anchored symlink-aware `resolve_safe_path()`. |
+| 3 | Medium | `codex.py`, `pre_emit.py`, `compaction_handoff.py`, & `subagent_skills_list.py`: added `SubagentStart`, `PreCompact`, and `PostCompact` support with `12,288 B` `_validate_codex_schema` enforcement, deduplicated single delivery between `PostCompact` and `SessionStart(source="compact")`, and universal `~/.agents/skills/` root discovery. |
+
+### New features
+
+| # | Change |
+|---|--------|
+| 4 | Added cross-platform `scripts/setup-codex.sh` and `scripts/setup-codex.ps1` (standalone installer with `CODEX_NON_INTERACTIVE=1`, rerun upgrade via `codex update`, `minVersion 0.39.0` floor blocking `<=0.38.0` advisories, install-first cleanup of non-preferred brew/npm/bun/winget channels preserving `ChatGPT.app`, `Codex.app`, and `app-server-daemon`, stderr-aware `codex login status`, and Windows pre-junction flat `bin` backup). |
+| 5 | Added `scripts/setup-user-codex.sh` and `scripts/setup-user-codex.ps1` plus `codex_config_dir` / `codex_is_installed` (`Get-CodexConfigDir` / `Test-CodexInstalled`) helpers: presence-guarded fan-out compiling `~/.codex/AGENTS.md` (`<= 65,536 B` enforced pre/post-write with rollback, `WARN` on `AGENTS.override.md`) and merging `~/.codex/config.toml` via `toml_config_merge` (`project_doc_max_bytes = 65536`, `[features] multi_agent = true`, profile `codex.config`, preserving `[hooks.state]`; never creating `~/.codex/skills/` or writing Markdown to `~/.codex/rules/`). |
+| 6 | Wired `setup-codex` (Step 16b) and `setup-user-codex` (Step 24 / `deploy_configs`) across `scripts/aitools-install.{sh,ps1}`, `scripts/aitools`, `scripts/aitools.ps1`, `scripts/build-deploy.sh`, `scripts/check-post-push.{sh,ps1}` (`TOOL_CMDS`), and `.github/workflows/check.yml`, with TDD suites under `tests/codex/`. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 7 | Authored `reference/tool-ops-codex.md` (RFC-0017 per-surface `cli` vs `desktop` 7-state/7-stage qualification, user-scope fan-out topology, Starlark `.rules` warning, `/hooks` SHA-256 trust requirement, security/platform gotchas, and dual bash/PowerShell verification probes). |
+| 8 | Promoted `codex` to `supported` via `/tool-registry` (keeping `versions.{windows,linux}: null` and `minVersion: "0.39.0"` / `blocked: ["<=0.38.0"]`) and added `codex` metadata (all `governanceModes: "audit"`) via `/tool-ops`. |
+| 9 | Added OpenAI Codex CLI (`codex`) to `shared/claude-shared.md` (Managed CLI Tools table and Harness Adaptation), `shared/skills/tool-ops/SKILL.md`, `reference/README.md`, `reference/aitools.md`, `CLAUDE.md`, and repo governance rules (`.claude/rules/` + mirrored `.cursor/rules/`). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `scripts/setup-codex.sh` | macOS/Linux standalone Codex CLI installer, rerun upgrader, and channel migrator |
+| `scripts/setup-codex.ps1` | Windows 11 standalone Codex CLI installer, rerun upgrader, and flat-dir migrator |
+| `scripts/setup-user-codex.sh` | macOS/Linux user-scope `~/.codex/{AGENTS.md,config.toml}` fan-out script |
+| `scripts/setup-user-codex.ps1` | Windows 11 user-scope `%USERPROFILE%\.codex\{AGENTS.md,config.toml}` fan-out script |
+| `tests/codex/test-setup-codex.sh` | POSIX TDD suite for `setup-codex.sh` (all 4 Rerun-Upgrade Verification Gate cases + security floor) |
+| `tests/codex/test-setup-codex.ps1` | Windows PowerShell TDD suite for `setup-codex.ps1` |
+| `tests/codex/test-setup-user-codex.sh` | POSIX TDD suite for `setup-user-codex.sh` |
+| `tests/codex/test-setup-user-codex.ps1` | Windows PowerShell TDD suite for `setup-user-codex.ps1` |
+| `reference/tool-ops-codex.md` | OpenAI Codex CLI operational reference and RFC-0017 surface qualification matrix |
+
+**Verified on:** macOS (`Darwin arm64`): 253/253 Python hook unit tests, 11/11 isolated-`HOME` `dispatch.py --harness codex` probes, `tests/codex/test-setup-codex.sh` (101 passed), `tests/codex/test-setup-user-codex.sh` (32/32 passed), `tests/skills/test-skill-size.sh`, `scripts/check-markdown.py --base origin/main --check-intent`, `scripts/check-path-refs.py`, and isolated-`HOME` `build-deploy.sh`. Windows 11, Linux, and live real-`HOME` Codex CLI `/hooks` runs remain pending (3-OS CI covers automated `.ps1`/Linux suites).
+
+---
+
 ## v0.106.0 -- Antigravity duplicate file-load cleanup (2026-12-20)
 
 Not tagged. Removes duplicate Antigravity file-loading instructions so the bootstrap rule, `/delegate` Antigravity reference, and `tool-ops-antigravity.md` each keep one job: the bootstrap lists the Option (b) reads, the skill holds delegation mechanics, and the ops reference records verified facts. Also records the 2026-12-20 subagent-first PR-shipping decision and tightens prompt-turn reporting.

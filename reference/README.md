@@ -1,8 +1,22 @@
 # Reference
 
-Implementation detail, specs and knowledge base behind the rules in `.claude/rules/`.
-Governed registries (tools, incidents, frameworks, glossary, tool-ops) are reached
-through their skills, not listed here.
+## Intent
+
+### Purpose
+
+Index every implementation reference, framework document, deployment spec, and
+per-tool operational reference under `reference/`.
+
+### Scope
+
+Directory index of `reference/*.md` and `reference/evaluations/`. Excludes
+governed registries (reached through `/tool-registry`, `/tool-ops`,
+`/incident`, `/glossary`, and `/frameworks`) and behavioral rules
+(`.claude/rules/`).
+
+### Audience
+
+Agents and maintainers locating authoritative detail behind `.claude/rules/`.
 
 ## Harness and frameworks
 
@@ -69,6 +83,7 @@ through their skills, not listed here.
 | `tool-support-decision-tree.md` | The decision tree every tool setup script follows (design; implementation status at the top) |
 | `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), bootstrap plugin deployment, delegation, transcripts, hooks contract |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
+| `tool-ops-codex.md` | OpenAI Codex CLI operations: RFC-0017 cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, Starlark .rules warning, hooks contract, dual-platform verification |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |
 | `evaluations/` | Dated install-method evaluation records (`/tool-eval`) |
