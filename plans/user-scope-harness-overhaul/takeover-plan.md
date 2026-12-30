@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.2 (2026-12-30): mission 005 handed back and was verified; RFIs d8de-10
+to d8de-13 added.
 v1.1 (2026-12-30): adds the commander's decisions and RFI answers, the
 subagent model policy, a definition of done for every task, missions 008 and
 009, and corrections to findings 8 and 10. v1.0 (2026-12-30): first version.
@@ -144,7 +146,7 @@ Missions:
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Waiting |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Waiting |
 | `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting |
-| `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Running since 2026-12-30T22:10Z |
+| `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
 | `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Running since 2026-12-30T22:10Z |
@@ -176,9 +178,18 @@ results do not replace the gate.
   commander then proves the model with a probe before launching 001. The
   alternative is to run the session itself on Opus 5.5 so code delegates
   inherit it.
-- **RFI d8de-9: keep the `Writing & Email Style` section when the trimmed
-  template goes in?** It exists only in the personal template. Suggest: yes,
-  keep it; mission 005 does so and lists every kept and dropped section.
+- **RFI d8de-9: keep the personal text in the trimmed template?** Mission 005
+  kept `Writing & Email Style`, the identity paragraph and list, and the two
+  closing paragraphs of the old `What aitools IS` section (1,836 B; the
+  rendered file is 15,589 B, down from 18,933 B). Suggest: keep.
+- **RFI d8de-10: fix the session-archive harvester?** At session start its
+  `git add -- sessions` in the dotprofile runs under a 10 second deadline; on
+  a large backlog it is killed and leaves `.git/index.lock` behind, and one
+  session is archived again under each new date. Suggest: a new code mission
+  fixes both defects in `scripts/ait-harvest.py` and files the incidents.
+- RFIs d8de-11 to d8de-13 concern the commander's private dotprofile and
+  settings. They are tracked in the commander's Claude Doc and the session
+  scratch, not in this public file.
 
 Closed: d8de-1 to d8de-6 (section 2).
 
