@@ -11,8 +11,10 @@ the observe-then-enforce rollout of those hooks, and CI.
 ### Scope
 
 Sections 1 to 14 record the verification design as of 2026-03-28 (status
-Final). Current check steps live in the `scripts/check-*` scripts; current
-hook modes live in `.claude/rules/hook-rollout.md`.
+Final). The amendment of 2026-12-30 at the end defines how the subagent model
+policy (decision D-DEL16) is verified. Current check steps live in the
+`scripts/check-*` scripts; current hook modes live in
+`.claude/rules/hook-rollout.md`.
 
 ### Audience
 
@@ -32,6 +34,8 @@ tracking (manifest + shadows), tool-ops-session-audit.sh, RFCs 0001-0007
 **Relationship**: Quality assurance layer. Verifies outputs of 0004-v2
 (harness), 0005-v2 (session intelligence), 0006 (delegation), 0007
 (cross-platform).
+**Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
+"Amendment 2026-12-30" at the end
 
 ---
 
@@ -365,3 +369,197 @@ Platform dispatch: pwsh -File for .ps1 on Windows, bash for .sh on macOS.
 - 0005-v2: Session intelligence (check results should feed session DB)
 - 0007: Cross-platform (hook portability, CI, platform parity checks)
 - 0009 (planned): Tool operations (tool-ops verification specs)
+
+## Amendment 2026-12-30: verifying the subagent model policy (D-DEL16)
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-008-model-policy-rfcs`, session `ee20674a`, on Claude Code 2.1.358
+(macOS, Claude Desktop). It adds to this RFC and changes no text of sections 1
+to 14.
+
+Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+chrome-devtools) and E1 to E5 (observations of the same day) refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
+to #43). The terms work type, subagent definition and pinned agent type are
+defined in RFC 0006 "Amendment 2026-12-30".
+
+### A.1 Decision
+
+Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
+Code delegates by work type and makes the delegating agent responsible for
+them. The commander's words and the policy table are in RFC 0006 "Amendment
+2026-12-30", A.1; that table is the only copy. This amendment defines how the
+policy is verified.
+
+### A.2 Implementation
+
+Four layers carry the verification. Layer 1 is detection by a hook. Layers 2
+to 4 are duties of the delegating agent, stated in the `/delegate` Claude Code
+reference.
+
+| Layer | When | Who | Where it lives | State on 2026-12-30 |
+| --- | --- | --- | --- | --- |
+| 1. Launch check | Before every `Agent` call | Hook `delegation-duty-guard`, harness `claude-code` | `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`; policy data in its entry of `shared/hooks/hooks-manifest.json` | Not built |
+| 2. Transcript check | After the launch, and at hand-back | The delegating agent | `shared/skills/delegate/references/claude-code.md`; commands in `reference/tool-ops-claude-code.md` | Written; run by hand |
+| 3. AAR record | At hand-back | The delegate, for its own delegates | `shared/skills/delegate/references/claude-code.md` | Written |
+| 4. Hand-back check | When an AAR arrives | The delegating agent, up to the session commander | `shared/skills/delegate/references/claude-code.md` | Written |
+
+`Md8de-009-model-policy-enforcement` builds layer 1 and the
+`read-session.py --models` form of layer 2 (A.3.1).
+
+### A.3 Verification
+
+#### A.3.1 The transcript check
+
+The transcript check is the evidence that a delegate ran on its row's model
+and effort.
+
+- **Input**: the delegate's transcript,
+  `~/.claude/projects/<project-dir>/<session-id>/subagents/agent-<agentId>.jsonl`
+  (`reference/tool-ops-claude-code.md` #31).
+- **Pass**: every model ID in the transcript is the row's model ID, and every
+  effort level in its API requests is the row's effort. A second model ID
+  fails the check, whatever its cause; a delegate can change model during its
+  run through a fallback (D1, D2).
+- **When**: for a background launch, as soon as the transcript holds an
+  assistant message. For a foreground launch (a delegate's own launches block
+  until the child returns: #38), when the child returns and before its result
+  is used. In both cases again at hand-back, over the whole run.
+- **How, today**: the two commands under "How to check a delegate's model and
+  effort" in `reference/tool-ops-claude-code.md` (bash and PowerShell).
+- **How, target** (not built): one command that prints a JSON object with
+  `models` and `efforts`, each a map of value to count, and exits 0.
+
+  macOS / Linux (bash):
+
+  ```bash
+  python3 ~/.aitools/bin/read-session.py <transcript> --models
+  ```
+
+  Windows (PowerShell):
+
+  ```powershell
+  python "$env:USERPROFILE\.aitools\bin\read-session.py" <transcript> --models
+  ```
+
+- **Not evidence**: the delegate's `meta.json`. Its `model` and `effort` are
+  the parameters as passed, and its `pickedEffortModel` named the launcher's
+  model on a delegate that ran on another (E1, #40).
+- **A second source for the start of the run**: the launcher's own transcript
+  records `toolUseResult.resolvedModel` for each `Agent` call (E1 to E3). It
+  does not replace the check at hand-back.
+
+#### A.3.2 The hook check and its mode
+
+Home: a new check, `model-policy`, inside `delegation-duty-guard` (PreToolUse
+on capability `subagent`). It is evaluated for harness `claude-code` only.
+
+Inputs (D3, #43): `tool_input.subagent_type`, `tool_input.model`,
+`tool_input.effort` and `tool_input.prompt` of the `Agent` call; the
+launcher's own model from the common `model` field; the work type from `work
+type: <id>` in the prompt, else from `work_type:` in the mission brief the
+guard already reads. The D3 fields are documented and were not observed, so
+the implementing mission first captures one real payload and records it
+under #43.
+
+Policy data: `config.model_policy` of the hook's manifest entry holds, per
+work type, the model ID, the effort and the pinned agent type of the policy
+table. A test fails when the two differ (A.3.5, T2).
+
+The check predicts the delegate's model from the call:
+
+| Launch | Predicted model |
+| --- | --- |
+| A pinned agent type, no `model` | The type's model |
+| Any type, `model: "fable"` | The model the `fable` alias names (D2), held beside the policy data |
+| Any type, any other `model` value | Not the row's model: an alias cannot name Opus 5.5 (#39) |
+| Another type, no `model` | The launcher's model; unknown when the input has no `model` field |
+
+It adds one advisory line per finding to the launcher's context
+(`additionalContext`) and stays silent when it finds none:
+
+| Code | Finding | The line tells the launcher to |
+| --- | --- | --- |
+| `no-work-type` | Neither the prompt nor the brief states a work type | State `work type: <id>` |
+| `wrong-model` | The row sets a model and the predicted model is another one, or unknown | Launch the row's pinned agent type with no `model` |
+| `param-on-pinned` | A pinned agent type is launched with a `model` or an `effort` parameter | Drop the parameter |
+| `no-effort` | The row sets an effort, the type is not pinned, and `tool_input.effort` is not the row's effort | Pass the row's effort, or launch the pinned agent type |
+
+Work type `other` gets no advisory. The existing `delegation` telemetry event
+(`src: "ddg"`) gains `d.model_policy` with `work_type`, `subagent_type`,
+`model_param`, `effort_param`, `launcher_model`, `predicted`, `required` and
+`result` (`ok`, `n/a` or the codes above).
+
+Mode: `observe`. The check exits 0, only adds context and never blocks, like
+the rest of `delegation-duty-guard` on Claude Code
+(`.claude/rules/hook-rollout.md`: a new check starts in observe). Promotion to
+`enforce`, which would deny a `wrong-model` launch, needs that rule's 1+ week
+checklist and the commander's order; it is not part of this amendment.
+
+Limit: the check predicts from the call and does not see the model the
+delegate started on. A PostToolUse check of `Agent` could read
+`tool_response.resolvedModel` (D3). It would need the Claude Code adapter to
+register PostToolUse for `Agent`, which it limits to `Write|Edit` today
+(`_POST_TOOL_USE_ALLOWED_TOKENS` in
+`shared/hooks/ait_hooks/adapters/claude_code.py`), and it is not scheduled.
+Until then the transcript check is the only check of the actual model.
+
+#### A.3.3 The AAR field
+
+In Claude Code, each entry of `transcript_spot_checks` in an AAR (one entry
+per delegate the author launched) also carries:
+
+- `work_type`: the row
+- `launch`: the agent type, and any `model` or `effort` parameter passed
+- `models`: the model IDs the transcript check found, with counts
+- `efforts`: the effort levels it found
+- `model_check`: `pass`, `fail` (with the cause and what was redone) or `not
+  run` (with the reason)
+
+An author that launched no delegate writes `none`. An author does not report
+its own model: its delegating agent checks it (A.3.4).
+
+#### A.3.4 What the delegating agent does on a mismatch
+
+Every delegating agent runs the transcript check on a delegate when its AAR
+arrives, and on one of that delegate's own delegates as a spot check. The
+session commander is the last in the chain and does the same for every
+level-1 mission. On a failed check, at launch or at hand-back:
+
+1. **Stop** the delegate if it still runs: tell it to stop with `SendMessage`;
+   the main session may `TaskStop` a level-1 delegate
+   (`reference/tool-ops-claude-code.md` #32).
+2. **Do not use its output as a deliverable.** It has the standing of any
+   unverified delegate result: a lead. A review verdict from a mismatched
+   reviewer does not count toward a merge gate.
+3. **Find the cause** in the launch record: the parameters of the `Agent`
+   call, `resolvedModel`, whether the pinned agent type was loaded, a fallback
+   warning at the top of the delegate's report (D1), the environment switches
+   of E5.
+4. **Relaunch** on the row's model (RFC 0006 amendment, A.2.3 and A.2.4).
+   When no compliant launch exists, report `MODEL_BLOCKED: <mission> ran on
+   <model>, needs <model>` to the delegating agent at once (D-DEL9).
+5. **The session commander**, on a `MODEL_BLOCKED` it cannot cure by
+   relaunching, holds the work that depends on it and raises an RFI with a
+   suggested action: usually that the commander restart the session so the
+   definitions load, or run the session on the row's model. It never lowers
+   the requirement on its own.
+6. **Record** a deviation in the AAR (`cause: model mismatch`): the delegate,
+   the required and the actual model and effort, the cause, what was redone.
+7. **When the cause is the harness** (an alias moved, a definition is missing
+   or wrong, an environment switch is set), file it through `/incident` and
+   correct items #39 to #42 of `reference/tool-ops-claude-code.md`.
+
+#### A.3.5 Tests
+
+The implementing mission writes each test first and shows it failing.
+
+| # | Test | What it proves |
+| --- | --- | --- |
+| T1 | Definition lint: every file under `shared/subagents/` has exactly the four frontmatter fields of RFC 0006 A.2.2, with a full model ID, not an alias | A definition cannot ship with an alias or an extra field |
+| T2 | Policy drift: the model, effort and pinned agent type of each row are equal in the RFC 0006 policy table, the definitions and the hook's `config.model_policy` | A change of one row cannot be applied in one place only |
+| T3 | Deployment under an isolated `HOME`, the `.sh` suite on macOS and Linux and the `.ps1` suite on Windows: after `deploy-harness` and `setup-user-claude`, `~/.claude/agents/` holds both definitions, equal to their sources; a file the harness did not deploy is kept; a retired definition is backed up and removed; nothing is created under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/` | The delivery path of the RFC 0004 v3 amendment, and that other harnesses are untouched |
+| T4 | Hook unit tests: a pinned launch with a matching work type gives no context; `model: "opus"` with `work type: code` gives `wrong-model`; `general-purpose` with `work type: code` and a launcher that is not on Opus 5.5 gives `wrong-model`; a pinned type with an `effort` parameter gives `param-on-pinned`; a `work type: other` probe gives no context; a prompt with no work type gives `no-work-type`; another harness gives no `model_policy` output | A.3.2, with its negative controls |
+| T5 | The pre-deploy smoke tests of `.claude/rules/hook-rollout.md` through `dispatch.py`, with a compliant and a violating `Agent` input: exit 0 for both, advisory JSON for the second only | The check never blocks |
+| T6 | `read-session.py --models` on fixture transcripts: one model, two models, no assistant message | The target form of A.3.1 |
+| T7 | Live probe, by the session commander, after the definitions are deployed and the session restarted: a `code-delegate` and an `rfc-delegate` launched from the main session, and a `code-delegate` launched from inside an `rfc-delegate`; each passes the transcript check | D-DEL16 holds end to end; it settles the "Not established" items of `reference/tool-ops-claude-code.md` |

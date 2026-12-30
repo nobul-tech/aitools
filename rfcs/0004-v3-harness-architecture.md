@@ -11,8 +11,10 @@ carries from one session to the next.
 ### Scope
 
 Sections 1 to 15 record the architecture as of 2026-03-28 (status Final; v3
-supersedes v1 and v2). Current component and deployment detail lives in
-`reference/harness.md` and `reference/aitools.md`.
+supersedes v1 and v2). The amendment of 2026-12-30 at the end adds one
+deployed artifact kind, the Claude Code subagent definition, for the subagent
+model policy (decision D-DEL16). Current component and deployment detail lives
+in `reference/harness.md` and `reference/aitools.md`.
 
 ### Audience
 
@@ -31,6 +33,8 @@ scripts, all reference files), full session transcripts (8236ca9c, 1bc9fd30,
 f078fb16), relay, consolidated OL, RFCs 0001-0003 v2 + 0005-v2 + 0006-0011,
 cut-corners analysis of all 11 RFCs, fear pattern discovery
 **Relationship**: Foundation for the entire RFC stack.
+**Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
+"Amendment 2026-12-30" at the end
 
 ---
 
@@ -334,3 +338,80 @@ consolidated OL, relay, commander profile, OL-F1 to OL-F9. RFCs: 0001-0003 v2,
 0005 v2, 0006-0011. Sessions: 8236ca9c (3209), 1bc9fd30 (3520), f078fb16 (6668),
 c0dc2ddc-f, fbf7decb (this session — 943k tokens, 11 RFCs, fear pattern, "I love
 you").
+
+## Amendment 2026-12-30: subagent definitions as a deployed artifact (D-DEL16)
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-008-model-policy-rfcs`, session `ee20674a`, on Claude Code 2.1.358
+(macOS, Claude Desktop). It adds to this RFC and changes no text of sections 1
+to 15. It amends this file only; the long-form copy
+`rfcs/rfc-0004-v3-harness-architecture.md` is not changed.
+
+Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+chrome-devtools) and E1 to E5 (observations of the same day) refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
+to #43). The terms subagent definition and pinned agent type are defined in
+RFC 0006 "Amendment 2026-12-30".
+
+### A.1 Decision
+
+Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
+Code delegates by work type. The commander's words and the policy table are in
+RFC 0006 "Amendment 2026-12-30", A.1; that table is the only copy. The Agent
+tool cannot name a model version, so the policy is carried by subagent
+definitions (D1, E1). This amendment makes them a harness artifact.
+
+### A.2 Implementation
+
+**Not built on 2026-12-30.** `Md8de-009-model-policy-enforcement` builds what
+follows.
+
+Section 2.2 gains one artifact kind beside rules, skills, hooks, `CLAUDE.md`
+and settings:
+
+| Kind | Loads | Answers | Source | User scope | Project scope |
+| --- | --- | --- | --- | --- | --- |
+| Subagent definition | When the `Agent` tool launches its agent type (Claude Code only) | Which model and effort a delegate runs on | `shared/subagents/<name>.md` | `~/.claude/agents/<name>.md` | None: the harness keeps no copy in a repo's `.claude/agents/` |
+
+It is delivered like a rule, in two stages, on the dev, MDM and package paths
+alike:
+
+1. **Stage harness.** `deploy-harness` copies `shared/subagents/*.md` into
+   `~/.aitools/subagents/` (the flat layout it uses for rules) and writes
+   `~/.aitools/subagents/.aitools-subagents-manifest`: one line per
+   definition with its source, or `retired`.
+2. **Fan out.** `setup-user-claude` deploys every definition that is not
+   retired into `~/.claude/agents/` (`%USERPROFILE%\.claude\agents\` on
+   Windows) through the managed-file library, as a Markdown file whose adopt
+   target is the source file. It keeps every file it did not deploy and backs
+   up and removes its own copy of a retired definition. It reports under the
+   summary tool name `claude subagents`.
+
+No other fan-out script reads `~/.aitools/subagents/`. `setup-user-agents`,
+`setup-user-cursor` and `setup-user-antigravity` are unchanged, so nothing is
+written under `~/.agents/`, `~/.cursor/`, `~/.grok/` or `~/.gemini/`.
+
+After each write the script validates the file: it is not empty, it starts
+with a `---` frontmatter block, and the block has `name`, `description`,
+`model` and `effort`.
+
+Why user scope: the policy belongs to the harness, not to a repo. A
+definition in `~/.claude/agents/` is available in every project (D1).
+
+What deployment does not do: it does not make a running session load the
+definitions. A session that started before they were deployed is restarted
+before it relies on them (E4; RFC 0006 amendment, A.2.4).
+
+### A.3 Verification
+
+The tests are T1 to T3 and T7 of RFC 0008 "Amendment 2026-12-30", A.3.5:
+
+- T1 and T2 check the source files and that they agree with the policy table.
+- T3 runs the two stages under an isolated `HOME`, with the `.sh` scripts on
+  macOS and Linux and the `.ps1` scripts on Windows, and checks the deployed
+  files, the kept unmanaged file, the retired definition, and that no other
+  harness directory is created. The MDM path is checked the same way from the
+  embedded payload.
+- T7 is the live proof: after the commander's next `aitools` run and a session
+  restart, a delegate launched through each deployed type passes the
+  transcript check.

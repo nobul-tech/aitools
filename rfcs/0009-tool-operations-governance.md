@@ -11,8 +11,11 @@ references, governance modes and verification cases.
 ### Scope
 
 Sections 1 to 11 record the tool-operations design as of 2026-03-28 (status
-Final). Current operational data is read and written through the `/tool-ops`
-skill; current Claude Code facts live in `reference/tool-ops-claude-code.md`.
+Final). The amendment of 2026-12-30 at the end says how the Claude Code facts
+behind the subagent model policy (decision D-DEL16) are recorded and
+re-verified. Current operational data is read and written through the
+`/tool-ops` skill; current Claude Code facts live in
+`reference/tool-ops-claude-code.md`.
 
 ### Audience
 
@@ -33,6 +36,8 @@ reference-card skill, tool-ops-session-audit.sh hook, RFCs 0001-0008
 (harness components), 0005-v2 (session intelligence for KPIs), 0007
 (cross-platform), 0008 (verification). Consumed by 0001 v2 (product surfaces
 tool health) and 0002 v2 (MC health indicators).
+**Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
+"Amendment 2026-12-30" at the end
 
 ---
 
@@ -308,3 +313,73 @@ skill mtime).
 - 0005-v2: KPIs from tool verification
 - 0007: Cross-platform install methods
 - 0008: Verification pipeline (runs the tests this RFC defines)
+
+## Amendment 2026-12-30: Claude Code facts behind the subagent model policy (D-DEL16)
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-008-model-policy-rfcs`, session `ee20674a`, on Claude Code 2.1.358
+(macOS, Claude Desktop). It adds to this RFC and changes no text of sections 1
+to 11.
+
+Sources: the labels D1 to D4 (documentation read on 2026-12-30 with
+chrome-devtools) and E1 to E5 (observations of the same day) refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort" (items #39
+to #43).
+
+### A.1 Decision
+
+Commander decision D-DEL16 (2026-12-30) fixes the model and effort of Claude
+Code delegates by work type. The commander's words and the policy table are in
+RFC 0006 "Amendment 2026-12-30", A.1; that table is the only copy. The policy
+rests on Claude Code behaviour that changes with its versions and with model
+releases. This amendment says where that behaviour is recorded and how it is
+re-verified.
+
+### A.2 Implementation
+
+1. **The per-tool ops reference holds the facts.**
+   `reference/tool-ops-claude-code.md` records them as version-dependency
+   items #39 (which source sets a subagent's model, and what the aliases
+   name), #40 (what is evidence of the model and effort a delegate ran on),
+   #41 (subagent effort), #42 (subagent definitions and when a session loads
+   them) and #43 (hook inputs that carry a model), with the section "Subagent
+   Model and Effort". Each item says what was read in the documentation, what
+   was observed, and what was not observed.
+2. **The registry holds the same items and one verification case**, written
+   through the `/tool-ops` skill by `Md8de-009-model-policy-enforcement`:
+   `versionDeps.items` entries for #39 to #43 under `tools.claude-code`, and a
+   `verifications` case for the launch check of RFC 0008 A.3.2 (input: an
+   `Agent` call with `model: "opus"` and a prompt stating `work type: code`;
+   expected: exit 0 and a `wrong-model` advisory in the context).
+3. **Recheck triggers.** Item #39 is rechecked on every Claude Code upgrade
+   and whenever Anthropic releases a model in the Opus or Fable family: the
+   documentation says aliases change over time (D2), and the policy names
+   fixed versions. Items #40 to #43 are rechecked with the other HIGH items
+   of the reference. The registry's `recheckWhen` says so.
+4. **A changed fact changes the artifacts that rest on it.** When a recheck
+   finds that an item no longer holds, the agent corrects the item, then the
+   launch recipe (`shared/skills/delegate/references/claude-code.md`), the
+   launch check's alias data (RFC 0008 A.3.2) and, if the commander changes
+   the policy, the policy table and the definitions together (RFC 0008 A.3.5,
+   T2).
+
+### A.3 Verification
+
+The facts are re-verified with the model probe:
+
+1. Read the four documentation pages D1 to D4 in a real browser and compare
+   them with the paraphrases in the section; note the date.
+2. From the main session launch one probe through each pinned agent type, with
+   no `model` and no `effort` parameter, and one `general-purpose` probe with
+   `model: "opus"`. Each probe replies with one word and uses no tool.
+3. Run the transcript check (RFC 0008 A.3.1) on each. The pinned probes must
+   show only their row's model ID and effort. The alias probe shows which
+   version `opus` names now.
+4. From inside a delegate, launch one pinned probe of the other model and
+   check it the same way (the nested case).
+5. Record the Claude Code version, platform, entry point, agent ids and
+   results in the section, and update "Last verified" of the items checked.
+
+The first full run is test T7 of RFC 0008 A.3.5. Steps 2 to 4 could not be run
+on 2026-12-30: the session had not loaded the pinned agent types (E4), so the
+section lists what is not established.

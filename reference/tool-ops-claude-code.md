@@ -25,7 +25,7 @@ item #1):
 | Run shell command | `Bash` (`PowerShell` primary on Windows 2.1.325+) | `Bash` runs Git Bash on Windows (item #1) |
 | Invoke skill | `Skill` | Loads `SKILL.md` on demand (item #29) |
 | Ask user multiple-choice question | `AskUserQuestion` | — |
-| Launch subagent / workflow | `Agent` / `Workflow` | Nesting & launch path limits: items #27, #30, #38 |
+| Launch subagent / workflow | `Agent` / `Workflow` | Nesting & launch path limits: items #27, #30, #38; a delegate's model and effort: items #39 to #42 |
 | Message / list / stop agents | `SendMessage` / `ListAgents` / `TaskStop` | Delegate control: items #25, #31, #32 |
 | Watch background events | `Monitor` | Preferred over shell `sleep` |
 | Read web docs | `chrome-devtools` MCP (`WebFetch` fallback only) | User rule `web-sources.md` |
@@ -43,7 +43,10 @@ Registry of version-dependent workarounds, behaviors, and assumptions in this re
   observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS
   (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop
   (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1
-  delegate's launches run in the foreground).
+  delegate's launches run in the foreground). Observed at 2.1.358 on macOS,
+  Claude Desktop (2026-12-30): #39 to #42 (a subagent's model, effort and
+  definition files); #43 (hook inputs that carry a model) is from the docs
+  only.
 - **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds
   were written
 
@@ -62,7 +65,7 @@ Post-push checklist #20 triggers this review automatically.
 ### Item numbers
 
 Each item keeps its number for life; a new item takes the next free number
-(after #38) whatever its severity, so a table is not in numeric order. Before
+(after #43) whatever its severity, so a table is not in numeric order. Before
 adding one, check every severity table for the number.
 
 **Renumbered 2026-11-14** (mission 38dc-25): #28 and #29 had each been given
@@ -116,6 +119,11 @@ moved them to #29 and #30 the same day).
 | 36 | `/compact` keeps the last reply word for word: after `/compact` the context holds a summary of the conversation, then "the most recent messages from before compaction, kept verbatim". Observed once: the part kept word for word was the last assistant reply (a handoff printed in the terminal); the prompt that asked for it came back only in the summary. The summary names the session transcript and says it "was written without seeing" the kept messages. How many messages are kept, and whether that varies: unknown. The `/handoff` skill (v2.0) depends on it: the handoff is the last reply before `/compact`. **Claude Code only**: Grok Build's compaction behaves differently (hosted models auto-compact at 85% and drop the last assistant reply; see `reference/tool-ops-grok-build.md` "Compaction and pruning"), and Antigravity `/compact` is untested (`reference/tool-ops-antigravity.md`) | unknown (first version not checked) | 2.1.325 (2026-11-15, macOS, CLI, session a9074793-c) | "Compaction and the Terminal Handoff" section below, `shared/skills/handoff/SKILL.md` | -- (not checked against the docs) |
 | 37 | A session stop ends every running delegate, and a call it interrupts reads as declined: the main session records `[Request interrupted by user]`; each background delegate gets task notification `<status>killed</status>` ("stopped by the user or by the app connected to this session") and `"stoppedByUser":true,"sweptByStop":true` in its `meta.json`; a foreground child (#38) gets neither, only `[Request interrupted by user]` at its transcript's tail; a tool call in flight (including an Agent call waiting on a running child) gets "The user doesn't want to proceed with this tool use. The tool use was rejected ..." with `toolUseResult` "User rejected tool use", then `[Request interrupted by user for tool use]`: the same text as a call declined at a permission prompt. Who issued the stop is not recorded | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81) | "Stops and interrupted calls" in "Delegate Identity, Transcripts and Control" below, `shared/skills/delegate/SKILL.md` ("When a mission stops short") | -- (not checked against the docs) |
 | 38 | A level-1 delegate's own launches run in the foreground: its Agent tool has no `run_in_background` parameter (a value passed anyway is ignored), the child's `meta.json` says `"requestShape":"foreground"`, and the Agent call returns only with the child's report. The launches of the main session are `"background"`. Differs from two earlier records: #31 at 2.1.325 (Windows; level-1 and level-2 launches returned "Async agent launched successfully", `requestShape` `"background"` on all 42 files) and #27's "Sub-agent Nesting Depth" probe at 2.1.307 (macOS; every delegate launch asynchronous). macOS was asynchronous before, so the platform is an unlikely cause; whether the version or the entrypoint (Claude Desktop) explains it is unknown | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81: three level-2 launches) | "Stops and interrupted calls" below, `shared/skills/delegate/SKILL.md` ("Environment limits") | -- (not checked against the docs) |
+| 39 | Subagent model selection: Claude Code takes the first of (1) the `model` parameter of the Agent call, (2) the `model` field of the subagent definition, (3) `CLAUDE_CODE_SUBAGENT_MODEL`, (4) the model of the conversation or subagent that launches it. The Agent parameter takes an alias only, and on the Anthropic API the `opus` alias is Opus 5.6, so no Agent parameter selects Opus 5.5: only a definition with `model: claude-opus-5-5`, or inheritance from a launcher that itself runs Opus 5.5. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` makes Claude Code ignore both the parameter and the definitions | unknown (first version not checked; the docs say `CLAUDE_CODE_SUBAGENT_MODEL` outranked the parameter and the definition before 2.1.251) | 2.1.358 (2026-12-30, macOS, Claude Desktop): docs D1, D2 and D4 read the same day; observed E1 (`model: "opus"` from a Fable 5.2 session ran `claude-opus-5-6`) and E2, E3 (`model: "fable"` ran `claude-fable-5-2`). Not observed: a definition's full model ID taking effect, inheritance with no parameter, the `fable` alias from a launcher that is not on Fable | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0006-delegation-architecture.md` (D-DEL16) | -- |
+| 40 | Evidence of the model and effort a delegate ran on: the launching agent's transcript records `toolUseResult.resolvedModel` for the Agent call; the delegate's transcript records `message.model` on every assistant message and `output_config.effort` on every `api-request` line; the delegate's shell has `CLAUDE_EFFORT`. Not evidence: the delegate's `meta.json` fields `model` and `effort` (the parameters as passed, so an alias) and `pickedEffortModel` (it named the launcher's model on a delegate that ran on another) | 2.1.358 | 2.1.358 (2026-12-30, macOS, Claude Desktop): E1 to E3 | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0008-verification-quality-pipeline.md` | -- (the transcript fields are not in the official docs; D3 names `resolvedModel` in the PostToolUse input and D1 names `/tasks`) |
+| 41 | Subagent effort: the default effort of Opus 5.5 and Fable 5.2 is `medium`; a definition's `effort` field sets the subagent's level, an `effort` parameter on the Agent call overrides the field (2.1.292+), and `CLAUDE_CODE_EFFORT_LEVEL` overrides both; the level picked in the session reaches a subagent only when it runs on the main conversation's model; in the user settings file a top-level `effortLevel` is ignored for Opus 5.5, Fable 5.2 and newer models (compare #19) | unknown (first version not checked) | docs D1 and D2 (2026-12-30); observed at 2.1.358: `effort: "high"` on the Agent call gave `output_config.effort` `high` (E1 to E3). Not observed: a definition's `effort`, the override order, the ignored `effortLevel` | "Subagent Model and Effort" section below, `scripts/setup-user-settings.sh/.ps1` (`effortLevel`, #19) | -- |
+| 42 | Subagent definitions: Markdown files with YAML frontmatter in `~/.claude/agents/` (every project) or `<project>/.claude/agents/` (it wins a name clash); `name` and `description` are required; the body is the subagent's system prompt, in place of the Claude Code system prompt; with no `tools` field the subagent inherits every tool available to subagents. The docs say a new or edited file is picked up within seconds, with no restart. Observed otherwise: definitions written during a session into a `<project>/.claude/agents/` directory created during that session (E4) were not loaded 18 minutes later, and the launch failed with `Agent type '<name>' not found` and the list of available types | unknown (first version not checked) | 2.1.358 (2026-12-30, macOS, Claude Desktop): docs D1; observed E4. Not observed: a definition loading at session start or after a restart, and whether the cause is the missing directory or the Desktop app | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0004-v3-harness-architecture.md` (amendment) | -- |
+| 43 | Hook inputs that carry a model: every tool-event input has `model` (inside a subagent, the subagent's model) and `effort.level` (2.1.345+); the PreToolUse input of an Agent call has `tool_input.subagent_type` and `tool_input.model`; the PostToolUse input of an Agent call has `tool_response.resolvedModel` and `tool_response.agentId`; the SubagentStop input has `agent_type` and `agent_transcript_path` | 2.1.345 (docs) | docs D3 only (2026-12-30); no hook payload was captured at 2.1.358 | -- (not yet used; the D-DEL16 launch check will read them: `rfcs/0008-verification-quality-pipeline.md`) | -- |
 
 ### MEDIUM -- Affects developer experience or specific features
 
@@ -1090,6 +1098,175 @@ compared).
    you report a cause.
 9. A level-1 delegate waits for each delegate it launches (#38): it should
    launch a child last, or hand the waiting to the main session.
+10. Set each delegate's model and effort at launch and check them in its
+    transcript (#39 to #42, "Subagent Model and Effort" below).
+
+### Subagent Model and Effort (#39-#43)
+
+Version 1.0, 2026-12-30. **Docs read and behaviour observed** with Claude Code
+2.1.358 (`claude --version`, and the `version` field of the transcripts),
+macOS, Claude Desktop (`"entrypoint":"claude-desktop"`), local environment,
+session ee20674a-4d1f-4c4e-977c-5821765ad8de (project directory
+`-Users-new-jose-repos-aitools`), by mission Md8de-008-model-policy-rfcs (a
+level-1 delegate, agent `a4169dc96de0733ec`). Read-only apart from one launch
+attempt (E4). Not observed on Windows, Linux, the CLI, Claude Code web or
+Cursor. Why it matters: commander decision D-DEL16 fixes the model and effort
+of Claude Code delegates (`rfcs/0006-delegation-architecture.md`, "Amendment
+2026-12-30").
+
+#### What the docs say (D1 to D4)
+
+Read 2026-12-30 with chrome-devtools as raw Markdown. Each line is a
+paraphrase; the heading in quotes is the section of the page that states it.
+
+**D1** `https://code.claude.com/docs/en/sub-agents.md`:
+
+- "Choose a model": when several sources set a subagent's model, the first of
+  these wins: the `model` parameter of the Agent call, the `model` field of
+  the subagent definition, `CLAUDE_CODE_SUBAGENT_MODEL`, the model of the
+  conversation or subagent that launches it. The Agent parameter accepts a
+  model alias only. A definition's `model` accepts an alias, a full model ID
+  such as `claude-opus-5-5`, or `inherit`.
+- "Which model a nested subagent runs on": a nested subagent with no model of
+  its own, and the built-in general-purpose type, run on the model of the
+  subagent that launched them.
+- "Which version a model alias selects": an alias runs the version it points
+  to, except that a family alias keeps the launcher's version when the
+  launcher is in the same family.
+- "Run every subagent on one model": `CLAUDE_CODE_SUBAGENT_MODEL` together
+  with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts one model on every subagent;
+  definitions' `model` fields are then ignored and the Agent call cannot pass
+  a model.
+- "Choose an effort level": a definition's `effort` field sets the level; an
+  `effort` parameter on the Agent call overrides it (2.1.292 or later);
+  `CLAUDE_CODE_EFFORT_LEVEL` outranks both. With neither field nor parameter
+  the level comes from `CLAUDE_CODE_EFFORT_LEVEL`, then the launching
+  subagent's effort, then `CLAUDE_CODE_SUBAGENT_EFFORT`; the level picked in
+  the session applies only to a subagent on the main conversation's model.
+- "Choose the subagent scope": definitions load from managed settings, the
+  `--agents` flag, `<project>/.claude/agents/`, `~/.claude/agents/` and
+  plugins, in that priority; a subagent is identified by its `name` field.
+- "Write subagent files": Claude Code watches both `agents` directories and
+  uses a new or edited definition at the next delegation without a restart
+  (not for `--add-dir` directories). The body of the file is the subagent's
+  system prompt; the subagent does not get the Claude Code system prompt. The
+  quickstart on the same page says to restart Claude Code when a new subagent
+  is not found.
+- "Frontmatter reference": `name` and `description` are required; with no
+  `tools` field the subagent inherits every tool available to subagents.
+- "Check a subagent's model": `/tasks` names the model and the effort on the
+  subagent's row (2.1.242 or later).
+- "API errors in subagents": a subagent can finish on a fallback model; its
+  report then opens with a warning line that names the model.
+
+**D2** `https://code.claude.com/docs/en/model-config.md`:
+
+- "Model aliases": on the Anthropic API the `opus` alias is Opus 5.6 and the
+  `fable` alias is Fable 5.2. Aliases change over time; a version is pinned
+  with its full name or with the alias's variable, such as
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`.
+- "Adjust effort level": the default effort of Fable 5.2 and of Opus 5.5 and
+  later is `medium`. In the user settings file a top-level `effortLevel` is
+  ignored for Opus 5.5, Fable 5.2 and newer models.
+- "Effort level of subagents and teammates": the session's level does not
+  apply to a subagent on another model; set `effort` in its definition.
+- "Automatic model fallback" and "Subagents switch or fail without asking":
+  when a safety classifier flags a subagent's request, the request re-runs on
+  a fallback model or the subagent fails, depending on a `/config` choice. The
+  listed fallbacks are Opus 4.8 and Opus 5 for Opus 5.5, and Opus 4.8, Opus 5
+  and Fable 5.1 for Fable 5.2.
+
+**D3** `https://code.claude.com/docs/en/hooks.md`:
+
+- "Common input fields": tool-event inputs carry `model` (inside a subagent,
+  the subagent's model) and `effort.level`, on 2.1.345 or later.
+- "PreToolUse input", Agent: `tool_input` has `prompt`, `description`,
+  `subagent_type` and `model`. The same part says the PostToolUse input of an
+  Agent call has `tool_response.agentId` and `tool_response.resolvedModel`,
+  the model the subagent started on.
+- "SubagentStop input": `agent_id`, `agent_type` and `agent_transcript_path`.
+
+**D4** `https://code.claude.com/docs/en/env-vars.md`: the rows for
+`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`,
+`CLAUDE_CODE_SUBAGENT_EFFORT` (2.1.315 or later), `CLAUDE_CODE_EFFORT_LEVEL`
+and `ANTHROPIC_DEFAULT_OPUS_MODEL` agree with D1 and D2.
+
+#### What was observed (E1 to E5)
+
+All times UTC, 2026-12-30. "Launcher" is the session commander (main session,
+Fable 5.2) unless stated.
+
+| # | Time | Agent call | Result |
+| --- | --- | --- | --- |
+| E1 | 21:54:18 | `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"` (probe `a71da8fdcb3f4a14b`) | Launcher's `toolUseResult`: `"status":"async_launched"`, `"resolvedModel":"claude-opus-5-6"`. Delegate transcript: `message.model` `claude-opus-5-6` on both assistant messages; `output_config.effort` `high` on both `api-request` lines. Delegate `meta.json`: `"model":"opus"`, `"effort":"high"`, `"launchedOnNamedModel":true`, `"pickedEffortModel":"claude-fable-5-2"` |
+| E2 | 22:05:37 | `general-purpose`, `model: "fable"`, `effort: "high"` (`a4169dc96de0733ec`) | `"resolvedModel":"claude-fable-5-2"`; transcript models `claude-fable-5-2` only; `output_config.effort` `high`; `printenv` in the delegate: `CLAUDE_EFFORT=high`; the delegate's system prompt names its model ID, `claude-fable-5-2` |
+| E3 | 22:05:37 | same parameters as E2 (`a24d7dd2339980344`) | `"resolvedModel":"claude-fable-5-2"`; transcript models `claude-fable-5-2` only; `output_config.effort` `high` |
+| E4 | 22:14 | Launcher: the level-1 delegate `a4169dc96de0733ec`. `subagent_type: "code-delegate"`, no `model`, no `effort` | `Agent type 'code-delegate' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup, web-fetch`. No delegate ran. The definitions `code-delegate.md` and `rfc-delegate.md` had been written at 21:56:15 (file and directory mtime) into `<project>/.claude/agents/` of the session's working directory; the session commander's brief says that directory did not exist when the session started. `~/.claude/agents/` did not exist |
+| E5 | 22:13 | none (settings and environment read) | `~/.claude/settings.json` has `"model": "opus"`, `"effortLevel": "high"` and a `modelSettings` block, and no `env` block. None of `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_EFFORT`, `ANTHROPIC_DEFAULT_OPUS_MODEL` is in that file or in the delegate's environment |
+
+#### How to check a delegate's model and effort
+
+Count the model IDs and effort levels in the delegate's transcript
+(`~/.claude/projects/<project-dir>/<session-id>/subagents/agent-<agentId>.jsonl`;
+"Where a delegate's files live" above). A delegate that ran on one model at
+one effort prints one line per command. Both forms were run on E1's transcript
+(the second with pwsh on macOS) and printed `5 "model":"claude-opus-5-6"` and
+`3 "output_config":{"effort":"high"`.
+
+macOS / Linux (bash):
+
+```bash
+grep -o -E '"model":"claude-[^"]*"' <transcript> | sort | uniq -c
+grep -o -E '"output_config":\{"effort":"[^"]*"' <transcript> | sort | uniq -c
+```
+
+Windows (PowerShell):
+
+```powershell
+Select-String -Path <transcript> -Pattern '"model":"claude-[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+Select-String -Path <transcript> -Pattern '"output_config":\{"effort":"[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+```
+
+The patterns match JSON keys only: the same text inside a message or a tool
+result is stored with escaped quotes and is not counted. A second model ID in
+the output means the delegate changed model during its run (a fallback, D1 and
+D2) or was resumed on another model.
+
+#### What follows for delegation
+
+1. The Agent call cannot select Opus 5.5 (#39). A delegate that must run on
+   it is launched through a subagent definition whose `model` is
+   `claude-opus-5-5`, or by a launcher that runs Opus 5.5 and passes no
+   `model`.
+2. A `model` or `effort` parameter on the Agent call overrides a definition
+   (D1), so a launch through a pinned definition passes neither.
+3. A definition written during a session may not load until the session is
+   restarted (E4); a launch through a missing type fails and starts nothing.
+4. Read the model from `resolvedModel` or the delegate's transcript, never
+   from `meta.json` (#40).
+5. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_EFFORT_LEVEL` override
+   definitions and parameters for the whole session (D1), so a machine that
+   relies on pinned definitions leaves them unset.
+
+The policy, the launch rules and the checks built on these facts are in
+`rfcs/0006-delegation-architecture.md` and
+`rfcs/0008-verification-quality-pipeline.md` ("Amendment 2026-12-30"); the
+launch recipe is in `shared/skills/delegate/references/claude-code.md`.
+
+#### Not established
+
+- A definition's full model ID and `effort` taking effect: no pinned type was
+  loaded in this session (E4).
+- Inheritance: a launch with no `model` parameter was not made in this
+  session.
+- The `fable` alias from a launcher that is not on Fable.
+- Whether a definition directory that exists at session start is watched for
+  new files, and whether the CLI behaves like Claude Desktop here.
+- What a custom agent type loses against `general-purpose` by replacing its
+  system prompt, and whether the `subagent-skills-list` hook and
+  `SubagentHandback` behave the same for it.
+- The hook input fields of D3 (#43): no payload was captured.
+- Whether a Workflow `agent()` call can name a custom agent type.
 
 ### Auto Mode and Allow Rules for PR Merges (#33)
 

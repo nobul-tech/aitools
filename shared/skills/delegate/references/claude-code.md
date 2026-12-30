@@ -5,16 +5,18 @@
 ### Purpose
 
 Specify Claude Code delegation mechanics, single-owner rule delivery,
-worktree-diff freshness, transcript readers, 10-element hook scoring,
+worktree-diff freshness, the launch recipe that sets and checks a delegate's
+model and effort (D-DEL16), transcript readers, 10-element hook scoring,
 verified environment limits, and stopped-mission forensics.
 
 ### Scope
 
 Claude Code local, Desktop, and web delegation mechanics, native rule loading
-and `modified_rules:` worktree overrides, transcript paths and readers,
-deployed hook enforcement, environment limits, and the D-DEL14 stopped-mission
-case study. Core harness-neutral doctrine stays in `../SKILL.md`; other
-harnesses stay in `antigravity.md` and `grok-build.md`.
+and `modified_rules:` worktree overrides, the model and effort of delegates,
+transcript paths and readers, deployed hook enforcement, environment limits,
+and the D-DEL14 stopped-mission case study. Core harness-neutral doctrine
+stays in `../SKILL.md`; other harnesses stay in `antigravity.md` and
+`grok-build.md`.
 
 ### Audience
 
@@ -68,7 +70,8 @@ names below.
 - **Launch call.** Claude Code's `Agent` tool or dynamic `Workflow` tool. Its
   `description` equals the `.meta.json` `description` and is the only link
   from the mission name to the delegate's `agentId` — start `description` with
-  the mission name.
+  the mission name. Choose the agent type, and leave out `model` and `effort`,
+  as "Model and effort of delegates" below says.
 - **Delegate transcript.**
   `~/.claude/projects/<project-dir>/<parent-session-id>/subagents/agent-<delegateAgentId>.jsonl`
   (`%USERPROFILE%\.claude\projects\<project-dir>\<parent-session-id>\subagents\agent-<delegateAgentId>.jsonl`
@@ -122,6 +125,120 @@ names below.
 - **Commit attribution.** End commit messages with the session's
   `Co-Authored-By:` line from active instructions unless the repository
   contract directs otherwise.
+
+## Model and effort of delegates (D-DEL16)
+
+Commander decision D-DEL16 (2026-12-30) applies to Claude Code only: the
+delegating agent sets the model and effort of every delegate it launches, and
+checks them. The policy table (work type, model, effort) has one copy, in
+aitools `rfcs/0006-delegation-architecture.md` "Amendment 2026-12-30"; the
+commander's words are in `~/.aitools/reference/delegation-reference.md`
+(D-DEL16). The Claude Code facts behind this recipe are items #39 to #43 of
+`~/.aitools/reference/tool-ops-claude-code.md`. On Windows both deployed files
+are under `%USERPROFILE%\.aitools\reference\`.
+
+The model is fixed by **pinned agent types**: subagent definitions in
+`~/.claude/agents/` (`%USERPROFILE%\.claude\agents\` on Windows) that carry a
+full model ID and the effort. `aitools` deploys them once the implementing
+change has shipped; until then they exist only where a project defines them in
+its own `<project>/.claude/agents/`.
+
+### Launch recipe
+
+1. **Decide the delegate's work type and state it**: `work_type` and `model`
+   in the `identity` section of the mission brief, and `work type: <id>` in
+   the identity element of the prompt. This list maps work to agent types;
+   the models and the effort are in the policy table and in the definitions.
+
+   | Work type | The delegate | Agent type |
+   | --- | --- | --- |
+   | `code` | writes or reviews code: scripts, hooks, tests, CI | `code-delegate` |
+   | `rfc` | writes or reviews an RFC | `rfc-delegate` |
+   | `doc` | writes or reviews only other documents (provisional row) | `rfc-delegate` |
+   | `other` | probes, read-only research, housekeeping | `general-purpose`; the brief states the model |
+
+   A mission that changes any code is `code`; it launches its document
+   reviewer as `rfc` or `doc`.
+
+2. **Launch the pinned agent type with no `model` and no `effort`
+   parameter.** A parameter overrides the pin. Never pass `model: "opus"`: the
+   parameter takes aliases only, and that alias is not Opus 5.5.
+
+   ```text
+   Agent(
+     subagent_type: "code-delegate",
+     description:   "<mission name> ...",
+     prompt:        "<delegation prompt, stating `work type: code`>"
+   )
+   ```
+
+   Name the type on every launch, at every nesting level. Never rely on
+   inheritance: a delegate often needs another model than you run on.
+
+3. **If the answer is `Agent type '<name>' not found`**, nothing started: your
+   session has not loaded the pinned types. A session did not load
+   definitions written while it ran (observed 2026-12-30); the cure is a
+   session restart, which only the commander can do. Until then use the first
+   line that applies:
+
+   - You run on the model the delegate needs (your system prompt names your
+     model): launch `general-purpose` with no `model` and `effort: "high"`.
+     It inherits your model.
+   - The delegate needs Fable and you do not run on it: launch
+     `general-purpose` with `model: "fable"` and `effort: "high"`.
+   - The delegate needs Opus 5.5 and you do not run on it: do not launch.
+     Send `MODEL_BLOCKED: <mission> needs claude-opus-5-5 and code-delegate is
+     not loaded` to your delegating agent with `SendMessage` at once.
+
+4. **Check the delegate in its transcript** (path under "Delegate
+   transcript" above). Count the model IDs and the effort levels:
+
+   macOS / Linux (bash):
+
+   ```bash
+   grep -o -E '"model":"claude-[^"]*"' <transcript> | sort | uniq -c
+   grep -o -E '"output_config":\{"effort":"[^"]*"' <transcript> | sort | uniq -c
+   ```
+
+   Windows (PowerShell):
+
+   ```powershell
+   Select-String -Path <transcript> -Pattern '"model":"claude-[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+   Select-String -Path <transcript> -Pattern '"output_config":\{"effort":"[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+   ```
+
+   Each command must print one line: the model ID of the delegate's row (the
+   `model:` line of its pinned definition, or the policy table) and the row's
+   effort. A second model ID fails the check. Never read `meta.json` for
+   this: its `model` is the alias as passed, and its `pickedEffortModel` can
+   name your own model.
+
+   - Background launch (the main session's): check as soon as the delegate
+     has answered once.
+   - Foreground launch (a delegate's own launches wait for the child): check
+     when the child returns, before you use its result.
+   - Check again when its AAR arrives, and spot-check one of its delegates.
+
+5. **On a mismatch**: stop the delegate if it still runs (`SendMessage`; the
+   main session may `TaskStop` its level-1 delegate). Treat its output as a
+   lead, not a deliverable; a review verdict from it does not count. Relaunch
+   on the row's model. If you cannot, send `MODEL_BLOCKED: <mission> ran on
+   <model>, needs <model>` to your delegating agent at once, and record a
+   deviation (`cause: model mismatch`) in your AAR.
+
+6. **Record it in your AAR**: each `transcript_spot_checks` entry also
+   carries `work_type`, `launch` (the agent type and any `model` or `effort`
+   parameter), `models`, `efforts` and `model_check` (`pass`, `fail` or `not
+   run`, with the reason).
+
+Every Claude Code delegate loads this file with `/delegate`, so the duty
+passes down the chain; state each child's work type in its brief and prompt.
+
+`delegation-duty-guard` will add an advisory to your context when an `Agent`
+call would not give the row's model and effort; that check is designed and not
+built (aitools `rfcs/0008-verification-quality-pipeline.md` "Amendment
+2026-12-30"). Workflow `agent()` calls are not covered: launch `code`, `rfc`
+and `doc` work with the `Agent` tool.
 
 ## Reading user sessions in Claude Code
 
