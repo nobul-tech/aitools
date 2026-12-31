@@ -25,6 +25,12 @@ Managed fields (read-then-merge; all other keys and user hooks preserved):
       and NEVER touches `config.json` or `mcp_config.json`.
     - Cursor (`~/.cursor/hooks.json`): `version` and aitools-managed entries
       inside `hooks.<event>[]`.
+    - OpenCode V2 (`~/.config/opencode/plugins/aitools/{index.ts,package.json}`,
+      `registrationMode: "plugin-ts"`): thin strictly-async TypeScript plugin
+      package auto-discovered by OpenCode V2. NEVER creates
+      `~/.config/opencode` or `~/.opencode/`, NEVER mutates
+      `~/.config/opencode/opencode.json(c)`, and stores update backups outside
+      `plugins/` under `~/.aitools/backups/opencode-plugin/`.
     - Grok TUI (`~/.grok/hooks/aitools.json`, Tier-2 opt-in): aitools-managed
       command handlers inside `hooks.<Event>[]`.
     - Codex CLI (`$CODEX_HOME/hooks.json` or `~/.codex/hooks.json`, Tier-2
@@ -66,10 +72,12 @@ from pathlib import Path
 from typing import Any
 
 MAX_FILE_BACKUPS = 20
+MAX_DIR_BACKUPS = 5
 _DEPLOYED_HARNESSES_FILENAME = ".deployed-harnesses.json"
 _MANIFEST_FILENAME = "hooks-manifest.json"
 _MIN_PYTHON_VERSION = (3, 10)
-_TIER1_AUTO_ORDER = ("claude-code", "antigravity", "cursor")
+_TIER1_AUTO_ORDER = ("claude-code", "antigravity", "cursor", "opencode")
+_FORBIDDEN_PLUGIN_TS_CALL = "spawnSync"
 _USER_ACTION_REMINDERS: dict[str, str] = {
     "codex": "codex: run /hooks in Codex CLI to review and trust the updated hooks config",
     "grok-tui": "grok-tui: run /hooks-trust in Grok TUI (or launch with --trust) if enabling project hooks",
@@ -111,6 +119,13 @@ def _antigravity_config_dir(home: Path, env: Mapping[str, str]) -> Path:
     if override:
         return Path(override)
     return home / ".gemini" / "config"
+
+
+def _opencode_config_dir(home: Path, env: Mapping[str, str]) -> Path:
+    override = env.get("OPENCODE_CONFIG_DIR", "").strip()
+    if override:
+        return Path(override)
+    return home / ".config" / "opencode"
 
 
 def _is_shim_path(path_str: str) -> bool:
@@ -519,6 +534,319 @@ def _expand_manifest_path(raw_template: str, home: Path) -> Path:
     return Path(text)
 
 
+def _resolve_registration_mode(
+    harness_id: str,
+    manifest: Mapping[str, Any],
+    adapter: Any,
+) -> str:
+    harnesses = manifest.get("harnesses")
+    if isinstance(harnesses, Mapping):
+        spec = harnesses.get(harness_id)
+        if isinstance(spec, Mapping):
+            raw_mode = spec.get("registrationMode")
+            if isinstance(raw_mode, str) and raw_mode.strip():
+                return raw_mode.strip().lower()
+    adapter_mode = getattr(adapter, "registration_mode", "json-config")
+    return str(adapter_mode).strip().lower() if adapter_mode else "json-config"
+
+
+def _prune_dir_backups(backup_root: Path, dir_name: str, max_keep: int = MAX_DIR_BACKUPS) -> list[str]:
+    """Prune oldest `<dir_name>.bak.<UTC>` backup directories, keeping at most `max_keep`."""
+    warnings: list[str] = []
+    prefix = f"{dir_name}.bak."
+    try:
+        candidates = [
+            entry
+            for entry in backup_root.iterdir()
+            if entry.name.startswith(prefix)
+            and _BAK_SUFFIX_RE.search(entry.name) is not None
+            and not entry.is_symlink()
+            and entry.is_dir()
+        ]
+    except OSError as exc:
+        return [f"cannot list plugin backups in {backup_root}: {exc}"]
+
+    candidates.sort(key=lambda p: p.name)
+    excess = len(candidates) - max_keep
+    if excess <= 0:
+        return warnings
+
+    for old in candidates[:excess]:
+        try:
+            shutil.rmtree(old)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            warnings.append(f"cannot prune old plugin backup {old}: {exc}")
+    return warnings
+
+
+def _backup_plugin_dir(
+    plugin_dir: Path,
+    harness_id: str,
+    home: Path,
+) -> tuple[Path | None, list[str]]:
+    """Back up an existing plugin directory OUTSIDE `plugins/` under `~/.aitools/backups/<harness>-plugin/`."""
+    warnings: list[str] = []
+    if not plugin_dir.is_dir():
+        return None, warnings
+
+    backup_root = home / ".aitools" / "backups" / f"{harness_id}-plugin"
+    try:
+        backup_root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        warnings.append(f"{harness_id}: cannot create backup directory {backup_root}: {exc}")
+        return None, warnings
+
+    stamp = _utc_backup_stamp()
+    bak_dir = backup_root / f"{plugin_dir.name}.bak.{stamp}"
+    seq = 1
+    while bak_dir.exists() or bak_dir.is_symlink():
+        bak_dir = backup_root / f"{plugin_dir.name}.bak.{stamp}.{seq}"
+        seq += 1
+
+    try:
+        shutil.copytree(plugin_dir, bak_dir, symlinks=True)
+    except OSError as exc:
+        warnings.append(f"{harness_id}: plugin backup failed for {plugin_dir}: {exc}")
+        return None, warnings
+
+    warnings.extend(_prune_dir_backups(backup_root, plugin_dir.name, MAX_DIR_BACKUPS))
+    return bak_dir, warnings
+
+
+def _validate_plugin_file_content(rel_path: str, content: str, harness_id: str) -> str | None:
+    """Validate generated or written plugin file content (non-empty, JSON, zero forbidden sync spawn)."""
+    if not isinstance(content, str) or not content.strip():
+        return f"{harness_id}: plugin file {rel_path!r} is empty"
+    suffix = Path(rel_path).suffix.lower()
+    if suffix in (".ts", ".js", ".mts", ".mjs"):
+        if _FORBIDDEN_PLUGIN_TS_CALL in content or _FORBIDDEN_PLUGIN_TS_CALL.lower() in content.lower():
+            return (
+                f"{harness_id}: plugin file {rel_path!r} contains forbidden blocking "
+                f"{_FORBIDDEN_PLUGIN_TS_CALL} call"
+            )
+        if "Plugin.define" not in content:
+            return f"{harness_id}: plugin file {rel_path!r} missing required Plugin.define entrypoint"
+    elif suffix == ".json":
+        try:
+            parsed = json.loads(content)
+        except (json.JSONDecodeError, ValueError) as exc:
+            return f"{harness_id}: plugin file {rel_path!r} is invalid JSON: {exc}"
+        if not isinstance(parsed, dict):
+            return f"{harness_id}: plugin file {rel_path!r} must be a JSON object"
+    return None
+
+
+def _safe_plugin_relpath(rel_path: str) -> Path | None:
+    """Validate that `rel_path` is a clean relative path that cannot escape the plugin dir."""
+    if not isinstance(rel_path, str) or not rel_path.strip() or "\x00" in rel_path:
+        return None
+    norm = rel_path.replace("\\", "/").strip()
+    if norm.startswith("/") or _WIN_DRIVE_RE.match(norm) is not None:
+        return None
+    parts = [p for p in norm.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        return None
+    return Path(*parts)
+
+
+def _atomic_write_text(target: Path, content: str) -> str | None:
+    """Atomically write UTF-8 LF text to `target`. Returns error string or None."""
+    tmp_path = target.parent / f".{target.name}.tmp.{os.getpid()}"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tmp_path.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        os.replace(tmp_path, target)
+    except OSError as exc:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        return f"failed to write {target}: {exc}"
+    return None
+
+
+def _register_plugin_ts(
+    harness_id: str,
+    adapter: Any,
+    manifest: Mapping[str, Any],
+    hooks_root: Path,
+    validated_py: str,
+    platform_name: str,
+    config_path: Path,
+    home: Path,
+    *,
+    dry_run: bool,
+    summary: dict[str, Any],
+) -> bool:
+    """Deploy a `registrationMode: "plugin-ts"` harness plugin package via `adapter.generate_files()`."""
+    plugin_dir = config_path.parent
+    if plugin_dir.is_symlink():
+        summary["errors"].append(
+            f"{harness_id}: refusing to deploy plugin through symlinked directory {plugin_dir}"
+        )
+        summary["harnesses"][harness_id] = {
+            "status": "error",
+            "config_path": str(config_path),
+            "backup_path": None,
+        }
+        return False
+    try:
+        generated_files = adapter.generate_files(manifest, hooks_root, validated_py, platform_name)
+    except Exception as exc:  # noqa: BLE001 -- surface adapter error cleanly
+        summary["errors"].append(f"{harness_id}: adapter.generate_files failed: {exc}")
+        summary["harnesses"][harness_id] = {
+            "status": "error",
+            "config_path": str(config_path),
+            "backup_path": None,
+        }
+        return False
+
+    if not isinstance(generated_files, Mapping) or not generated_files:
+        summary["errors"].append(f"{harness_id}: adapter.generate_files returned no files")
+        summary["harnesses"][harness_id] = {
+            "status": "error",
+            "config_path": str(config_path),
+            "backup_path": None,
+        }
+        return False
+
+    validated_map: list[tuple[str, Path, str]] = []
+    for raw_rel, content in sorted(generated_files.items(), key=lambda kv: str(kv[0])):
+        rel_obj = _safe_plugin_relpath(str(raw_rel))
+        if rel_obj is None:
+            summary["errors"].append(f"{harness_id}: unsafe plugin relative path {raw_rel!r}")
+            summary["harnesses"][harness_id] = {
+                "status": "error",
+                "config_path": str(config_path),
+                "backup_path": None,
+            }
+            return False
+        content_err = _validate_plugin_file_content(str(raw_rel), content, harness_id)
+        if content_err is not None:
+            summary["errors"].append(content_err)
+            summary["harnesses"][harness_id] = {
+                "status": "error",
+                "config_path": str(config_path),
+                "backup_path": None,
+            }
+            return False
+        validated_map.append((str(raw_rel), plugin_dir / rel_obj, content))
+
+    any_exist = False
+    all_match = True
+    for _rel, target, expected_content in validated_map:
+        if target.exists() or target.is_symlink():
+            any_exist = True
+            if target.is_symlink() or not target.is_file():
+                all_match = False
+                continue
+            try:
+                cur_text = target.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+                if cur_text != expected_content.replace("\r\n", "\n"):
+                    all_match = False
+            except OSError:
+                all_match = False
+        else:
+            all_match = False
+
+    if any_exist and all_match:
+        summary["verified"].append(harness_id)
+        summary["harnesses"][harness_id] = {
+            "status": "verified",
+            "config_path": str(config_path),
+            "backup_path": None,
+        }
+        return True
+
+    outcome = "updated" if any_exist else "added"
+    if dry_run:
+        summary[outcome].append(harness_id)
+        summary["actions"].append(
+            f"[dry-run] would {'update' if any_exist else 'create'} {plugin_dir} "
+            f"for {harness_id} ({len(validated_map)} files)"
+        )
+        summary["harnesses"][harness_id] = {
+            "status": outcome,
+            "config_path": str(config_path),
+            "backup_path": None,
+        }
+        return True
+
+    backup_path: Path | None = None
+    if any_exist:
+        backup_path, bak_warns = _backup_plugin_dir(plugin_dir, harness_id, home)
+        summary["warnings"].extend(bak_warns)
+
+    written_targets: list[Path] = []
+    write_err: str | None = None
+    for rel_str, target, content in validated_map:
+        err = _atomic_write_text(target, content)
+        if err is not None:
+            write_err = err
+            break
+        written_targets.append(target)
+        try:
+            re_read = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            write_err = f"post-write validation failed: cannot read {target}: {exc}"
+            break
+        val_err = _validate_plugin_file_content(rel_str, re_read, harness_id)
+        if val_err is not None:
+            write_err = f"post-write validation failed: {val_err}"
+            break
+
+    if write_err is not None:
+        if backup_path is not None and backup_path.is_dir():
+            for rel_str, target, _content in validated_map:
+                rel_obj = _safe_plugin_relpath(rel_str)
+                if rel_obj is None:
+                    continue
+                bak_file = backup_path / rel_obj
+                if bak_file.is_file():
+                    try:
+                        shutil.copy2(bak_file, target)
+                    except OSError:
+                        pass
+                elif target in written_targets:
+                    try:
+                        if target.exists():
+                            target.unlink()
+                    except OSError:
+                        pass
+        else:
+            for target in written_targets:
+                try:
+                    if target.exists():
+                        target.unlink()
+                except OSError:
+                    pass
+        summary["errors"].append(f"{harness_id}: {write_err}")
+        summary["harnesses"][harness_id] = {
+            "status": "error",
+            "config_path": str(config_path),
+            "backup_path": str(backup_path) if backup_path else None,
+        }
+        return False
+
+    summary[outcome].append(harness_id)
+    summary["actions"].append(
+        f"{'updated' if any_exist else 'created'} {plugin_dir} for {harness_id} ({len(validated_map)} files)"
+    )
+    reminder = _USER_ACTION_REMINDERS.get(harness_id)
+    if reminder and reminder not in summary["user_actions"]:
+        summary["user_actions"].append(reminder)
+    summary["harnesses"][harness_id] = {
+        "status": outcome,
+        "config_path": str(config_path),
+        "backup_path": str(backup_path) if backup_path else None,
+    }
+    return True
+
+
 def _resolve_harness_config_path(
     harness_id: str,
     manifest: Mapping[str, Any],
@@ -529,6 +857,10 @@ def _resolve_harness_config_path(
     if harness_id == "antigravity":
         # Single global target (RFI 1d6c-19); honors AITOOLS_ANTIGRAVITY_CONFIG_DIR
         return _antigravity_config_dir(home, env) / "hooks.json"
+
+    if harness_id == "opencode":
+        # Auto-discovered V2 plugin package; honors OPENCODE_CONFIG_DIR
+        return _opencode_config_dir(home, env) / "plugins" / "aitools" / "index.ts"
 
     if harness_id == "codex":
         codex_home = env.get("CODEX_HOME", "").strip()
@@ -578,6 +910,14 @@ def _detect_target_harnesses(
             )
         if (home / ".cursor").is_dir():
             selected.append("cursor")
+        oc_dir = _opencode_config_dir(home, env)
+        if oc_dir.is_dir():
+            selected.append("opencode")
+        elif shutil.which("opencode", path=env.get("PATH")) is not None:
+            warnings.append(
+                f"opencode: opencode CLI found on PATH but {oc_dir} does not exist -- "
+                "skipping (register-hooks.py never creates ~/.config/opencode)"
+            )
         return [h for h in selected if not known_harnesses or h in known_harnesses]
 
     selected_explicit: list[str] = []
@@ -872,6 +1212,21 @@ def main(
             }
             continue
 
+        # Presence-guard invariant: NEVER create ~/.config/opencode (or ~/.opencode) when absent
+        if harness_id == "opencode":
+            oc_cfg_dir = _opencode_config_dir(home, environ)
+            if not oc_cfg_dir.is_dir():
+                summary["warnings"].append(
+                    f"opencode: config directory {oc_cfg_dir} does not exist -- "
+                    "skipping (never creates ~/.config/opencode)"
+                )
+                summary["harnesses"][harness_id] = {
+                    "status": "skipped",
+                    "config_path": str(config_path),
+                    "backup_path": None,
+                }
+                continue
+
         try:
             adapter = get_adapter(harness_id)
         except KeyError:
@@ -881,6 +1236,24 @@ def main(
                 "config_path": str(config_path),
                 "backup_path": None,
             }
+            continue
+
+        reg_mode = _resolve_registration_mode(harness_id, manifest, adapter)
+        if reg_mode == "plugin-ts":
+            ok = _register_plugin_ts(
+                harness_id,
+                adapter,
+                manifest,
+                hooks_root,
+                validated_py,
+                platform_name,
+                config_path,
+                home,
+                dry_run=bool(args.dry_run),
+                summary=summary,
+            )
+            if ok:
+                registered_ok.append(harness_id)
             continue
 
         try:

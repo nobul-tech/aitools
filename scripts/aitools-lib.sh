@@ -14,6 +14,7 @@
 # agents_skills_applicable, render_user_instructions,
 # antigravity_config_dir, antigravity_is_installed,
 # codex_config_dir, codex_is_installed,
+# opencode_config_dir, opencode_is_installed,
 # ANTIGRAVITY_FANOUT_MARKER, antigravity_rule_from_md,
 # antigravity_rule_is_fanout, antigravity_rule_check_bytes,
 # antigravity_rules_check_budget, antigravity_enabled_plugin_info,
@@ -6229,6 +6230,25 @@ codex_is_installed() {
     return 1
 }
 
+# opencode_config_dir -- global OpenCode config directory (~/.config/opencode).
+# Honors OPENCODE_CONFIG_DIR override.
+opencode_config_dir() {
+    printf '%s' "${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
+}
+
+# opencode_is_installed -- 0 if OpenCode config dir exists or opencode CLI is on PATH.
+opencode_is_installed() {
+    local cfg_dir
+    cfg_dir="$(opencode_config_dir)"
+    if [ -d "$cfg_dir" ]; then
+        return 0
+    fi
+    if command -v opencode >/dev/null 2>&1; then
+        return 0
+    fi
+    return 1
+}
+
 # mcp_profile_chrome_devtools_args -- read optional mcp.chromeDevtoolsArgs
 # (array of non-empty strings) from profile.json.
 # Sets AITLIB_MCP_PROFILE_ARGS_JSON (JSON array string, e.g. '[]' or '["--flag"]').
@@ -7183,7 +7203,7 @@ agents_skills_applicable() {
     agy_dir="$(antigravity_config_dir)"
     grok_dir="${GROK_HOME:-$HOME/.grok}"
     codex_dir="${CODEX_HOME:-$HOME/.codex}"
-    opencode_dir="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
+    opencode_dir="$(opencode_config_dir)"
     if [ -d "$agy_dir" ] || [ -d "$HOME/.cursor" ] || [ -d "$grok_dir" ] \
         || [ -d "$codex_dir" ] || [ -d "$opencode_dir" ] || [ -d "$HOME/.agents" ]; then
         return 0

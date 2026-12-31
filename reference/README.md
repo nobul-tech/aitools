@@ -5,8 +5,9 @@
 ### Purpose
 
 Index every reference specification, framework background doc, deployment
-spec, operational guide, and per-tool operational reference under
-`reference/` so agents and maintainers locate detail behind `.claude/rules/`.
+spec, operational guide, checklist, and per-tool operational reference under
+`reference/` so agents and maintainers locate detail behind `.claude/rules/`
+and `shared/skills/`.
 
 ### Scope
 
@@ -90,6 +91,7 @@ per-tool operations, or framework background in `aitools`.
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
 | `tool-ops-codex.md` | OpenAI Codex CLI operations: RFC-0017 cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, Starlark .rules warning, hooks contract, dual-platform verification |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
+| `tool-ops-opencode.md` | OpenCode CLI V2 operations: RFC-0017 per-surface qualification, V2 shared daemon, `~/.opencode/` guard, Option C `plugin-ts` hook bridge, Code Mode `execute` canary |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |
 | `evaluations/` | Dated install-method evaluation records (`/tool-eval`) |
 | `cursor-practices.md` | Cursor rules system, MCP config, CLI, skills |

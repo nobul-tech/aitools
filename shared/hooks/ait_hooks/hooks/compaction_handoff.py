@@ -2,9 +2,10 @@
 
 Intent:
     Purpose: Carry a session's `/handoff` across context compactions in Claude
-    Code, Grok Build, and Codex CLI across 5 lifecycle events (`stop`,
-    `pre_compact`, `post_compact`, `session_start` [source="compact"], and
-    `post_tool_use` [Grok Build]), deduplicating Codex `PostCompact` and
+    Code, Grok Build, Codex CLI, and OpenCode across 5 lifecycle events
+    (`stop`, `pre_compact`, `post_compact`, `session_start` [source="compact"],
+    and `post_tool_use` [Grok Build]), delivering the note on `post_compact`
+    for Codex and OpenCode, deduplicating Codex `PostCompact` and
     `SessionStart` [source="compact"] so each compaction delivers once, and
     preserving 100% of PR #205 security invariants (`B-1` symlink/mode
     hardening and ignoring arbitrary external paths inside `<id>.pending`,
@@ -528,13 +529,20 @@ def _handle_post_compact(
     env: Mapping[str, str],
     tmp_root: Path | None,
 ) -> HookVerdict:
-    if event.harness == "codex":
+    if event.harness in ("codex", "opencode"):
+        # Codex and OpenCode deliver the note on PostCompact itself. Only Codex
+        # also fires SessionStart(source="compact"), so only Codex dedups.
+        is_codex = event.harness == "codex"
         warnings: list[str] = []
         record: dict[str, Any] | None = None
         state_dir: Path | None = None
         try:
             state_dir = ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
-            recent_ss = _read_recent_delivery(state_dir, safe_id, "SessionStart")
+            recent_ss = (
+                _read_recent_delivery(state_dir, safe_id, "SessionStart")
+                if is_codex
+                else None
+            )
             if recent_ss is not None:
                 mark_err = _mark_delivered(
                     state_dir, safe_id, recent_ss, delivered_by="SessionStart+PostCompact"
@@ -562,7 +570,10 @@ def _handle_post_compact(
         note = _note_text(record, event, ctx, safe_id, harness_label, env)
         if state_dir is not None and record is not None:
             mark_err = _mark_delivered(
-                state_dir, safe_id, record, delivered_by="PostCompact"
+                state_dir,
+                safe_id,
+                record,
+                delivered_by="PostCompact" if is_codex else "",
             )
             if mark_err is not None:
                 warnings.append(mark_err)

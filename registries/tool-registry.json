@@ -2013,7 +2013,7 @@
     "opencode": {
       "displayName": "OpenCode CLI",
       "source": "https://opencode.ai/docs",
-      "purpose": "Open-source MIT-licensed agentic coding CLI/TUI (opencode, anomalyco/opencode V2). Supports interactive TUI, minimal CLI (opencode mini), headless automation (opencode run), ACP server (opencode acp), and shared background server across 75+ LLM providers. Currently under formal Phase 1-2 evaluation.",
+      "purpose": "Open-source MIT-licensed agentic coding CLI/TUI (opencode, anomalyco/opencode V2). Supports interactive TUI, minimal CLI (opencode mini), headless automation (opencode run), ACP server (opencode acp), and shared background server across 75+ LLM providers. Adopted via /tool-adopt (RFI e7bd-25 = Yes) with setup-opencode, setup-user-opencode, and Option C plugin-ts hooks (reference/tool-ops-opencode.md).",
       "install": {
         "macos": [
           {
@@ -2022,7 +2022,7 @@
             "preferred": true,
             "autoUpdates": false,
             "ccCompatible": true,
-            "notes": "Official Anomaly V2 Homebrew tap (opencode.ai/docs homebrew tab; GitHub README 'recommended, always up to date'). Zero version lag (2.7.0), prebuilt archive with SHA-256 matching GitHub Release SHA256SUMS bit-for-bit, depends_on ripgrep, conflicts_with opencode (prevents V1 tap or lagging homebrew-core collisions). Installs to /opt/homebrew/bin/opencode (Apple Silicon) or /usr/local/bin/opencode (Intel). Live brew install awaits Phase 2 approval."
+            "notes": "Official Anomaly V2 Homebrew tap (opencode.ai/docs homebrew tab; GitHub README 'recommended, always up to date'). Zero version lag (2.7.0), prebuilt archive with SHA-256 matching GitHub Release SHA256SUMS bit-for-bit, depends_on ripgrep, conflicts_with opencode (prevents V1 tap or lagging homebrew-core collisions). Installs to /opt/homebrew/bin/opencode (Apple Silicon) or /usr/local/bin/opencode (Intel). Phase 2 approved 2026-12-29 (RFI e7bd-25); live Homebrew propagation pending post-PR run on nobul-mac."
           },
           {
             "method": "curl",
@@ -2137,13 +2137,13 @@
       },
       "versionCheck": "opencode --version",
       "systemRequirements": "macOS (ARM64 or Intel x64 with AVX), Windows 11 (x64 or ARM64), Linux Ubuntu 24.04/22.04 (x64 or ARM64, glibc or musl). x64 CPUs require SSE4.2 and POPCNT (Intel Nehalem / AMD Bulldozer or newer; baseline builds handle missing AVX2 automatically). Dependencies by preferred channel: Homebrew + ripgrep (macOS), Node.js >= 22 + npm (Windows 11), curl + tar (Linux).",
-      "notes": "OpenCode V2 uses a shared per-user background server (`opencode serve --service`, registered at ~/.local/state/opencode/service.json, SQLite DB at ~/.local/share/opencode/opencode.db) shared by CLI, TUI, Web, and OpenCode Desktop (OpenCode.app, a separate GUI distribution out of scope here). Global `update` setting in ~/.config/opencode/opencode.json(c) defaults to 'notify' (not auto-update). V2 breaking changes vs V1: new plugin API, new server API (@opencode/client), global ~/.config/opencode/cli.json replacing layered tui.json(c), LSP removed, external_directory allowed by default, and `--version` prints `opencode v2.7.0` instead of bare `1.19.6`. SECURITY.md states OpenCode does not sandbox tool execution. Ambient instructions fall back to ~/.claude/CLAUDE.md when ~/.config/opencode/AGENTS.md is absent.",
+      "notes": "Phase 2 approved by Commander on 2026-12-29 (RFI e7bd-25 = Yes: macOS Homebrew tap, Windows 11 global npm, Linux V2 curl; Option C plugin-ts hook bridge). Adopted via /tool-adopt on 2026-12-30 (scripts/setup-opencode.{sh,ps1}, scripts/setup-user-opencode.{sh,ps1}, aitools-install Step 16c and Step 24 immediately before setup-user-agents, reference/tool-ops-opencode.md). OpenCode V2 uses a shared per-user background server (`opencode serve --service`, registered at ~/.local/state/opencode/service.json, SQLite DB at ~/.local/share/opencode/opencode.db) shared by CLI, TUI, Web, and OpenCode Desktop (OpenCode.app, a separate GUI distribution out of scope here). Global `update` setting in ~/.config/opencode/opencode.json(c) defaults to 'notify' (not auto-update). V2 breaking changes vs V1: new plugin API, new server API (@opencode/client), global ~/.config/opencode/cli.json replacing layered tui.json(c), LSP removed, external_directory allowed by default, and `--version` prints `opencode v2.7.0` instead of bare `1.19.6`. SECURITY.md states OpenCode does not sandbox tool execution. Ambient instructions fall back to ~/.claude/CLAUDE.md when ~/.config/opencode/AGENTS.md is absent.",
       "delivery": {
         "macos": {
           "packageMaintainer": "Anomaly (github.com/anomalyco/homebrew-tap, automated via github-actions[bot])",
           "upstreamSource": "https://opencode.ai/files/bin/<version>/opencode-darwin-{arm64,x64-baseline}.zip (identical to github.com/anomalyco/opencode/releases)",
           "officialEndorsement": "opencode.ai/docs homebrew tab (`brew install anomalyco/tap/opencode-v2`) and github.com/anomalyco/opencode README ('recommended, always up to date')",
-          "provenanceVerified": "2026-12-29 (downloaded opencode-darwin-arm64.zip v2.7.0 SHA-256 241b846a3008c6b5ca091f50d9cedcfcebd21b298d51e9b83c451bb2821a055c matches anomalyco/homebrew-tap opencode-v2.rb, opencode.ai/update/api/latest/cli/opencode, and GitHub Immutable Release v2.7.0 SHA256SUMS bit-for-bit; binary codesign valid Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4); live brew install pending Phase 2 approval)"
+          "provenanceVerified": "2026-12-29 (downloaded opencode-darwin-arm64.zip v2.7.0 SHA-256 241b846a3008c6b5ca091f50d9cedcfcebd21b298d51e9b83c451bb2821a055c matches anomalyco/homebrew-tap opencode-v2.rb, opencode.ai/update/api/latest/cli/opencode, and GitHub Immutable Release v2.7.0 SHA256SUMS bit-for-bit; binary codesign valid Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4); Phase 2 approved RFI e7bd-25, live brew propagation pending post-PR run)"
         },
         "windows": {
           "packageMaintainer": "Anomaly (npm scope @opencode/cli; sole listed npm maintainer thdxr <d@ironbay.co>)",
@@ -2162,7 +2162,7 @@
         "macos": {
           "flag": "yellow",
           "reasons": [
-            "Under Evaluation (Phase 2 Hard Stop): live `brew install anomalyco/tap/opencode-v2` awaits commander approval (v2.7.0 verified via exact tap archive and isolated trials on 2026-12-29)",
+            "Phase 2 approved 2026-12-29 (RFI e7bd-25); live `brew install anomalyco/tap/opencode-v2` propagation pending post-PR run on nobul-mac (v2.7.0 verified via exact tap archive SHA-256 + codesign and isolated trials on 2026-12-29)",
             "Uses official vendor third-party Homebrew tap (anomalyco/tap/opencode-v2) because homebrew-core opencode lags 20 days at 2.5.1 and omits Intel macOS bottles",
             "GitHub organization anomalyco reports is_verified: false (mitigated by notarized Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4) and GitHub Immutable Releases)",
             "Shared background daemon coexistence: OpenCode.app (2.6.7 on nobul-mac) hosts `opencode-cli serve --service`; upgrading CLI requires `opencode service restart` to activate new server binary"
@@ -2171,7 +2171,7 @@
         "windows": {
           "flag": "yellow",
           "reasons": [
-            "Under Evaluation (Phase 2 Hard Stop) and version/paths # UNVERIFIED on live Windows 11 hardware (lastVerifiedVersion: null)",
+            "Version unverified (lastVerifiedVersion: null) and %APPDATA%\\npm\\opencode.cmd / %USERPROFILE%\\.config\\opencode paths # UNVERIFIED on live Windows 11 hardware",
             "Official docs explicitly state 'Windows package managers are not supported.', requiring Node.js npm delivery (@opencode/cli)",
             "npm package @opencode/cli lists a single maintainer (thdxr) and runs postinstall.mjs (emits npm warn install-scripts on npm 11.21.3 without --allow-scripts=@opencode/cli; expected required in npm 12+)",
             "GitHub organization anomalyco reports is_verified: false"
@@ -2180,7 +2180,7 @@
         "linux": {
           "flag": "yellow",
           "reasons": [
-            "Under Evaluation (Phase 2 Hard Stop) and version/paths # UNVERIFIED on live Ubuntu 24.04/22.04 and cloud containers (lastVerifiedVersion: null)",
+            "Version unverified (lastVerifiedVersion: null) and live curl install / symlink behavior # UNVERIFIED on live Ubuntu 24.04/22.04 and cloud containers",
             "Official curl installer (https://opencode.ai/v2/install) downloads tarballs over HTTPS without SHA-256/SHA-512 checksum verification in the script and hardcodes $HOME/.opencode/bin",
             "GitHub organization anomalyco reports is_verified: false"
           ]
@@ -2189,23 +2189,32 @@
       "evaluation": {
         "status": "current",
         "provenance": "reference/evaluations/opencode-multiplatform-2026-12-29.md",
-        "pendingChanges": "Phase 2 Hard Stop active: awaiting Commander Jose's hands-on trial approval before creating setup scripts, installer steps, build-deploy entries, or Managed CLI Tools rows. Pending live Windows 11 and Ubuntu/cloud-container trials. Yellow-flag 90-day review due 2027-03-29."
+        "pendingChanges": "Phase 2 approved 2026-12-29 (RFI e7bd-25 = Yes: macOS Homebrew tap, Windows 11 global npm, Linux V2 curl + Option C plugin-ts hook bridge). Setup scripts (scripts/setup-opencode.{sh,ps1}, scripts/setup-user-opencode.{sh,ps1}), installer Step 16c & Step 24, build-deploy, check-post-push TOOL_CMDS, Option C OpenCodeAdapter + register-hooks.py plugin-ts support, reference/tool-ops-opencode.md, and 3-OS CI suites shipped 2026-12-30. Pending live real-HOME propagation on macOS (Homebrew + daemon/Code Mode canary) and empirical verification on Windows 11 and Linux (Ubuntu 24.04/22.04 and cloud) to populate versions.windows/linux and verify knownPaths. Yellow-flag 90-day review due 2027-03-29."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-opencode.sh + .ps1 (aitools-install Step 16c, after Step 16b OpenAI Codex CLI) and scripts/setup-user-opencode.sh + .ps1 (aitools-install Step 24 / Phase E user-config fan-out, ordered immediately before setup-user-agents so fresh OpenCode machines receive ~/.agents/skills/ on the first run)",
+        "platforms": {
+          "macos": "Installs/upgrades via official Homebrew tap (`brew install anomalyco/tap/opencode-v2` / `brew upgrade anomalyco/tap/opencode-v2`), uninstalling colliding V1 tap (`anomalyco/tap/opencode`) or lagging homebrew-core (`opencode`) first, migrating curl/npm shadows after verification, enforcing minVersion 2.2.6 (CVE-2026-154438), and running non-destructive daemon/auth checks",
+          "windows": "Guards Node.js >= 22 (`node --version`) and npm; uninstalls colliding legacy V1 `opencode-ai` first; installs/upgrades via `npm install -g @opencode/cli@latest` (adding `--allow-scripts=@opencode/cli` on npm >= 11); warns/emits ACTION on WinGet/Scoop shadows, enforces minVersion 2.2.6, and runs non-destructive daemon/auth checks (# UNVERIFIED on live Windows 11)",
+          "linux": "Downloads official V2 curl installer (`https://opencode.ai/v2/install`) to a temp file and runs with `--no-modify-path`, symlinking `~/.local/bin/opencode -> ~/.opencode/bin/opencode`; reruns upgrade V2 via `opencode upgrade` or migrate V1 (< 2.0.0) via V2 curl, enforces minVersion 2.2.6, and runs non-destructive daemon/auth checks (# UNVERIFIED on live Linux)"
+        }
       },
       "lifecycle": {
+        "setupScript": "setup-opencode",
         "platformStatus": {
-          "macos": "evaluating",
-          "windows": "evaluating",
-          "linux": "evaluating"
+          "macos": "supported",
+          "windows": "supported",
+          "linux": "supported"
         },
         "environments": {
           "claude-code-web": {
-            "status": "evaluating",
-            "decision": "Pending Phase 2 approval; proposed native V2 curl installer with --no-modify-path + ~/.local/bin/opencode symlink",
+            "status": "supported",
+            "decision": "Official V2 curl installer (--no-modify-path) + ~/.local/bin/opencode symlink via scripts/setup-opencode.sh (Phase 2 approved 2026-12-29 RFI e7bd-25; live container verification pending)",
             "reference": "reference/evaluations/opencode-multiplatform-2026-12-29.md"
           },
           "cursor-cloud": {
-            "status": "evaluating",
-            "decision": "Pending Phase 2 approval; proposed native V2 curl installer with --no-modify-path + ~/.local/bin/opencode symlink",
+            "status": "supported",
+            "decision": "Official V2 curl installer (--no-modify-path) + ~/.local/bin/opencode symlink via scripts/setup-opencode.sh (Phase 2 approved 2026-12-29 RFI e7bd-25; live container verification pending)",
             "reference": "reference/evaluations/opencode-multiplatform-2026-12-29.md"
           }
         },
@@ -2245,10 +2254,10 @@
         "blocked": [
           "<2.2.6"
         ],
-        "notes": "macOS 2.7.0 verified 2026-12-29 on nobul-mac (Darwin arm64) via exact anomalyco/tap/opencode-v2 archive (SHA-256 + codesign + --version) and canonicalized isolated temp-dir curl and npm 6-row matrix trials (live /opt/homebrew install awaits Phase 2 approval). Live nobul-mac currently has Desktop /Applications/OpenCode.app 2.6.7 (bundling internal opencode-cli v2.6.7, not on PATH). minVersion 2.2.6 patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx. Windows and Linux remain unverified (null)."
+        "notes": "macOS 2.7.0 verified 2026-12-29 on nobul-mac (Darwin arm64) via exact anomalyco/tap/opencode-v2 archive (SHA-256 + codesign + --version) and canonicalized isolated temp-dir curl and npm 6-row matrix trials (Phase 2 approved RFI e7bd-25; live /opt/homebrew propagation pending post-PR run). Live nobul-mac currently has Desktop /Applications/OpenCode.app 2.6.7 (bundling internal opencode-cli v2.6.7, not on PATH). minVersion 2.2.6 patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx. Windows and Linux remain unverified (null)."
       },
       "maintenance": {
-        "harness": "Under Evaluation (Phase 2 Hard Stop — zero setup scripts, installer steps, build-deploy entries, or Managed CLI Tools entries yet)",
+        "harness": "scripts/setup-opencode.sh + .ps1 (aitools-install Step 16c, build-deploy.sh); scripts/setup-user-opencode.sh + .ps1 (aitools-install Step 24 immediately before setup-user-agents, build-deploy.sh pure extract); Option C plugin-ts hooks (shared/hooks/ait_hooks/adapters/opencode.py, scripts/register-hooks.py); check-post-push Step 21 TOOL_CMDS (opencode --version); CI tests/opencode/test-setup-{,user-}opencode.{sh,ps1} and tests/hooks/test-ait-hooks-opencode.py",
         "lastRun": {
           "macos": null,
           "windows": null,
@@ -2285,7 +2294,7 @@
             "installMethod": "homebrew-tap (anomalyco/tap/opencode-v2)",
             "standardPath": "/opt/homebrew/bin/opencode",
             "verified": null,
-            "notes": "# UNVERIFIED on live /opt/homebrew (Phase 2 Hard Stop); formula bin.install 'opencode' targets $HOMEBREW_PREFIX/bin/opencode (/usr/local/bin/opencode on Intel)"
+            "notes": "# UNVERIFIED on live /opt/homebrew (pending post-PR propagation; Phase 2 approved RFI e7bd-25); formula bin.install 'opencode' targets $HOMEBREW_PREFIX/bin/opencode (/usr/local/bin/opencode on Intel)"
           },
           {
             "tool": "OpenCode Desktop bundled CLI (non-PATH)",

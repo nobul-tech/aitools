@@ -114,7 +114,7 @@ class TestManifestV2Schema(unittest.TestCase):
 
     def test_harnesses_metadata_complete(self) -> None:
         harnesses = self.manifest["harnesses"]
-        for hid in ("claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"):
+        for hid in ("claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"):
             self.assertIn(hid, harnesses, f"Missing harness metadata for {hid}")
             h = harnesses[hid]
             self.assertIn(h.get("tier"), (1, 2))
@@ -158,7 +158,7 @@ class TestManifestV2Schema(unittest.TestCase):
                 mode = entry.get("mode", {})
                 self.assertIsInstance(mode, dict, f"PreToolUse hook {entry.get('id')} needs mode map")
                 # Every newly onboarded harness starts at observe (hook-rollout.md)
-                for h_new in ("antigravity", "cursor", "grok-tui", "codex", "gemini-cli"):
+                for h_new in ("antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"):
                     if h_new in entry.get("harnesses", []):
                         self.assertEqual(
                             mode.get(h_new),
@@ -1187,6 +1187,79 @@ class TestTask13SetupAndParity(unittest.TestCase):
         self.assertEqual(summary_ok["user_actions"], [])
         self.assertFalse(mixed_case.exists())
         self.assertIn("Standing-Order-Guard.sh", summary_ok["removed"])
+
+    def test_register_plugin_ts_rollback_unlinks_newly_added_files(self) -> None:
+        """Code Minor #5: multi-file plugin-ts rollback restores backed-up files AND unlinks newly added files."""
+        mod = _load_register_module()
+        home = self.root / "home_rollback"
+        hooks_root = home / ".aitools" / "hooks"
+        _stage_hooks_root(hooks_root)
+        plugin_dir = home / ".config" / "opencode" / "plugins" / "aitools"
+        plugin_dir.mkdir(parents=True)
+
+        # Pre-existing package.json ONLY (no a-new-meta.json, no index.ts)
+        orig_pkg_text = '{"name":"aitools-opencode-plugin","private":true,"version":"old"}\n'
+        pkg_path = plugin_dir / "package.json"
+        pkg_path.write_text(orig_pkg_text, encoding="utf-8")
+        index_ts = plugin_dir / "index.ts"
+        new_helper = plugin_dir / "a-new-meta.json"
+
+        class _MultiFileAdapter:
+            harness_id = "opencode"
+            registration_mode = "plugin-ts"
+
+            def generate_files(self, manifest: Any, hroot: Any, py: Any, plat: Any) -> dict[str, str]:
+                return {
+                    "a-new-meta.json": '{"helper":true}\n',
+                    "package.json": '{"name":"aitools-opencode-plugin","private":true,"version":"new"}\n',
+                    "index.ts": 'import { Plugin } from "@opencode/plugin";\nexport default Plugin.define({ id: "aitools", async setup() {} });\n',
+                }
+
+        orig_atomic_write = mod._atomic_write_text
+
+        def _fail_on_index_write(target: Path, text: str) -> str | None:
+            if target.name == "index.ts":
+                return "simulated disk full on index.ts"
+            return orig_atomic_write(target, text)
+
+        mod._atomic_write_text = _fail_on_index_write
+        summary: dict[str, Any] = {
+            "dry_run": False,
+            "harnesses": {},
+            "added": [],
+            "updated": [],
+            "verified": [],
+            "warnings": [],
+            "errors": [],
+            "actions": [],
+            "user_actions": [],
+        }
+        try:
+            ok = mod._register_plugin_ts(
+                "opencode",
+                _MultiFileAdapter(),
+                {},
+                hooks_root,
+                os.path.abspath(sys.executable),
+                "macos",
+                index_ts,
+                home,
+                dry_run=False,
+                summary=summary,
+            )
+        finally:
+            mod._atomic_write_text = orig_atomic_write
+
+        self.assertFalse(ok)
+        self.assertTrue(any("simulated disk full" in e for e in summary["errors"]))
+        # Backed-up package.json restored verbatim
+        self.assertEqual(pkg_path.read_text(encoding="utf-8"), orig_pkg_text)
+        # Newly written file that did NOT exist in backup MUST be unlinked
+        self.assertFalse(
+            new_helper.exists(),
+            f"Rollback leaked newly created file absent from backup: {new_helper}",
+        )
+        self.assertFalse(index_ts.exists())
 
 
 if __name__ == "__main__":

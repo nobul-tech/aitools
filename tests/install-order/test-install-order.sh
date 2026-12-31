@@ -2,6 +2,8 @@
 # test-install-order.sh -- TDD tests for Issue #236:
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified deploy_configs / Deploy-Configs order in scripts/aitools and scripts/aitools.ps1
+#   - Codex + OpenCode in one install order: setup-user-opencode before setup-user-agents and
+#     setup-user-codex once in all four orchestrators; live: setup-codex (16b) then setup-opencode (16c)
 #   - H6 POSIX in-session PATH hygiene ($HOME/.local/bin ahead of brew; $HOME/.cargo/bin on PATH)
 #   - H7 harness_python / Get-HarnessPython lookup (uv shim first)
 #   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
@@ -106,6 +108,7 @@ my @expected_steps = (
     'Step 15: Claude Code CLI',
     'Step 16: Antigravity',
     'Step 16b: OpenAI Codex CLI',
+    'Step 16c: OpenCode CLI',
     'Step 17: Vercel CLI',
     'Step 18: Pandoc',
     'Step 19: Typst',
@@ -159,6 +162,7 @@ check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script o
     my \$ps = readf(\$ARGV[1]);
     my @want = qw(
         setup-user-claude
+        setup-user-opencode
         setup-user-agents
         setup-user-cursor
         setup-user-antigravity
@@ -198,7 +202,7 @@ check "markers: install log helpers & options extraction markers preserved in .s
 check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
     \$t =~ /^ +local deploy_scripts=\"([^\"]+)\"/m or exit 1;
-    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
+    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
     exit((\$1 eq \$want) ? 0 : 1);
 ' '$ROOT/scripts/aitools'"
 
@@ -209,6 +213,7 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
     my @want = qw(
         deploy-harness.ps1
         setup-user-claude.ps1
+        setup-user-opencode.ps1
         setup-user-agents.ps1
         setup-user-cursor.ps1
         setup-user-antigravity.ps1
@@ -222,29 +227,110 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
     exit((join(\",\", @got) eq join(\",\", @want)) ? 0 : 1);
 ' '$ROOT/scripts/aitools.ps1'"
 
-check "H5: all four orchestrators map setup-user-agents -> agents skills and setup-user-antigravity -> antigravity" "perl -e '
+check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-user-antigravity -> antigravity, setup-user-codex/setup-codex -> codex, and setup-user-opencode/setup-opencode -> opencode" "perl -e '
     sub readf { local \$/; open my \$f, \"<\", \$_[0] or exit 1; my \$s = <\$f>; \$s =~ s/\\r//g; return \$s; }
     my (\$a_sh, \$a_ps, \$i_sh, \$i_ps) = map { readf(\$_) } @ARGV;
     exit 1 unless \$a_sh =~ /setup-user-agents\\)\\s+tool=\"agents skills\"/;
     exit 1 unless \$a_sh =~ /setup-user-antigravity\\)\\s+tool=\"antigravity\"/;
     exit 1 unless \$a_sh =~ /setup-user-codex\\)\\s+tool=\"codex\"/;
+    exit 1 unless \$a_sh =~ /setup-user-opencode\\)\\s+tool=\"opencode\"/;
     exit 1 if \$a_sh =~ /antigravity plugin/;
     exit 1 unless \$a_ps =~ /\"setup-user-agents\"\\s*\\{\\s*\"agents skills\"/;
     exit 1 unless \$a_ps =~ /\"setup-user-antigravity\"\\s*\\{\\s*\"antigravity\"/;
     exit 1 unless \$a_ps =~ /\"setup-user-codex\"\\s*\\{\\s*\"codex\"/;
+    exit 1 unless \$a_ps =~ /\"setup-user-opencode\"\\s*\\{\\s*\"opencode\"/;
     exit 1 if \$a_ps =~ /antigravity plugin/;
     exit 1 unless \$i_sh =~ /setup-codex\\)\\s+printf '\''codex'\''/;
+    exit 1 unless \$i_sh =~ /setup-opencode\\)\\s+printf '\''opencode'\''/;
     exit 1 unless \$i_sh =~ /setup-user-agents\\)\\s+printf '\''agents skills'\''/;
     exit 1 unless \$i_sh =~ /setup-user-antigravity\\)\\s+printf '\''antigravity'\''/;
     exit 1 unless \$i_sh =~ /setup-user-codex\\)\\s+printf '\''codex'\''/;
+    exit 1 unless \$i_sh =~ /setup-user-opencode\\)\\s+printf '\''opencode'\''/;
     exit 1 if \$i_sh =~ /antigravity plugin/;
     exit 1 unless \$i_ps =~ /\"setup-codex\"\\s*\\{\\s*return\\s+\"codex\"/;
+    exit 1 unless \$i_ps =~ /\"setup-opencode\"\\s*\\{\\s*return\\s+\"opencode\"/;
     exit 1 unless \$i_ps =~ /\"setup-user-agents\"\\s*\\{\\s*return\\s+\"agents skills\"/;
     exit 1 unless \$i_ps =~ /\"setup-user-antigravity\"\\s*\\{\\s*return\\s+\"antigravity\"/;
     exit 1 unless \$i_ps =~ /\"setup-user-codex\"\\s*\\{\\s*return\\s+\"codex\"/;
+    exit 1 unless \$i_ps =~ /\"setup-user-opencode\"\\s*\\{\\s*return\\s+\"opencode\"/;
     exit 1 if \$i_ps =~ /antigravity plugin/;
     exit 0;
 ' '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
+
+# ---------------------------------------------------------------------------
+# 2b. Codex + OpenCode in one install order: setup-user-opencode before
+#     setup-user-agents (so ~/.config/opencode exists when ~/.agents/skills/ is
+#     filled) and setup-user-codex present once, in all four orchestrators;
+#     the live run (section 4) also runs setup-codex (16b) then setup-opencode (16c)
+# ---------------------------------------------------------------------------
+COMBINED_PL="$TMP_ROOT/check-codex-opencode.pl"
+cat > "$COMBINED_PL" <<'PERL'
+use strict;
+use warnings;
+# static: ARGV = scripts/aitools scripts/aitools.ps1 scripts/aitools-install.sh scripts/aitools-install.ps1
+# trace:  ARGV = trace-order file written by the stubbed live install
+my $mode = shift @ARGV;
+sub readf {
+    my ($p) = @_;
+    open my $f, '<', $p or die "cannot open $p: $!\n";
+    local $/;
+    my $s = <$f>;
+    close $f;
+    $s =~ s/\r//g;
+    return $s;
+}
+my %lists;
+if ($mode eq 'static') {
+    my ($a_sh, $a_ps, $i_sh, $i_ps) = @ARGV;
+    my $t = readf($a_sh);
+    $lists{$a_sh} = [split /\s+/, $1] if $t =~ /^ +local deploy_scripts="([^"]+)"/m;
+    $t = readf($a_ps);
+    $lists{$a_ps} = [$1 =~ /"([^"]+)"/g] if $t =~ /^ +\$deployScripts = @\(([^\n]+)\)/m;
+    $t = readf($i_sh);
+    $lists{$i_sh} = [split /\s+/, $1] if $t =~ /^DEPLOY_SCRIPTS="([^"]+)"/m;
+    $t = readf($i_ps);
+    $lists{$i_ps} = [$1 =~ /"([^"]+)"/g] if $t =~ /\$deployScripts = @\((.*?)\)/s;
+    for my $p ($a_sh, $a_ps, $i_sh, $i_ps) {
+        die "no Phase E deploy list found in $p\n" unless $lists{$p};
+    }
+} else {
+    my ($trace) = @ARGV;
+    $lists{$trace} = [grep { length } split /\n/, readf($trace)];
+}
+my $bad = 0;
+for my $name (sort keys %lists) {
+    my @l = map { (my $x = $_) =~ s/\.(?:sh|ps1)$//; $x } @{ $lists{$name} };
+    my (%idx, %count);
+    for my $i (0 .. $#l) {
+        $idx{$l[$i]} = $i unless exists $idx{$l[$i]};
+        $count{$l[$i]}++;
+    }
+    my @need = qw(setup-user-opencode setup-user-agents setup-user-codex);
+    push @need, qw(setup-codex setup-opencode) if $mode eq 'trace';
+    my $ok = 1;
+    for my $n (@need) {
+        my $c = $count{$n} // 0;
+        if ($c != 1) {
+            print STDERR "$name: $n appears $c time(s), expected exactly 1\n";
+            $ok = 0;
+        }
+    }
+    if ($ok && $idx{'setup-user-opencode'} > $idx{'setup-user-agents'}) {
+        print STDERR "$name: setup-user-opencode runs after setup-user-agents\n";
+        $ok = 0;
+    }
+    if ($ok && $mode eq 'trace'
+        && !($idx{'setup-codex'} < $idx{'setup-opencode'} && $idx{'setup-opencode'} < $idx{'setup-user-opencode'})) {
+        print STDERR "$name: expected setup-codex (16b), then setup-opencode (16c), before Phase E\n";
+        $ok = 0;
+    }
+    $bad++ unless $ok;
+}
+exit($bad ? 1 : 0);
+PERL
+
+check "combined: all four orchestrators run setup-user-opencode before setup-user-agents and setup-user-codex exactly once" \
+    "perl '$COMBINED_PL' static '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
 
 # ---------------------------------------------------------------------------
 # 3. Agent Relay Channel retirement checks (Commander 2026-12-29)
@@ -329,9 +415,9 @@ build_install_fixture() {
     for s in \
         setup-brew setup-uv setup-python setup-pywinpty setup-perl setup-bash \
         setup-rust setup-go setup-gh-cli setup-user-config setup-user-shell \
-        setup-antigravity setup-codex setup-vercelcli setup-pandoc setup-typst setup-modal \
+        setup-antigravity setup-codex setup-opencode setup-vercelcli setup-pandoc setup-typst setup-modal \
         setup-datadog setup-markdownlint-cli2 setup-google-chrome deploy-harness \
-        setup-user-claude setup-user-agents setup-user-cursor setup-user-antigravity \
+        setup-user-claude setup-user-opencode setup-user-agents setup-user-cursor setup-user-antigravity \
         setup-user-codex setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
         setup-user-settings setup-user-hooks; do
         cat > "$r/scripts/$s.sh" <<STUB
@@ -383,6 +469,7 @@ setup-user-config
 setup-user-shell
 setup-antigravity
 setup-codex
+setup-opencode
 setup-vercelcli
 setup-pandoc
 setup-typst
@@ -392,6 +479,7 @@ setup-markdownlint-cli2
 setup-google-chrome
 deploy-harness
 setup-user-claude
+setup-user-opencode
 setup-user-agents
 setup-user-cursor
 setup-user-antigravity
@@ -409,6 +497,8 @@ check "H6 live: setup-python sees \$HOME/.local/bin FIRST on PATH (ahead of brew
     "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-python first '$C/home/.local/bin'"
 check "H6 live: setup-datadog sees \$HOME/.cargo/bin on PATH" \
     "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-datadog has '$C/home/.cargo/bin'"
+check "combined live: one install runs setup-codex then setup-opencode, setup-user-opencode before setup-user-agents, and setup-user-codex once" \
+    "perl '$COMBINED_PL' trace '$C/home/trace-order'"
 
 # H7 behavioral: uv shim at $HOME/.local/bin/python3 wins in harness_python
 C="$TMP_ROOT/live-h7-shim"

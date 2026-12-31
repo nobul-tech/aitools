@@ -237,6 +237,26 @@ def _expected_status_from_tool_ops(entry: dict[str, Any] | None) -> str | None:
     return None
 
 
+def _expected_registration_mode_from_manifest(harness_cfg: dict[str, Any]) -> str | None:
+    """Expected Registration Mode cell for a harness, read from its manifest entry.
+
+    - The harness's explicit `registrationMode` when the manifest declares one
+      (e.g. `plugin-ts`).
+    - Otherwise `json-config` when its POSIX `configPath` is a `.json` or
+      `.jsonc` file (the native JSON hook config every other harness uses).
+    - None when neither applies; such a harness needs a hand-written
+      expectation.
+    """
+    explicit = harness_cfg.get("registrationMode")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    cfg = harness_cfg.get("configPath")
+    posix = cfg.get("posix") if isinstance(cfg, dict) else cfg
+    if isinstance(posix, str) and posix.strip().lower().endswith((".json", ".jsonc")):
+        return "json-config"
+    return None
+
+
 def _extract_table_header(markdown_text: str, heading: str) -> list[str]:
     """Extract header column labels under a level-2 heading."""
     lines = markdown_text.splitlines()
@@ -480,12 +500,33 @@ class TestRealRepoMatrix(unittest.TestCase):
             _, text, _ = self._generate_to_temp(td)
 
             # Harness Overview table
+            overview_header = _extract_table_header(text, "Harness Overview")
+            mode_idx = overview_header.index("Registration Mode")
+            surfaces_idx = overview_header.index("Surfaces")
             overview_rows = _extract_table_rows(text, "Harness Overview")
             overview_by_id = {row[0].strip("`"): row for row in overview_rows if row}
             for hid in manifest_harnesses:
                 self.assertIn(hid, overview_by_id, f"missing harness in overview: {hid}")
-                # Registration mode column must show json-config for current manifests
-                self.assertIn("`json-config`", overview_by_id[hid])
+                # Registration Mode cell must match what the hook manifest declares
+                expected_mode = _expected_registration_mode_from_manifest(
+                    manifest["harnesses"][hid]
+                )
+                self.assertIsNotNone(
+                    expected_mode,
+                    f"{hid}: its manifest entry declares no registrationMode and "
+                    "no .json configPath; add a hand-written expectation for it",
+                )
+                self.assertEqual(
+                    overview_by_id[hid][mode_idx],
+                    f"`{expected_mode}`",
+                    f"{hid} Registration Mode must match its hook manifest entry",
+                )
+                # Every real harness names its surfaces (KNOWN_SURFACES or manifest)
+                self.assertNotEqual(
+                    overview_by_id[hid][surfaces_idx],
+                    "unspecified",
+                    f"{hid} Surfaces is unspecified",
+                )
 
             # Supported Lifecycle Events table
             event_header = _extract_table_header(text, "Supported Lifecycle Events")
@@ -506,6 +547,15 @@ class TestRealRepoMatrix(unittest.TestCase):
             self.assertEqual(events_by_canon["pre_tool_use"][gem_idx], "`BeforeTool`")
             self.assertEqual(events_by_canon["stop"][gem_idx], "`AfterAgent`")
             self.assertEqual(events_by_canon["pre_model"][cdx_idx], "`PreModelRequest`")
+            # OpenCode cells name the native plugin events index.ts dispatches
+            oc_idx = event_header.index("`opencode`")
+            self.assertEqual(events_by_canon["session_start"][oc_idx], "`session.created`")
+            self.assertEqual(events_by_canon["pre_compact"][oc_idx], "`session.compaction`")
+            self.assertEqual(events_by_canon["post_compact"][oc_idx], "`session.compaction.ended`")
+            self.assertEqual(events_by_canon["pre_model"][oc_idx], "`session.context`")
+            self.assertIn("tool.execute.before", events_by_canon["pre_tool_use"][oc_idx])
+            self.assertIn("permission.evaluate", events_by_canon["pre_tool_use"][oc_idx])
+            self.assertEqual(events_by_canon["prompt_submit"][oc_idx], "\u2014")
 
             # Tool Capabilities table
             cap_rows = _extract_table_rows(text, "Tool Capabilities")

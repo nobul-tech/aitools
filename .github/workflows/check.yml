@@ -148,6 +148,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-pre-emit.py
 
+      - name: ait_hooks OpenCode V2 adapter, plugin-ts & Node.js round-trip tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-opencode.py
+
       - name: register-hooks.py & manifest v2.0 tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
@@ -390,6 +394,22 @@ jobs:
       - name: setup-markdownlint-cli2 tests (macOS /bin/bash 3.2)
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/markdown/test-setup-markdownlint-cli2.sh
+
+      - name: setup-opencode tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/opencode/test-setup-opencode.sh
+
+      - name: setup-opencode tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/opencode/test-setup-opencode.sh
+
+      - name: setup-user-opencode fan-out tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/opencode/test-setup-user-opencode.sh
+
+      - name: setup-user-opencode fan-out tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/opencode/test-setup-user-opencode.sh
 
       - name: Installer Phases A-E order & H3/H5/H6/H7 tests (bash 5)
         if: ${{ !cancelled() }}
@@ -811,6 +831,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-ait-hooks-pre-emit.py
 
+      - name: ait_hooks OpenCode V2 adapter, plugin-ts & Node.js round-trip tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-ait-hooks-opencode.py
+
       - name: register-hooks.py & manifest v2.0 tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/hooks/test-register-hooks.py
@@ -943,6 +967,14 @@ jobs:
       - name: setup-markdownlint-cli2 tests
         if: ${{ !cancelled() }}
         run: bash tests/markdown/test-setup-markdownlint-cli2.sh
+
+      - name: setup-opencode tests
+        if: ${{ !cancelled() }}
+        run: bash tests/opencode/test-setup-opencode.sh
+
+      - name: setup-user-opencode fan-out tests
+        if: ${{ !cancelled() }}
+        run: bash tests/opencode/test-setup-user-opencode.sh
 
       - name: Installer Phases A-E order & H3/H5/H6/H7 tests
         if: ${{ !cancelled() }}
@@ -1263,6 +1295,11 @@ jobs:
         shell: pwsh
         run: python tests/hooks/test-ait-hooks-pre-emit.py
 
+      - name: ait_hooks OpenCode V2 adapter, plugin-ts & Node.js round-trip tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-ait-hooks-opencode.py
+
       - name: register-hooks.py & manifest v2.0 tests (Python, native)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1398,6 +1435,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/markdown/test-setup-markdownlint-cli2.ps1
+
+      - name: setup-opencode tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/opencode/test-setup-opencode.ps1
+
+      - name: setup-user-opencode fan-out tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/opencode/test-setup-user-opencode.ps1
 
       - name: Installer Phases A-E order & H5/H7 tests (PowerShell, native)
         if: ${{ !cancelled() }}

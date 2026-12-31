@@ -56,6 +56,9 @@ through an observe-then-enforce cycle before blocking.
      on Antigravity**).
    - **Cursor**: exit `0` with `{"permission":"deny","user_message":"...","agent_message":"..."}`
      on stdout.
+   - **OpenCode**: exit `0` with `{"action":"deny","reason":"..."}` on stdout
+     (`index.ts` throws `new Error(verdict.reason)` in `tool.execute.before` or
+     sets `event.effect = "deny"` in `permission.evaluate`).
    - **Codex CLI** (Tier-2 opt-in, `~/.codex/hooks.json`, `/hooks` SHA-256 trust
      stored in `[hooks.state]`): exit `2` with reason on stderr (or exit `0` +
      `hookSpecificOutput.permissionDecision: "deny"` when requested; `pre_emit.py`
@@ -145,8 +148,8 @@ fails open). Always smoke-test through `dispatch.py`.
 
 - After adding new rules or patterns to an existing hook
 - After changing matching logic so a check catches commands it did not catch before
-- After any harness upgrade (Claude Code, Antigravity, Cursor, or Tier-2) that
-  changes tool names or hook input/output schemas
+- After any harness upgrade (Claude Code, Antigravity, Cursor, OpenCode, or
+  Tier-2) that changes tool names or hook input/output schemas
 - When onboarding a new harness to an existing check (`HAK-11`: newly onboarded
   harnesses start at `"observe"` for 1+ week while already-verified harnesses
   keep their current mode)
@@ -161,7 +164,7 @@ enforce.)
 ### 1+ week observe log review checklist
 
 Complete every item before flipping a harness (e.g., `antigravity`, `cursor`,
-or `codex`) or check from `"observe"` to `"enforce"` in
+`opencode`, or `codex`) or check from `"observe"` to `"enforce"` in
 `@shared/hooks/hooks-manifest.json`:
 
 1. **Soak window met**: At least 7 calendar days of active sessions on the
@@ -182,10 +185,13 @@ or `codex`) or check from `"observe"` to `"enforce"` in
    response end-to-end (Antigravity: exit `0` +
    `{"decision":"deny","reason":"..."}` with zero foreign keys; Cursor:
    `{"permission":"deny",...}` plus `dedup.py` preventing double-firing with
-   `~/.claude/settings.json`; Codex: `/hooks` SHA-256 trust approved in
-   `~/.codex/config.toml` `[hooks.state]`, exit `2` + stderr or
-   `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap,
-   and `SessionEnd` timeout `<= 3s`).
+   `~/.claude/settings.json`; OpenCode: exit `0` +
+   `{"action":"deny","reason":"..."}`, with `index.ts` throwing
+   `new Error(reason)` in `tool.execute.before` or setting
+   `event.effect = "deny"` in `permission.evaluate`; Codex: `/hooks` SHA-256
+   trust approved in `~/.codex/config.toml` `[hooks.state]`, exit `2` +
+   stderr or `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B`
+   wire cap, and `SessionEnd` timeout `<= 3s`).
 6. **Promote via PR**: Flip only the verified harness key in
    `@shared/hooks/hooks-manifest.json`, update the tables in this rule and
    `@.cursor/rules/hook-rollout.mdc`, run hook unit suites and
@@ -203,13 +209,13 @@ observe safety overrides per-check modes so the hook never blocks.
 **Current per-harness enforcement state (`PreToolUse` hooks in
 `hooks-manifest.json` v2.0):**
 
-| Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
-|---|---|---|---|---|---|---|---|
-| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe (all 3) | observe | 15 checks: 13 defaulting to `"enforce"` (7 universal + 6 capability-gated dedicated file-op checks auto-skipped on `codex` where `capabilities.file_read` is `""`) + 2 widening universal checks defaulting to `"observe"` (`heredoc`, `package-runner`); scans `event.command` only; `#51` (`grep`/`find`), `#82` (`sed -n`), and PowerShell `;`/escape-backtick (`RFI e7bd-23`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
-| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder (omitted on `codex` where `file_read` is `""`) |
-| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 10 `/delegate` elements (`spawn_agent\|Agent\|Task` on `codex`) via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code/Codex `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
-| `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
-| `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
+| Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | `opencode` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
+|---|---|---|---|---|---|---|---|---|
+| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe | observe (all 3) | observe | 15 checks: 13 defaulting to `"enforce"` (7 universal + 6 capability-gated dedicated file-op checks auto-skipped on `codex` where `capabilities.file_read` is `""`) + 2 widening universal checks defaulting to `"observe"` (`heredoc`, `package-runner`); scans `event.command` only; `#51` (`grep`/`find`), `#82` (`sed -n`), and PowerShell `;`/escape-backtick (`RFI e7bd-23`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
+| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder (omitted on `codex` where `file_read` is `""`) |
+| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 10 `/delegate` elements (`spawn_agent\|Agent\|Task` on `codex`) via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code/Codex `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain; OpenCode `pendingContext` -> `session.context`); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
+| `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
+| `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
 
 **Per-check modes inside `standing_order_guard.py` (`DEFAULT_CHECK_MODES`):**
 15 checks total (individually overridable via `config.check_modes`; downgraded

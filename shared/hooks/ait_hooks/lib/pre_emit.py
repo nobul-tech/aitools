@@ -10,7 +10,7 @@ Intent:
               \\t), and all 24 RFC-0007 REQ-HRN-108 Unicode bidirectional and
               invisible formatting characters (both raw and JSON-escaped);
       Step 3: Strict RFC 8259 JSON & per-harness adapter wire-contract
-              validation across all 6 supported harnesses (e.g. Antigravity
+              validation across all 7 supported harnesses (e.g. Antigravity
               strict protojson, Gemini CLI Golden Rule of Silence);
       Step 4: Per-harness wire byte-cap enforcement with deterministic
               UTF-8-safe truncation and `[truncated]` marker;
@@ -62,11 +62,13 @@ HARNESS_BYTE_CAPS: dict[str, int] = {
     "grok-tui": 16_384,
     "codex": 12_288,
     "gemini-cli": 16_384,
+    "opencode": 16_384,
 }
 
 # Structural / enum JSON fields that must never be mutated by byte-cap truncation.
 _PROTECTED_JSON_KEYS: frozenset[str] = frozenset(
     {
+        "action",
         "decision",
         "permission",
         "hookEventName",
@@ -75,6 +77,7 @@ _PROTECTED_JSON_KEYS: frozenset[str] = frozenset(
         "continue",
         "overwrite",
         "updatedInput",
+        "updated_input",
     }
 )
 
@@ -97,6 +100,7 @@ _GROK_DECISIONS: frozenset[str] = frozenset({"allow", "deny", "ask"})
 _CODEX_STOP_DECISIONS: frozenset[str] = frozenset({"block", "allow"})
 _GEMINI_DECISIONS: frozenset[str] = frozenset({"allow", "deny", "ask"})
 _GEMINI_STOP_DECISIONS: frozenset[str] = frozenset({"deny", "allow"})
+_OPENCODE_ACTIONS: frozenset[str] = frozenset({"allow", "deny", "ask", "continue"})
 
 _STRICT_PLAIN_TEXT_EVENTS_CLAUDE_GROK: frozenset[str] = frozenset(
     {"pre_compact", "post_compact"}
@@ -490,6 +494,24 @@ def _validate_gemini_cli_schema(event: str, obj: dict[str, Any]) -> str | None:
     return f"unknown top-level key(s) for gemini-cli/{event}: {', '.join(sorted(keys))}"
 
 
+def _validate_opencode_schema(event: str, obj: dict[str, Any]) -> str | None:
+    keys = set(obj.keys())
+    allowed = {"action", "reason", "context", "updated_input"}
+    unknown = sorted(keys - allowed)
+    if unknown:
+        return f"unknown top-level key(s) for opencode/{event}: {', '.join(unknown)}"
+    action = obj.get("action")
+    if not isinstance(action, str) or action not in _OPENCODE_ACTIONS:
+        return f"opencode/{event} requires valid action (allow|deny|ask|continue)"
+    if "reason" in obj and not isinstance(obj["reason"], str):
+        return f"opencode/{event} reason must be a string"
+    if "context" in obj and not isinstance(obj["context"], str):
+        return f"opencode/{event} context must be a string"
+    if "updated_input" in obj and not isinstance(obj["updated_input"], dict):
+        return f"opencode/{event} updated_input must be a JSON object"
+    return None
+
+
 def fail_open_fallback(harness: str, event: str) -> tuple[int, str, str]:
     """Step 5 helper: Return the static pre-validated fail-open response for `(harness, event)`."""
     if harness == "antigravity":
@@ -500,6 +522,8 @@ def fail_open_fallback(harness: str, event: str) -> tuple[int, str, str]:
         if event == "pre_tool_use":
             return 0, '{"permission":"allow"}\n', ""
         return 0, "{}\n", ""
+    if harness == "opencode":
+        return 0, '{"action":"allow"}\n', ""
     if harness == "gemini-cli":
         return 0, "{}\n", ""
     if harness in ("claude-code", "grok-tui", "codex"):
@@ -792,7 +816,7 @@ def validate_and_sanitize(
         # --- Step 3 (exit code / stderr / JSON framing & schema validation) ---
         enforce_harness_schema = strict_schema and harness in _KNOWN_HARNESSES
         if enforce_harness_schema:
-            if harness in ("antigravity", "cursor", "gemini-cli"):
+            if harness in ("antigravity", "cursor", "gemini-cli", "opencode"):
                 if exit_code != 0:
                     return _do_fallback(f"{harness} requires exit code 0, got {exit_code}")
                 if err_s1:
@@ -803,7 +827,12 @@ def validate_and_sanitize(
 
         parsed_json: dict[str, Any] | None = None
         stripped_s1 = out_s1.strip(_JSON_ASCII_WS)
-        must_be_json_obj = enforce_harness_schema and harness in ("antigravity", "cursor", "gemini-cli")
+        must_be_json_obj = enforce_harness_schema and harness in (
+            "antigravity",
+            "cursor",
+            "gemini-cli",
+            "opencode",
+        )
         is_strict_plain_event = (
             enforce_harness_schema
             and harness in ("claude-code", "grok-tui")
@@ -875,6 +904,8 @@ def validate_and_sanitize(
                     schema_err = _validate_codex_schema(event, parsed_json)
                 elif harness == "gemini-cli":
                     schema_err = _validate_gemini_cli_schema(event, parsed_json)
+                elif harness == "opencode":
+                    schema_err = _validate_opencode_schema(event, parsed_json)
                 if schema_err is not None:
                     return _do_fallback(schema_err)
 
@@ -885,10 +916,10 @@ def validate_and_sanitize(
                 out_s2, ws_strip = strip_unsafe_chars(out_s1)
                 if ws_strip:
                     chars_stripped = True
-                if harness == "gemini-cli":
-                    compact_gem = _serialize_json_line(parsed_json)
-                    if out_s2 != compact_gem:
-                        out_s2 = compact_gem
+                if harness in ("gemini-cli", "opencode"):
+                    compact_line = _serialize_json_line(parsed_json)
+                    if out_s2 != compact_line:
+                        out_s2 = compact_line
                         normalized_wire = True
         else:
             # Plain-text stdout: run Step 2 directly

@@ -16,6 +16,9 @@
 #       aitools-* hook groups only (never creates ~/.gemini/config, never touches
 #       config.json or mcp_config.json, never writes plugin-root hooks.json)
 #   - Cursor (~/.cursor/hooks.json): version and aitools-managed entries under hooks.*
+#   - OpenCode V2 (~/.config/opencode/plugins/aitools/{index.ts,package.json}):
+#       thin async TypeScript plugin auto-discovered by OpenCode V2 (never creates
+#       ~/.config/opencode or ~/.opencode/, never touches opencode.json)
 #   - Legacy ~/.claude/hooks/: backs up and removes only manifest retired/migrated files;
 #       user-created hooks are preserved and offered for dotprofile adoption interactively.
 # Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
@@ -182,6 +185,8 @@ def tool_for_msg(msg):
         return "antigravity hooks"
     if low.startswith("cursor:"):
         return "cursor hooks"
+    if low.startswith("opencode:"):
+        return "opencode hooks"
     if low.startswith("grok-tui:"):
         return "grok-tui hooks"
     if low.startswith("codex:"):

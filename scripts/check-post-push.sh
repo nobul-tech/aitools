@@ -663,6 +663,7 @@ TOOL_CMDS = {
     'vercel-cli':       ['vercel', '--version'],
     'antigravity-cli':  ['agy', '--version'],
     'codex':            ['codex', '--version'],
+    'opencode':         ['opencode', '--version'],
     'grok-build':       ['agent', '--version'],
     'node':             ['node', '--version'],
     'pandoc':           ['pandoc', '--version'],

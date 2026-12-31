@@ -62,6 +62,7 @@ python scripts/generate-harness-matrix.py --check
 | `claude-code` | Claude Code | Tier 1 | cli, desktop, web | `json-config` | `~/.claude/settings.json` / `%USERPROFILE%\.claude\settings.json` | `seconds` | yes | T | `reference/tool-ops-claude-code.md` |
 | `antigravity` | Antigravity | Tier 1 | app, ide, cli | `json-config` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` | `seconds` | no | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-antigravity.md` |
 | `cursor` | Cursor | Tier 1 | ide, cloud | `json-config` | `~/.cursor/hooks.json` / `%USERPROFILE%\.cursor\hooks.json` | `seconds` | yes | D | `reference/tool-ops-grok-build.md` |
+| `opencode` | OpenCode | Tier 1 | cli, tui | `plugin-ts` | `~/.config/opencode/plugins/aitools/index.ts` / `%USERPROFILE%\.config\opencode\plugins\aitools\index.ts` | `milliseconds` | yes | D | `reference/tool-ops-opencode.md` |
 | `grok-tui` | Grok TUI (Grok Build) | Tier 2 | cli (tui) | `json-config` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | `seconds` | yes | T (macOS compat) / D (native) / U (Win, Linux) | `reference/tool-ops-grok-build.md` |
 | `codex` | Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | D | `reference/tool-ops-codex.md` |
 | `gemini-cli` | Gemini CLI | Tier 2 | cli | `json-config` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | `milliseconds` | yes | U | — |
@@ -71,66 +72,66 @@ python scripts/generate-harness-matrix.py --check
 Native hook event names mapped from canonical IR events (`—` marks an
 unsupported event on that harness).
 
-| Canonical Event | `claude-code` | `antigravity` | `cursor` | `grok-tui` | `codex` | `gemini-cli` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `session_start` | `SessionStart` | `SessionStart` | `sessionStart` | `SessionStart` | `SessionStart` | `SessionStart` |
-| `session_end` | `SessionEnd` | — | `sessionEnd` | `SessionEnd` | `SessionEnd` | `SessionEnd` |
-| `subagent_start` | `SubagentStart` | — | `subagentStart` | `SubagentStart` | `SubagentStart` | — |
-| `pre_compact` | `PreCompact` | — | — | `PreCompact` | `PreCompact` | — |
-| `post_compact` | `PostCompact` | — | — | `PostCompact` | `PostCompact` | — |
-| `prompt_submit` | `UserPromptSubmit` | `PreInvocation` | `beforeSubmitPrompt` | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` |
-| `pre_model` | — | `PreInvocation` | — | — | `PreModelRequest` | `BeforeModel` |
-| `post_model` | — | `PostInvocation` | — | — | — | `AfterModel` |
-| `pre_tool_use` | `PreToolUse` | `PreToolUse` | `preToolUse` | `PreToolUse` | `PreToolUse` | `BeforeTool` |
-| `post_tool_use` | `PostToolUse` | `PostToolUse` | `postToolUse` | `PostToolUse` | `PostToolUse` | `AfterTool` |
-| `stop` | `Stop` | `Stop` | `stop` | `Stop` | `Stop` | `AfterAgent` |
+| Canonical Event | `claude-code` | `antigravity` | `cursor` | `opencode` | `grok-tui` | `codex` | `gemini-cli` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `session_start` | `SessionStart` | `SessionStart` | `sessionStart` | `session.created` | `SessionStart` | `SessionStart` | `SessionStart` |
+| `session_end` | `SessionEnd` | — | `sessionEnd` | `session.archived / session.deleted / location.shutdown` | `SessionEnd` | `SessionEnd` | `SessionEnd` |
+| `subagent_start` | `SubagentStart` | — | `subagentStart` | `subagent.created` | `SubagentStart` | `SubagentStart` | — |
+| `pre_compact` | `PreCompact` | — | — | `session.compaction` | `PreCompact` | `PreCompact` | — |
+| `post_compact` | `PostCompact` | — | — | `session.compaction.ended` | `PostCompact` | `PostCompact` | — |
+| `prompt_submit` | `UserPromptSubmit` | `PreInvocation` | `beforeSubmitPrompt` | — | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` |
+| `pre_model` | — | `PreInvocation` | — | `session.context` | — | `PreModelRequest` | `BeforeModel` |
+| `post_model` | — | `PostInvocation` | — | — | — | — | `AfterModel` |
+| `pre_tool_use` | `PreToolUse` | `PreToolUse` | `preToolUse` | `tool.execute.before / permission.evaluate` | `PreToolUse` | `PreToolUse` | `BeforeTool` |
+| `post_tool_use` | `PostToolUse` | `PostToolUse` | `postToolUse` | `tool.execute.after` | `PostToolUse` | `PostToolUse` | `AfterTool` |
+| `stop` | `Stop` | `Stop` | `stop` | `session.idle / session.execution.*` | `Stop` | `Stop` | `AfterAgent` |
 
 ## Tool Capabilities
 
 Abstract hook capabilities mapped to native harness tool matchers (`—` marks no
 native matcher declared in the manifest).
 
-| Capability | `claude-code` | `antigravity` | `cursor` | `grok-tui` | `codex` | `gemini-cli` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `shell` | `Bash\|PowerShell` | `run_command` | `Shell` | `Bash` | `Bash` | `run_shell_command` |
-| `file_read` | `Read` | `read_file` | `Read` | `read_file` | — | `read_file` |
-| `file_write` | `Write\|Edit` | `write_file\|edit_file` | `Write` | `write\|search_replace` | `apply_patch\|Edit\|Write` | `write_file\|replace` |
-| `file_search` | `Grep\|Glob` | — | `Grep` | `grep` | — | `grep_search\|glob` |
-| `subagent` | `Agent\|Task` | `invoke_subagent` | `Task` | `spawn_subagent` | `spawn_agent\|Agent\|Task` | — |
-| `workflow` | `Workflow\|Execute` | `run_workflow` | — | `Execute` | — | — |
-| `mcp` | `mcp__.*` | `call_mcp_tool\|mcp_.*` | `MCP:.*` | — | `mcp__.*` | `mcp_.*` |
+| Capability | `claude-code` | `antigravity` | `cursor` | `opencode` | `grok-tui` | `codex` | `gemini-cli` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `shell` | `Bash\|PowerShell` | `run_command` | `Shell` | `shell` | `Bash` | `Bash` | `run_shell_command` |
+| `file_read` | `Read` | `read_file` | `Read` | `read` | `read_file` | — | `read_file` |
+| `file_write` | `Write\|Edit` | `write_file\|edit_file` | `Write` | `edit\|write\|patch` | `write\|search_replace` | `apply_patch\|Edit\|Write` | `write_file\|replace` |
+| `file_search` | `Grep\|Glob` | — | `Grep` | `glob\|grep` | `grep` | — | `grep_search\|glob` |
+| `subagent` | `Agent\|Task` | `invoke_subagent` | `Task` | `subagent` | `spawn_subagent` | `spawn_agent\|Agent\|Task` | — |
+| `workflow` | `Workflow\|Execute` | `run_workflow` | — | `execute` | `Execute` | — | — |
+| `mcp` | `mcp__.*` | `call_mcp_tool\|mcp_.*` | `MCP:.*` | `[^_]+_.*` | — | `mcp__.*` | `mcp_.*` |
 
 ## Hook Rollout Modes
 
 Per-hook execution mode across harnesses (`enforce`, `observe`, `active`,
 `gated-off`, or `—` when unregistered on that harness).
 
-| Hook ID | Event(s) | Group | Capabilities | `claude-code` | `antigravity` | `cursor` | `grok-tui` | `codex` | `gemini-cli` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `session-start-init` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
-| `session-catchup` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
-| `dashboard-serve` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
-| `compaction-handoff-session-start` | `session_start` | `compaction` | — | `active` | — | — | — | `active` | — |
-| `compaction-handoff-compact` | `pre_compact`, `post_compact` | `compaction` | — | `active` | — | — | `active` | `active` | — |
-| `compaction-handoff-post-tool` | `post_tool_use` | `compaction` | — | — | — | `active` | `active` | — | — |
-| `compaction-handoff-stop` | `stop` | `stop` | — | `active` | — | — | `active` | `active` | — |
-| `subagent-skills-list` | `subagent_start` | `subagent_start` | — | `active` | — | — | — | `active` | — |
-| `subagent-skills-list-grok` | `post_tool_use` | `subagent_skills` | — | — | — | — | `active` | — | — |
-| `subagent-skills-list-antigravity` | `pre_model` | `pre_model` | — | — | `gated-off` | — | — | — | — |
-| `standing-order-guard` | `pre_tool_use` | `shell` | `shell` | `enforce` | `observe` | `observe` | `observe` | `observe` | `observe` |
-| `glossary-skill-guard` | `pre_tool_use` | `files` | `file_read`, `file_search` | `observe` | `observe` | `observe` | `observe` | — | `observe` |
-| `delegation-duty-guard` | `pre_tool_use` | `subagent` | `subagent` | `observe` | `observe` | `observe` | `observe` | `observe` | — |
-| `blocked-subagent-guard` | `pre_tool_use` | `subagent` | `subagent` | `enforce` | — | — | — | — | — |
-| `workflow-delegation-guard` | `pre_tool_use` | `workflow` | `workflow` | `observe` | — | — | `observe` | — | — |
-| `sh-file-fixup` | `post_tool_use` | `file_write` | `file_write` | `active` | `active` | `active` | `active` | `active` | `active` |
-| `partial-read-guard` | `post_tool_use` | `file_read` | `file_read` | — | `observe` | `observe` | `observe` | — | `observe` |
-| `session-archive` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` |
-| `harvest-session` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` |
-| `tool-ops-session-audit` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | — | — |
-| `harness-db-sessionend` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` |
-| `harness-db-stop-checkpoint` | `stop` | `stop` | — | — | `active` | — | — | — | — |
-| `command-channel-stop` | `stop` | `stop` | — | `active` | `active` | `active` | `active` | `active` | `active` |
-| `intelligence-stop` | `stop` | `stop` | — | `active` | `active` | `active` | `active` | — | — |
+| Hook ID | Event(s) | Group | Capabilities | `claude-code` | `antigravity` | `cursor` | `opencode` | `grok-tui` | `codex` | `gemini-cli` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `session-start-init` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` | `active` |
+| `session-catchup` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` | `active` |
+| `dashboard-serve` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` | `active` |
+| `compaction-handoff-session-start` | `session_start` | `compaction` | — | `active` | — | — | — | — | `active` | — |
+| `compaction-handoff-compact` | `pre_compact`, `post_compact` | `compaction` | — | `active` | — | — | `active` | `active` | `active` | — |
+| `compaction-handoff-post-tool` | `post_tool_use` | `compaction` | — | — | — | `active` | — | `active` | — | — |
+| `compaction-handoff-stop` | `stop` | `stop` | — | `active` | — | — | — | `active` | `active` | — |
+| `subagent-skills-list` | `subagent_start` | `subagent_start` | — | `active` | — | — | `active` | — | `active` | — |
+| `subagent-skills-list-grok` | `post_tool_use` | `subagent_skills` | — | — | — | — | — | `active` | — | — |
+| `subagent-skills-list-antigravity` | `pre_model` | `pre_model` | — | — | `gated-off` | — | — | — | — | — |
+| `standing-order-guard` | `pre_tool_use` | `shell` | `shell` | `enforce` | `observe` | `observe` | `observe` | `observe` | `observe` | `observe` |
+| `glossary-skill-guard` | `pre_tool_use` | `files` | `file_read`, `file_search` | `observe` | `observe` | `observe` | `observe` | `observe` | — | `observe` |
+| `delegation-duty-guard` | `pre_tool_use` | `subagent` | `subagent` | `observe` | `observe` | `observe` | `observe` | `observe` | `observe` | — |
+| `blocked-subagent-guard` | `pre_tool_use` | `subagent` | `subagent` | `enforce` | — | — | — | — | — | — |
+| `workflow-delegation-guard` | `pre_tool_use` | `workflow` | `workflow` | `observe` | — | — | — | `observe` | — | — |
+| `sh-file-fixup` | `post_tool_use` | `file_write` | `file_write` | `active` | `active` | `active` | `active` | `active` | `active` | `active` |
+| `partial-read-guard` | `post_tool_use` | `file_read` | `file_read` | — | `observe` | `observe` | `observe` | `observe` | — | `observe` |
+| `session-archive` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` | `active` |
+| `harvest-session` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` | `active` |
+| `tool-ops-session-audit` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | — | — |
+| `harness-db-sessionend` | `session_end` | `session_end` | — | `active` | — | `active` | `active` | `active` | `active` | `active` |
+| `harness-db-stop-checkpoint` | `stop` | `stop` | — | — | `active` | — | `active` | — | — | — |
+| `command-channel-stop` | `stop` | `stop` | — | `active` | `active` | `active` | `active` | `active` | `active` | `active` |
+| `intelligence-stop` | `stop` | `stop` | — | `active` | `active` | `active` | `active` | `active` | — | — |
 
 ## Empirical Verification Notes
 
@@ -147,6 +148,8 @@ registration state.
 - **`cursor`**: Empirical status: D. Matched via `/tool-ops` former key under
   `grok-build` (preserved Cursor IDE records); native adapter present
   (unit-tested), live hooks canary pending.
+- **`opencode`**: Empirical status: D. Joined to `/tool-ops` key `opencode`;
+  live hooks canary pending; native adapter present.
 - **`grok-tui`**: Empirical status: T (macOS compat) / D (native) / U (Win,
   Linux). Joined to `/tool-ops` key `grok-build`; macOS Claude-compat hooks
   verified, native registration pending, Windows and Linux untested; native
@@ -167,4 +170,4 @@ registration state.
   `reference/hook-spec-template.md`
 - Per-harness operational references: `reference/tool-ops-claude-code.md`,
   `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`,
-  `reference/tool-ops-codex.md`
+  `reference/tool-ops-opencode.md`, `reference/tool-ops-codex.md`
