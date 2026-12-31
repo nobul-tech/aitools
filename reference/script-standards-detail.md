@@ -31,6 +31,9 @@ retired `antigravity plugin` row with `antigravity agents` and
 `"exclude"` guard, adds `agents skills`, states the `cursor-cloud` gate and
 the local removal in `cursor skills`, and drops the retired `relay sync` row.
 The earlier text carried no version line.
+v1.2 (2026-12-31, mission `Me238-002-md013-alias`): the `aitools config` row
+names installer Step 12, not Step 5, as the step that relays the config
+writer, as both installers log it.
 
 ## Log line format
 
@@ -330,7 +333,7 @@ that tool.
 | `datadog cli` | setup-datadog |
 | `markdownlint-cli2` | setup-markdownlint-cli2 |
 | `cursor cli` | setup-user-cursor |
-| `aitools config` | setup-user-config (relayed by aitools-install Step 5 and `aitools user init`) |
+| `aitools config` | setup-user-config (relayed by aitools-install Step 12 and `aitools user init`) |
 | `profile.json` | setup-user-config |
 | `profile keys` | aitools user init |
 | `dotprofile` | aitools-lib resolver wrappers, setup-user-config |

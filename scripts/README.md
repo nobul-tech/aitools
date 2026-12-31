@@ -22,6 +22,10 @@ complete inventory of `scripts/`. Per-tool install detail is in the
 Maintainers and agents looking for the script that does a job, or for the
 command that runs a setup script on their platform.
 
+v1.2 (2026-12-31, mission `Me238-002-md013-alias`): the pre-commit rows give
+steps 1-22 plus 4b with 3, 10 and 13 retired (the `.ps1` lacks only step 19),
+and the `setup-user-hooks` rows describe hook registration through
+`register-hooks.py`.
 v1.1 (2026-12-31, mission `Me238-003-batch-b-docs`): corrects the pre-push
 step count from 10 to 12, adds the Intent block and wraps prose at 80 columns
 (wording unchanged). The earlier text carried no version line.
@@ -53,8 +57,8 @@ Setup and utility scripts for configuring AI tooling across machines.
 | `setup-vercelcli.sh` | macOS/Linux | Installs/updates Vercel CLI via Homebrew (macOS) or npm (Linux) |
 | `setup-pandoc.ps1` | Windows | Installs/updates Pandoc via winget |
 | `setup-pandoc.sh` | macOS/Linux | Installs/updates Pandoc via Homebrew |
-| `setup-user-hooks.ps1` | Windows | Deploys Claude Code SessionEnd hook to `~/.claude/settings.json` |
-| `setup-user-hooks.sh` | macOS/Linux | Deploys Claude Code SessionEnd hook to `~/.claude/settings.json` |
+| `setup-user-hooks.ps1` | Windows | Registers the `~/.aitools/hooks/hooks-manifest.json` hooks in each detected harness's config through `~/.aitools/bin/register-hooks.py` |
+| `setup-user-hooks.sh` | macOS/Linux | Registers the `~/.aitools/hooks/hooks-manifest.json` hooks in each detected harness's config through `~/.aitools/bin/register-hooks.py` |
 
 ## Verification Scripts
 
@@ -62,8 +66,8 @@ Setup and utility scripts for configuring AI tooling across machines.
 |--------|----------|---------|
 | `check-lib.sh` | macOS/Linux | Shared library: colors, counters, step formatters (sourced) |
 | `check-lib.ps1` | Windows | Shared library (dot-sourced) |
-| `check-pre-commit.sh` | macOS/Linux | 21 pre-commit steps (3 and 10 retired); `--fix` repairs line endings and exec bits, never builds |
-| `check-pre-commit.ps1` | Windows | The same steps except 17-19; `-Fix` repairs line endings and exec bits, never builds |
+| `check-pre-commit.sh` | macOS/Linux | Pre-commit steps 1-22 plus 4b (3, 10 and 13 retired, always SKIP); `--fix` repairs line endings and exec bits, never builds |
+| `check-pre-commit.ps1` | Windows | The same steps except 19; `-Fix` repairs line endings and exec bits, never builds |
 | `check-pre-push.sh` | macOS/Linux | 12 pre-push steps, read-only |
 | `check-pre-push.ps1` | Windows | 12 pre-push steps, read-only |
 | `check-post-push.sh` | macOS/Linux | Post-push steps 1-32 (2, 7, 15 and 28 always SKIP); never reads the frozen aitools `deploy/` |

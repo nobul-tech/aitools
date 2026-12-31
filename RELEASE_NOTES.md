@@ -21,7 +21,7 @@ Not tagged. Closes the small defects the harness overhaul left behind, in one PR
 | # | Severity | Fix |
 |---|----------|-----|
 | 1 | Medium | `scripts/setup-user-cursor.{sh,ps1}` step 5, local machines: backs up and removes the skill directories an older fan-out left in `~/.cursor/skills/`, including the retired `aitool-continue` and `tool-adopt` (new `fanout_prune_local_skills` / `Invoke-LocalSkillsPrune` in `scripts/aitools-lib.{sh,ps1}`). Cursor loads `~/.agents/skills` and `~/.cursor/skills`, so those copies were duplicates. A directory counts as an aitools copy only when its name is a skill in `~/.aitools/skills` or a retired name and every file in it equals the harness file or one of its `*.bak.*` backups (or the whole directory equals a `<name>.bak.*` backup directory). Backups go to `~/.cursor/skills.bak.<UTC>/<name>/` (verified, newest 5 kept) and each removal is a `removed` DETAIL row. User directories and symlinks stay; a directory with an aitools name that does not match stays with one WARN and one ACTION row. `--dry-run` writes nothing, and `cursor-cloud` is unchanged. |
-| 2 | Medium | `scripts/check-markdown.py`: the python engine's `MD013` now applies the same test as `markdownlint` v0.42 (`strict: false`, `stern: false`). The last run of non-whitespace is cut to one character before the line is measured, lengths count UTF-16 code units, and only GFM tables are exempt instead of every line that starts with a pipe. Lines of 81 to 84 columns whose last word starts at column 81 used to pass `--engine python` (CI) and fail `--engine cli2`; both engines now flag the same lines. A table now ends at every block start cli2 ends it at (thematic break, list item including an empty one, HTML block, indented line), and long lines inside HTML comments are no longer exempt (cli2 flags them; no tracked line is affected). |
+| 2 | Medium | `scripts/check-markdown.py`: the python engine's `MD013` now applies the same test as `markdownlint` v0.42 (`strict: false`, `stern: false`). The last run of non-whitespace is cut to one character before the line is measured, lengths count UTF-16 code units, and only GFM tables are exempt instead of every line that starts with a pipe. Lines of 81 to 84 columns whose last word starts at column 81 used to pass `--engine python` (CI) and fail `--engine cli2`; both engines flag the same lines across every tracked file. A table now ends at a line with no pipe, a thematic break, a list item including an empty one, an HTML block or an indented line, and long lines inside HTML comments are no longer exempt (cli2 flags them; no tracked line is affected). |
 
 ### Improvements
 
@@ -29,7 +29,7 @@ Not tagged. Closes the small defects the harness overhaul left behind, in one PR
 |---|--------|
 | 3 | `scripts/setup-user-hooks.ps1`: `[Alias("Harnesses")]` on `-Harness`, so the `.ps1` accepts `-Harnesses` as the `.sh` accepts `--harnesses`. |
 | 4 | `/tool-ops`: the Antigravity `hookFireRate` KPI names `~/.aitools/logs/hook-compliance.jsonl` (one record per `dispatch.py` run, written by `emit_compliance_log()`) and the session `events.jsonl` as its sources, in place of `hook-dispatch.log`, which holds dispatcher warnings and errors. |
-| 5 | Tests: `tests/skills-fanout/test-skills-fanout.{sh,ps1}` cover the local prune (normal run, rerun, dry run, no harness skills) against four new golden records; `tests/markdown/test-check-markdown.py` `TestMd013EngineParity` holds lines at 80, 81 and 84 columns and the config's exemptions for both engines (the `cli2` half is skipped when `markdownlint-cli2` is not on `PATH`); `tests/hooks/test-register-hooks.py` `TestSetupUserHooksHarnessesAlias` checks the alias through `pwsh`. |
+| 5 | Tests: `tests/skills-fanout/test-skills-fanout.{sh,ps1}` cover the local prune (normal run, rerun, dry run, no harness skills, a retired-name copy that holds a link, a name retired only in the manifest) against six new golden records; `tests/markdown/test-check-markdown.py` `TestMd013EngineParity` holds lines at 80, 81 and 84 columns and the config's exemptions for both engines (the `cli2` half is skipped when `markdownlint-cli2` is not on `PATH`); `tests/hooks/test-register-hooks.py` `TestSetupUserHooksHarnessesAlias` checks the alias through `pwsh`. |
 
 ### Documentation
 
@@ -49,6 +49,8 @@ Not tagged. Closes the small defects the harness overhaul left behind, in one PR
 | `tests/skills-fanout/golden/cursor-local-prune-rerun.txt` | Golden summary records: second run, nothing left to remove |
 | `tests/skills-fanout/golden/cursor-local-prune-dry.txt` | Golden summary records: `--dry-run` |
 | `tests/skills-fanout/golden/cursor-local-prune-noharness.txt` | Golden summary records: no `~/.aitools/skills`, nothing removed |
+| `tests/skills-fanout/golden/cursor-local-prune-retired-link.txt` | Golden summary records: a retired-name copy that holds a link, kept |
+| `tests/skills-fanout/golden/cursor-local-prune-manifest-only.txt` | Golden summary records: a name retired only in the manifest, kept |
 
 **Verified on:** macOS (bash 5 and `/bin/bash` 3.2, `pwsh` for the library function and the alias metadata, `markdownlint-cli2` v0.25.0). The `.ps1` test harnesses run on the Windows CI job and the `cursor-cloud` cases on the Linux CI job.
 

@@ -644,16 +644,77 @@ MD013_PARITY_CASES: list[tuple[str, list[str], int, bool]] = [
     ("fenced code, 100 columns with spaces", ["```text", _md013_line(100, 95), "```"], 1, False),
     ("emoji counts as two columns", ["x" * 77 + "\U0001F600" + " w"], 0, True),
     ("no-break space is not whitespace", ["x" * 70 + " " + "y" * 10 + "\u00a0zz"], 0, False),
+    # A line with no pipe after table-like rows that markdownlint never reads
+    # as a table (or whose table it has already ended) is checked.
+    (
+        "line dedented to column 0 after a table in a list item",
+        ["- item", "", "  | A | B |", "  | --- | --- |", "  | a | b |", _md013_line(85, 81)],
+        5,
+        True,
+    ),
+    (
+        "line dedented to column 1 after a table in a list item",
+        ["- item", "", "  | A | B |", "  | --- | --- |", "  | a | b |", " " + _md013_line(84, 80)],
+        5,
+        True,
+    ),
+    (
+        "line dedented to column 0 after a table in an ordered list item",
+        ["1. item", "", "   | A | B |", "   | --- | --- |", "   | a | b |", _md013_line(85, 81)],
+        5,
+        True,
+    ),
+    (
+        "line under a nested list after a table in the inner item",
+        ["- a", "  - b", "", "    | A | B |", "    | --- | --- |", "  " + _md013_line(83, 79)],
+        5,
+        True,
+    ),
+    (
+        "paragraph after an indented code block that looks like a table",
+        ["    | A | B |", "    | --- | --- |", "    | a | b |", _md013_line(85, 81)],
+        3,
+        True,
+    ),
+    (
+        "line after table rows inside a <div> HTML block",
+        ["<div>", "| A | B |", "| --- | --- |", "| a | b |", _md013_line(85, 81), "</div>"],
+        4,
+        True,
+    ),
+    (
+        "line after table rows inside a custom-tag HTML block",
+        ["<x-foo>", "| A | B |", "| --- | --- |", "| a | b |", _md013_line(85, 81)],
+        4,
+        True,
+    ),
+    (
+        "line after a lazy table header in a list item",
+        ["- item", "| A | B |", "| --- | --- |", _md013_line(85, 81)],
+        3,
+        True,
+    ),
+    (
+        "line after a delimiter row indented 4 columns",
+        ["| A | B |", "    | --- | --- |", _md013_line(85, 81)],
+        2,
+        True,
+    ),
 ]
 
 
 def _md013_parity_doc() -> tuple[str, dict[int, str], set[int]]:
-    """Build the MD013 parity fixture: (text, line number -> label, expected failing lines)."""
+    """Build the MD013 parity fixture: (text, line number -> label, expected failing lines).
+
+    Each case follows a short separator paragraph and a blank line, so a list,
+    HTML block or table of one case cannot continue into the next case.
+    """
     long_front = _md013_line(100, 95, "description: ")
     lines = ["---", "name: md013-parity", long_front, "---", "", "# MD013 parity", ""]
     labels: dict[int, str] = {3: "front matter, 100 columns with spaces"}
     expected: set[int] = set()
     for label, block, probe_idx, should_fail in MD013_PARITY_CASES:
+        lines.extend(["Case.", ""])
         start = len(lines) + 1
         lines.extend(block)
         lines.append("")

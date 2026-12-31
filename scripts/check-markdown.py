@@ -415,14 +415,18 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
 
     A table is a header row with an unescaped pipe, followed by a delimiter row
     with the same number of cells at the same blockquote depth, plus the rows
-    after it up to a blank line, a heading, a fence, a thematic break, a list
-    item (empty or not), an HTML block or comment, a line indented four or more
-    columns past the header, or a change of blockquote depth. Every stop errs
-    toward ending the table early, so MD013 never skips a line that
-    markdownlint checks. The header itself may be indented: a table indented
-    inside a list item is a table, and an indented code block is exempt from
-    MD013 too (code_blocks: false). Stricter than doc.table_lines, which also
-    counts any line that starts with a pipe.
+    after it up to a blank line, a line with no unescaped pipe, a heading, a
+    fence, a thematic break, a list item (empty or not), an HTML block or
+    comment, a line indented four or more characters past the header (a tab
+    counts as one), or a change of blockquote depth. Each stop ends the table
+    early rather than late. This matches markdownlint on every tracked file
+    and on the MD013 parity cases; it does not track list or HTML-block
+    context, so a header with a pipe inside an HTML block, or a row with a pipe
+    dedented out of a list item, can still be taken for a table. The header
+    itself may be indented: a table indented inside a list item is a table,
+    and an indented code block is exempt from MD013 too (code_blocks: false).
+    Stricter than doc.table_lines, which also counts any line that starts with
+    a pipe.
     """
     skip = doc.in_fence_lines | doc.html_comment_lines
     lines = doc.clean_lines
@@ -450,6 +454,7 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
             if (
                 row_depth != depth
                 or row.strip() == ""
+                or not UNESCAPED_PIPE_RE.search(row)
                 or len(row) - len(row.lstrip(" \t")) >= head_indent + 4
                 or ATX_HEADING_RE.match(row)
                 or FENCE_OPEN_RE.match(row)

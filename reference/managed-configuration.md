@@ -69,6 +69,9 @@ covered yet: the configuration files of the Codex CLI and OpenCode
 `~/.config/opencode/opencode.json` and the OpenCode hook plugin); until this
 file gains them, see `.claude/rules/managed-file-deployment.md`,
 `@reference/tool-ops-codex.md` and `@reference/tool-ops-opencode.md`.
+v1.6, 2026-12-31 (mission `Me238-002-md013-alias`): section 5 names
+installer Step 12, not Step 5, as the step that runs the config writer, as
+both installers log it.
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -353,7 +356,7 @@ The machine's own facts, derived; never hand-edited
   never prompts; exit 0 / 1; --dry-run merges in a system temp dir only
 ```
 
-Called by `aitools install` Step 5, `aitools user init`, and
+Called by `aitools install` Step 12, `aitools user init`, and
 `deploy-harness` section 1 on every `aitools` run (skipped with
 `--skip-config` when the installer already ran it). The MDM copy skips it
 with OK `config.json` `n/a (no bootstrap)` when `reposPath` / `repoPath` are
