@@ -88,7 +88,8 @@ Base artifacts combine with scope modifiers:
   the commander reviews after (D-DEL5, user rule `delegation.md`)
 - Find terms used without a glossary definition, definitions that
   contradict the glossary, and composed terms using undefined
-  modifiers or artifacts <!-- TODO(incident): no owner since /audit was removed -->
+  modifiers or
+  artifacts <!-- TODO(incident): no owner since /audit was removed -->
 - When a term is ambiguous (like "scope" was), split into specific
   governed terms and remove the ambiguous standalone
 
