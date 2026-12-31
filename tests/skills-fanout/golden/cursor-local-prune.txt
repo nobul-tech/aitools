@@ -1,0 +1,14 @@
+# exit code
+0
+# skills tree (path md5 [x]; symlinks not listed)
+edited/SKILL.md 9a1aa1e7beb57595d627f3d6ade27edf
+mine/SKILL.md 7015c8a5c7b65735873cd21111804a3d
+# summary rows (ACTION and skills, sorted)
+ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: edited -- delete them unless you wrote them
+DETAIL|cursor skills|removed: Stale
+DETAIL|cursor skills|removed: aitool-continue
+DETAIL|cursor skills|removed: cur
+DETAIL|cursor skills|removed: gone
+DETAIL|cursor skills|removed: tool-adopt
+OK|cursor skills|n/a (uses ~/.agents/skills)
+WARN|cursor skills|Kept edited: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy

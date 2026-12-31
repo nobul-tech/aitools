@@ -4643,6 +4643,312 @@ function Invoke-HarnessSkillsFanout {
     }
 }
 
+# Test-FanoutFilesMatchHarness Target HarnessDir: 0 when Target is a real
+# directory (not a symlink or other reparse point), every regular file under it
+# (recursive; base names *.bak.* and the OS junk files .DS_Store, Thumbs.db and
+# desktop.ini ignored, compared case-insensitively) is equal, as
+# Test-FanoutTextEqual compares, to the regular file at the same relative path
+# under HarnessDir or to one of that file's *.bak.* siblings there (the backups
+# Deploy-ManagedFile leaves when it updates a harness file), and it holds at
+# least one such file. 1 otherwise: Target or HarnessDir empty; Target missing,
+# a file or a reparse point; any non-regular entry under Target (a reparse
+# point, never followed; a FIFO, a socket, a device); a file equal to no
+# harness file or backup; no file at all. 2 when an entry cannot be read (one
+# detail log line per reason, "Test-FanoutFilesMatchHarness: cannot ..."); 2
+# wins over 1. Used by Invoke-LocalSkillsPrune.
+# Parity: _fanout_files_match_harness in aitools-lib.sh.
+function Test-FanoutFilesMatchHarness([string]$Target, [string]$HarnessDir) {
+    if ([string]::IsNullOrEmpty($Target) -or [string]::IsNullOrEmpty($HarnessDir)) { return 1 }
+    $reparse = [System.IO.FileAttributes]::ReparsePoint
+    if (-not (Test-Path -LiteralPath $Target -PathType Container)) { return 1 }
+    try {
+        $root = [System.IO.DirectoryInfo]::new($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Target))
+        if ($root.Attributes -band $reparse) { return 1 }
+    } catch {
+        LogDetail "Test-FanoutFilesMatchHarness: cannot read ${Target}: $($_.Exception.Message)"
+        return 2
+    }
+    $junk = @(".ds_store", "thumbs.db", "desktop.ini")
+    $n = 0; $bad = $false; $err = $false
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push("")
+    while ($stack.Count -gt 0) {
+        $rel = $stack.Pop()
+        $dir = if ($rel -eq "") { $root.FullName } else { Join-Path $root.FullName $rel }
+        try {
+            $entries = @([System.IO.DirectoryInfo]::new($dir).GetFileSystemInfos())
+        } catch {
+            LogDetail "Test-FanoutFilesMatchHarness: cannot list ${dir}: $($_.Exception.Message)"
+            $err = $true
+            continue
+        }
+        foreach ($e in $entries) {
+            $r = if ($rel -eq "") { $e.Name } else { "$rel/$($e.Name)" }
+            if ($e.Attributes -band $reparse) { $bad = $true; continue }
+            if ($e -is [System.IO.DirectoryInfo]) { $stack.Push($r); continue }
+            try {
+                $type = Get-FanoutEntryType -Path $e.FullName
+            } catch {
+                LogDetail "Test-FanoutFilesMatchHarness: cannot read $($e.FullName): $($_.Exception.Message)"
+                $err = $true
+                continue
+            }
+            if ($type -ne "file") { $bad = $true; continue }   # FIFO, socket, device
+            if ($e.Name -like "*.bak.*" -or $e.Name.ToLowerInvariant() -in $junk) { continue }
+            $n++
+            try {
+                $x = Read-FanoutText $e.FullName
+            } catch {
+                LogDetail "Test-FanoutFilesMatchHarness: cannot read $($e.FullName): $($_.Exception.Message)"
+                $err = $true
+                continue
+            }
+            # The harness file and its *.bak.* siblings, ordinal order
+            $hd = if ($rel -eq "") { $HarnessDir } else { Join-Path $HarnessDir $rel }
+            $cands = New-Object System.Collections.Generic.List[string]
+            $cands.Add((Join-Path $hd $e.Name))
+            if ([System.IO.Directory]::Exists($hd)) {
+                try {
+                    foreach ($s in (Get-FanoutSortedNames $hd)) {
+                        if ($s.StartsWith("$($e.Name).bak.", [StringComparison]::Ordinal)) { $cands.Add((Join-Path $hd $s)) }
+                    }
+                } catch {
+                    LogDetail "Test-FanoutFilesMatchHarness: cannot list ${hd}: $($_.Exception.Message)"
+                    $err = $true
+                }
+            }
+            $ok = $false
+            foreach ($cp in $cands) {
+                try {
+                    if ((Get-FanoutEntryType -Path $cp -Follow) -ne "file") { continue }
+                    $y = Read-FanoutText $cp
+                } catch {
+                    LogDetail "Test-FanoutFilesMatchHarness: cannot read ${cp}: $($_.Exception.Message)"
+                    $err = $true
+                    continue
+                }
+                if ($x -ceq $y) { $ok = $true; break }
+            }
+            if (-not $ok) { $bad = $true }
+        }
+    }
+    if ($err) { return 2 }
+    if ($bad -or $n -eq 0) { return 1 }
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# Invoke-LocalSkillsPrune -ToolName -DestDir
+# Local prune of old aitools skill copies (RFI d8de-3): on a local machine the
+# tool loads .agents\skills (setup-user-agents), so the copies an older fan-out
+# left in DestDir are duplicates. Caller: setup-user-cursor.ps1 step 5
+# ("cursor skills", .cursor\skills; Windows is always local). A directory
+# DestDir\<name> is an aitools copy only when (config-file-safety "Directory
+# deployment"):
+#   - its name, compared case-insensitively, is a skill directory in
+#     .aitools\skills or a retired name (a retired line in the skills
+#     manifest, or a <name>.bak.* directory in .aitools\skills), and
+#   - every file in it matches (Test-FanoutFilesMatchHarness against
+#     .aitools\skills\<name>: the harness file or one of its *.bak.* backups;
+#     *.bak.* and OS junk files ignored), or the whole directory matches a
+#     .aitools\skills\<name>.bak.* directory (Test-FanoutDirMatchesIgnoringJunk).
+# An aitools copy is copied to DestDir.bak.<UTC>\<name>\ beside DestDir (one
+# directory per run, verified with Test-FanoutDirMatches, newest 5 kept) and
+# removed: a "removed" tracker item (a DETAIL row). A copy with an aitools name
+# that does not match stays: one Write-AitWarn ToolName, and one ACTION row for
+# all of them. A symlink or other reparse point at DestDir\<name> or inside a
+# copy is never followed or removed (a copy holding one is not an aitools
+# copy); a directory with any other name is the user's (info log); hidden and
+# *.bak.* entries and the names synced and anthropic-skills* are left alone. No
+# .aitools\skills: nothing can be proven, nothing removed (info log). DestDir
+# missing or a reparse point: nothing to do; DestDir itself is never created or
+# removed. $DryRun writes nothing and logs what it would do. Writes no OK row:
+# the caller writes the tool's status. Failures: each one Write-AitError
+# ToolName with its reason and a failed tracker item.
+# Parity: fanout_prune_local_skills in aitools-lib.sh.
+# ---------------------------------------------------------------------------
+function Invoke-LocalSkillsPrune {
+    param(
+        [string]$ToolName,
+        [string]$DestDir
+    )
+    $reparse = [System.IO.FileAttributes]::ReparsePoint
+    if (-not $ToolName -or -not $DestDir) {
+        $shownTool = if ($ToolName) { $ToolName } else { "skills" }
+        Write-AitError $shownTool "prune not run" "Invoke-LocalSkillsPrune: -ToolName and -DestDir are required (caller bug)"
+        return
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    $src = Join-Path (Join-Path $homeDir ".aitools") "skills"
+    $manifestPath = Join-Path $src ".aitools-skills-manifest"
+    if ($DestDir.Length -gt 1) { $DestDir = $DestDir.TrimEnd('/', '\') }
+    $who = switch -CaseSensitive ($ToolName) {
+        "cursor skills" { "Cursor" }
+        default         { $ToolName }
+    }
+    # DestDir as the rows show it: ~/... under the home directory, forward slashes
+    $shown = $DestDir
+    if ($homeDir -and $DestDir.StartsWith($homeDir + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        $shown = "~/" + $DestDir.Substring($homeDir.Length + 1)
+    }
+    $shown = $shown -replace '\\', '/'
+
+    if ([System.IO.Directory]::Exists($DestDir) -and $null -ne ([System.IO.FileInfo]::new($DestDir)).LinkTarget) {
+        Log "$DestDir is a symlink -- never followed; nothing pruned"
+        return
+    }
+    if (-not [System.IO.Directory]::Exists($DestDir)) {
+        Log "No $DestDir -- no old aitools skill copies to prune"
+        return
+    }
+    Log "Pruning old aitools skill copies in $DestDir (local: $who loads ~/.agents/skills)"
+    if (-not (Test-Path -LiteralPath $src -PathType Container)) {
+        Log "No harness skills at $src (deploy-harness has not run) -- old aitools copies in $DestDir cannot be recognised; none removed"
+        return
+    }
+    try {
+        $entries = Get-FanoutSortedNames $src
+    } catch {
+        Write-AitWarn $ToolName "Cannot list $src -- $($_.Exception.Message) -- old aitools copies in $shown not pruned"
+        return
+    }
+
+    # The aitools names: harness skill directories, backup directories
+    # (<name>.bak.*) and the manifest's retired names
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $harness = New-Object System.Collections.Generic.List[string]
+    $baks = New-Object System.Collections.Generic.List[string]
+    foreach ($ent in $entries) {
+        if (-not [System.IO.Directory]::Exists((Join-Path $src $ent))) { continue }
+        switch (Get-SkillNameKind $ent) {
+            "skill" { $harness.Add($ent); [void]$names.Add($ent) }
+            "backup" {
+                $base = [regex]::Replace($ent, '\.bak\..*\z', '', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+                if ($base) { $baks.Add($ent); [void]$names.Add($base) }
+            }
+        }
+    }
+    if ((Test-Path -LiteralPath $manifestPath) -or $null -ne ([System.IO.FileInfo]::new($manifestPath)).LinkTarget) {
+        try {
+            $m = Read-HarnessManifest -Path $manifestPath -Kind "skills"
+            if ($m.Status -ceq "header-bad") {
+                Log "Skills manifest $manifestPath has a bad header -- retired names taken from the backups in $src only"
+            } else {
+                foreach ($r in $m.Rules) { if ($r.Source -ceq "retired") { [void]$names.Add($r.Name) } }
+            }
+        } catch {
+            Log "Cannot read the skills manifest ($($_.Exception.Message)) -- retired names taken from the backups in $src only"
+        }
+    }
+
+    try {
+        $dList = Get-FanoutSortedNames $DestDir
+    } catch {
+        Write-AitWarn $ToolName "Cannot list $DestDir -- $($_.Exception.Message) -- old aitools copies not pruned; check its permissions"
+        return
+    }
+
+    Initialize-DeployTracker
+    $kept = New-Object System.Collections.Generic.List[string]
+    $bakRoot = ""
+    foreach ($ent in $dList) {
+        # Hidden entries and *.bak.* directories are not skills
+        if ((Get-SkillNameKind $ent) -ne "skill") { continue }
+        $path = Join-Path $DestDir $ent
+        # A symlink or junction (listed, so it exists; dangling too)
+        $info = [System.IO.FileInfo]::new($path)
+        if ($null -ne $info.LinkTarget -or ($info.Attributes -band $reparse)) {
+            Log "Preserved ${ent}: a symlink (never followed)"
+            continue
+        }
+        if (-not [System.IO.Directory]::Exists($path)) { continue }
+        # Names Claude Code owns are never removed
+        if (Test-FanoutSkillReserved $ent) { continue }
+        if (-not $names.Contains($ent)) {
+            Log "Preserved user skill: $ent"
+            continue
+        }
+        $why = ""
+        # Every file equal to the harness copy's file or one of its backups
+        foreach ($h in $harness) {
+            if (-not [string]::Equals($h, $ent, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $rc = Test-FanoutFilesMatchHarness $path (Join-Path $src $h)
+            if ($rc -eq 0) { $why = "its files match $h in ~/.aitools/skills or their backups"; break }
+            if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $path with $(Join-Path $src $h)" }
+        }
+        # Or the whole directory equal to a backup directory of that name
+        if (-not $why) {
+            foreach ($b in $baks) {
+                if (-not $b.StartsWith("$ent.bak.", [StringComparison]::OrdinalIgnoreCase)) { continue }
+                # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not count
+                $rc = Test-FanoutDirMatchesIgnoringJunk $path (Join-Path $src $b)
+                if ($rc -eq 0) { $why = "same files as $b"; break }
+                if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $path with $(Join-Path $src $b)" }
+            }
+        }
+        if (-not $why) {
+            Write-AitWarn $ToolName "Kept ${ent}: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- $who still loads it beside ~/.agents/skills; delete it if it is an old aitools copy"
+            $kept.Add($ent)
+            continue
+        }
+        if ($DryRun) {
+            Log "[DRY RUN] Would back up and remove $ent (an old aitools copy; $why)"
+            continue
+        }
+        # Backup beside DestDir (DestDir.bak.<UTC>\<name>), one directory per run
+        if (-not $bakRoot) {
+            $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
+            $bakRoot = "${DestDir}.bak.${ts}"
+            $bn = 0
+            while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
+            $bakMade = $false
+            try {
+                [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
+                $bakMade = $true
+            } catch {
+                Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
+            }
+            # Keep the newest 5 DestDir.bak.<UTC> directories (this one included)
+            if ($bakMade) { Remove-FanoutOldDestBackups $DestDir 5 }
+        }
+        $bakDir = Join-Path $bakRoot $ent
+        $backed = $false
+        $bakWhy = "no backup directory"
+        if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
+            try {
+                Copy-DirectoryTree -Source $path -Dest $bakDir
+                $bakWhy = "the copy differs"
+                $backed = ((Test-FanoutDirMatches $path $bakDir) -eq 0)
+            } catch {
+                $bakWhy = $_.Exception.Message
+                $backed = $false
+            }
+        }
+        if (-not $backed) {
+            Write-AitError $ToolName "Not removed: $ent (old aitools copy)" "backup to $bakRoot failed: $bakWhy"
+            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $ent
+            continue
+        }
+        $rmWhy = ""
+        try {
+            [System.IO.Directory]::Delete($path, $true)
+        } catch {
+            $rmWhy = $_.Exception.Message
+        }
+        if ($rmWhy -or (Test-Path -LiteralPath $path)) {
+            if (-not $rmWhy) { $rmWhy = "still present" }
+            Write-AitError $ToolName "Cannot remove $path (old aitools copy; it may be partly removed; backup in $bakDir)" "$rmWhy"
+            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $ent
+            continue
+        }
+        Log "Removed $ent (an old aitools copy; $why; backup in $bakRoot)"
+        Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $ent
+    }
+    if ($kept.Count -gt 0) {
+        Write-AitLibActionOnce "$who still loads old skill copies in $shown beside ~/.agents/skills: $($kept -join ', ') -- delete them unless you wrote them"
+    }
+}
+
 # ---------------------------------------------------------------------------
 # Write-JsonFieldDetail -What -Detail -LocalLabel -SourceLabel: the element
 # lines of an array field under its review header, one per line, colour-coded

@@ -90,6 +90,12 @@ expanded with `aitool-continue` and `tool-adopt`; new
 `tests/agents/test-setup-user-agents.sh/.ps1` and renamed
 `tests/antigravity/test-antigravity-fanout.sh/.ps1`).
 
+v1.8 (2026-12-31, mission `Me238-001-cursor-skill-prune`): section 5.2
+documents the local prune of old aitools copies in `~/.cursor/skills/` (RFI
+`d8de-3`); section 10 corrects what RFI `e7bd-17` did there; 11
+pre-existing `markdownlint-cli2` errors (`MD033` placeholders, one `MD018`
+line start) fixed with code spans and a rewrap, wording unchanged.
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
 124, 123 and 125); section 6.2 names the PR or batch that built each step.
@@ -141,7 +147,7 @@ What a skill is not:
 
 | Layer | Holds | Loaded | Source |
 |-------|-------|--------|--------|
-| Rule | Intent, principle, directives, trigger directive "When to invoke /<skill>" | Always (or on `paths:` match) | `@reference/rules.md` section 3 |
+| Rule | Intent, principle, directives, trigger directive "When to invoke `/<skill>`" | Always (or on `paths:` match) | `@reference/rules.md` section 3 |
 | Skill | Governed process, menus, checklists; the gate to governed data | Description always (unless `disable-model-invocation`), body on invocation | this file |
 | Reference | Detail, rationale | When read | `@.claude/rules/documentation-standards.md` |
 | Registry | Structured data (governed) | Through its skill only | `@.claude/rules/frameworks.md` "Three-layer registry pattern" |
@@ -323,8 +329,8 @@ Scope modifiers compose with the base artifact `skill` (`/glossary` skill;
 ### 5.1 Claude Code
 
 From code.claude.com/docs/en/skills (read with chrome-devtools, 2026-10-27,
-Claude Code 2.1.309; recorded as `@reference/tool-ops-claude-code.md` item
-#29):
+Claude Code 2.1.309; recorded as `@reference/tool-ops-claude-code.md`
+item #29):
 
 - **Locations**: enterprise (managed settings), personal
   `~/.claude/skills/<name>/SKILL.md` ("All your projects on this machine,
@@ -347,7 +353,7 @@ Claude Code 2.1.309; recorded as `@reference/tool-ops-claude-code.md` item
 - **Live changes**: Claude Code picks up added, edited or removed skills in
   the running session; "Live change detection covers SKILL.md text only". A
   fan-out run during a session changes that session's skills.
-- **Symlinks**: "a <skill-name> entry in the enterprise, personal, or
+- **Symlinks**: "a `<skill-name>` entry in the enterprise, personal, or
   project location can be a symlink to a directory elsewhere on disk";
   Claude Code loads it once even if several locations point at it. (The
   firecrawl skills in `~/.claude/skills/` on this Mac are symlinks into
@@ -391,6 +397,15 @@ From cursor.com/docs/skills (read with chrome-devtools, 2026-10-27):
   local machines (or `n/a (not installed)` when `~/.cursor` is absent). Grok
   Build also receives managed fleet defaults `[compat.cursor].skills = false`
   via `setup-user-cursor` step 6 (`~/.grok/config.toml`).
+- **Local prune (RFI `d8de-3`)**: on local machines step 5 also backs up and
+  removes the old aitools copies an earlier fan-out left in
+  `~/.cursor/skills/` (`fanout_prune_local_skills` /
+  `Invoke-LocalSkillsPrune`): a directory whose name is a harness or retired
+  skill, when every file matches the harness copy or one of its `*.bak.*`
+  backups, or the whole directory matches a `<name>.bak.*` backup directory.
+  Backups go beside the root (`~/.cursor/skills.bak.<UTC>/`, newest 5 kept);
+  user skills and symlinks stay, and a changed copy stays with a warning and
+  an ACTION row. Without `~/.aitools/skills` nothing is removed.
 - **Cloud**: `~/.cursor/skills/` stays local unless "Sync Skills for Cloud
   Agents" is on; `~/.agents/skills/` never syncs. In `cursor-cloud`
   containers, `setup-user-cursor` step 5 (and the `setup-user-skills`
@@ -509,9 +524,9 @@ and extended in Batches 1-3b:
   the harness copy (set and cleared; skipped on Windows).
 - **Never overwrite what the fan-out does not own**: `DEST/<name>` that is a
   symlink or a plain file is not written (`log_warn`, tracker `preserved`,
-  one ACTION row "<Tool> skills in <DEST> not updated (a symlink or a file,
-  not a directory the fan-out owns): <names> -- move them aside to get the
-  aitools copy"). Every directory in DEST that was not deployed this run
+  one ACTION row "`<Tool>` skills in `<DEST>` not updated (a symlink or a
+  file, not a directory the fan-out owns): `<names>` -- move them aside to
+  get the aitools copy"). Every directory in DEST that was not deployed this run
   (third-party skills, `synced`, the firecrawl symlinks) is `preserved`.
 - **Retired skills**: `DEST/<name>` is removed only when
   `fanout_dir_matches` says every file in it matches
@@ -519,8 +534,8 @@ and extended in Batches 1-3b:
   first backed up to `<DEST>.bak.<UTC>/<name>/` **beside** DEST, not inside
   it (Claude Code and Cursor would load a backup inside DEST as a skill),
   and the backup is verified; then tracker `removed`. Otherwise it is kept
-  with an ACTION row "<Tool> still loads retired skills in <DEST>: <names>
-  -- delete them unless you wrote them".
+  with an ACTION row "`<Tool>` still loads retired skills in `<DEST>`:
+  `<names>` -- delete them unless you wrote them".
 - **No manifest**: every skill fanned out, none retired, adopt not offered.
   Bad header: WARN + ACTION "Run aitools to rebuild ~/.aitools/skills and
   its manifest". Unreadable: ERROR `cannot read skills manifest`, fan-out
@@ -747,20 +762,22 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
   reviews of PR 124, NB3, and PR 125, N2). `setup-user-skills` reverse
   discovery skips `RETIRED_SKILL_NAMES` (`aitool-continue`, `aitool-eval`,
   `aitool-ops`, `tool-adopt`, case-insensitive) in both fallback and fan-out
-  modes with the log line "Not offered for adoption: <name> (an aitools skill
-  retired before the skills manifest existed; delete ~/.claude/skills/<name>
-  if you no longer use it)". Nothing removes pre-manifest stale copies: in
-  fan-out mode `setup-user-skills` does not write `~/.claude/skills` (FD-9),
-  and no harness copy exists to prove a copy is unmodified. Delete them by
-  hand (back them up first) until a follow-up retires them.
+  modes with the log line "Not offered for adoption: `<name>` (an aitools
+  skill retired before the skills manifest existed; delete
+  `~/.claude/skills/<name>` if you no longer use it)". Nothing removes
+  pre-manifest stale copies: in fan-out mode `setup-user-skills` does not
+  write `~/.claude/skills` (FD-9), and no harness copy exists to prove a
+  copy is unmodified. Delete them by hand (back them up first) until a
+  follow-up retires them.
 - `@reference/cursor-practices.md` said the Cursor agent CLI does not read
   `~/.claude/skills/`; Cursor's docs say Cursor loads it. Which held for the
   Cursor CLI before its switch to Grok Build: unknown. Grok Build reads it
   in the main session (F-3, F-10; section 5.2).
 - Cursor duplicate resolution across `~/.cursor/skills/`,
   `~/.claude/skills/`, and `.claude/skills/`: unknown; on local machines
-  RFI `e7bd-17` removes the `~/.cursor/skills/` copy (`setup-user-cursor`
-  emits `n/a (uses ~/.agents/skills)`), and Grok Build sets
+  RFI `e7bd-17` stops the `~/.cursor/skills/` fan-out (`setup-user-cursor`
+  emits `n/a (uses ~/.agents/skills)`), RFI `d8de-3` removes the old copies
+  there (section 5.2), and Grok Build sets
   `[compat.cursor].skills = false` by fleet default.
 - `tests/expected-behaviors.md` <!-- path-ref: ignore --> in 6 skills has no
   governing spec (who runs it, when, format).
