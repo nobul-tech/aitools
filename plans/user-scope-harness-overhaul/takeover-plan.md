@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.4 (2026-12-31): `#285` merged; mission 001 done; mission 002 running;
+RFI d8de-17 added.
 v1.3 (2026-12-31): mission 008 handed back (PR `#287`); `code-delegate`
 verified on Opus 5.5; mission 001 launched; RFI d8de-8 closed, d8de-14 to
 d8de-16 added.
@@ -38,9 +40,11 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
 
 ## 1. Status
 
-- 11 of 14 overhaul PRs are merged on `main` (`9a1cf7b7`). `#283` merged
-  2026-12-30T22:03Z; the hook suites and the matrix gate pass on `main`.
-- 3 are open and reviewed: `#284`, `#285`, `#286`.
+- 12 of 14 overhaul PRs are merged on `main`. `#283` merged
+  2026-12-30T22:03Z (`9a1cf7b7`) and `#285` merged 2026-12-31T01:32Z
+  (`37bac436`); the hook suites and the matrix gate pass on `main` after each.
+- 2 are open and reviewed: `#284`, `#286`. `#287` (model-policy RFCs) is open
+  and waits for a merge order.
 - Mission states are in section 6. The commander's phone copy of this plan is
   a Claude Doc, updated at every merge, launch and hand-back.
 
@@ -146,8 +150,8 @@ Missions:
 
 | Mission | Work, model | Starts when | Done when (summary) | State |
 | --- | --- | --- | --- | --- |
-| `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Running since 2026-12-31T00:15Z on Opus 5.5 |
-| `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Waiting |
+| `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Done, verified; `#285` merged at `2644a5fb` (merge `37bac436`) |
+| `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Running on Opus 5.5: local work done and spot-checked at `bc4f27a6`; push, re-reviews and CI in progress |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Waiting |
 | `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
@@ -176,6 +180,13 @@ results do not replace the gate.
 - **RFI d8de-7: which model for documents that are not RFCs?** TD-1 names code
   and RFCs. Rules, skills, references and plans are neither. Suggest: Fable
   5.2 high, the same as RFCs; that is what the missions use until answered.
+- **RFI d8de-17: who carries the follow-ups the landing missions found?**
+  Four matrix items from the `#285` reviews (per-platform status labels, an
+  alias table the test oracle does not reuse, a display-name mismatch, a
+  missing index row); the "planned OpenCode" wording in
+  `reference/hook-spec-template.md`; canonical instead of native OpenCode
+  event names in the matrix. Suggest: the matrix items go to mission 004 and
+  the OpenCode doc items to mission 003.
 - **RFI d8de-14: merge `#287` (the model-policy RFC amendments)?** It records
   the decision as D-DEL16 and amends RFCs 0004 v3, 0006, 0008 and 0009. It
   also adds an amendment convention to `rfcs/README.md`, reads "a mission that
