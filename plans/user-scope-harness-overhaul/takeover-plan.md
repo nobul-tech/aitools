@@ -22,6 +22,9 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.3 (2026-12-31): mission 008 handed back (PR `#287`); `code-delegate`
+verified on Opus 5.5; mission 001 launched; RFI d8de-8 closed, d8de-14 to
+d8de-16 added.
 v1.2 (2026-12-30): mission 005 handed back and was verified; RFIs d8de-10
 to d8de-13 added.
 v1.1 (2026-12-30): adds the commander's decisions and RFI answers, the
@@ -73,8 +76,9 @@ result. Facts established on 2026-12-30:
   (`.claude/agents/<name>.md`, `model:` and `effort:` frontmatter). Two
   definitions exist, untracked, in the main checkout: `code-delegate` (Opus
   5.5, high) and `rfc-delegate` (Fable 5.2, high).
-- The running session did not load them (RFI d8de-8). Until it does, no code
-  mission launches.
+- The running session did not list them for about two hours, then did. A
+  probe through `code-delegate` on 2026-12-31 ran `claude-opus-5-5` at `high`
+  effort, so code missions launch through it (RFI d8de-8 closed).
 - A nested delegate with no `model` parameter inherits its parent's model.
 - Verification: the `message.model` value in the delegate's transcript. The
   `pickedEffortModel` field of its `meta.json` showed the parent's model and
@@ -142,14 +146,14 @@ Missions:
 
 | Mission | Work, model | Starts when | Done when (summary) | State |
 | --- | --- | --- | --- | --- |
-| `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Held |
+| `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Running since 2026-12-31T00:15Z on Opus 5.5 |
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Waiting |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Waiting |
 | `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
-| `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Running since 2026-12-30T22:10Z |
+| `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Done 2026-12-30T23:55Z, verified: PR `#287` at `93928ae8`, 8/8 green, RFC review `PASS`; waits for a merge order (RFI d8de-14) |
 | `Md8de-009-model-policy-enforcement` | Code, Opus 5.5 | 008 and `#284` merged | Pinned agent types deployed and a guard check shipped, as 008 specifies | Waiting |
 
 ## 7. Gate for every merge
@@ -172,12 +176,21 @@ results do not replace the gate.
 - **RFI d8de-7: which model for documents that are not RFCs?** TD-1 names code
   and RFCs. Rules, skills, references and plans are neither. Suggest: Fable
   5.2 high, the same as RFCs; that is what the missions use until answered.
-- **RFI d8de-8: how should this session get Opus 5.5 delegates?** The pinned
-  agent types exist on disk but the running session does not list them.
-  Suggest: restart (resume) the Claude Code session so they load; the session
-  commander then proves the model with a probe before launching 001. The
-  alternative is to run the session itself on Opus 5.5 so code delegates
-  inherit it.
+- **RFI d8de-14: merge `#287` (the model-policy RFC amendments)?** It records
+  the decision as D-DEL16 and amends RFCs 0004 v3, 0006, 0008 and 0009. It
+  also adds an amendment convention to `rfcs/README.md`, reads "a mission that
+  changes any code is code work", and normalizes the Markdown of the files it
+  touches. Suggest: the commander reads RFC 0006 "Amendment 2026-12-30"
+  first, then orders the merge.
+- **RFI d8de-15: also set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`?** It
+  would make the `opus` alias mean Opus 5.5 everywhere on the machine,
+  including the commander's own sessions. Suggest: leave it unset; the pinned
+  agent types meet the decision without it.
+- **RFI d8de-16: may the pinned agent types also appear in the Cursor / Grok
+  Build editor?** Its documentation lists `~/.claude/agents/` as a subagent
+  location, so deploying there reaches beyond Claude Code. Suggest: accept if
+  mission 009 observes that they stay idle there unless named; otherwise hold
+  the user-scope deployment.
 - **RFI d8de-9: keep the personal text in the trimmed template?** Mission 005
   kept `Writing & Email Style`, the identity paragraph and list, and the two
   closing paragraphs of the old `What aitools IS` section (1,836 B; the
