@@ -1048,7 +1048,11 @@ fi
 # ============================================================
 log "Step 24: Deploy configurations"
 
-DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
+# Same order as deploy_configs in scripts/aitools (deploy-harness ran in Step 23):
+# setup-user-opencode and setup-user-codex run before setup-user-agents so
+# ~/.config/opencode and ~/.codex exist for ~/.agents/skills/ on a machine with
+# only that CLI (RFI d8de-19); setup-user-cursor before setup-cursor-ide-mcp.
+DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-opencode.sh setup-user-codex.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
 
 for script in $DEPLOY_SCRIPTS; do
     script_path="$SCRIPT_DIR/$script"

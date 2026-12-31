@@ -3932,32 +3932,79 @@ function Test-FanoutSkillReserved([string]$Name) {
 # a temp copy of Target without OS junk files (.DS_Store, Thumbs.db,
 # desktop.ini, any depth, case-insensitive), so a Finder or Explorer file never
 # blocks a retired prune. Same return codes; 2 also when the temp copy fails
-# (detail log). Parity: _fanout_matches_ignoring_junk in aitools-lib.sh.
+# (detail log). A Target that is or holds a symlink, junction or other reparse
+# point is 1 before any copy (Test-FanoutTreeHasReparse; 2 when it cannot be
+# listed): Copy-DirectoryTree follows links, so the temp copy would hide one
+# from Test-FanoutDirMatches (PR #291 review N1, e238-3; the .sh's cp -R
+# copies a link as a link). The temp copy is removed with Remove-FanoutTree (a
+# ReadOnly file in it does not leave it behind). Parity:
+# _fanout_matches_ignoring_junk in aitools-lib.sh.
 function Test-FanoutDirMatchesIgnoringJunk([string]$Target, [string]$Candidate) {
+    $reparse = [System.IO.FileAttributes]::ReparsePoint
+    # A missing Target reads as all attributes set: 1, as in Test-FanoutDirMatches
+    if (([System.IO.DirectoryInfo]::new($Target)).Attributes -band $reparse) { return 1 }
+    $hasLink = Test-FanoutTreeHasReparse $Target
+    if ($hasLink -ne 0) { return $hasLink }
     $tmpd = Join-Path ([System.IO.Path]::GetTempPath()) ("aitools-fanout-" + [guid]::NewGuid().ToString("N"))
     try {
         Copy-DirectoryTree -Source $Target -Dest (Join-Path $tmpd "t")
-        $reparse = [System.IO.FileAttributes]::ReparsePoint
         foreach ($f in [System.IO.Directory]::EnumerateFiles((Join-Path $tmpd "t"), "*", [System.IO.SearchOption]::AllDirectories)) {
             $info = [System.IO.FileInfo]::new($f)
             if ($info.Attributes -band $reparse) { continue }
-            if ($info.Name.ToLowerInvariant() -in @(".ds_store", "thumbs.db", "desktop.ini")) { [System.IO.File]::Delete($f) }
+            if ($info.Name.ToLowerInvariant() -in @(".ds_store", "thumbs.db", "desktop.ini")) {
+                if ($info.Attributes -band [System.IO.FileAttributes]::ReadOnly) { $info.Attributes = $info.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly) }
+                [System.IO.File]::Delete($f)
+            }
         }
     } catch {
         LogDetail "fanout: cannot copy $Target to compare it: $($_.Exception.Message)"
         if ([System.IO.Directory]::Exists($tmpd)) {
-            try { [System.IO.Directory]::Delete($tmpd, $true) } catch { LogDetail "fanout: cannot remove ${tmpd}: $($_.Exception.Message)" }
+            try { Remove-FanoutTree $tmpd } catch { LogDetail "fanout: cannot remove ${tmpd}: $($_.Exception.Message)" }
         }
         return 2
     }
     $rc = Test-FanoutDirMatches (Join-Path $tmpd "t") $Candidate
-    try { [System.IO.Directory]::Delete($tmpd, $true) } catch { LogDetail "fanout: cannot remove ${tmpd}: $($_.Exception.Message)" }
+    try { Remove-FanoutTree $tmpd } catch { LogDetail "fanout: cannot remove ${tmpd}: $($_.Exception.Message)" }
     return $rc
+}
+
+# Remove-FanoutTree Path: delete the directory tree Path (Directory.Delete,
+# recursive) after clearing the ReadOnly attribute on the regular files and
+# directories inside it: on Windows Directory.Delete fails on a ReadOnly file,
+# and File.Copy (Copy-DirectoryTree) keeps the attribute, so a backup copy
+# holds it too (PR #291 review N9). A symlink, junction or other reparse point
+# inside is never followed and its attribute never changed (Directory.Delete
+# removes the link, not its target); Path itself being one throws, nothing
+# removed. Throws when an entry cannot be listed or changed, when the delete
+# fails, or when Path is still there after it. Used by
+# Invoke-FanoutBackupRemove, Remove-FanoutOldDestBackups and
+# Test-FanoutDirMatchesIgnoringJunk. Parity: rm -rf in aitools-lib.sh (there a
+# read-only file in a writable directory is no obstacle).
+function Remove-FanoutTree([string]$Path) {
+    $ro = [System.IO.FileAttributes]::ReadOnly
+    $reparse = [System.IO.FileAttributes]::ReparsePoint
+    $rootInfo = [System.IO.DirectoryInfo]::new($Path)
+    if (-not $rootInfo.Exists) { return }
+    if ($rootInfo.Attributes -band $reparse) { throw "$Path is a symlink or junction -- not removed" }
+    $stack = New-Object System.Collections.Generic.Stack[System.IO.DirectoryInfo]
+    $stack.Push($rootInfo)
+    while ($stack.Count -gt 0) {
+        $d = $stack.Pop()
+        if ($d.Attributes -band $ro) { $d.Attributes = $d.Attributes -band (-bnot $ro) }
+        foreach ($e in $d.GetFileSystemInfos()) {
+            if ($e.Attributes -band $reparse) { continue }
+            if ($e -is [System.IO.DirectoryInfo]) { $stack.Push($e); continue }
+            if ($e.Attributes -band $ro) { $e.Attributes = $e.Attributes -band (-bnot $ro) }
+        }
+    }
+    [System.IO.Directory]::Delete($Path, $true)
+    if ([System.IO.Directory]::Exists($Path)) { throw "still present after the delete" }
 }
 
 # Remove-FanoutOldDestBackups DestDir Keep: remove all but the newest Keep
 # DestDir.bak.<UTC>[-n] directories beside DestDir (literal name match, never a
-# wildcard; the pattern Backup-Dir prunes). Failures are warnings.
+# wildcard; the pattern Backup-Dir prunes) with Remove-FanoutTree, so an old
+# backup holding a ReadOnly file goes too. Failures are warnings.
 # Parity: _fanout_prune_dest_backups in aitools-lib.sh.
 function Remove-FanoutOldDestBackups([string]$DestDir, [int]$Keep) {
     $reparse = [System.IO.FileAttributes]::ReparsePoint
@@ -3976,12 +4023,122 @@ function Remove-FanoutOldDestBackups([string]$DestDir, [int]$Keep) {
     for ($i = $Keep; $i -lt $names.Count; $i++) {
         $old = Join-Path $parent $names[$i]
         try {
-            [System.IO.Directory]::Delete($old, $true)
+            Remove-FanoutTree $old
             Log "Pruned old backup: $old"
         } catch {
             LogWarn "Could not prune old backup ${old}: $($_.Exception.Message)"
         }
     }
+}
+
+# Invoke-FanoutBackupRemove -ToolName -DestDir -Path -Name -What -RemovedWhat
+# -Why -State: back up the fan-out's copy Path (DestDir\Name) to
+# DestDir.bak.<UTC>\Name beside DestDir and remove it; the one
+# backup-and-remove step of the retired prune and the collision cleanup
+# (Invoke-HarnessSkillsFanout) and of Invoke-LocalSkillsPrune (RFI d8de-24).
+# The caller has proven Path the fan-out's copy and refused one that holds a
+# reparse point (Test-FanoutTreeHasReparse), and passes one -State hashtable
+# per run, @{ BakRoot = ""; Backed = 0 }: one DestDir.bak.<UTC> directory per
+# run, made on the first copy (lazily). The copy is Copy-DirectoryTree
+# (directory modes as cp -R keeps them, off Windows) verified with
+# Test-FanoutDirMatches; the newest 5 DestDir.bak.<UTC> directories are kept,
+# rotated only after this run's first verified copy (PR #291 review N3). A
+# failed backup: one Write-AitError ToolName "Not removed: Name (What)" with
+# its reason, a failed tracker item, its partial copy removed, and the backup
+# directory too while it holds no verified copy. The copy is removed with
+# Remove-FanoutTree (ReadOnly files and directories inside are no obstacle,
+# PR #291 review N9); a failed remove: one Write-AitError ToolName "Cannot
+# remove Path (What; it may be partly removed; backup in ...)" with the
+# reason, a failed tracker item. Removed: an info log "Removed Name
+# (RemovedWhat; Why; backup in ...)" and a "removed" tracker item.
+# Parity: _fanout_backup_remove in aitools-lib.sh.
+function Invoke-FanoutBackupRemove {
+    param(
+        [string]$ToolName,
+        [string]$DestDir,
+        [string]$Path,
+        [string]$Name,
+        [string]$What,
+        [string]$RemovedWhat,
+        [string]$Why,
+        [hashtable]$State
+    )
+    if (-not $State.BakRoot) {
+        $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
+        $root = "${DestDir}.bak.${ts}"
+        $bn = 0
+        while (Test-Path -LiteralPath $root) { $bn++; $root = "${DestDir}.bak.${ts}-$bn" }
+        $State.BakRoot = $root
+        try {
+            [System.IO.Directory]::CreateDirectory($root) | Out-Null
+        } catch {
+            Write-AitWarn $ToolName "Cannot create the backup directory ${root}: $($_.Exception.Message)"
+        }
+    }
+    $bakRoot = $State.BakRoot
+    $bakDir = Join-Path $bakRoot $Name
+    $backed = $false
+    $made = $false
+    $bakWhy = "no backup directory"
+    if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
+        $made = $true
+        try {
+            Copy-DirectoryTree -Source $Path -Dest $bakDir
+            # Directory modes as cp -R keeps them (the .sh), not the default
+            if (-not $IsWindows) {
+                $rootFull = [System.IO.Path]::GetFullPath($Path)
+                foreach ($d in @($rootFull) + @([System.IO.Directory]::EnumerateDirectories($rootFull, "*", [System.IO.SearchOption]::AllDirectories))) {
+                    $to = Join-Path $bakDir ([System.IO.Path]::GetRelativePath($rootFull, $d))
+                    if ([System.IO.Directory]::Exists($to) -and $null -eq ([System.IO.FileInfo]::new($to)).LinkTarget) {
+                        [System.IO.File]::SetUnixFileMode($to, [System.IO.File]::GetUnixFileMode($d))
+                    }
+                }
+            }
+            $bakWhy = "the copy differs"
+            $backed = ((Test-FanoutDirMatches $Path $bakDir) -eq 0)
+        } catch {
+            $bakWhy = $_.Exception.Message
+            $backed = $false
+        }
+    }
+    if (-not $backed) {
+        Write-AitError $ToolName "Not removed: $Name ($What)" "backup to $bakRoot failed: $bakWhy"
+        Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $Name
+        # Leave no partial copy, and no backup directory that holds nothing
+        # (PR #291 review N3); a failure is a detail log line
+        if ($made -and (Test-Path -LiteralPath $bakDir)) {
+            try { Remove-FanoutTree $bakDir } catch { LogDetail "fanout: cannot remove the partial backup ${bakDir}: $($_.Exception.Message)" }
+        }
+        if ($State.Backed -eq 0 -and (Test-Path -LiteralPath $bakRoot -PathType Container)) {
+            try {
+                [System.IO.Directory]::Delete($bakRoot, $false)
+                $State.BakRoot = ""
+            } catch {
+                LogDetail "fanout: cannot remove the empty backup directory ${bakRoot}: $($_.Exception.Message)"
+            }
+        }
+        return
+    }
+    $State.Backed = $State.Backed + 1
+    if ($State.Backed -eq 1) {
+        # Keep the newest 5 DestDir.bak.<UTC> directories (this one included),
+        # rotated only once this run's backup holds a verified copy
+        Remove-FanoutOldDestBackups $DestDir 5
+    }
+    $rmWhy = ""
+    try {
+        Remove-FanoutTree $Path
+    } catch {
+        $rmWhy = $_.Exception.Message
+    }
+    if ($rmWhy -or (Test-Path -LiteralPath $Path)) {
+        if (-not $rmWhy) { $rmWhy = "still present" }
+        Write-AitError $ToolName "Cannot remove $Path ($What; it may be partly removed; backup in $bakDir)" "$rmWhy"
+        Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $Name
+        return
+    }
+    Log "Removed $Name ($RemovedWhat; $Why; backup in $bakRoot)"
+    Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $Name
 }
 
 # ---------------------------------------------------------------------------
@@ -4011,7 +4168,14 @@ function Remove-FanoutOldDestBackups([string]$DestDir, [int]$Keep) {
 # backup to DestDir.bak.<UTC>\<name>\ beside DestDir (not in DestDir, where the
 # tool would still load it as a skill); else kept, WARN and one ACTION row;
 # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not block
-# it; the newest 5 DestDir.bak.<UTC> directories are kept. A file with a NUL
+# it; a copy holding a symlink, junction or other reparse point is kept, never
+# followed (Test-FanoutTreeHasReparse runs first, as in Invoke-LocalSkillsPrune;
+# PR #291 review N1, e238-3). Backup and removal: Invoke-FanoutBackupRemove
+# (one DestDir.bak.<UTC> directory per run, made lazily; the newest 5 kept,
+# rotated only after this run's first verified copy; a failed backup leaves
+# neither its partial copy nor an empty backup directory; ReadOnly files are
+# no obstacle to the removal, PR #291 review N9). The collision cleanup
+# (-SkipSkills) follows the same rules. A file with a NUL
 # byte or invalid UTF-8 is copied byte for byte (no review menu, backup kept).
 # The names synced and anthropic-skills* belong to Claude Code: a harness
 # skill of that name is a failed item, never written, and is never removed
@@ -4354,7 +4518,9 @@ function Invoke-HarnessSkillsFanout {
     # deploy-harness made when it retired the skill. Any other directory of that
     # name may be the user's own: kept, with a warning.
     $rmKept = New-Object System.Collections.Generic.List[string]
-    $bakRoot = ""
+    # One DestDir.bak.<UTC> directory for this run's retired prune and
+    # collision cleanup (Invoke-FanoutBackupRemove)
+    $bakState = @{ BakRoot = ""; Backed = 0 }
     $dList = @()
     $unlisted = $false
     $rmSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -4393,15 +4559,22 @@ function Invoke-HarnessSkillsFanout {
             Write-AitWarn $ToolName "Cannot list the backups of $rm in ${fsSrc}: $($_.Exception.Message)"
         }
         $why = ""
-        foreach ($cand in $cands) {
-            if (-not (Test-Path -LiteralPath $cand -PathType Container)) { continue }
-            # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not count
-            $rc = Test-FanoutDirMatchesIgnoringJunk $rmPath $cand
-            if ($rc -eq 0) {
-                $why = "same files as $([System.IO.Path]::GetFileName($cand))"
-                break
+        # A copy holding a link is never the fan-out's copy: refused before the
+        # comparison, which copies with Copy-DirectoryTree and would follow it
+        # (PR #291 review N1, e238-3; as Invoke-LocalSkillsPrune)
+        $hasLink = Test-FanoutTreeHasReparse $rmPath
+        if ($hasLink -eq 2) { Write-AitWarn $ToolName "Cannot compare $rmPath with the harness copies in $fsSrc" }
+        if ($hasLink -eq 0) {
+            foreach ($cand in $cands) {
+                if (-not (Test-Path -LiteralPath $cand -PathType Container)) { continue }
+                # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not count
+                $rc = Test-FanoutDirMatchesIgnoringJunk $rmPath $cand
+                if ($rc -eq 0) {
+                    $why = "same files as $([System.IO.Path]::GetFileName($cand))"
+                    break
+                }
+                if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $rmPath with $cand" }
             }
-            if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $rmPath with $cand" }
         }
         if (-not $why) {
             Write-AitWarn $ToolName "Kept ${rmDir}: the skills manifest retires $rm, but this directory matches no harness copy (it may be your own) -- $who still loads it; delete it if it is an old fan-out copy"
@@ -4412,64 +4585,8 @@ function Invoke-HarnessSkillsFanout {
             Log "[DRY RUN] Would back up and remove $rmDir (retired skill; $why)"
             continue
         }
-        # Backup beside DestDir (DestDir.bak.<UTC>\<name>), one directory per run
-        if (-not $bakRoot) {
-            $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
-            $bakRoot = "${DestDir}.bak.${ts}"
-            $bn = 0
-            while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
-            $bakMade = $false
-            try {
-                [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
-                $bakMade = $true
-            } catch {
-                Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
-            }
-            # Keep the newest 5 DestDir.bak.<UTC> directories (this one included)
-            if ($bakMade) { Remove-FanoutOldDestBackups $DestDir 5 }
-        }
-        $bakDir = Join-Path $bakRoot $rmDir
-        $backed = $false
-        $bakWhy = "no backup directory"
-        if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
-            try {
-                Copy-DirectoryTree -Source $rmPath -Dest $bakDir
-                # Directory modes as cp -R keeps them (the .sh), not the default
-                if (-not $IsWindows) {
-                    $rootFull = [System.IO.Path]::GetFullPath($rmPath)
-                    foreach ($d in @($rootFull) + @([System.IO.Directory]::EnumerateDirectories($rootFull, "*", [System.IO.SearchOption]::AllDirectories))) {
-                        $to = Join-Path $bakDir ([System.IO.Path]::GetRelativePath($rootFull, $d))
-                        if ([System.IO.Directory]::Exists($to) -and $null -eq ([System.IO.FileInfo]::new($to)).LinkTarget) {
-                            [System.IO.File]::SetUnixFileMode($to, [System.IO.File]::GetUnixFileMode($d))
-                        }
-                    }
-                }
-                $bakWhy = "the copy differs"
-                $backed = ((Test-FanoutDirMatches $rmPath $bakDir) -eq 0)
-            } catch {
-                $bakWhy = $_.Exception.Message
-                $backed = $false
-            }
-        }
-        if (-not $backed) {
-            Write-AitError $ToolName "Not removed: $rmDir (retired skill)" "backup to $bakRoot failed: $bakWhy"
-            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
-            continue
-        }
-        $rmWhy = ""
-        try {
-            [System.IO.Directory]::Delete($rmPath, $true)
-        } catch {
-            $rmWhy = $_.Exception.Message
-        }
-        if ($rmWhy -or (Test-Path -LiteralPath $rmPath)) {
-            if (-not $rmWhy) { $rmWhy = "still present" }
-            Write-AitError $ToolName "Cannot remove $rmPath (retired skill; it may be partly removed; backup in $bakDir)" "$rmWhy"
-            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
-            continue
-        }
-        Log "Removed $rmDir (retired skill; $why; backup in $bakRoot)"
-        Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $rmDir
+        # Backup beside DestDir (DestDir.bak.<UTC>\<name>, one directory per run), then remove
+        Invoke-FanoutBackupRemove -ToolName $ToolName -DestDir $DestDir -Path $rmPath -Name $rmDir -What "retired skill" -RemovedWhat "retired skill" -Why $why -State $bakState
     }
     if ($rmKept.Count -gt 0) {
         Write-Summary "ACTION" "" "$who still loads retired skills in ${shown}: $($rmKept -join ', ') -- delete them unless you wrote them"
@@ -4511,14 +4628,19 @@ function Invoke-HarnessSkillsFanout {
                 Write-AitWarn $ToolName "Cannot list the backups of $cm in ${fsSrc}: $($_.Exception.Message)"
             }
             $why = ""
-            foreach ($cand in $cands) {
-                if (-not (Test-Path -LiteralPath $cand -PathType Container)) { continue }
-                $rc = Test-FanoutDirMatchesIgnoringJunk $rmPath $cand
-                if ($rc -eq 0) {
-                    $why = "same files as $([System.IO.Path]::GetFileName($cand))"
-                    break
+            # A copy holding a link is never the fan-out's copy (as above)
+            $hasLink = Test-FanoutTreeHasReparse $rmPath
+            if ($hasLink -eq 2) { Write-AitWarn $ToolName "Cannot compare $rmPath with the harness copies in $fsSrc" }
+            if ($hasLink -eq 0) {
+                foreach ($cand in $cands) {
+                    if (-not (Test-Path -LiteralPath $cand -PathType Container)) { continue }
+                    $rc = Test-FanoutDirMatchesIgnoringJunk $rmPath $cand
+                    if ($rc -eq 0) {
+                        $why = "same files as $([System.IO.Path]::GetFileName($cand))"
+                        break
+                    }
+                    if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $rmPath with $cand" }
                 }
-                if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $rmPath with $cand" }
             }
             if (-not $why) {
                 Write-AitWarn $ToolName "Kept ${rmDir}: collides with an enabled plugin, but this directory matches no harness copy (it may be your own) -- $who still loads it; delete it if it is an old fan-out copy"
@@ -4528,61 +4650,8 @@ function Invoke-HarnessSkillsFanout {
                 Log "[DRY RUN] Would back up and remove $rmDir (collides with enabled plugin; $why)"
                 continue
             }
-            if (-not $bakRoot) {
-                $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
-                $bakRoot = "${DestDir}.bak.${ts}"
-                $bn = 0
-                while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
-                $bakMade = $false
-                try {
-                    [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
-                    $bakMade = $true
-                } catch {
-                    Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
-                }
-                if ($bakMade) { Remove-FanoutOldDestBackups $DestDir 5 }
-            }
-            $bakDir = Join-Path $bakRoot $rmDir
-            $backed = $false
-            $bakWhy = "no backup directory"
-            if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
-                try {
-                    Copy-DirectoryTree -Source $rmPath -Dest $bakDir
-                    if (-not $IsWindows) {
-                        $rootFull = [System.IO.Path]::GetFullPath($rmPath)
-                        foreach ($d in @($rootFull) + @([System.IO.Directory]::EnumerateDirectories($rootFull, "*", [System.IO.SearchOption]::AllDirectories))) {
-                            $to = Join-Path $bakDir ([System.IO.Path]::GetRelativePath($rootFull, $d))
-                            if ([System.IO.Directory]::Exists($to) -and $null -eq ([System.IO.FileInfo]::new($to)).LinkTarget) {
-                                [System.IO.File]::SetUnixFileMode($to, [System.IO.File]::GetUnixFileMode($d))
-                            }
-                        }
-                    }
-                    $bakWhy = "the copy differs"
-                    $backed = ((Test-FanoutDirMatches $rmPath $bakDir) -eq 0)
-                } catch {
-                    $bakWhy = $_.Exception.Message
-                    $backed = $false
-                }
-            }
-            if (-not $backed) {
-                Write-AitError $ToolName "Not removed: $rmDir (collides with enabled plugin)" "backup to $bakRoot failed: $bakWhy"
-                Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
-                continue
-            }
-            $rmWhy = ""
-            try {
-                [System.IO.Directory]::Delete($rmPath, $true)
-            } catch {
-                $rmWhy = $_.Exception.Message
-            }
-            if ($rmWhy -or (Test-Path -LiteralPath $rmPath)) {
-                if (-not $rmWhy) { $rmWhy = "still present" }
-                Write-AitError $ToolName "Cannot remove $rmPath (collides with enabled plugin; backup in $bakDir)" "$rmWhy"
-                Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $rmDir
-                continue
-            }
-            Log "Removed $rmDir (collides with enabled plugin; $why; backup in $bakRoot)"
-            Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $rmDir
+            # The same backup directory as the retired prune of this run
+            Invoke-FanoutBackupRemove -ToolName $ToolName -DestDir $DestDir -Path $rmPath -Name $rmDir -What "collides with enabled plugin" -RemovedWhat "collides with enabled plugin" -Why $why -State $bakState
         }
     }
 
@@ -4740,10 +4809,13 @@ function Test-FanoutFilesMatchHarness([string]$Target, [string]$HarnessDir) {
 # Test-FanoutTreeHasReparse Path: 1 when the directory Path holds a symlink,
 # junction or other reparse point at any depth (never followed), 0 when it
 # holds none, 2 when an entry cannot be listed (one detail log line per
-# reason). Invoke-LocalSkillsPrune runs it before the <name>.bak.* comparison:
-# Test-FanoutDirMatchesIgnoringJunk copies the tree with Copy-DirectoryTree,
-# which follows links, so it would not see one (PR #291 review N1; the .sh's
-# cp -R copies a link as a link and fanout_dir_matches rejects it).
+# reason). Invoke-LocalSkillsPrune runs it before the <name>.bak.* comparison,
+# and the retired prune and collision cleanup of Invoke-HarnessSkillsFanout
+# before theirs: Test-FanoutDirMatchesIgnoringJunk copies the tree with
+# Copy-DirectoryTree, which follows links, so the comparison alone would not
+# see one (PR #291 review N1, e238-3; Test-FanoutDirMatchesIgnoringJunk runs
+# it too; the .sh's cp -R copies a link as a link and fanout_dir_matches
+# rejects it).
 function Test-FanoutTreeHasReparse([string]$Path) {
     $reparse = [System.IO.FileAttributes]::ReparsePoint
     $err = $false
@@ -4785,9 +4857,12 @@ function Test-FanoutTreeHasReparse([string]$Path) {
 #     only for a copy that holds no reparse point: Test-FanoutTreeHasReparse).
 # An aitools copy is copied to DestDir.bak.<UTC>\<name>\ beside DestDir (one
 # directory per run, verified with Test-FanoutDirMatches) and removed: a
-# "removed" tracker item (a DETAIL row). The newest 5 DestDir.bak.<UTC>
+# "removed" tracker item (a DETAIL row), through Invoke-FanoutBackupRemove (the
+# step Invoke-HarnessSkillsFanout shares). The newest 5 DestDir.bak.<UTC>
 # directories are kept, rotated only after this run's first verified copy; a
-# failed backup leaves neither its partial copy nor an empty backup directory.
+# failed backup leaves neither its partial copy nor an empty backup directory;
+# ReadOnly files in the copy or in an old backup are no obstacle to removing
+# it (Remove-FanoutTree, PR #291 review N9).
 # A copy with an aitools name that does not match stays: one Write-AitWarn
 # ToolName, and one ACTION row for all of them. A symlink or other reparse
 # point at DestDir\<name> or inside a copy is never followed or removed (a copy
@@ -4887,8 +4962,8 @@ function Invoke-LocalSkillsPrune {
 
     Initialize-DeployTracker
     $kept = New-Object System.Collections.Generic.List[string]
-    $bakRoot = ""
-    $backedCount = 0
+    # One DestDir.bak.<UTC> directory for this run (Invoke-FanoutBackupRemove)
+    $bakState = @{ BakRoot = ""; Backed = 0 }
     foreach ($ent in $dList) {
         # Hidden entries and *.bak.* directories are not skills
         if ((Get-SkillNameKind $ent) -ne "skill") { continue }
@@ -4939,72 +5014,8 @@ function Invoke-LocalSkillsPrune {
             Log "[DRY RUN] Would back up and remove $ent (an old aitools copy; $why)"
             continue
         }
-        # Backup beside DestDir (DestDir.bak.<UTC>\<name>), one directory per run
-        if (-not $bakRoot) {
-            $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")
-            $bakRoot = "${DestDir}.bak.${ts}"
-            $bn = 0
-            while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
-            try {
-                [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
-            } catch {
-                Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
-            }
-        }
-        $bakDir = Join-Path $bakRoot $ent
-        $backed = $false
-        $made = $false
-        $bakWhy = "no backup directory"
-        if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
-            $made = $true
-            try {
-                Copy-DirectoryTree -Source $path -Dest $bakDir
-                $bakWhy = "the copy differs"
-                $backed = ((Test-FanoutDirMatches $path $bakDir) -eq 0)
-            } catch {
-                $bakWhy = $_.Exception.Message
-                $backed = $false
-            }
-        }
-        if (-not $backed) {
-            Write-AitError $ToolName "Not removed: $ent (old aitools copy)" "backup to $bakRoot failed: $bakWhy"
-            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $ent
-            # Leave no partial copy, and no backup directory that holds nothing
-            # (PR #291 review N3); a failure is a detail log line
-            if ($made -and (Test-Path -LiteralPath $bakDir)) {
-                try { [System.IO.Directory]::Delete($bakDir, $true) } catch { LogDetail "fanout: cannot remove the partial backup ${bakDir}: $($_.Exception.Message)" }
-            }
-            if ($backedCount -eq 0 -and (Test-Path -LiteralPath $bakRoot -PathType Container)) {
-                try {
-                    [System.IO.Directory]::Delete($bakRoot, $false)
-                    $bakRoot = ""
-                } catch {
-                    LogDetail "fanout: cannot remove the empty backup directory ${bakRoot}: $($_.Exception.Message)"
-                }
-            }
-            continue
-        }
-        $backedCount++
-        if ($backedCount -eq 1) {
-            # Keep the newest 5 DestDir.bak.<UTC> directories (this one included),
-            # rotated only once this run's backup holds a verified copy
-            # (PR #291 review N3)
-            Remove-FanoutOldDestBackups $DestDir 5
-        }
-        $rmWhy = ""
-        try {
-            [System.IO.Directory]::Delete($path, $true)
-        } catch {
-            $rmWhy = $_.Exception.Message
-        }
-        if ($rmWhy -or (Test-Path -LiteralPath $path)) {
-            if (-not $rmWhy) { $rmWhy = "still present" }
-            Write-AitError $ToolName "Cannot remove $path (old aitools copy; it may be partly removed; backup in $bakDir)" "$rmWhy"
-            Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $ent
-            continue
-        }
-        Log "Removed $ent (an old aitools copy; $why; backup in $bakRoot)"
-        Record-DeployOutcome -Outcome "removed" -ToolName $ToolName -ItemName $ent
+        # Backup beside DestDir (DestDir.bak.<UTC>\<name>, one directory per run), then remove
+        Invoke-FanoutBackupRemove -ToolName $ToolName -DestDir $DestDir -Path $path -Name $ent -What "old aitools copy" -RemovedWhat "an old aitools copy" -Why $why -State $bakState
     }
     if ($kept.Count -gt 0) {
         Write-AitLibActionOnce "$who still loads old skill copies in $shown beside ~/.agents/skills: $($kept -join ', ') -- delete them unless you wrote them"
