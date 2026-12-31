@@ -25,7 +25,7 @@ item #1):
 | Run shell command | `Bash` (`PowerShell` primary on Windows 2.1.325+) | `Bash` runs Git Bash on Windows (item #1) |
 | Invoke skill | `Skill` | Loads `SKILL.md` on demand (item #29) |
 | Ask user multiple-choice question | `AskUserQuestion` | — |
-| Launch subagent / workflow | `Agent` / `Workflow` | Nesting & launch path limits: items #27, #30, #38 |
+| Launch subagent / workflow | `Agent` / `Workflow` | Nesting & launch path limits: items #27, #30, #38; a delegate's model and effort: items #39 to #42 |
 | Message / list / stop agents | `SendMessage` / `ListAgents` / `TaskStop` | Delegate control: items #25, #31, #32 |
 | Watch background events | `Monitor` | Preferred over shell `sleep` |
 | Read web docs | `chrome-devtools` MCP (`WebFetch` fallback only) | User rule `web-sources.md` |
@@ -34,8 +34,21 @@ item #1):
 
 Registry of version-dependent workarounds, behaviors, and assumptions in this repo.
 
-- **Current version**: 2.1.325 (observed `claude --version`, Windows 11, 2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27 (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same day). Every other item keeps its own "Last verified" (items #1-#24 at or before 2.1.81: open item 2 of `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1 delegate's launches run in the foreground).
-- **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds were written
+- **Current version**: 2.1.325 (observed `claude --version`, Windows 11,
+  2026-11-14). Re-verified at this version: #1 (Windows shell), #25, #27
+  (level-3 tool set), #31, #32 (#31 and #32 again by mission 38dc-25, the same
+  day). Every other item keeps its own "Last verified" (items #1-#24 at or
+  before 2.1.81: open item 2 of
+  `reference/evaluations/claude-code-macos-2026-10-21.md`). Previous
+  observation: 2.1.309, macOS, 2026-10-27. Observed at 2.1.325 on macOS
+  (2026-11-15): #36 (`/compact`). Observed at 2.1.335 on macOS, Claude Desktop
+  (2026-12-08): #37 (a session stop and the calls it interrupts), #38 (a level-1
+  delegate's launches run in the foreground). Observed at 2.1.358 on macOS,
+  Claude Desktop (2026-12-30): #39 to #42 (a subagent's model, effort and
+  definition files); #43 (hook inputs that carry a model) is from the docs
+  only.
+- **Baseline version**: 2.1.51 (2026-02-16) -- version when most workarounds
+  were written
 
 ### How to use
 
@@ -52,7 +65,7 @@ Post-push checklist #20 triggers this review automatically.
 ### Item numbers
 
 Each item keeps its number for life; a new item takes the next free number
-(after #38) whatever its severity, so a table is not in numeric order. Before
+(after #43) whatever its severity, so a table is not in numeric order. Before
 adding one, check every severity table for the number.
 
 **Renumbered 2026-11-14** (mission 38dc-25): #28 and #29 had each been given
@@ -106,6 +119,11 @@ moved them to #29 and #30 the same day).
 | 36 | `/compact` keeps the last reply word for word: after `/compact` the context holds a summary of the conversation, then "the most recent messages from before compaction, kept verbatim". Observed once: the part kept word for word was the last assistant reply (a handoff printed in the terminal); the prompt that asked for it came back only in the summary. The summary names the session transcript and says it "was written without seeing" the kept messages. How many messages are kept, and whether that varies: unknown. The `/handoff` skill (v2.0) depends on it: the handoff is the last reply before `/compact`. **Claude Code only**: Grok Build's compaction behaves differently (hosted models auto-compact at 85% and drop the last assistant reply; see `reference/tool-ops-grok-build.md` "Compaction and pruning"), and Antigravity `/compact` is untested (`reference/tool-ops-antigravity.md`) | unknown (first version not checked) | 2.1.325 (2026-11-15, macOS, CLI, session a9074793-c) | "Compaction and the Terminal Handoff" section below, `shared/skills/handoff/SKILL.md` | -- (not checked against the docs) |
 | 37 | A session stop ends every running delegate, and a call it interrupts reads as declined: the main session records `[Request interrupted by user]`; each background delegate gets task notification `<status>killed</status>` ("stopped by the user or by the app connected to this session") and `"stoppedByUser":true,"sweptByStop":true` in its `meta.json`; a foreground child (#38) gets neither, only `[Request interrupted by user]` at its transcript's tail; a tool call in flight (including an Agent call waiting on a running child) gets "The user doesn't want to proceed with this tool use. The tool use was rejected ..." with `toolUseResult` "User rejected tool use", then `[Request interrupted by user for tool use]`: the same text as a call declined at a permission prompt. Who issued the stop is not recorded | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81) | "Stops and interrupted calls" in "Delegate Identity, Transcripts and Control" below, `shared/skills/delegate/SKILL.md` ("When a mission stops short") | -- (not checked against the docs) |
 | 38 | A level-1 delegate's own launches run in the foreground: its Agent tool has no `run_in_background` parameter (a value passed anyway is ignored), the child's `meta.json` says `"requestShape":"foreground"`, and the Agent call returns only with the child's report. The launches of the main session are `"background"`. Differs from two earlier records: #31 at 2.1.325 (Windows; level-1 and level-2 launches returned "Async agent launched successfully", `requestShape` `"background"` on all 42 files) and #27's "Sub-agent Nesting Depth" probe at 2.1.307 (macOS; every delegate launch asynchronous). macOS was asynchronous before, so the platform is an unlikely cause; whether the version or the entrypoint (Claude Desktop) explains it is unknown | unknown (first version not checked) | 2.1.335 (2026-12-08, macOS, Claude Desktop, session 64a39e81: three level-2 launches) | "Stops and interrupted calls" below, `shared/skills/delegate/SKILL.md` ("Environment limits") | -- (not checked against the docs) |
+| 39 | Subagent model selection: Claude Code takes the first of (1) the `model` parameter of the Agent call, (2) the `model` field of the subagent definition, (3) `CLAUDE_CODE_SUBAGENT_MODEL`, (4) the model of the conversation or subagent that launches it. The Agent parameter takes an alias only, so it cannot name a version. On the Anthropic API the `opus` alias is Opus 5.6, and from a Fable 5.2 launcher it ran `claude-opus-5-6` (E1); from a launcher that itself runs an Opus version the docs say the alias keeps the launcher's version (D1, not observed). So Opus 5.5 is reached from any launcher only through a definition with `model: claude-opus-5-5`; a launcher that itself runs Opus 5.5 can also pass no `model` and let the delegate inherit. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` makes Claude Code ignore both the parameter and the definitions | unknown (first version not checked; the docs say `CLAUDE_CODE_SUBAGENT_MODEL` outranked the parameter and the definition before 2.1.251) | 2.1.358 (2026-12-30, macOS, Claude Desktop): docs D1, D2 and D4 read the same day; observed E1 (`model: "opus"` from a Fable 5.2 session ran `claude-opus-5-6`) and E2, E3 (`model: "fable"` ran `claude-fable-5-2`). Not observed: a definition's full model ID taking effect, inheritance with no parameter, the `fable` alias from a launcher that is not on Fable, the `opus` alias from a launcher on Opus | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0006-delegation-architecture.md` (D-DEL16) | -- |
+| 40 | Evidence of the model and effort a delegate ran on: the launching agent's transcript records `toolUseResult.resolvedModel` for the Agent call; the delegate's transcript records `message.model` on every assistant message and `output_config.effort` on every `api-request` line; the delegate's shell has `CLAUDE_EFFORT`. Not evidence: the delegate's `meta.json` fields `model` and `effort` (the parameters as passed, so an alias) and `pickedEffortModel` (it named the launcher's model on a delegate that ran on another) | 2.1.358 | 2.1.358 (2026-12-30, macOS, Claude Desktop): E1 to E3 | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0008-verification-quality-pipeline.md` | -- (the transcript fields are not in the official docs; D3 names `resolvedModel` in the PostToolUse input and D1 names `/tasks`) |
+| 41 | Subagent effort: the default effort of Opus 5.5 and Fable 5.2 is `medium`; a definition's `effort` field sets the subagent's level, an `effort` parameter on the Agent call overrides the field (2.1.292+), and `CLAUDE_CODE_EFFORT_LEVEL` overrides both; the level picked in the session reaches a subagent only when it runs on the main conversation's model; in the user settings file a top-level `effortLevel` is ignored for Opus 5.5, Fable 5.2 and newer models (compare #19) | unknown (first version not checked) | docs D1 and D2 (2026-12-30); observed at 2.1.358: `effort: "high"` on the Agent call gave `output_config.effort` `high` (E1 to E3). Not observed: a definition's `effort`, the override order, the ignored `effortLevel` | "Subagent Model and Effort" section below, `scripts/setup-user-settings.sh/.ps1` (`effortLevel`, #19) | -- |
+| 42 | Subagent definitions: Markdown files with YAML frontmatter in `~/.claude/agents/` (every project) or `<project>/.claude/agents/` (it wins a name clash); `name` and `description` are required; the body is the subagent's system prompt, in place of the Claude Code system prompt; with no `tools` field the subagent inherits every tool available to subagents. The docs say a new or edited file is picked up within seconds, with no restart. Observed otherwise: definitions written during a session into a `<project>/.claude/agents/` directory created during that session (E4) were not loaded 18 minutes later, and the launch failed with `Agent type '<name>' not found` and the list of available types | unknown (first version not checked) | 2.1.358 (2026-12-30, macOS, Claude Desktop): docs D1; observed E4. Not observed: a definition loading at session start or after a restart, and whether the cause is the missing directory or the Desktop app | "Subagent Model and Effort" section below, `shared/skills/delegate/references/claude-code.md`, `rfcs/0004-v3-harness-architecture.md` (amendment) | -- |
+| 43 | Hook inputs that carry a model: every tool-event input has `model` (inside a subagent, the subagent's model; 2.1.345+) and `effort.level`; the PreToolUse input of an Agent call has `tool_input.subagent_type` and `tool_input.model` (the docs list no `effort` field there); the PostToolUse input of an Agent call has `tool_response.resolvedModel`, `tool_response.agentId` and, after a model swap during the run, `tool_response.modelsUsed`; the SubagentStop input has `agent_type` and `agent_transcript_path` | 2.1.345 (docs, for `model`) | docs D3 only (2026-12-30); no hook payload was captured at 2.1.358 | -- (not yet used; the D-DEL16 launch check will read them: `rfcs/0008-verification-quality-pipeline.md`) | -- |
 
 ### MEDIUM -- Affects developer experience or specific features
 
@@ -162,17 +180,25 @@ Notable changes in CC releases that may affect this registry.
 #### 2.1.289 (observed 2026-10-05)
 
 - **Sub-agent Markdown file-name block** in the Write tool. See item #26.
-- **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`** in effect (set to 1 by the Claude Code web environment). See item #27.
-- Items #1-#25 were not re-verified against this version (see "Current version" above).
+- **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`** in effect (set to 1 by the Claude
+  Code web environment). See item #27.
+- Items #1-#25 were not re-verified against this version (see "Current
+  version" above).
 
 #### 2.1.219
 
-- **Default sub-agent nesting depth raised from 1 to 3** (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), per the changelog as reported on 2026-10-05. See item #27.
+- **Default sub-agent nesting depth raised from 1 to 3**
+  (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), per the changelog as reported on
+  2026-10-05. See item #27.
 
 #### 2.1.63 (2026-02-28)
 
-- **HTTP hooks added**: Hooks can now POST JSON to a URL instead of running a shell command. May affect item #8 (hook execution context) -- hooks are no longer bash-only.
-- **Project configs shared across git worktrees**: `CLAUDE.md` and auto-memory now shared across worktrees of the same repo. Affects item #6 (hierarchy behavior).
+- **HTTP hooks added**: Hooks can now POST JSON to a URL instead of running a
+  shell command. May affect item #8 (hook execution context) -- hooks are no
+  longer bash-only.
+- **Project configs shared across git worktrees**: `CLAUDE.md` and auto-memory
+  now shared across worktrees of the same repo. Affects item #6 (hierarchy
+  behavior).
 - **`/simplify` and `/batch` bundled slash commands**: New built-in commands.
 - No changes to Windows shell configuration (#1) or subagent context loading (#5).
 
@@ -207,12 +233,18 @@ Notable changes in CC releases that may affect this registry.
 
 #### 2.1.70 (2026-03-06)
 
-- **VS Code integration enhancements**: Spark icon session listing, markdown plan view with comments, native MCP dialog (`/mcp`).
-- **Performance**: ~74% fewer prompt input re-renders, ~426KB less startup memory, Remote Control poll reduced from 1-2s to 10min.
-- **Windows/WSL clipboard fix**: Non-ASCII text (CJK, emoji) no longer corrupted; uses PowerShell `Set-Clipboard`.
-- **Effort parameter fix**: Fixed "model does not support effort parameter" with custom Bedrock profiles.
-- **Model notification fix**: No more repeated "Model updated to Opus 4.6" with legacy Opus strings.
-- **23 bug fixes total** including API gateway compatibility, SSH newline insertion, `/color` enhancements, prompt cache busting on MCP connect.
+- **VS Code integration enhancements**: Spark icon session listing, markdown
+  plan view with comments, native MCP dialog (`/mcp`).
+- **Performance**: ~74% fewer prompt input re-renders, ~426KB less startup
+  memory, Remote Control poll reduced from 1-2s to 10min.
+- **Windows/WSL clipboard fix**: Non-ASCII text (CJK, emoji) no longer
+  corrupted; uses PowerShell `Set-Clipboard`.
+- **Effort parameter fix**: Fixed "model does not support effort parameter" with
+  custom Bedrock profiles.
+- **Model notification fix**: No more repeated "Model updated to Opus 4.6" with
+  legacy Opus strings.
+- **23 bug fixes total** including API gateway compatibility, SSH newline
+  insertion, `/color` enhancements, prompt cache busting on MCP connect.
 - No changes to Windows shell configuration (#1) or subagent context loading (#5).
 
 #### 2.1.69 (2026-03-05)
@@ -237,11 +269,17 @@ Baseline: Claude Code 2.1.51 (2026-02-16)
 
 ### Session Sync Across Devices
 
-- Claude Code CLI sessions are **local to each machine** and do **not sync** across devices.
+- Claude Code CLI sessions are **local to each machine** and do **not sync**
+  across devices.
 - Claude Code web (claude.ai) sessions are separate from CLI sessions entirely.
-- Sessions are also **tied to the directory** they were started in — you can only resume from the same directory.
-- Syncing raw session files (JSONL) via git is **not recommended** — they contain absolute paths, aren't portable across OS, and there's no `--resume <file>` mechanism.
-- **Best practice:** Use `CLAUDE.md` and auto-memory as the cross-device "session transfer" layer. Put valuable decisions and context there, let sessions be ephemeral.
+- Sessions are also **tied to the directory** they were started in — you can
+  only resume from the same directory.
+- Syncing raw session files (JSONL) via git is **not recommended** — they
+  contain absolute paths, aren't portable across OS, and there's no `--resume
+  <file>` mechanism.
+- **Best practice:** Use `CLAUDE.md` and auto-memory as the cross-device
+  "session transfer" layer. Put valuable decisions and context there, let
+  sessions be ephemeral.
 
 ### Session Archive & Catch-up (harness)
 
@@ -279,16 +317,27 @@ the levels consistent (item #6; the earlier "more specific wins" was wrong).
   - Windows: `%USERPROFILE%\.claude\CLAUDE.md`
   - Mac: `~/.claude/CLAUDE.md`
 - **Template source** (priority order):
-  1. `<userRepoPath>/claude/CLAUDE.md` -- personal copy in the user's dotfile repo (syncs across machines via git). Contains `{{PLACEHOLDER}}` tokens.
+  1. `<userRepoPath>/claude/CLAUDE.md` -- personal copy in the user's dotfile
+     repo (syncs across machines via git). Contains `{{PLACEHOLDER}}` tokens.
   2. `shared/claude-shared.md` -- fallback template in the aitools repo.
 - **Deploy flow** (`scripts/setup-user-claude.sh/.ps1`):
-  1. Read the template from the dotprofile (fallback: `shared/claude-shared.md`); a resolver error deploys nothing.
-  2. Get this machine's values from the one resolver (`resolve_machine_profile` / `Resolve-MachineProfile`).
-  3. Interpolate `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`, `{{IDENTITY_GIT_NAME}}`, `{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}` (one literal pass; empty values leave the token).
-  4. Append `## Machine-Specific` (`- Machine: <OS> <arch> (<hostname>; profile <alias>)`, `- Shell: <shell>`; PS1: no arch yet).
-  5. Deploy through `deploy_managed_file` with the dotprofile template as adopt target and `claude_md_adopt_filter`.
-- **MDM deploy** (`<userRepoPath>/deploy/setup-user-claude.sh/.ps1`): embeds the resolver, the build-time template and a `profile.json` snapshot (no rules: `.claude/rules/deploy-paths.md`); uses the live dotprofile when the machine has it, the embedded copies otherwise.
-- **Scaffolding**: `aitools user init` copies `shared/claude-shared.md` to `<userRepoPath>/claude/CLAUDE.md` if missing.
+  1. Read the template from the dotprofile (fallback:
+     `shared/claude-shared.md`); a resolver error deploys nothing.
+  2. Get this machine's values from the one resolver (`resolve_machine_profile`
+     / `Resolve-MachineProfile`).
+  3. Interpolate `{{PROFILE_NAME}}`, `{{PROFILE_COMPANY}}`,
+     `{{IDENTITY_GIT_NAME}}`, `{{IDENTITY_GIT_EMAIL}}`, `{{USER_REPO_PATH}}`
+     (one literal pass; empty values leave the token).
+  4. Append `## Machine-Specific` (`- Machine: <OS> <arch> (<hostname>; profile
+     <alias>)`, `- Shell: <shell>`; PS1: no arch yet).
+  5. Deploy through `deploy_managed_file` with the dotprofile template as adopt
+     target and `claude_md_adopt_filter`.
+- **MDM deploy** (`<userRepoPath>/deploy/setup-user-claude.sh/.ps1`): embeds the
+  resolver, the build-time template and a `profile.json` snapshot (no rules:
+  `.claude/rules/deploy-paths.md`); uses the live dotprofile when the machine
+  has it, the embedded copies otherwise.
+- **Scaffolding**: `aitools user init` copies `shared/claude-shared.md` to
+  `<userRepoPath>/claude/CLAUDE.md` if missing.
 
 ### Session Management Commands
 
@@ -577,7 +626,8 @@ hand-back is refused, and whether the main session can TaskStop a delegate
 (below, "output_file", "Hand-backs" and "TaskStop"). Evidence: five
 throwaway level-3 probes (af14-01 `aa4adfc1b796d71f2`, af14-02
 `a261644da4ec634ca`, af14-03 `a4a3c9e096e872b30`, af14-06
-`a2720a4f422358e45`, af14-07 `a09a2aff2ee7c9b2f`), a poller that logged every agent `output_file`'s link
+`a2720a4f422358e45`, af14-07 `a09a2aff2ee7c9b2f`), a poller that logged every
+agent `output_file`'s link
 count every 2 s (23:20:37Z onwards), and the main session transcript.
 
 #### Where a delegate's files live
@@ -798,11 +848,17 @@ its background tasks and finish, then wait for its notification.
 
 - **Who has it**: delegates at levels 1-3, as a deferred tool (load it with
   ToolSearch `select:SendMessage`; observed at level 1 in M6-Polish's
-  transcript at 18:14:29Z, at levels 2 and 3 by 38dc-08 and 2b10-01). `ListAgents`, which its description
+  transcript at 18:14:29Z, at levels 2 and 3 by 38dc-08 and 2b10-01).
+  `ListAgents`, which its description
   mentions, is not available to delegates at levels 2 and 3 (ToolSearch
   `select:ListAgents`: "No matching deferred tools found").
 - **To a running delegate**: queued, delivered at its next tool round:
-  `{"success":true,"message":"Message queued for delivery to ab61a67f59bce2b10 at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.","pin":{"id":"ab61a67f59bce2b10","name":"ab61a67f59bce2b10","ref":"ced660"}}`.
+  `{"success":true,"message":"Message queued for delivery to ab61a67f59bce2b10
+  at its next tool round. Sending this moved nothing it is running to the
+  background just now, so the message waits for that round unless something
+  moves sooner. If it finishes first, it is resumed with the message and
+  notifies again, so wait for that notification before
+  resending.","pin":{"id":"ab61a67f59bce2b10","name":"ab61a67f59bce2b10","ref":"ced660"}}`.
   The receiver sees a system reminder: `Another Claude session sent a
   message while you were working:` followed by `<agent-message
   from="<sender agentId>">` and the text, with a note that the sender is an
@@ -872,7 +928,8 @@ af14-09).
   M6-R4, M6-A, M6-DE, one each); 15 of the 17 came right after
   `[handback-send-enforce]` (counts by the reviewer 2b10-03 from the
   transcripts; its own re-check hand-back after a SendMessage resume was
-  delivered too). Once, a resumed 2b10-01 was refused (18:40:47Z): `Nothing was sent: an earlier
+  delivered too). Once, a resumed 2b10-01 was refused (18:40:47Z): `Nothing was
+  sent: an earlier
   report of yours was already delivered (SubagentHandback delivers one
   report), so this one did not reach your caller. Use SendMessage to send
   anything further, then stop.` Its caller's notification added: `This agent
@@ -918,6 +975,7 @@ af14-09).
   Practice: stop your background shells before you hand back. If a
   SubagentHandback is refused, send the content by SendMessage (it reached
   the caller every time: 2b10-01, af14-01, af14-03).
+
 - **A delegate's background work outlives its hand-back.** 2b10-01 handed
   back with a 90 s background shell running (`b2pmsszp4`). The shell kept
   running and finished normally (`start`, `done`, `[exited with code 0]`);
@@ -1040,6 +1098,199 @@ compared).
    you report a cause.
 9. A level-1 delegate waits for each delegate it launches (#38): it should
    launch a child last, or hand the waiting to the main session.
+10. Set each delegate's model and effort at launch and check them in its
+    transcript (#39 to #42, "Subagent Model and Effort" below).
+
+### Subagent Model and Effort (#39-#43)
+
+Version 1.0, 2026-12-30. **Docs read and behaviour observed** with Claude Code
+2.1.358 (`claude --version`, and the `version` field of the transcripts),
+macOS, Claude Desktop (`"entrypoint":"claude-desktop"`), local environment,
+session ee20674a-4d1f-4c4e-977c-5821765ad8de (project directory
+`-Users-new-jose-repos-aitools`), by mission Md8de-008-model-policy-rfcs (a
+level-1 delegate, agent `a4169dc96de0733ec`). Read-only apart from one launch
+attempt (E4). Not observed on Windows, Linux, the CLI, Claude Code web or
+Cursor. Why it matters: commander decision D-DEL16 fixes the model and effort
+of Claude Code delegates (`rfcs/0006-delegation-architecture.md`, "Amendment
+2026-12-30").
+
+#### What the docs say (D1 to D5)
+
+Read 2026-12-30 with chrome-devtools: D1 to D4 as raw Markdown, D5 as the
+rendered page. Each line is a paraphrase; the heading in quotes is the section
+of the page that states it.
+
+**D1** `https://code.claude.com/docs/en/sub-agents.md`:
+
+- "Choose a model": when several sources set a subagent's model, the first of
+  these wins: the `model` parameter of the Agent call, the `model` field of
+  the subagent definition, `CLAUDE_CODE_SUBAGENT_MODEL`, the model of the
+  conversation or subagent that launches it. The Agent parameter accepts a
+  model alias only. A definition's `model` accepts an alias, a full model ID
+  such as `claude-opus-5-5`, or `inherit`.
+- "Which model a nested subagent runs on": a nested subagent with no model of
+  its own, and the built-in general-purpose type, run on the model of the
+  subagent that launched them.
+- "Which version a model alias selects": an alias runs the version it points
+  to, except that a family alias keeps the launcher's version when the
+  launcher is in the same family.
+- "Run every subagent on one model": `CLAUDE_CODE_SUBAGENT_MODEL` together
+  with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` puts one model on every subagent;
+  definitions' `model` fields are then ignored and the Agent call cannot pass
+  a model.
+- "Choose an effort level": a definition's `effort` field sets the level; an
+  `effort` parameter on the Agent call overrides it (2.1.292 or later);
+  `CLAUDE_CODE_EFFORT_LEVEL` outranks both. With neither field nor parameter
+  the level comes from `CLAUDE_CODE_EFFORT_LEVEL`, then the launching
+  subagent's effort, then `CLAUDE_CODE_SUBAGENT_EFFORT`; the level picked in
+  the session applies only to a subagent on the main conversation's model.
+- "Choose the subagent scope": definitions load from managed settings, the
+  `--agents` flag, `<project>/.claude/agents/`, `~/.claude/agents/` and
+  plugins, in that priority; a subagent is identified by its `name` field.
+- "Write subagent files": Claude Code watches both `agents` directories and
+  uses a new or edited definition at the next delegation without a restart
+  (not for `--add-dir` directories). The body of the file is the subagent's
+  system prompt; the subagent does not get the Claude Code system prompt. The
+  quickstart on the same page says to restart Claude Code when a new subagent
+  is not found.
+- "Frontmatter reference": `name` and `description` are required; with no
+  `tools` field the subagent inherits every tool available to subagents.
+- "Check a subagent's model": `/tasks` names the model and the effort on the
+  subagent's row (2.1.242 or later).
+- "API errors in subagents": a subagent can finish on a fallback model; its
+  report then opens with a warning line that names the model.
+
+**D2** `https://code.claude.com/docs/en/model-config.md`:
+
+- "Model aliases": on the Anthropic API the `opus` alias is Opus 5.6 and the
+  `fable` alias is Fable 5.2. Aliases change over time; a version is pinned
+  with its full name or with the alias's variable, such as
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`.
+- "Adjust effort level": the default effort of Fable 5.2 and of Opus 5.5 and
+  later is `medium`. In the user settings file a top-level `effortLevel` is
+  ignored for Opus 5.5, Fable 5.2 and newer models.
+- "Effort level of subagents and teammates": the session's level does not
+  apply to a subagent on another model; set `effort` in its definition.
+- "Automatic model fallback" and "Subagents switch or fail without asking":
+  when a safety classifier flags a subagent's request, the request re-runs on
+  a fallback model or the subagent fails, depending on a `/config` choice. The
+  listed fallbacks are Opus 4.8 and Opus 5 for Opus 5.5, and Opus 4.8, Opus 5
+  and Fable 5.1 for Fable 5.2.
+
+**D3** `https://code.claude.com/docs/en/hooks.md`:
+
+- "Common input fields": tool-event inputs carry `model` (inside a subagent,
+  the subagent's model; 2.1.345 or later) and `effort.level`.
+- "PreToolUse input", Agent: `tool_input` has four fields: `prompt`,
+  `description`, `subagent_type` and `model`. It lists no `effort` field. The
+  same part says the PostToolUse input of an Agent call has
+  `tool_response.agentId`, `tool_response.resolvedModel` (the model the
+  subagent started on; for a background launch, the model in use when it
+  moved to the background) and `tool_response.modelsUsed` (set only when the
+  model was swapped during the run).
+- "SubagentStop input": `agent_id`, `agent_type` and `agent_transcript_path`.
+
+**D4** `https://code.claude.com/docs/en/env-vars.md`: the rows for
+`CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`,
+`CLAUDE_CODE_SUBAGENT_EFFORT` (2.1.315 or later), `CLAUDE_CODE_EFFORT_LEVEL`
+and `ANTHROPIC_DEFAULT_OPUS_MODEL` agree with D1 and D2.
+
+**D5** `https://docs.grok.com/build/agents-window/subagents` (the Cursor /
+Grok Build editor, not Claude Code):
+
+- "File locations": the editor loads user subagents from `~/.cursor/agents/`
+  and also, as Claude compatibility, from `~/.claude/agents/`; project
+  subagents likewise from `<project>/.claude/agents/`. For the Grok Build
+  terminal UI the page names `~/.grok/agents/` and `<project>/.grok/agents/`
+  and no other directory.
+- "Model configuration": a definition's `model` field is `inherit` or a
+  specific model ID, which the editor uses unless the plan or an admin blocks
+  it.
+
+#### What was observed (E1 to E5)
+
+All times UTC, 2026-12-30. "Launcher" is the session commander (main session,
+Fable 5.2) unless stated.
+
+| # | Time | Agent call | Result |
+| --- | --- | --- | --- |
+| E1 | 21:54:18 | `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"` (probe `a71da8fdcb3f4a14b`) | Launcher's `toolUseResult`: `"status":"async_launched"`, `"resolvedModel":"claude-opus-5-6"`. Delegate transcript: `message.model` `claude-opus-5-6` on both assistant messages; `output_config.effort` `high` on both `api-request` lines. Delegate `meta.json`: `"model":"opus"`, `"effort":"high"`, `"launchedOnNamedModel":true`, `"pickedEffortModel":"claude-fable-5-2"` |
+| E2 | 22:05:37 | `general-purpose`, `model: "fable"`, `effort: "high"` (`a4169dc96de0733ec`) | `"resolvedModel":"claude-fable-5-2"`; transcript models `claude-fable-5-2` only; `output_config.effort` `high`; `printenv` in the delegate: `CLAUDE_EFFORT=high`; the delegate's system prompt names its model ID, `claude-fable-5-2` |
+| E3 | 22:05:37 | same parameters as E2 (`a24d7dd2339980344`) | `"resolvedModel":"claude-fable-5-2"`; transcript models `claude-fable-5-2` only; `output_config.effort` `high` |
+| E4 | 22:14 | Launcher: the level-1 delegate `a4169dc96de0733ec`. `subagent_type: "code-delegate"`, no `model`, no `effort` | `Agent type 'code-delegate' not found. Available agents: claude, claude-code-guide, Explore, general-purpose, Plan, statusline-setup, web-fetch`. No delegate ran. The definitions `code-delegate.md` and `rfc-delegate.md` had been written at 21:56:15 (file and directory mtime) into `<project>/.claude/agents/` of the session's working directory; the session commander's brief says that directory did not exist when the session started. `~/.claude/agents/` did not exist |
+| E5 | 22:13 | none (settings and environment read) | `~/.claude/settings.json` has `"model": "opus"`, `"effortLevel": "high"` and a `modelSettings` block, and no `env` block. None of `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `CLAUDE_CODE_SUBAGENT_EFFORT`, `ANTHROPIC_DEFAULT_OPUS_MODEL` is in that file or in the delegate's environment |
+
+#### How to check a delegate's model and effort
+
+Count the model IDs and effort levels in the delegate's transcript
+(`~/.claude/projects/<project-dir>/<session-id>/subagents/agent-<agentId>.jsonl`;
+"Where a delegate's files live" above). A delegate that ran on one model at
+one effort prints one line per command. Both forms were run on E1's transcript
+(the second with pwsh on macOS) and printed `5 "model":"claude-opus-5-6"` and
+`3 "output_config":{"effort":"high"`.
+
+macOS / Linux (bash):
+
+```bash
+grep -o -E '"model":"claude-[^"]*"' <transcript> | sort | uniq -c
+grep -o -E '"output_config":\{"effort":"[^"]*"' <transcript> | sort | uniq -c
+```
+
+Windows (PowerShell):
+
+```powershell
+Select-String -Path <transcript> -Pattern '"model":"claude-[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+Select-String -Path <transcript> -Pattern '"output_config":\{"effort":"[^"]*"' -AllMatches | ForEach-Object { $_.Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+```
+
+The patterns match JSON keys only: the same text inside a message or a tool
+result is stored with escaped quotes and is not counted. A second model ID in
+the output means the delegate changed model during its run (a fallback, D1 and
+D2) or was resumed on another model.
+
+#### What follows for delegation
+
+1. The Agent call cannot name a model version (#39), and from a Fable session
+   its `opus` alias ran Opus 5.6 (E1). A delegate that must run on Opus 5.5
+   is launched through a subagent definition whose `model` is
+   `claude-opus-5-5`, or by a launcher that runs Opus 5.5 and passes no
+   `model`.
+2. A `model` or `effort` parameter on the Agent call overrides a definition
+   (D1), so a launch through a pinned definition passes neither.
+3. A definition written during a session may not load until the session is
+   restarted (E4); a launch through a missing type fails and starts nothing.
+4. Read the model from `resolvedModel` or the delegate's transcript, never
+   from `meta.json` (#40).
+5. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_EFFORT_LEVEL` override
+   definitions and parameters for the whole session (D1), so a machine that
+   relies on pinned definitions leaves them unset.
+
+The policy, the launch rules and the checks built on these facts are in
+`rfcs/0006-delegation-architecture.md` and
+`rfcs/0008-verification-quality-pipeline.md` ("Amendment 2026-12-30"); the
+launch recipe is in `shared/skills/delegate/references/claude-code.md`.
+
+#### Not established
+
+- A definition's full model ID and `effort` taking effect: no pinned type was
+  loaded in this session (E4).
+- Inheritance: a launch with no `model` parameter was not made in this
+  session.
+- The `fable` alias from a launcher that is not on Fable, and the `opus`
+  alias from a launcher on Opus (D1 says each keeps the launcher's version
+  inside its family).
+- Whether the PreToolUse input of an Agent call carries the `effort`
+  parameter: the docs do not list it (D3); it is in the call's input in the
+  launcher's transcript (E1 to E3).
+- Whether the Cursor / Grok Build editor on this machine lists definitions
+  from `~/.claude/agents/` (D5), and what it does with their `effort` field.
+- Whether a definition directory that exists at session start is watched for
+  new files, and whether the CLI behaves like Claude Desktop here.
+- What a custom agent type loses against `general-purpose` by replacing its
+  system prompt, and whether the `subagent-skills-list` hook and
+  `SubagentHandback` behave the same for it.
+- The hook input fields of D3 (#43): no payload was captured.
+- Whether a Workflow `agent()` call can name a custom agent type.
 
 ### Auto Mode and Allow Rules for PR Merges (#33)
 
@@ -1156,11 +1407,15 @@ Identity, Transcripts and Control" above.
 
 #### Path Sanitization
 
-The project directory name is the CWD with `/` replaced by `-`. This is **lossy** for project names containing hyphens — you cannot split on `-` to recover the project name.
+The project directory name is the CWD with `/` replaced by `-`. This is
+**lossy** for project names containing hyphens — you cannot split on `-` to
+recover the project name.
 
-Example: `/Users/pepe/repos/ai-tooling` becomes `-Users-pepe-repos-ai-tooling`. Naive split yields `tooling`, not `ai-tooling`.
+Example: `/Users/pepe/repos/ai-tooling` becomes `-Users-pepe-repos-ai-tooling`.
+Naive split yields `tooling`, not `ai-tooling`.
 
-**Correct approach:** Read the `cwd` field from the JSONL transcript, then derive the project name from the real path.
+**Correct approach:** Read the `cwd` field from the JSONL transcript, then
+derive the project name from the real path.
 
 #### JSONL Transcript Structure
 
@@ -1172,14 +1427,22 @@ Each line is a JSON object. Fields available in most entries:
 
 ### Best Practices for CLAUDE.md Content
 
-**Include:** build/test/lint commands, code style rules, project architecture, gotchas, tool preferences.
-**Exclude:** things Claude can infer from code, standard conventions, long tutorials, frequently-changing info.
-**Size:** Target under 200 lines per CLAUDE.md file (memory docs: "target under 200 lines per CLAUDE.md file. Longer files consume more context and reduce adherence"; a file over 4 MiB is skipped). The 200-line load limit is auto memory's: "The first 200 lines of `MEMORY.md`, or the first 25KB, whichever comes first, are loaded" (read 2026-11-14 by af14-08). Use `@path` imports for more detail.
+**Include:** build/test/lint commands, code style rules, project architecture,
+gotchas, tool preferences.
+**Exclude:** things Claude can infer from code, standard conventions, long
+tutorials, frequently-changing info.
+**Size:** Target under 200 lines per CLAUDE.md file (memory docs: "target under
+200 lines per CLAUDE.md file. Longer files consume more context and reduce
+adherence"; a file over 4 MiB is skipped). The 200-line load limit is auto
+memory's: "The first 200 lines of `MEMORY.md`, or the first 25KB, whichever
+comes first, are loaded" (read 2026-11-14 by af14-08). Use `@path` imports for
+more detail.
 
 ### Auto-Creating CLAUDE.md in New Projects
 
 - No built-in auto-create. Use `claude /init` to scaffold per project.
-- Use the `cc` shell alias (see `shared/shell/`) that checks for CLAUDE.md before launching.
+- Use the `cc` shell alias (see `shared/shell/`) that checks for CLAUDE.md
+  before launching.
 
 ### Machines
 
@@ -1197,10 +1460,13 @@ Antigravity (`reference/tool-ops-antigravity.md`) and Grok Build / agent CLI
 
 - [x] Create `~/.claude/CLAUDE.md` on Windows workstation (via `scripts/setup-user-claude.ps1`)
 - [x] Create `~/.claude/CLAUDE.md` on Mac laptop (via `scripts/setup-user-claude.sh`)
-- [x] Shared rules in repo (`shared/claude-shared.md`), embedded into deploy scripts by `build-deploy.sh`
+- [x] Shared rules in repo (`shared/claude-shared.md`), embedded into deploy
+  scripts by `build-deploy.sh`
 - [x] Shell alias (`cc`) for auto-CLAUDE.md check (see `shared/shell/`)
 - [x] "Home base" directory for general conversations: this repo (`aitools/`)
-- [x] Self-contained deploy scripts in the dotprofile `deploy/` (generated by `build-deploy.sh`; the shared `aitools/deploy/` is frozen) — MDM-ready, no repo or Drive dependency
+- [x] Self-contained deploy scripts in the dotprofile `deploy/` (generated by
+  `build-deploy.sh`; the shared `aitools/deploy/` is frozen) — MDM-ready, no
+  repo or Drive dependency
 
 ---
 
@@ -1217,9 +1483,13 @@ Antigravity (`reference/tool-ops-antigravity.md`) and Grok Build / agent CLI
 > `reference/evaluations/claude-code-macos-2026-10-21.md`.
 > `CLAUDE_CODE_SHELL` was not re-tested.
 
-Claude Code's Bash tool is **hardcoded to Git Bash on Windows** (still true at 2.1.325). The `CLAUDE_CODE_SHELL` environment variable exists but was **broken on Windows** at 2.1.62 -- it was silently ignored regardless of how it was set (not re-tested since).
+Claude Code's Bash tool is **hardcoded to Git Bash on Windows** (still true at
+2.1.325). The `CLAUDE_CODE_SHELL` environment variable exists but was **broken
+on Windows** at 2.1.62 -- it was silently ignored regardless of how it was set
+(not re-tested since).
 
-Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11; `CLAUDE_CODE_SHELL` not re-tested since 2.1.62, 2026-02-27)
+Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11;
+`CLAUDE_CODE_SHELL` not re-tested since 2.1.62, 2026-02-27)
 
 ### Upstream Issues
 
@@ -1245,7 +1515,8 @@ Baseline: Claude Code 2.1.51 | Last verified: 2.1.325 (2026-11-14, Windows 11; `
 pwsh -NoProfile -Command 'Your-Command Here'
 ```
 
-Single-quote the `-Command` argument so bash doesn't expand `$` variables meant for PowerShell.
+Single-quote the `-Command` argument so bash doesn't expand `$` variables meant
+for PowerShell.
 
 #### Run a .ps1 script from the Bash tool
 
@@ -1253,7 +1524,9 @@ Single-quote the `-Command` argument so bash doesn't expand `$` variables meant 
 pwsh -NoProfile -ExecutionPolicy Bypass -File "path/to/script.ps1"
 ```
 
-This is the pattern `scripts/aitools` uses on Windows: run in Git Bash, it hands every command to `aitools.ps1` this way before its library loads (`aitools_win_forward`).
+This is the pattern `scripts/aitools` uses on Windows: run in Git Bash, it hands
+every command to `aitools.ps1` this way before its library loads
+(`aitools_win_forward`).
 
 #### Multi-line PowerShell from the Bash tool
 
@@ -1275,13 +1548,17 @@ pwsh -NoProfile -Command '
 | `pwsh -Command 'Write-Host "hello world"'` | Yes | Inner double quotes are fine inside outer single quotes |
 | `pwsh -Command "Write-Host 'hello world'"` | Risky | Bash may expand special chars in the outer double quotes |
 
-**Rule of thumb:** Always single-quote the outer `-Command` string. Use double quotes inside for PowerShell string interpolation.
+**Rule of thumb:** Always single-quote the outer `-Command` string. Use double
+quotes inside for PowerShell string interpolation.
 
 ### Recommended Pattern: Write-then-Execute
 
-For anything beyond a trivial one-liner, **do not use inline `-Command`**. The quoting rules above become unmanageable for multi-statement scripts with variables, loops, or string interpolation.
+For anything beyond a trivial one-liner, **do not use inline `-Command`**. The
+quoting rules above become unmanageable for multi-statement scripts with
+variables, loops, or string interpolation.
 
-**Default pattern**: Write the PowerShell code to a temp `.ps1` file using the Write tool, then execute with `-File`:
+**Default pattern**: Write the PowerShell code to a temp `.ps1` file using the
+Write tool, then execute with `-File`:
 
 ```bash
 # Step 1: Use the Write tool to create a temp .ps1 file with full PS syntax
@@ -1297,13 +1574,19 @@ Benefits:
 - Same pattern works for validation scripts
 - Tools like pandoc, git, etc. resolve correctly in the script's PATH context
 
-**Only use inline `-Command`** for trivial one-liners where a temp file would be overkill (e.g., `pwsh -Command '$PSVersionTable.PSVersion'`).
+**Only use inline `-Command`** for trivial one-liners where a temp file would be
+overkill (e.g., `pwsh -Command '$PSVersionTable.PSVersion'`).
 
 ### Impact on This Repo
 
-This repo provides both `.ps1` and `.sh` variants of all scripts. On Windows, Claude Code runs `.sh` scripts in the Bash tool (Git Bash) and `.ps1` scripts either with the PowerShell tool (2.1.325: `pwsh -NoProfile -File <script>.ps1`) or from the Bash tool with the `pwsh -File` pattern above. PS 7 (`pwsh`) is the project baseline -- all dispatch uses `pwsh`, not `powershell.exe`.
+This repo provides both `.ps1` and `.sh` variants of all scripts. On Windows,
+Claude Code runs `.sh` scripts in the Bash tool (Git Bash) and `.ps1` scripts
+either with the PowerShell tool (2.1.325: `pwsh -NoProfile -File <script>.ps1`)
+or from the Bash tool with the `pwsh -File` pattern above. PS 7 (`pwsh`) is the
+project baseline -- all dispatch uses `pwsh`, not `powershell.exe`.
 
-Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bash was the only way; that is history now (item #1).
+Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from
+Bash was the only way; that is history now (item #1).
 
 ---
 
@@ -1313,7 +1596,8 @@ Before 2.1.84 there was no PowerShell tool and the `pwsh -File` pattern from Bas
 - Antigravity operational reference: `reference/tool-ops-antigravity.md`
 - Grok Build (agent CLI / former Cursor CLI) operational reference: `reference/tool-ops-grok-build.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference: `reference/tool-ops-google-chrome.md`
-- Handoff process (item #36): `/handoff` skill; harness and accepting-agent detail: `reference/handoff-reference.md`
+- Handoff process (item #36): `/handoff` skill; harness and accepting-agent
+  detail: `reference/handoff-reference.md`
 - Tool registry: `/tool-registry` skill
 - Incident registry: `/incident` skill
 - User repo spec: `reference/user-repo.md`
