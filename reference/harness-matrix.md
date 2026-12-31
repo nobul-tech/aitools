@@ -62,7 +62,7 @@ python scripts/generate-harness-matrix.py --check
 | `claude-code` | Claude Code | Tier 1 | cli, desktop, web | `json-config` | `~/.claude/settings.json` / `%USERPROFILE%\.claude\settings.json` | `seconds` | yes | T | `reference/tool-ops-claude-code.md` |
 | `antigravity` | Antigravity | Tier 1 | app, ide, cli | `json-config` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` | `seconds` | no | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-antigravity.md` |
 | `cursor` | Cursor | Tier 1 | ide, cloud | `json-config` | `~/.cursor/hooks.json` / `%USERPROFILE%\.cursor\hooks.json` | `seconds` | yes | D | `reference/tool-ops-grok-build.md` |
-| `opencode` | OpenCode | Tier 1 | unspecified | `plugin-ts` | `~/.config/opencode/plugins/aitools/index.ts` / `%USERPROFILE%\.config\opencode\plugins\aitools\index.ts` | `milliseconds` | yes | D | `reference/tool-ops-opencode.md` |
+| `opencode` | OpenCode | Tier 1 | cli, tui | `plugin-ts` | `~/.config/opencode/plugins/aitools/index.ts` / `%USERPROFILE%\.config\opencode\plugins\aitools\index.ts` | `milliseconds` | yes | D | `reference/tool-ops-opencode.md` |
 | `grok-tui` | Grok TUI (Grok Build) | Tier 2 | cli (tui) | `json-config` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | `seconds` | yes | T (macOS compat) / D (native) / U (Win, Linux) | `reference/tool-ops-grok-build.md` |
 | `codex` | Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | D | `reference/tool-ops-codex.md` |
 | `gemini-cli` | Gemini CLI | Tier 2 | cli | `json-config` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | `milliseconds` | yes | U | — |
@@ -74,17 +74,17 @@ unsupported event on that harness).
 
 | Canonical Event | `claude-code` | `antigravity` | `cursor` | `opencode` | `grok-tui` | `codex` | `gemini-cli` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `session_start` | `SessionStart` | `SessionStart` | `sessionStart` | `session_start` | `SessionStart` | `SessionStart` | `SessionStart` |
-| `session_end` | `SessionEnd` | — | `sessionEnd` | `session_end` | `SessionEnd` | `SessionEnd` | `SessionEnd` |
-| `subagent_start` | `SubagentStart` | — | `subagentStart` | `subagent_start` | `SubagentStart` | `SubagentStart` | — |
-| `pre_compact` | `PreCompact` | — | — | `pre_compact` | `PreCompact` | `PreCompact` | — |
-| `post_compact` | `PostCompact` | — | — | `post_compact` | `PostCompact` | `PostCompact` | — |
+| `session_start` | `SessionStart` | `SessionStart` | `sessionStart` | `session.created` | `SessionStart` | `SessionStart` | `SessionStart` |
+| `session_end` | `SessionEnd` | — | `sessionEnd` | `session.archived / session.deleted / location.shutdown` | `SessionEnd` | `SessionEnd` | `SessionEnd` |
+| `subagent_start` | `SubagentStart` | — | `subagentStart` | `subagent.created` | `SubagentStart` | `SubagentStart` | — |
+| `pre_compact` | `PreCompact` | — | — | `session.compaction` | `PreCompact` | `PreCompact` | — |
+| `post_compact` | `PostCompact` | — | — | `session.compaction.ended` | `PostCompact` | `PostCompact` | — |
 | `prompt_submit` | `UserPromptSubmit` | `PreInvocation` | `beforeSubmitPrompt` | — | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` |
-| `pre_model` | — | `PreInvocation` | — | — | — | `PreModelRequest` | `BeforeModel` |
+| `pre_model` | — | `PreInvocation` | — | `session.context` | — | `PreModelRequest` | `BeforeModel` |
 | `post_model` | — | `PostInvocation` | — | — | — | — | `AfterModel` |
-| `pre_tool_use` | `PreToolUse` | `PreToolUse` | `preToolUse` | `pre_tool_use` | `PreToolUse` | `PreToolUse` | `BeforeTool` |
-| `post_tool_use` | `PostToolUse` | `PostToolUse` | `postToolUse` | `post_tool_use` | `PostToolUse` | `PostToolUse` | `AfterTool` |
-| `stop` | `Stop` | `Stop` | `stop` | `stop` | `Stop` | `Stop` | `AfterAgent` |
+| `pre_tool_use` | `PreToolUse` | `PreToolUse` | `preToolUse` | `tool.execute.before / permission.evaluate` | `PreToolUse` | `PreToolUse` | `BeforeTool` |
+| `post_tool_use` | `PostToolUse` | `PostToolUse` | `postToolUse` | `tool.execute.after` | `PostToolUse` | `PostToolUse` | `AfterTool` |
+| `stop` | `Stop` | `Stop` | `stop` | `session.idle / session.execution.*` | `Stop` | `Stop` | `AfterAgent` |
 
 ## Tool Capabilities
 

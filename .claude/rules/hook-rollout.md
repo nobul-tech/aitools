@@ -185,8 +185,12 @@ Complete every item before flipping a harness (e.g., `antigravity`, `cursor`,
    response end-to-end (Antigravity: exit `0` +
    `{"decision":"deny","reason":"..."}` with zero foreign keys; Cursor:
    `{"permission":"deny",...}` plus `dedup.py` preventing double-firing with
-   `~/.claude/settings.json`; Codex: `/hooks` SHA-256 trust approved in
-   `~/.codex/config.toml` `[hooks.state]`, exit `2` + stderr or
+   `~/.claude/settings.json`; OpenCode: exit `0` +
+   `{"action":"deny","reason":"..."}`, with `index.ts` throwing
+   `new Error(reason)` in `tool.execute.before` or setting
+   `event.effect = "deny"` in `permission.evaluate`; Codex: `/hooks` SHA-256
+   trust approved in `~/.codex/config.toml` `[hooks.state]`, exit `2` +
+   stderr or
    `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap,
    and `SessionEnd` timeout `<= 3s`).
 6. **Promote via PR**: Flip only the verified harness key in

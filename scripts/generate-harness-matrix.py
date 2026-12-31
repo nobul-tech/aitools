@@ -94,6 +94,7 @@ KNOWN_SURFACES: dict[str, tuple[str, ...]] = {
     "grok-tui": ("cli (tui)",),
     "codex": ("cli",),
     "gemini-cli": ("cli",),
+    "opencode": ("cli", "tui"),
 }
 
 GOVERNED_JSON_RE = re.compile(r"(?:^|[\\/])registries[\\/][A-Za-z0-9._-]+\.json$", re.IGNORECASE)

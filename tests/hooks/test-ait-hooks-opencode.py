@@ -1185,6 +1185,44 @@ class TestOpenCodeManifestAndDispatchE2E(unittest.TestCase):
         self.assertEqual(len(rec_matches), 1, f"Expected compaction record in {tmp_state}")
         rec_data = json.loads(rec_matches[0].read_text(encoding="utf-8"))
         self.assertTrue(rec_data.get("delivered"))
+        # The Codex-only SessionStart/PostCompact dedup marker is never written for OpenCode
+        self.assertNotIn("delivered_by", rec_data)
+
+    def test_dispatch_post_compact_opencode_ignores_codex_sessionstart_marker(self) -> None:
+        """A fresh record marked delivered by a Codex SessionStart must not suppress OpenCode's note."""
+        tmp_state = self.root / "tmp-comp-marker"
+        tmp_state.mkdir()
+        env_extra = {"TMPDIR": str(tmp_state), "TEMP": str(tmp_state), "TMP": str(tmp_state)}
+
+        p_pre = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction",
+            {"session_id": "oc-comp-2", "cwd": str(self.repo), "trigger": "auto"},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_pre.returncode, 0, p_pre.stderr)
+        rec_matches = list(tmp_state.rglob("oc-comp-2.json"))
+        self.assertEqual(len(rec_matches), 1, f"Expected compaction record in {tmp_state}")
+        rec_path = rec_matches[0]
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+        rec["delivered"] = True
+        rec["delivered_by"] = "SessionStart"
+        rec_path.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+
+        p_post = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction.ended",
+            {"session_id": "oc-comp-2", "cwd": str(self.repo)},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_post.returncode, 0, p_post.stderr)
+        d_post = json.loads(p_post.stdout)
+        self.assertEqual(d_post["action"], "allow")
+        self.assertIn("[compaction-handoff]", d_post.get("context", ""))
 
         # 3. post_compact WITHOUT prior pre_compact creates fresh record and still delivers note
         p_post_only = _run_dispatch(

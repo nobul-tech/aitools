@@ -4,8 +4,8 @@ description: "Use when checking or updating per-tool operational metadata in
   any repo — governance modes, hooks, context injection, KPIs, verification
   specs, version dependencies, sub-agent limits, quick tool mappings,
   transcript paths, hook portability, or documentation access across Claude
-  Code, Grok Build (agent CLI / Cursor CLI), Antigravity, OpenCode CLI, and
-  OpenAI Codex CLI."
+  Code, Grok Build (agent CLI / Cursor CLI), Antigravity, OpenAI Codex CLI,
+  and OpenCode CLI."
 ---
 
 # Tool Ops

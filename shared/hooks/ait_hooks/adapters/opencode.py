@@ -73,6 +73,22 @@ _NATIVE_TO_CANONICAL_EVENT: dict[str, EventType] = {
     "session_end": "session_end",
 }
 
+# Native plugin events the generated index.ts dispatches for each canonical
+# event (read via AST by scripts/generate-harness-matrix.py for the matrix;
+# not used at runtime). `prompt_submit` is absent: index.ts dispatches no
+# `session.prompt` hook.
+_CANONICAL_TO_NATIVE_EVENT: dict[str, str] = {
+    "session_start": "session.created",
+    "session_end": "session.archived / session.deleted / location.shutdown",
+    "subagent_start": "subagent.created",
+    "pre_compact": "session.compaction",
+    "post_compact": "session.compaction.ended",
+    "pre_model": "session.context",
+    "pre_tool_use": "tool.execute.before / permission.evaluate",
+    "post_tool_use": "tool.execute.after",
+    "stop": "session.idle / session.execution.*",
+}
+
 _IDLE_STOP_EVENTS: frozenset[str] = frozenset({"session.idle", "session.execution.succeeded"})
 
 _TOOL_DISPLAY_NAMES: dict[Capability, str] = {

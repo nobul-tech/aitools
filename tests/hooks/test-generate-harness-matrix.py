@@ -502,6 +502,7 @@ class TestRealRepoMatrix(unittest.TestCase):
             # Harness Overview table
             overview_header = _extract_table_header(text, "Harness Overview")
             mode_idx = overview_header.index("Registration Mode")
+            surfaces_idx = overview_header.index("Surfaces")
             overview_rows = _extract_table_rows(text, "Harness Overview")
             overview_by_id = {row[0].strip("`"): row for row in overview_rows if row}
             for hid in manifest_harnesses:
@@ -519,6 +520,12 @@ class TestRealRepoMatrix(unittest.TestCase):
                     overview_by_id[hid][mode_idx],
                     f"`{expected_mode}`",
                     f"{hid} Registration Mode must match its hook manifest entry",
+                )
+                # Every real harness names its surfaces (KNOWN_SURFACES or manifest)
+                self.assertNotEqual(
+                    overview_by_id[hid][surfaces_idx],
+                    "unspecified",
+                    f"{hid} Surfaces is unspecified",
                 )
 
             # Supported Lifecycle Events table
@@ -540,6 +547,15 @@ class TestRealRepoMatrix(unittest.TestCase):
             self.assertEqual(events_by_canon["pre_tool_use"][gem_idx], "`BeforeTool`")
             self.assertEqual(events_by_canon["stop"][gem_idx], "`AfterAgent`")
             self.assertEqual(events_by_canon["pre_model"][cdx_idx], "`PreModelRequest`")
+            # OpenCode cells name the native plugin events index.ts dispatches
+            oc_idx = event_header.index("`opencode`")
+            self.assertEqual(events_by_canon["session_start"][oc_idx], "`session.created`")
+            self.assertEqual(events_by_canon["pre_compact"][oc_idx], "`session.compaction`")
+            self.assertEqual(events_by_canon["post_compact"][oc_idx], "`session.compaction.ended`")
+            self.assertEqual(events_by_canon["pre_model"][oc_idx], "`session.context`")
+            self.assertIn("tool.execute.before", events_by_canon["pre_tool_use"][oc_idx])
+            self.assertIn("permission.evaluate", events_by_canon["pre_tool_use"][oc_idx])
+            self.assertEqual(events_by_canon["prompt_submit"][oc_idx], "\u2014")
 
             # Tool Capabilities table
             cap_rows = _extract_table_rows(text, "Tool Capabilities")

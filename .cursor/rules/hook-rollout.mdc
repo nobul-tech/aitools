@@ -19,7 +19,7 @@ Reset a check or harness to observe after adding new patterns, widening matching
 2. Zero dispatcher/adapter/hook errors in `~/.aitools/logs/hook-dispatch.log`.
 3. `hook_fire`/`hook_warn` (or `delegation`) telemetry present in `<session dir>/events.jsonl` proving the hook fires live.
 4. Zero false positives in `~/.aitools/logs/<hook-name>.log` (verify `#51` `grep`/`find` on Antigravity, `#82` `sed -n`, `pwsh`/`powershell`/`perl` `;`, non-command metadata non-triggers).
-5. Native enforce wire contract and `shared/hooks/ait_hooks/dedup.py` double-fire prevention verified (for `codex`: `/hooks` SHA-256 trust approved in `~/.codex/config.toml` `[hooks.state]`, exit `2` + stderr or `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap, and `SessionEnd <= 3s`).
+5. Native enforce wire contract and `shared/hooks/ait_hooks/dedup.py` double-fire prevention verified (for `opencode`: exit `0` + `{"action":"deny","reason":"..."}`, `index.ts` throws `new Error(reason)` in `tool.execute.before` or sets `event.effect = "deny"` in `permission.evaluate`; for `codex`: `/hooks` SHA-256 trust approved in `~/.codex/config.toml` `[hooks.state]`, exit `2` + stderr or `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap, and `SessionEnd <= 3s`).
 6. Flip via PR, sync `.claude/rules/hook-rollout.md` + this file, run hook unit suites + `scripts/check-hook-parity.py`, and list old -> new under "Review after" (D-DEL5).
 
 **Pre-deploy verification** (required before any hook change goes live; use `python3` on macOS/Linux, `python` on Windows):
