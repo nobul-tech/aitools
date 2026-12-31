@@ -211,6 +211,38 @@ def _load_tool_ops_tools() -> dict[str, Any]:
     return tools
 
 
+# The only `versionDeps.platforms` keys and values the generator reads.
+PLATFORM_STATUS_KEYS = frozenset({"macos", "windows", "linux"})
+PLATFORM_STATUS_VALUES = frozenset({"tested", "untested"})
+
+
+def _platforms_typos(tools: dict[str, Any]) -> list[str]:
+    """Return one message per bad `versionDeps.platforms` key, value or shape.
+
+    Entries without `versionDeps.platforms` are skipped: the generator then
+    falls back to the `verifiedOn` prose.
+    """
+    problems: list[str] = []
+    for key in sorted(tools):
+        entry = tools[key]
+        if not isinstance(entry, dict):
+            continue
+        version_deps = entry.get("versionDeps")
+        if not isinstance(version_deps, dict) or "platforms" not in version_deps:
+            continue
+        platforms = version_deps["platforms"]
+        if not isinstance(platforms, dict):
+            problems.append(f"{key}: versionDeps.platforms is not an object")
+            continue
+        for plat in sorted(platforms):
+            if plat not in PLATFORM_STATUS_KEYS:
+                problems.append(f"{key}: unknown platform key {plat!r}")
+            value = platforms[plat]
+            if not isinstance(value, str) or value not in PLATFORM_STATUS_VALUES:
+                problems.append(f"{key}: {plat}={value!r} is not 'tested' or 'untested'")
+    return problems
+
+
 def _join_tool_ops_entry(tools: dict[str, Any], harness_id: str) -> dict[str, Any] | None:
     """Join a manifest harness id to a /tool-ops entry, in the generator's order.
 
@@ -771,6 +803,49 @@ class TestRealRepoMatrix(unittest.TestCase):
             self.assertIn("verification notes", scope_sec.lower())
             xref_sec = text.split("## Cross-References", 1)[1]
             self.assertIn("`reference/hook-spec-template.md`", xref_sec)
+
+
+class TestToolOpsPlatformsField(unittest.TestCase):
+    """Guard the /tool-ops `versionDeps.platforms` values the matrix generator reads.
+
+    The generator matches only `tested` / `untested` under `macos`, `windows`
+    and `linux`; any other spelling silently drops a platform from the
+    Empirical Status label instead of failing.
+    """
+
+    def test_real_registry_platforms_use_only_known_keys_and_values(self) -> None:
+        problems = _platforms_typos(_load_tool_ops_tools())
+        self.assertEqual(
+            problems, [], "versionDeps.platforms typo(s): " + "; ".join(problems)
+        )
+
+    def test_typo_guard_flags_bad_keys_values_and_shapes(self) -> None:
+        tools: dict[str, Any] = {
+            "good": {
+                "versionDeps": {
+                    "platforms": {"macos": "tested", "windows": "untested", "linux": "untested"}
+                }
+            },
+            "absent": {"versionDeps": {"verifiedOn": "macOS Darwin arm64"}},
+            "bad-value": {"versionDeps": {"platforms": {"macos": "Tested", "linux": "untestd"}}},
+            "bad-key": {"versionDeps": {"platforms": {"macOS": "tested", "win": "untested"}}},
+            "not-object": {"versionDeps": {"platforms": ["macos"]}},
+            "bad-type": {"versionDeps": {"platforms": {"linux": ["tested"]}}},
+        }
+        problems = _platforms_typos(tools)
+        joined = "\n".join(problems)
+        for needle in (
+            "bad-value: macos='Tested'",
+            "bad-value: linux='untestd'",
+            "bad-key: unknown platform key 'macOS'",
+            "bad-key: unknown platform key 'win'",
+            "not-object: versionDeps.platforms is not an object",
+            "bad-type: linux=['tested']",
+        ):
+            self.assertIn(needle, joined)
+        self.assertFalse(
+            any(p.startswith(("good:", "absent:")) for p in problems), joined
+        )
 
 
 class TestWriteSemantics(unittest.TestCase):
