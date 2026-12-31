@@ -60,6 +60,10 @@ Code Git Bash, Antigravity POSIX/Windows `cmd /c`, Cursor PowerShell,
 non-shim Python 3.10+), and documented `scripts/register-hooks.py` summary JSON
 contract and `scripts/setup-user-antigravity.{sh,ps1}`.
 
+v2.7 (2026-12-31, mission `Me238-002-md013-alias`): section 3 lists
+`hook-compliance.jsonl`, written by `emit_compliance_log()` in
+`shared/hooks/ait_hooks/runtime.py`, one record per `dispatch.py` run.
+
 > Ratified 2026-06-14 as part of the harvest/archive/logging plan
 > (`plans/harvest-archive-resilience.md` §14). This doc consolidates logging
 > decisions previously scattered across `script-standards.md`,
@@ -91,7 +95,8 @@ so `logs/` joins it naturally.
 **Override**: `AITOOLS_LOG_DIR` replaces the directory for every lib-based
 writer (bash and PowerShell) and for the Python hook runtime
 (`shared/hooks/ait_hooks/runtime.py`, including `hook-dispatch.log`,
-`<hook-name>.log`, and `tool-ops-audit.jsonl`). Tests and `check-pre-push` step
+`<hook-name>.log`, `hook-compliance.jsonl`, and `tool-ops-audit.jsonl`).
+Tests and `check-pre-push` step
 7 set it to a
 temp dir; the package path's macOS postinstall (a stub today) is designed to set
 `/Library/Logs/aitools`
@@ -138,6 +143,7 @@ reading one file:
 | `ait-harvest.log` | `scripts/ait-harvest.py` (deployed to `~/.aitools/bin/ait-harvest.py`, invoked by Python hook modules `session_archive.py`, `session_catchup.py`, `harvest_session.py`) |
 | `hook-dispatch.log` | `shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/` (`runtime.py` `log_hook`, 5 MB × 5 rotation, fail-safe, UTC Z `[YYYY-MM-DDTHH:MM:SSZ] [hook-dispatch] [level] msg`, honors `AITOOLS_LOG_DIR`): unknown-adapter errors, corrupt-stdin warnings, manifest load errors, per-hook fault isolation, telemetry and pending-context write warnings |
 | `tool-ops-audit.jsonl` | `shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` (replaces the retired legacy bash audit hook, fixing O4 / incident #178): appends one fail-safe UTC Z JSONL record per main-session `session_end` run (`timestamp`, `harness`, `session_id`, `tool_key`, `test_pass`, `test_fail`, `test_skip`, `drift_count`) to `<logs_root>/tool-ops-audit.jsonl` (honors `AITOOLS_LOG_DIR`) |
+| `hook-compliance.jsonl` | `emit_compliance_log()` in `shared/hooks/ait_hooks/runtime.py`, called by `shared/hooks/dispatch.py`: one privacy-stripped JSONL record per `dispatch.py` run (none when the run is skipped as a compat duplicate), with `schemaVersion`, `timestamp`, `harness`, `event`, `nativeEvent`, `hookId`, `decision`, `mode`, `validationOutcome`, `exitCode`, `durationMs` (5 MB × 5 rotation, fail-safe, honors `AITOOLS_LOG_DIR`); the source of the `hookFireRate` KPI in `/tool-ops` |
 | `harness-db.log` | `scripts/harness-db.py` (was `deploy.log`) |
 | `checks.log` / `checks.jsonl` | check/audit scripts (via `check-lib`) |
 | `standing-order-guard.log` (and `<hook-name>.log`) | PreToolUse and other Python hooks across harnesses via `ait_hooks/runtime.py` `log_hook` (5 MB × 5 rotation, fail-safe, UTC Z format, honors `AITOOLS_LOG_DIR`) whenever a hook emits `log_lines` — notably observe-mode checks (`@.claude/rules/hook-rollout.md`, per-harness mode maps per `HAK-11`); absent while every check enforces on all active harnesses |
@@ -214,17 +220,17 @@ outcomes: `scripts/aitools-profile.sh` / `.ps1` and `scripts/register-hooks.py`
 
 - **Data** goes to stdout only (`key<TAB>value` lines, or one JSON object with
   `--json`).
-- **Diagnostics** are returned, not logged at level: every warning and error is an
-  output line (`warn<TAB>...`, `error<TAB>...`) and is also written to
-  `deploy.log` at
-  `detail`. Its console log lines go to stderr (the library's stderr console
-  option), so they never mix with data.
-- **Summary rows, counters and the exit footer belong to the caller.** The tool writes
-  no `write_summary` row and touches none of its caller's counters (its own counters,
-  raised only by its OS guard and lib helpers such as `backup_file`, end with its
-  process). It sets the library's stderr console option, which also turns recording
-  off: its helpers log and count but write no record (its warnings and errors reach
-  the run summary through its caller, below).
+- **Diagnostics** are returned, not logged at level: every warning and error
+  is an output line (`warn<TAB>...`, `error<TAB>...`) and is also written to
+  `deploy.log` at `detail`. Its console log lines go to stderr (the
+  library's stderr console option), so they never mix with data.
+- **Summary rows, counters and the exit footer belong to the caller.** The
+  tool writes no `write_summary` row and touches none of its caller's
+  counters (its own counters, raised only by its OS guard and lib helpers
+  such as `backup_file`, end with its process). It sets the library's stderr
+  console option, which also turns recording off: its helpers log and count
+  but write no record (its warnings and errors reach the run summary through
+  its caller, below).
 - **The caller** logs each returned line at its level -- `warn` with `write_warn
   <tool>` or `log_warn` (counted, recorded), `error` with `write_error <tool>
   <what> <the resolver's error line>` (counted, recorded) -- unless the caller
@@ -446,7 +452,7 @@ record, and its warnings and errors reach the run summary through its caller
        contain letters, digits, `-` and `_`), at the start of the line or
        after a space;
      - `fatal:`, in any case, at the start of the line or after a space;
-     - `E: ` at the start of the line;
+     - `E:` followed by a space, at the start of the line;
      - `syntax error`, in any case, anywhere in the line;
   4. the last non-empty line of the output that is not a warning line;
   5. `exit <N>`, when the output has a warning line (every non-empty line
@@ -454,10 +460,11 @@ record, and its warnings and errors reach the run summary through its caller
   6. `no output (exit <N>)`.
 
   Before matching, CR, ANSI CSI sequences (`ESC [` ... final byte) and a
-  leading `[<time>] [<script>] [<level>] ` prefix (the level in any case)
-  are removed from each line. A warning line, one whose prefix has the level
-  `warn` (`[<time>] [<script>] [warn] `, decided before the prefix is
-  removed), is never taken as the reason by rules 3 and 4. The full output
+  leading `[<time>] [<script>] [<level>]` prefix with the space after it
+  (the level in any case) are removed from each line. A warning line, one
+  whose prefix has the level `warn` (`[<time>] [<script>] [warn]` and a
+  space, decided before the prefix is removed), is never taken as the reason
+  by rules 3 and 4. The full output
   is logged as detail lines (`output: <line>`, CR and ANSI CSI sequences
   removed, the prefix kept), empty lines skipped. Where perl is missing or
   fails, the bash `error_reason` skips rule 1 and says so in a detail line.

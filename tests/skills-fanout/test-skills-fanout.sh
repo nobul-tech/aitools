@@ -753,13 +753,15 @@ printf '#!/usr/bin/env bash\necho "2026.05.21-stub"\n' > "$CSTUB/agent"
 chmod +x "$CSTUB/rg" "$CSTUB/agent"
 
 CURSOR_TEST_ENV=""
+CURSOR_TEST_PATH_PRE=""   # a stub directory put before $CSTUB (fault injection)
 # run_cursor [FLAG]: setup-user-cursor under $C/$L, non-interactive
 run_cursor() {
-    local flag="${1:-}"
+    local flag="${1:-}" p="$CSTUB:$PATH"
+    if [ -n "$CURSOR_TEST_PATH_PRE" ]; then p="$CURSOR_TEST_PATH_PRE:$p"; fi
     if [ -n "$CURSOR_TEST_ENV" ]; then
-        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH" AITOOLS_ENVIRONMENT="$CURSOR_TEST_ENV"
+        run_env "$C/$L" "$C/$L.summary" PATH="$p" AITOOLS_ENVIRONMENT="$CURSOR_TEST_ENV"
     else
-        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH"
+        run_env "$C/$L" "$C/$L.summary" PATH="$p"
     fi
     script_cmd "$A/scripts" setup-user-cursor
     : > "$C/$L.summary"
@@ -805,6 +807,166 @@ cursor_case cursor-local seed_cursor_local
 check "cursor local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" \
     "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ] && [ ! -e '$(CS)' ]"
 
+# Local prune (RFI d8de-3): on local machines step 5 backs up and removes the
+# old aitools copies in ~/.cursor/skills (Cursor loads ~/.agents/skills too, so
+# they are duplicates). A directory counts as an aitools copy only when its name
+# (any case) is a harness skill or a retired one and every file in it (*.bak.*
+# and OS junk ignored) equals the harness copy's file or one of its *.bak.*
+# backups, or the whole directory matches a <name>.bak.* backup directory in
+# ~/.aitools/skills. Everything else stays; a copy the user changed gets one
+# WARN and one ACTION row. Backups go beside ~/.cursor/skills (newest 5 kept).
+cbakdirs() { ls "$C/${1:-$L}/.cursor" | grep -c '^skills\.bak\.'; }   # backup dirs beside ~/.cursor/skills
+cnewestbak() { ls -d "$C/$L/.cursor/"skills.bak.* | LC_ALL=C sort | tail -n 1; }
+seed_cursor_prune() {
+    mkdir -p "$H/.cursor"
+    manifest 'cur|shared' 'edited|shared' 'gone|retired' 'stale|shared'
+    hskill cur SKILL.md 'cur v2'; hskill cur refs/a.md 'ref a'
+    hskill stale SKILL.md 'stale v2'; hskill stale SKILL.md.bak.2026-12-11T230208Z 'stale v1'
+    hskill stale refs/b.md 'ref b'
+    hskill edited SKILL.md 'edited v1'
+    hskill gone.bak.2026-12-30T173012Z SKILL.md 'gone'                     # retired in the manifest
+    hskill aitool-continue.bak.2026-12-30T173012Z SKILL.md 'ac'            # retired: only the backup dir is left
+    hskill aitool-continue.bak.2026-12-30T173012Z refs/x.md 'ax'
+    hskill tool-adopt.bak.2026-12-30T173012Z SKILL.md 'ta'
+    cskill cur SKILL.md 'cur v2'; cskill cur refs/a.md 'ref a'             # identical copy
+    cskill cur .DS_Store 'finder junk'                                     # OS junk never blocks it
+    cskill Stale SKILL.md 'stale v1'; cskill Stale refs/b.md 'ref b'       # stale copy (a per-file backup), other case
+    cskill aitool-continue SKILL.md 'ac'; cskill aitool-continue refs/x.md 'ax'
+    cskill tool-adopt SKILL.md 'ta'
+    cskill gone SKILL.md 'gone'
+    cskill edited SKILL.md 'edited by me'                                  # a copy the user changed
+    cskill mine SKILL.md 'my own'                                          # a user's own skill
+    local i
+    for i in 1 2 3 4 5; do cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+}
+CURSOR_TEST_ENV=""
+cursor_case cursor-local-prune seed_cursor_prune
+CKEPT_EDITED='WARN|cursor skills|Kept edited: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+check "cursor local prune: exit 0, OK n/a (uses ~/.agents/skills), one WARN record" \
+    "[ \"\$(rc)\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ] && grep -qxF '$CKEPT_EDITED' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && [ \"\$(nrows ERROR 'cursor skills')\" = 0 ] && grep -q 'Pruning old aitools skill copies' '$C/$L.out'"
+check "cursor local prune: identical, stale, retired and manifest-retired copies removed" \
+    "[ ! -e '$(CS)/cur' ] && [ ! -e '$(CS)/Stale' ] && [ ! -e '$(CS)/aitool-continue' ] && [ ! -e '$(CS)/tool-adopt' ] && [ ! -e '$(CS)/gone' ]"
+check "cursor local prune: one DETAIL row per removed copy" \
+    "( for n in cur Stale aitool-continue tool-adopt gone; do grep -qxF \"DETAIL|cursor skills|removed: \$n\" '$C/$L.summary' || exit 1; done )"
+check "cursor local prune: backups beside ~/.cursor/skills hold the removed copies (junk kept)" \
+    "b=\$(cnewestbak) && grep -qx 'cur v2' \"\$b/cur/SKILL.md\" && [ -f \"\$b/cur/.DS_Store\" ] && grep -qx 'stale v1' \"\$b/Stale/SKILL.md\" && grep -qx ax \"\$b/aitool-continue/refs/x.md\" && grep -qx ta \"\$b/tool-adopt/SKILL.md\" && grep -qx gone \"\$b/gone/SKILL.md\""
+check "cursor local prune: backups beside ~/.cursor/skills pruned to the newest 5" \
+    "[ \"\$(cbakdirs)\" = 5 ] && [ ! -e '$C/$L/.cursor/skills.bak.2026-01-01T000000Z' ] && [ -d '$C/$L/.cursor/skills.bak.2026-01-02T000000Z' ]"
+check "cursor local prune: the user's skill and the changed copy kept, ACTION row" \
+    "grep -qx 'my own' '$(CS)/mine/SKILL.md' && grep -qx 'edited by me' '$(CS)/edited/SKILL.md' && grep -q 'Preserved user skill: mine' '$C/$L.out' && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: edited -- delete them unless you wrote them' '$C/$L.summary'"
+check "cursor local prune: ~/.aitools/skills untouched" \
+    "grep -qx 'stale v1' '$C/$L/.aitools/skills/stale/SKILL.md.bak.2026-12-11T230208Z' && grep -qx ac '$C/$L/.aitools/skills/aitool-continue.bak.2026-12-30T173012Z/SKILL.md'"
+cparity cursor-local-prune
+run_cursor
+check "cursor local prune rerun: nothing removed, the changed copy one WARN record again" \
+    "[ \"\$(rc)\" = 0 ] && ! grep -qF 'DETAIL|cursor skills|removed:' '$C/$L.summary' && grep -qxF '$CKEPT_EDITED' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && [ \"\$(cbakdirs)\" = 5 ]"
+cparity cursor-local-prune-rerun
+
+cursor_case cursor-local-prune-dry seed_cursor_prune --dry-run
+check "cursor local prune dry run: nothing removed or backed up, removal previewed" \
+    "[ \"\$(rc)\" = 0 ] && [ -d '$(CS)/cur' ] && [ -d '$(CS)/aitool-continue' ] && [ \"\$(cbakdirs)\" = 5 ] && [ -d '$C/$L/.cursor/skills.bak.2026-01-01T000000Z' ] && grep -q 'DRY RUN\] Would back up and remove cur' '$C/$L.out' && grep -qxF '$CKEPT_EDITED' '$C/$L.summary'"
+cparity cursor-local-prune-dry
+
+# No ~/.aitools/skills (deploy-harness has not run): nothing can be proven an
+# aitools copy, so nothing is removed (info log only)
+seed_cursor_prune_noharness() {
+    mkdir -p "$H/.cursor"
+    cskill cur SKILL.md 'cur v2'
+    cskill aitool-continue SKILL.md 'ac'
+}
+cursor_case cursor-local-prune-noharness seed_cursor_prune_noharness
+check "cursor local prune, no harness skills: nothing removed, logged, no WARN" \
+    "[ \"\$(rc)\" = 0 ] && [ -d '$(CS)/cur' ] && [ -d '$(CS)/aitool-continue' ] && [ \"\$(cbakdirs)\" = 0 ] && grep -q 'old aitools copies in .* cannot be recognised; none removed' '$C/$L.out' && [ \"\$(nrows WARN 'cursor skills')\" = 0 ] && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ]"
+cparity cursor-local-prune-noharness
+
+# Symlinks (macOS/Linux only: no golden record, Windows cannot build them): a
+# symlink at ~/.cursor/skills/<name> is never followed or removed, also at an
+# aitools name; a symlink inside a copy makes it not an aitools copy
+seed_cursor_prune_links() {
+    mkdir -p "$H/.cursor"
+    manifest 'cur|shared' 'lnk|shared'
+    hskill cur SKILL.md 'cur v2'; hskill cur refs/a.md 'ref a'
+    hskill lnk SKILL.md 'lnk'
+    cskill cur SKILL.md 'cur v2'; ln -s ../../../.aitools/skills/cur/refs/a.md "$H/.cursor/skills/cur/a-link.md"
+    mkdir -p "$H/.agents/skills/firecrawl" "$H/.agents/skills/lnk"
+    printf 'fc\n' > "$H/.agents/skills/firecrawl/SKILL.md"; printf 'lnk\n' > "$H/.agents/skills/lnk/SKILL.md"
+    ln -s ../../.agents/skills/firecrawl "$H/.cursor/skills/firecrawl"
+    ln -s ../../.agents/skills/lnk "$H/.cursor/skills/lnk"
+}
+cursor_case cursor-local-prune-links seed_cursor_prune_links
+check "cursor local prune, symlinks: top-level symlinks kept and never followed" \
+    "[ \"\$(rc)\" = 0 ] && [ -L '$(CS)/firecrawl' ] && [ -L '$(CS)/lnk' ] && grep -qx fc '$C/$L/.agents/skills/firecrawl/SKILL.md' && grep -qx lnk '$C/$L/.agents/skills/lnk/SKILL.md' && grep -q 'Preserved lnk: a symlink (never followed)' '$C/$L.out'"
+check "cursor local prune, symlinks: a copy holding a symlink kept, one WARN record" \
+    "[ -L '$(CS)/cur/a-link.md' ] && grep -qx 'cur v2' '$(CS)/cur/SKILL.md' && grep -qF 'WARN|cursor skills|Kept cur:' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && ! grep -qF 'DETAIL|cursor skills|removed:' '$C/$L.summary'"
+
+# PR #291 review N1: a copy at a retired name (only <name>.bak.* in
+# ~/.aitools/skills) holding a directory symlink (a junction in the .ps1
+# harness) is not an aitools copy: WARN and ACTION, no ERROR, no backup dir.
+# Golden record shared with the .ps1 harness (symlinks are not listed).
+CKEPT_OLD='WARN|cursor skills|Kept old: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+seed_cursor_prune_retired_link() {
+    mkdir -p "$H/.cursor"
+    manifest 'old|retired'
+    hskill old.bak.2026-12-30T173012Z SKILL.md 'old'; hskill old.bak.2026-12-30T173012Z refs/r.md 'ref'
+    cskill old SKILL.md 'old'
+    mkdir -p "$H/elsewhere/refs"; printf 'ref\n' > "$H/elsewhere/refs/r.md"
+    ln -s ../../../elsewhere/refs "$H/.cursor/skills/old/refs"
+}
+cursor_case cursor-local-prune-retired-link seed_cursor_prune_retired_link
+check "cursor local prune, retired copy holding a symlink: kept, one WARN, ACTION, no ERROR, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF '$CKEPT_OLD' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && [ \"\$(nrows ERROR 'cursor skills')\" = 0 ] && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them' '$C/$L.summary' && [ \"\$(cbakdirs)\" = 0 ] && [ -L '$(CS)/old/refs' ] && grep -qx ref '$C/$L/elsewhere/refs/r.md'"
+cparity cursor-local-prune-retired-link
+
+# PR #291 review N4(b): a name retired only in the manifest (no harness dir, no
+# backup dir): nothing can prove the copy, so it is kept with WARN and ACTION
+seed_cursor_prune_manifest_only() {
+    mkdir -p "$H/.cursor"
+    manifest 'gone2|retired'
+    cskill gone2 SKILL.md 'gone2'
+}
+cursor_case cursor-local-prune-manifest-only seed_cursor_prune_manifest_only
+check "cursor local prune, retired only in the manifest: kept, one WARN, ACTION, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && grep -qx gone2 '$(CS)/gone2/SKILL.md' && grep -qF 'WARN|cursor skills|Kept gone2:' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: gone2 -- delete them unless you wrote them' '$C/$L.summary' && [ \"\$(cbakdirs)\" = 0 ]"
+cparity cursor-local-prune-manifest-only
+
+# PR #291 review N4(a): ~/.cursor/skills itself a symlink: never followed,
+# nothing pruned, nothing backed up
+seed_cursor_prune_dest_link() {
+    mkdir -p "$H/.cursor" "$H/elsewhere-skills/cur"
+    manifest 'cur|shared'
+    hskill cur SKILL.md 'cur v2'
+    printf 'cur v2\n' > "$H/elsewhere-skills/cur/SKILL.md"
+    ln -s ../elsewhere-skills "$H/.cursor/skills"
+}
+cursor_case cursor-local-prune-dest-link seed_cursor_prune_dest_link
+check "cursor local prune, ~/.cursor/skills a symlink: nothing pruned, logged, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && [ -L '$(CS)' ] && grep -qx 'cur v2' '$C/$L/elsewhere-skills/cur/SKILL.md' && grep -q 'is a symlink -- never followed; nothing pruned' '$C/$L.out' && [ \"\$(cbakdirs)\" = 0 ] && ! grep -qF 'DETAIL|cursor skills|' '$C/$L.summary' && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ]"
+
+# PR #291 review N3: the backup of a copy fails (a cp stub fails every copy
+# into skills.bak.*): the copy stays, one ERROR, no old backup rotated out and
+# no empty backup dir left
+CBAKFAIL_STUB="$TMP_ROOT/cp-bakfail-stub"
+mkdir -p "$CBAKFAIL_STUB"
+printf '%s\n' '#!/usr/bin/env bash' \
+    'for a in "$@"; do case "$a" in *skills.bak.*) printf "cp: %s: injected failure\n" "$a" >&2; exit 1 ;; esac; done' \
+    'exec /bin/cp "$@"' > "$CBAKFAIL_STUB/cp"
+chmod +x "$CBAKFAIL_STUB/cp"
+seed_cursor_prune_bakfail() {
+    mkdir -p "$H/.cursor"
+    manifest 'cur|shared'
+    hskill cur SKILL.md 'cur v2'
+    cskill cur SKILL.md 'cur v2'
+    local i
+    for i in 1 2 3 4 5; do cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+}
+CURSOR_TEST_PATH_PRE="$CBAKFAIL_STUB"
+cursor_case cursor-local-prune-bakfail seed_cursor_prune_bakfail
+CURSOR_TEST_PATH_PRE=""
+check "cursor local prune, backup fails: exit 1, copy kept, one ERROR, a failed DETAIL row" \
+    "[ \"\$(rc)\" = 1 ] && grep -qx 'cur v2' '$(CS)/cur/SKILL.md' && [ \"\$(nrows ERROR 'cursor skills')\" = 1 ] && grep -qF 'ERROR|cursor skills|Not removed: cur (old aitools copy)|' '$C/$L.summary' && grep -qxF 'DETAIL|cursor skills|failed: cur' '$C/$L.summary'"
+check "cursor local prune, backup fails: no old backup rotated out, no new backup dir left" \
+    "[ \"\$(cbakdirs)\" = 5 ] && [ -d '$C/$L/.cursor/skills.bak.2026-01-01T000000Z' ] && [ -z \"\$(ls '$C/$L/.cursor' | grep '^skills\\.bak\\.' | grep -v '^skills\\.bak\\.2026-01-0[1-5]T000000Z\$')\" ] && ! grep -q 'Pruned old backup' '$C/$L.out'"
+
 if [ "$TEST_PLATFORM" = "linux" ]; then
     CURSOR_TEST_ENV="cursor-cloud"
     seed_cursor() {
@@ -834,6 +996,7 @@ if [ "$TEST_PLATFORM" = "linux" ]; then
     check "cursor (cursor-cloud): a user's own skill kept" "grep -qx mine '$(CS)/mine/SKILL.md' && grep -q 'Preserved unmanaged skill: mine' '$C/$L.out'"
     check "cursor (cursor-cloud): firecrawl symlink preserved, never followed" "[ -L '$(CS)/firecrawl' ] && [ \"\$(readlink '$(CS)/firecrawl')\" = ../../.agents/skills/firecrawl ] && [ \"\$(ls '$C/$L/.agents/skills/firecrawl')\" = SKILL.md ]"
     check "cursor (cursor-cloud): step 5 logged after step 4" "grep -q 'Step 5: Cursor user skills' '$C/$L.out'"
+    check "cursor (cursor-cloud): the fan-out deploys; the local prune does not run" "! grep -q 'Pruning old aitools skill copies' '$C/$L.out' && grep -qx mine '$(CS)/mine/SKILL.md'"
     cparity cursor
     run_cursor
     check "cursor rerun (cursor-cloud): OK status 4 verified; the kept dir is one WARN record" "[ \"\$(cstatus)\" = 'OK|cursor skills|4 verified' ] && grep -qxF '$CKEPT_MINE2' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ]"

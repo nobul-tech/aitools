@@ -12,6 +12,52 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.108.0 -- Overhaul Leftovers: Local `~/.cursor/skills` Prune, `MD013` Engine Parity, `-Harnesses` Alias & Reference Corrections (2026-12-31)
+
+Not tagged. Closes the small defects the harness overhaul left behind, in one PR: old aitools skill copies in `~/.cursor/skills/` on local machines, a line-length difference between the two `check-markdown.py` lint engines, a missing PowerShell parameter alias, and reference text that still described the state before Option AGY-Direct and before pre-push steps 11 and 12.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | Medium | `scripts/setup-user-cursor.{sh,ps1}` step 5, local machines: backs up and removes the skill directories an older fan-out left in `~/.cursor/skills/`, including the retired `aitool-continue` and `tool-adopt` (new `fanout_prune_local_skills` / `Invoke-LocalSkillsPrune` in `scripts/aitools-lib.{sh,ps1}`). Cursor loads `~/.agents/skills` and `~/.cursor/skills`, so those copies were duplicates. A directory counts as an aitools copy only when its name is a skill in `~/.aitools/skills` or a retired name and every file in it equals the harness file or one of its `*.bak.*` backups (or the whole directory equals a `<name>.bak.*` backup directory). Backups go to `~/.cursor/skills.bak.<UTC>/<name>/` (verified, newest 5 kept) and each removal is a `removed` DETAIL row. User directories and symlinks stay; a directory with an aitools name that does not match stays with one WARN and one ACTION row. `--dry-run` writes nothing, and `cursor-cloud` is unchanged. |
+| 2 | Medium | `scripts/check-markdown.py`: the python engine's `MD013` now applies the same test as `markdownlint` v0.42 (`strict: false`, `stern: false`). The last run of non-whitespace is cut to one character before the line is measured, lengths count UTF-16 code units, and only GFM tables are exempt instead of every line that starts with a pipe. Lines of 81 to 84 columns whose last word starts at column 81 used to pass `--engine python` (CI) and fail `--engine cli2`; both engines flag the same lines across every file in lint scope. A table now ends at a line with no pipe, a thematic break, a list item including an empty one, an HTML block or an indented line, and long lines inside HTML comments are no longer exempt (cli2 flags them; no tracked line is affected). |
+
+### Improvements
+
+| # | Change |
+|---|--------|
+| 3 | `scripts/setup-user-hooks.ps1`: `[Alias("Harnesses")]` on `-Harness`, so the `.ps1` accepts `-Harnesses` as the `.sh` accepts `--harnesses`. |
+| 4 | `/tool-ops`: the Antigravity `hookFireRate` KPI names `~/.aitools/logs/hook-compliance.jsonl` (one record per `dispatch.py` run, written by `emit_compliance_log()`) and the session `events.jsonl` as its sources, in place of `hook-dispatch.log`, which holds dispatcher warnings and errors. |
+| 5 | Tests: `tests/skills-fanout/test-skills-fanout.{sh,ps1}` cover the local prune (normal run, rerun, dry run, no harness skills, a retired-name copy that holds a link, a name retired only in the manifest) against six new golden records; `tests/markdown/test-check-markdown.py` `TestMd013EngineParity` holds lines at 80, 81 and 84 columns and the config's exemptions for both engines (the `cli2` half is skipped when `markdownlint-cli2` is not on `PATH`); `tests/hooks/test-register-hooks.py` `TestSetupUserHooksHarnessesAlias` checks the alias through `pwsh`. |
+
+### Documentation
+
+| # | Change |
+|---|--------|
+| 6 | `reference/pre-push-checklist.md` (v1.1): documents pre-push step 11 (rule delivery metadata, `scripts/check-rule-metadata.py`) and step 12 (harness matrix freshness, `scripts/generate-harness-matrix.py --check`), adds `setup-user-codex` to the step 7 dry runs, drops the retired relay file from step 9, and gains an Intent block. `scripts/README.md` (v1.2) gives 12 pre-push steps (was 10), gives the pre-commit steps as 1-22 plus 4b with 3, 10 and 13 retired (the `.ps1` lacks only step 19), describes `setup-user-hooks` as registering the manifest hooks through `register-hooks.py`, and gains an Intent block. |
+| 7 | `reference/managed-configuration.md` (v1.6): updated for Option AGY-Direct. The Antigravity `plugin.json` row, section 6.4 and the delivery and path rows describe the `~/.gemini/config/skills.json` `"exclude"` guard and the retirement of `~/.gemini/config/plugins/aitools/`; section 2 lists the current run order. The Codex CLI and OpenCode configuration files are named as not covered yet. Section 5 names installer Step 12 (was Step 5) as the step that runs the config writer. |
+| 8 | `reference/script-standards-detail.md` (v1.2): the tool name table replaces the retired `antigravity plugin` row with `antigravity agents` and `antigravity rules`, redefines `antigravity skills` as the `skills.json` `"exclude"` guard, adds `agents skills`, states the `cursor-cloud` gate and the local removal in `cursor skills`, and drops the retired `relay sync` row. The `aitools config` row names installer Step 12 (was Step 5). |
+| 9 | `.claude/rules/hook-rollout.md` and `.cursor/rules/hook-rollout.mdc`: the `workflow-delegation-guard` row says the hook scores 10 `/delegate` elements (was 8), as `DUTY_TOTAL=10` in `shared/hooks/legacy/workflow-delegation-guard.sh` and `shared/hooks/ait_hooks/lib/delegation_scorer.py`. |
+| 10 | `reference/cursor-practices.md` (v1.4) and `reference/skills.md` (v1.8) describe the local `~/.cursor/skills/` prune. |
+| 11 | `reference/logging.md` (v2.7): section 3 lists `hook-compliance.jsonl` (written by `emit_compliance_log()` in `shared/hooks/ait_hooks/runtime.py`, one record per `dispatch.py` run), and section 1 names it among the files `AITOOLS_LOG_DIR` moves. |
+| 12 | `reference/user-repo.md`: "Config Schema (v3)" names installer Step 12 (was Step 5) as the installer step that calls the config writer. One paragraph is re-wrapped, wording unchanged, so that no line starts with `#83` (`MD018` in `markdownlint-cli2`). |
+
+### Files created
+
+| File | Purpose |
+|------|---------|
+| `tests/skills-fanout/golden/cursor-local-prune.txt` | Golden summary records: local prune, normal run |
+| `tests/skills-fanout/golden/cursor-local-prune-rerun.txt` | Golden summary records: second run, nothing left to remove |
+| `tests/skills-fanout/golden/cursor-local-prune-dry.txt` | Golden summary records: `--dry-run` |
+| `tests/skills-fanout/golden/cursor-local-prune-noharness.txt` | Golden summary records: no `~/.aitools/skills`, nothing removed |
+| `tests/skills-fanout/golden/cursor-local-prune-retired-link.txt` | Golden summary records: a retired-name copy that holds a link, kept |
+| `tests/skills-fanout/golden/cursor-local-prune-manifest-only.txt` | Golden summary records: a name retired only in the manifest, kept |
+
+**Verified on:** macOS (bash 5 and `/bin/bash` 3.2, `pwsh` for the library function and the alias metadata, `markdownlint-cli2` v0.25.0). The `.ps1` test harnesses run on the Windows CI job and the `cursor-cloud` cases on the Linux CI job.
+
+---
+
 ## v0.107.1 -- OpenCode Round-Trip Test: Windows Shutdown-Record Race (2026-12-31)
 
 Not tagged. Test-only fix; the generated OpenCode plugin is unchanged.

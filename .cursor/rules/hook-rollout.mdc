@@ -45,7 +45,7 @@ Syntax checks alone cannot catch runtime errors or fail-open exit codes (I12). A
 - **`glossary-skill-guard`** (`shared/hooks/ait_hooks/hooks/glossary_skill_guard.py`): observe across all registered harnesses (advisory only; omitted on `codex` where `file_read` is `""`).
 - **`delegation-duty-guard`** (`shared/hooks/ait_hooks/hooks/delegation_duty_guard.py`): observe across all harnesses (scores 10 `/delegate` elements via `shared/hooks/ait_hooks/lib/delegation_scorer.py`, `spawn_agent|Agent|Task` on `codex`, emits `delegation` telemetry and `/delegate` reminder; OpenCode drains it from `pendingContext` in `session.context`).
 - **`blocked-subagent-guard`** (`shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py`): `claude-code` enforce (`claude-code-guide`, `Explore` via `permissionDecision: "deny"`), `default` observe.
-- **`workflow-delegation-guard`** (`shared/hooks/legacy/workflow-delegation-guard.sh`, `runner: "subprocess"`, matcher `Workflow|Execute`): `claude-code`, `grok-tui`, `default` observe (Perl lexer scores `agent(` / `host.agent(` call sites against the 8 `/delegate` elements).
+- **`workflow-delegation-guard`** (`shared/hooks/legacy/workflow-delegation-guard.sh`, `runner: "subprocess"`, matcher `Workflow|Execute`): `claude-code`, `grok-tui`, `default` observe (Perl lexer scores `agent(` / `host.agent(` call sites against the 10 `/delegate` elements, in 1:1 parity with `shared/hooks/ait_hooks/lib/delegation_scorer.py`).
 
 Hook lifecycle beyond rollout (source, deploy, adopt, retire): project rule `.claude/rules/hook-lifecycle.md` (aitools sessions only: since 2026-11-06 `deploy-harness` deploys `shared/rules/` only, so it no longer reaches `~/.claude/rules/`, `~/.cursor/rules/`, `~/.gemini/config/rules/`, or `~/.codex/AGENTS.md`).
 

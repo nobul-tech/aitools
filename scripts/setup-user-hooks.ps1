@@ -23,12 +23,13 @@
 #       user-created hooks are preserved and offered for dotprofile adoption interactively.
 # Preserved: permissions, enabledPlugins, all non-hook top-level keys, and user hooks.
 #
-# Usage: setup-user-hooks.ps1 [-DryRun] [-Force] [-Harness <csv>] [-Help]
+# Usage: setup-user-hooks.ps1 [-DryRun] [-Force] [-Harness <csv>|-Harnesses <csv>] [-Help]
 
 # --- BEGIN hooks body (extracted by build-deploy) ---
 param(
     [switch]$DryRun,
     [switch]$Force,
+    [Alias("Harnesses")]
     [string]$Harness = "auto",
     [switch]$Help
 )

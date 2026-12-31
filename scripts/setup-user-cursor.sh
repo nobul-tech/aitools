@@ -12,7 +12,8 @@
 #      ~/.cursor/rules/*.mdc, and deploys ~/.aitools/instructions/USER.md to
 #      ~/.cursor/rules/user-preferences.mdc (alwaysApply: true)
 #   5. When ~/.cursor exists: fans harness skills (~/.aitools/skills) out to
-#      ~/.cursor/skills ONLY in cursor-cloud (on local, Cursor uses ~/.agents/skills)
+#      ~/.cursor/skills ONLY in cursor-cloud (on local, Cursor uses ~/.agents/skills,
+#      and the old aitools copies in ~/.cursor/skills are backed up and removed)
 #   6. When ~/.grok ($GROK_HOME) exists: merges managed fleet defaults
 #      ([compat.cursor] = false) + profile.json grok.config into config.toml
 #
@@ -44,6 +45,15 @@
 #   2026-10-21_10cf255a-c-missions/S3-H-Cursor/)
 # ~/.cursor/skills/ (step 5): plans/skills-and-rules-fanout.md section 3.4;
 #   a skill directory this fan-out did not create is never overwritten or removed
+#   Local (RFI d8de-3, fanout_prune_local_skills in aitools-lib.sh):
+#   Removed (backup in ~/.cursor/skills.bak.<UTC>/, newest 5 kept): a directory
+#            whose name (any case) is a skill in ~/.aitools/skills or a retired
+#            one, when every file in it equals the harness file or one of its
+#            *.bak.* backups, or the whole directory equals a
+#            ~/.aitools/skills/<name>.bak.* directory
+#   Kept with a warning and an ACTION row: any other directory of such a name
+#   Preserved: other directories, symlinks (never followed), ~/.cursor/skills itself;
+#            no ~/.aitools/skills: nothing removed
 
 # --- BEGIN cursor body (extracted by build-deploy) ---
 set -euo pipefail
@@ -945,7 +955,10 @@ fi
 # --- 5. User skills fan-out: ~/.aitools/skills -> ~/.cursor/skills ---
 # Presence-guarded on ~/.cursor and gated strictly to is_cursor_cloud (RFI e7bd-17):
 # on local macOS/Linux, Cursor reads ~/.agents/skills/ (managed by setup-user-agents),
-# so ~/.cursor/skills/ is never populated locally.
+# so ~/.cursor/skills/ is never populated locally. On local, the old aitools
+# copies an earlier fan-out left there are duplicates: they are backed up beside
+# ~/.cursor/skills and removed (fanout_prune_local_skills, RFI d8de-3); user
+# skills, symlinks and copies the user changed stay.
 # Parity: step 5 in setup-user-cursor.ps1.
 
 log "Step 5: Cursor user skills"
@@ -956,6 +969,7 @@ elif is_cursor_cloud; then
     fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""
 else
     log "Cursor skills fan-out skipped on $AITOOLS_ENVIRONMENT (Cursor uses ~/.agents/skills)"
+    fanout_prune_local_skills "cursor skills" "$CURSOR_DIR/skills"
     write_summary OK "cursor skills" "n/a (uses ~/.agents/skills)"
 fi
 

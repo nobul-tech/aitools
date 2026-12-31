@@ -24,6 +24,17 @@ aitools repository.
 Comprehensive reference for `.claude/rules/script-standards.md`.
 Defines exact specifications, code patterns, and exemptions.
 
+v1.1 (2026-12-31, mission `Me238-003-batch-b-docs`): the tool name table
+follows Option AGY-Direct and the `~/.agents/skills/` fan-out. It replaces the
+retired `antigravity plugin` row with `antigravity agents` and
+`antigravity rules`, redefines `antigravity skills` as the `skills.json`
+`"exclude"` guard, adds `agents skills`, states the `cursor-cloud` gate and
+the local removal in `cursor skills`, and drops the retired `relay sync` row.
+The earlier text carried no version line.
+v1.2 (2026-12-31, mission `Me238-002-md013-alias`): the `aitools config` row
+names installer Step 12, not Step 5, as the step that relays the config
+writer, as both installers log it.
+
 ## Log line format
 
 Every log line must follow this format:
@@ -285,11 +296,13 @@ that tool.
 | `node.js` | aitools-install |
 | `claude code` | aitools-install |
 | `antigravity cli` | setup-antigravity |
-| `antigravity` | setup-antigravity, setup-user-antigravity (not-installed `n/a` skip and bad-argument errors) |
+| `antigravity` | setup-antigravity, setup-user-antigravity (not-installed `n/a` skip, bad-argument and work-directory errors, and the cleanup of a legacy `~/.gemini/config/plugins/aitools/`, the bootstrap plugin retired by Option AGY-Direct) |
 | `antigravity ide` | setup-antigravity |
-| `antigravity plugin` | setup-user-antigravity (`plugin.json` and `rules/aitools-bootstrap.md` deployment) |
-| `antigravity skills` | setup-user-antigravity (skills fan-out with enabled-plugin collision guard) |
+| `antigravity agents` | setup-user-antigravity (`~/.gemini/config/AGENTS.md` from `~/.aitools/instructions/USER.md`, no-YAML-frontmatter and `< 24,000 B` validation) |
+| `antigravity rules` | setup-user-antigravity (`~/.gemini/config/rules/*.md` fan-out with `trigger: always_on`, retired-rule removal, and the `60,000 B` aggregate budget warning) |
+| `antigravity skills` | setup-user-antigravity (the `~/.gemini/config/skills.json` `"exclude"` guard for enabled-plugin skills that collide with a harness skill; it fans out no skills: Antigravity reads `~/.agents/skills/`, row `agents skills`) |
 | `antigravity hooks` | setup-user-hooks (`antigravity` registration in `~/.gemini/config/hooks.json`) |
+| `agents skills` | setup-user-agents (the skills fan-out into `~/.agents/skills/`, `fanout_harness_skills`: the hub Antigravity, Cursor, Grok Build, Codex and OpenCode read) |
 | `rust/cargo` | setup-rust |
 | `typst` | setup-typst |
 | `pandoc` | setup-pandoc |
@@ -301,7 +314,7 @@ that tool.
 | `claude settings` | setup-user-settings |
 | `claude template` | aitools user init (dotprofile scaffold) |
 | `cursor rules` | setup-user-cursor |
-| `cursor skills` | setup-user-cursor (the skills fan-out, `fanout_harness_skills`); setup-user-skills writes it only as the fallback (no `~/.aitools/skills`) |
+| `cursor skills` | setup-user-cursor (in `cursor-cloud`: the skills fan-out, `fanout_harness_skills`; on a local machine: `n/a (uses ~/.agents/skills)` and the removal of old aitools copies, `fanout_prune_local_skills` / `Invoke-LocalSkillsPrune`); setup-user-skills writes it only as the fallback (no `~/.aitools/skills`) |
 | `cursor hooks` | setup-user-hooks (`cursor` registration in `~/.cursor/hooks.json`) |
 | `<harness> hooks` | setup-user-hooks (Tier-2 harnesses when explicitly targeted via `--harness`: `grok-tui hooks`, `codex hooks`, `gemini-cli hooks`) |
 | `codex` | setup-codex, setup-user-codex (not-installed `n/a` skip, bad-argument, and config/work-dir errors) |
@@ -320,7 +333,7 @@ that tool.
 | `datadog cli` | setup-datadog |
 | `markdownlint-cli2` | setup-markdownlint-cli2 |
 | `cursor cli` | setup-user-cursor |
-| `aitools config` | setup-user-config (relayed by aitools-install Step 5 and `aitools user init`) |
+| `aitools config` | setup-user-config (relayed by aitools-install Step 12 and `aitools user init`) |
 | `profile.json` | setup-user-config |
 | `profile keys` | aitools user init |
 | `dotprofile` | aitools-lib resolver wrappers, setup-user-config |
@@ -340,7 +353,6 @@ that tool.
 | `build-deploy` | build-deploy.sh |
 | `build-package` | build-package.sh (every outcome, each package kind's included: `stage`, `pkg`, `intune`, `deb`, `dry-run`; the kind is named in the record's text) |
 | `source` | aitools (Step 1: the pull of the aitools checkout) |
-| `relay sync` | aitools, aitools-install (the relay -> Cursor `AGENTS.md` sync: `run_relay_sync` / `Invoke-RelaySync`) |
 
 ### Severity categories
 

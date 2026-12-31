@@ -373,9 +373,10 @@ machine's: a mechanical rename of keys, never of their contents.
 No flag day for the resolver: a resolver that predates revision 2.2 still
 matches an id-keyed profile through its `machine.id` (step 3) or its
 hostname, with one extra warning. (setup-user-claude before PR #83 looked up
-`profiles[config machineAlias]`, then the hostname, then the first profile;
-#83 and #86 are merged, so a machine on current main is safe to migrate. A
-machine still on a pre-#83 checkout must pull before `migrate` runs.)
+`profiles[config machineAlias]`, then the hostname, then the first
+profile; #83 and #86 are merged, so a machine on current main is safe to
+migrate. A machine still on a pre-#83 checkout must pull before `migrate`
+runs.)
 
 A commit is skipped when `profile.json` already had uncommitted changes
 before the write: the file is written, a warning asks the user to review and
@@ -416,7 +417,7 @@ hand.
 | `machineAlias` | derived | the matched profile's alias: display only, kept for one release for readers of 2.1 code; the cache for a 2.1 alias-keyed profile (step 4L). Not saved from `AITOOLS_MACHINE_ALIAS` or a hostname match | every run |
 | `meta` | self-description | writer | -- |
 
-Callers: installer Step 5 (bootstrap values), `aitools user init` (GitHub
+Callers: installer Step 12 (bootstrap values), `aitools user init` (GitHub
 user, dotprofile path, chosen profile: `--machine-id <key>` / `-MachineId
 <key>`; the old `--machine-alias` / `-MachineAlias` is accepted for one
 release, both together = ERROR `bad arguments`), and `deploy-harness` (first

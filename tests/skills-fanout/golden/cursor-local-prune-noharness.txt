@@ -1,0 +1,7 @@
+# exit code
+0
+# skills tree (path md5 [x]; symlinks not listed)
+aitool-continue/SKILL.md b5324104beefb851ffff20d07dc08ea1
+cur/SKILL.md 085b7343a98f8fdf6478f4a06ee72426
+# summary rows (ACTION and skills, sorted)
+OK|cursor skills|n/a (uses ~/.agents/skills)
