@@ -9,7 +9,8 @@ folders). NOT the managed-file model (`.claude/rules/agentic-standards.md`). **A
 Every agent implementing M2, M3, LAYOUT, TOOL-ADOPT or HARNESS.
 
 Decided 2026-10-21 by the commander. Source of the answers: the review page artifact
-(https://claude.ai/artifact/Mqm6D32Xt5gKGUxPZTMSDY, collection `answers`, 95 of 95
+(https://claude.ai/artifact/Mqm6D32Xt5gKGUxPZTMSDY, collection `answers`, 95 of
+95
 answered). Item text and options: `.aitools/channel/handoffs/2026-10-21_10cf255a-c-missions/
 S3-GateFix/S3-GateFix-review-page.json`.
 

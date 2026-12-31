@@ -12,7 +12,8 @@ For each error-suppression pattern found in every reusable script:
 2. **Exempt** -- command-existence check with explicit fallback. Document as compliant.
 3. **Violation** -- suppressed error with no result check. Fix: add null guard,
    `StepFail`/`StepWarn` (check scripts), or `log_error`/`LogError` (setup scripts).
-4. **Needs exemption** -- intentional suppression that can't be checked (rare). Document
+4. **Needs exemption** -- intentional suppression that can't be checked (rare).
+   Document
    in script header + exemptions table in `script-standards.md`. Present to user for
    approval before committing.
 
@@ -67,7 +68,8 @@ Affected steps: 2 (deploy smoke-test), 6 (.sh syntax, .ps1 syntax), 8 (rule pari
 
 **Cleanup exemptions** (5 total): Non-preferred package manager removal commands that
 use `|| true` to prevent halting on failure. These are intentional -- the tool may
-not be installed via that manager. Comments added to each. Listed in exemptions table.
+not be installed via that manager. Comments added to each. Listed in exemptions
+table.
 
 ### Step 4: Installer scripts
 
@@ -83,7 +85,8 @@ update path (gh already installed). May need sudo which may not be available. No
 Comment added. Listed in exemptions table.
 
 **aitools lines 693, 1034, 1062**: Initially flagged as violations by auditors but on
-review are compliant -- each has a downstream result check (empty string check, `$found`
+review are compliant -- each has a downstream result check (empty string check,
+`$found`
 flag, matches count). Comments added to document the intent.
 
 ### Step 5: Rebuild and verify
@@ -114,7 +117,8 @@ flag, matches count). Comments added to document the intent.
 
 ## Phase 3: Retrospective & Remediation
 
-The Phase 2 audit was delegated to 6 parallel subagents. A manual re-audit with the
+The Phase 2 audit was delegated to 6 parallel subagents. A manual re-audit with
+the
 full rules in context found **5 additional violations, 4 logic bugs, and 1 missing
 error path** that the subagent audit missed entirely.
 

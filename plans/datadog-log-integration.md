@@ -138,4 +138,5 @@ New key in `~/.aitools/config.json`:
 }
 ```
 
-Set during `aitools install` or manually. When absent, log shipping is silently disabled.
+Set during `aitools install` or manually. When absent, log shipping is silently
+disabled.

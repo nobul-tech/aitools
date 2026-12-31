@@ -544,7 +544,8 @@ stage_payload() {   # globals: COMMIT (resolved in validation) VERSION OUT; sets
   `scripts/aitools --dry-run` from a git checkout (unchanged rows) and from a
   staged tree's `repo/scripts/aitools` (no git calls: assert with
   `GIT_TRACE=1` output containing no `pull`/`clone`).
-- **Done:** a package machine's `aitools` run never touches git for the aitools repo.
+- **Done:** a package machine's `aitools` run never touches git for the aitools
+  repo.
 
 ### B4 -- deploy-harness from a payload (no git work tree)
 
@@ -1077,7 +1078,8 @@ answered (or the commander accepts the full harness set for the fleet).
 
 ## 6. Merge order against open PRs
 
-Open PRs read 2026-10-26 (`gh pr list -R nobul-tech/aitools --state open --json number,files`;
+Open PRs read 2026-10-26
+(`gh pr list -R nobul-tech/aitools --state open --json number,files`;
 re-read for rev 1 at 99740cc: #99 has merged (3c4f8fe), every other PR below is
 still open).
 

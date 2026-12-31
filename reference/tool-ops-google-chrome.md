@@ -39,7 +39,8 @@ Four independent problems; all four must be addressed:
    Playwright Chromium under `/opt/pw-browsers`.
 2. **Root.** Every session runs as `uid=0`. Chrome (and `chrome-headless-shell`) exits
    with `Running as root without --no-sandbox is not supported. See https://crbug.com/638180.`
-3. **No display.** chrome-devtools-mcp defaults to a headed browser (`headless: false`);
+3. **No display.** chrome-devtools-mcp defaults to a headed browser
+   (`headless: false`);
    the container has no X server (`Missing X server to start the headful browser`).
 4. **Proxy CA not trusted by Chrome.** The environment's agent proxy re-terminates TLS.
    Chrome trusts the NSS store, not the system bundle, and root had no NSS store, so
@@ -93,7 +94,8 @@ Claude Code `~/.claude.json`:
 
 Paste into the Claude Code web environment's Setup script. Idempotent. Untested as a
 setup script: `setup-google-chrome.sh` and `setup-user-mcp.sh` were tested in a session on
-2026-10-05 (stubbed fresh container, isolated `HOME`, and a dry run on the live container);
+2026-10-05 (stubbed fresh container, isolated `HOME`, and a dry run on the live
+container);
 the fallback repeats their steps.
 
 The block runs `setup-google-chrome.sh` from the harness clone of aitools when it is there.
@@ -205,7 +207,8 @@ Done (2026-10-05):
   and script-standards tool names. No check-script `TOOL_CMDS` entry: no version check is
   added, because Chrome updates itself through the package's apt repo and cron job. No
   CLAUDE.md Managed CLI Tools row: Chrome is not a CLI agents invoke.
-- MCP setup: `setup-user-mcp.sh` and `setup-cursor-ide-mcp.sh` write the D-CHR2 arguments
+- MCP setup: `setup-user-mcp.sh` and `setup-cursor-ide-mcp.sh` write the D-CHR2
+  arguments
   when the environment is `claude-code-web`, so `aitools install` no longer overwrites them.
 - CA bundle: every certificate is imported (D-ENV9).
 
@@ -215,7 +218,8 @@ Not done:
   support is recorded under the `environments` key (schema change, see the registry entry).
 - `/tool-ops` registry entry for Google Chrome, if its governance modes are needed.
 - Claude Code's local chrome-devtools args lack `-y` while Cursor's have it (incident filed).
-- `check-post-push` step 3 checks only `--isolated`, not the environment's args (incident
+- `check-post-push` step 3 checks only `--isolated`, not the environment's args
+  (incident
   filed).
 - Verify `--isolated` profile concurrency between Antigravity's built-in
   `chrome-devtools-plugin` and concurrent Claude Code / Cursor `chrome-devtools-mcp`

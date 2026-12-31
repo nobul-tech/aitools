@@ -69,7 +69,8 @@ Read in this order -- it is deliberate:
 - `scripts/aitools-dashboard.sh` -- CLI-native dashboard (macOS)
 - `scripts/aitools-dashboard.ps1` -- CLI-native dashboard (Windows)
 - `shared/hooks/dashboard-serve.sh` -- SessionStart hook for auto-launch
-- `shared/hooks/estimate-refresh-stop.sh` -- Stop hook for estimate freshness + Lagebeurteilung
+- `shared/hooks/estimate-refresh-stop.sh` -- Stop hook for estimate freshness +
+  Lagebeurteilung
 
 **Orchestration patterns** (read if codifying multi-agent patterns):
 - `.scratch/session-5HyCwPtSDH/m9-delegation-pattern-aar.json` -- 5-Whys, root cause: patterns not codified
@@ -169,7 +170,8 @@ Complete delegation log (D1-D28) is in the running estimate v7. Highlights:
 - **M1-M9**: S2 investigations -- .gitignore contradiction, scratch lifecycle, concurrent channels, naming convention, trash recovery, file recovery from transcripts, delegation pattern RCA
 - **M10**: S3 reconciliation -- consolidated 38 proposals into 10 ranked themes
 - **M11-M18**: S2 deep investigations -- assumption propagation, unflagged assumption audit, inline synthesis, dashboard governance, mission analysis gap, delegation verification
-- **M19**: S3 executability assessment -- 6-phase lifecycle applied, 3 blockers resolved
+- **M19**: S3 executability assessment -- 6-phase lifecycle applied, 3 blockers
+  resolved
 - **M20-M27**: Mixed operations -- feasibility study, .gitignore execution, CORS verification, SHIP verification, assumption testing, dynamic dashboard, lifecycle hooks, CLI-native dashboard, final state capture
 
 ### D.4. Dashboard infrastructure shipped
@@ -382,7 +384,8 @@ M19 B3 resolution freezes the delegation duty at 13 components (9 SKILL.md basel
 8. Never use Explore
 9. Lifecycle transition awareness
 10. PATTERN-CHECK (which orchestration pattern?) -- from M9
-11. Assumption injection (unverified assumptions from running estimate) -- from M11
+11. Assumption injection (unverified assumptions from running estimate) -- from
+    M11
 12. Operational learning duty (OBSERVE-SURFACE-PROPOSE-CONNECT at END) -- from D-OPERATIONAL-LEARNING-DUTY
 13. Nachbesprechung reference (4 questions after mission returns) -- from M17
 
@@ -394,7 +397,8 @@ M19 B3 resolution freezes the delegation duty at 13 components (9 SKILL.md basel
 
 ### Additions from session 5HyCwPtSDH
 
-These supplement the delegation duty updates in the prior handoff (section I of `handoff-prompt-v2.md`):
+These supplement the delegation duty updates in the prior handoff (section I of
+`handoff-prompt-v2.md`):
 
 **Never use Explore agents**: Confirmed again this session. Explore cannot write -- work product dies. Commander corrected S3 at deviation #7.
 

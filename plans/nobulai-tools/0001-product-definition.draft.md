@@ -68,7 +68,8 @@ nobulai-tools/
 **Relationship to other repos**:
 - aitools: data source (session DBs, harness DB, hooks, skills, rules, harvesting artifacts). nobulai-tools reads from aitools, never writes to it.
 - nobul-ops: separate concern (business operations). Not a data source for nobulai-tools.
-- nobul-auth: identity provider for nobulai-tools users when ready. Auth0 until then.
+- nobul-auth: identity provider for nobulai-tools users when ready. Auth0 until
+  then.
 - qr-contact: no relationship.
 
 ## API Design

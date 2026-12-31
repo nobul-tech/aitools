@@ -111,7 +111,8 @@ Always SKIP (`retired: check-pre-push step 7 rebuilds into a temp dotprofile
 copy`). The shared `aitools/deploy/` is frozen. Drift of the dotprofile
 `deploy/` is checked by pre-push step 7 (a rebuild into a temporary copy of the
 dotprofile under a temporary HOME), which runs on every push when a dotprofile
-is configured (it SKIPs without one and WARNs without node or Git Bash). Do not run
+is configured (it SKIPs without one and WARNs without node or Git Bash). Do not
+run
 `build-deploy.sh` here: with the real HOME it replaces the real dotprofile
 `deploy/`. Until v0.77.2 both scripts ran `build-deploy.sh` with the caller's
 HOME and then `git diff deploy/` on the frozen aitools tree, so the step always
@@ -246,7 +247,8 @@ for valid JSON and harness-specific schema:
 - **`antigravity`** (`~/.gemini/config/hooks.json`, resolved via `antigravity_config_dir` /
   `Get-AntigravityConfigDir`): top-level group objects, per-event handler arrays (with
   `enabled` allowed), every `type=command` handler requires `command`.
-- **`cursor`** (`~/.cursor/hooks.json`): requires `version` and `hooks` object; every
+- **`cursor`** (`~/.cursor/hooks.json`): requires `version` and `hooks` object;
+  every
   per-event handler requires `command`.
 - **Tier-2 harnesses** (when listed in `.deployed-harnesses.json` and the file exists):
   valid JSON object check on `~/.grok/hooks/aitools.json` (`grok-tui`),

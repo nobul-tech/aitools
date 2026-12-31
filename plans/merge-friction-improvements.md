@@ -398,7 +398,8 @@ The ✱ marks batches that touch a shared library: a fresh delegate is mandatory
   - An expired line, a malformed line or an expiry more than 14 days after `added` is a FAIL.
   - The file starts empty unless the A4 rebuild has not landed (then one step 7 line, expiring 14 days out).
 - Error handling: an unreadable file is a WARN plus "no baseline", never a silent pass.
-- Verify: the test passes; `check-pre-commit.sh` output is unchanged on a clean main.
+- Verify: the test passes; `check-pre-commit.sh` output is unchanged on a clean
+  main.
 - Done when the packet's "known pre-existing failures" prose can be deleted (R1).
 
 ### Wave 3: check scripts in CI
@@ -517,7 +518,8 @@ The ✱ marks batches that touch a shared library: a fresh delegate is mandatory
 - `commit-direct` follows CLAUDE.md "Channel exception" exactly. When `pull --ff-only` fails (P22), it commits nothing, leaves the files uncommitted, and prints a "tell the commander" line with the ahead and behind counts. It never merges or rebases the shared checkout. It commits and pushes in one call, so no unpushed local commit is left behind (P22). Its path list is the one in 7.9.
 
 **X22. SessionStart stale-checkout warning.** After: X9a.
-- Files: `shared/hooks/stale-checkout-sessionstart.sh`, a hooks-manifest entry, `tests/hooks/test-stale-checkout.sh`.
+- Files: `shared/hooks/stale-checkout-sessionstart.sh`, a hooks-manifest entry,
+  `tests/hooks/test-stale-checkout.sh`.
 - Behaviour: no network (uses the last-fetched refs); prints one line; always exits 0 (SessionStart cannot block). The line reports behind, ahead with unpushed commits, or diverged (P22, v1.1), from `git rev-list --left-right --count @{u}...HEAD`.
 
 ### Rules and skill batches (versions, review-after)

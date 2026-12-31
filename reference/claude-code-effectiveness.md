@@ -93,7 +93,8 @@ incidents. Each incident gets RCA and remediation tracking.
 - **RCA**: Upstream limitation -- Task subagents are isolated processes with no rule inheritance
 - **Remediation**: Added coaching bullet warning against delegating code-writing to subagents in projects with cross-cutting rules. Filed [#29423](https://github.com/anthropics/claude-code/issues/29423)
 - **Status**: Mitigated (upstream limitation, can't fully fix)
-- **Detection gap**: None feasible until upstream fixes. Coaching bullet is the mitigation
+- **Detection gap**: None feasible until upstream fixes. Coaching bullet is the
+  mitigation
 - **Next step**: Monitor #29423; re-check on CC version bumps (version-deps item #5)
 
 #### I3: Dismissiveness on user challenge (2026-02-19)

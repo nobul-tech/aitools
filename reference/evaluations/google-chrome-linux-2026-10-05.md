@@ -22,7 +22,8 @@ Outcome: the commander chose **R4** (section 6) on 2026-10-05. Decisions are rec
 
 1. A symlink at `/opt/google/chrome/chrome` fixes nothing alone; `chrome-headless-shell`
    refuses root exactly like Chrome.
-2. Four stacked problems: (a) no Chrome at the default path; (b) Chrome refuses root
+2. Four stacked problems: (a) no Chrome at the default path; (b) Chrome refuses
+   root
    unless the sandbox is off; (c) the MCP defaults to headful (`headless: false`) and there
    is no X server; (d) Chrome does not trust the agent-proxy CA (net_error -202 on every
    HTTPS page). Root had no NSS store, although `/root/.ccr/README.md` says it is set up.
@@ -64,7 +65,8 @@ Stable 154.0.8037.92); developer.chrome.com/blog/chrome-for-testing ("trustworth
 only", no auto-update); developer.chrome.com/blog/chrome-headless-shell; Puppeteer
 `@puppeteer/browsers` README; www.google.com/linuxrepositories (key command only; repo
 line not returned by WebFetch); pptr.dev/troubleshooting (non-root USER recommended;
-JS-rendered); chrome-devtools-mcp README + docs/troubleshooting.md ("officially supports
+JS-rendered); chrome-devtools-mcp README + docs/troubleshooting.md ("officially
+supports
 Google Chrome and Chrome for Testing only"; "Run as a non-root user"); Chromium
 linux_sandboxing.md at an old pinned commit (current URLs 404).
 
@@ -83,7 +85,8 @@ bundled Puppeteer `third_party/index.js` (~L86585, ~L91751).
 
 - Default: Puppeteer `chrome` channel -> `getChromeLinuxOrWslLocation()`:
   stable `/opt/google/chrome/chrome`, beta `/opt/google/chrome-beta/chrome`, canary
-  `/opt/google/chrome-canary/chrome`, dev `/opt/google/chrome-unstable/chrome`. No
+  `/opt/google/chrome-canary/chrome`, dev `/opt/google/chrome-unstable/chrome`.
+  No
   Puppeteer download cache.
 - Flags: `-e, --executablePath`; `--channel`; `--headless` (default false for the MCP
   server -> `--headless=new`); `--isolated`; `--userDataDir`; `-u, --browserUrl`;
@@ -91,7 +94,8 @@ bundled Puppeteer `third_party/index.js` (~L86585, ~L91751).
   `--acceptInsecureCerts`; `--config <json>`.
 - Chrome args: repeatable `--chromeArg` (`--chromeArg=--no-sandbox` worked, M1);
   `--ignoreDefaultChromeArg`; env `PUPPETEER_DANGEROUS_NO_SANDBOX=true` (M7).
-- `rootSandboxLaunchError()` appends the root/crbug.com/638180 paragraph to ANY launch
+- `rootSandboxLaunchError()` appends the root/crbug.com/638180 paragraph to ANY
+  launch
   failure when uid 0 and `--no-sandbox` not in `--chromeArg` -- it masked "executable not
   found" (M0) and "Missing X server" (M3/M4).
 - Page tools need `pageId` (`--pageIdRouting` default true).
@@ -164,7 +168,8 @@ install -m 755 /home/user/.scratch/session-3030c86a-9/s2-chrome/chrome-devtools-
 Proposed config (not applied; back up `~/.claude.json` first):
 `"chrome-devtools": {"type":"stdio","command":"/usr/local/bin/chrome-devtools-mcp-nonroot","args":["--isolated","--headless"]}`
 
-Success: `list_pages` -> `1: about:blank [selected]`; navigate -> `Successfully navigated
+Success: `list_pages` -> `1: about:blank [selected]`; navigate ->
+`Successfully navigated
 to https://www.google.com.`; snapshot `RootWebArea "Google"`.
 Rollback: restore `.bak`; `rm /usr/local/bin/chrome-devtools-mcp-nonroot`;
 `userdel -r chromeuser`; `apt-get purge -y google-chrome-stable`; `apt-get autoremove -y`;

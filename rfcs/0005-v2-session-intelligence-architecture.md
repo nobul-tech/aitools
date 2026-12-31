@@ -25,7 +25,8 @@ JSON read-modify-write is too expensive for hooks (<50ms) and too high-friction 
 - **running-estimate.json**: agents avoided updating because read-parse-modify-serialize-write was 5-10s of friction per update
 - **incidents.json**: 15+ field JSON object construction took 30-60s, agents deferred filing
 - **operational-learning.json**: OL accumulated in conversation instead of the structured store
-- **harness-state.json**: concurrent sessions couldn't safely write to one JSON file
+- **harness-state.json**: concurrent sessions couldn't safely write to one JSON
+  file
 
 Pattern: JSON is fine for git-tracked archives (read once, export once). JSON is wrong for runtime intelligence written dozens of times per session.
 
@@ -339,4 +340,5 @@ Bridge: harness-db.py export
 ### Sessions
 - 8236ca9c: "JSON is too cumbersome" (commander directive)
 - c0dc2ddc-f: Telemetry redesign, lean CLI, JSONL events, Python patterns
-- fbf7decb: This session — resolution chain discovery, friction as intelligence type
+- fbf7decb: This session — resolution chain discovery, friction as intelligence
+  type

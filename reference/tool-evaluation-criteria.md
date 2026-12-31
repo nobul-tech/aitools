@@ -156,7 +156,8 @@ When adding a new managed tool, follow these phases in order. Each phase has a g
    (`@reference/tool-evaluation-playbook.md`). Record the chosen method with source URL
    and rationale.
 2. Record in the tool registry (`/tool-registry` skill) under **"Under Evaluation"**:
-   - Official source URL, preferred install command per platform, version check command
+   - Official source URL, preferred install command per platform, version check
+     command
    - Non-preferred install methods (cleanup targets for setup scripts)
    - **Platform Status** per platform (`evaluating` initially)
    - **Concurrency** -- can multiple instances/sessions run simultaneously? Why/why not?

@@ -31,7 +31,8 @@ Evaluator: S3-MdmWinTool-Eval. Process: the `/tool-eval` skill steps 1-7. Step 8
 ### 2.1 Source and purpose
 
 - Upstream: https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool, owned by the `microsoft` org. Microsoft Learn points to it: "You can download the Microsoft Win32 Content Prep Tool from GitHub as a .zip file" (https://learn.microsoft.com/en-us/intune/app-management/deployment/create-win32-package, last updated 04/14/2026).
-- Purpose: "converts application installation files into the .intunewin format" (README).
+- Purpose: "converts application installation files into the .intunewin format"
+  (README).
 - Flags: `-c <setup_folder> -s <setup_file> -o <output_folder> -q` (also `-qq`, `-a`, `-v`, `-h`).
 - No source code is published. The repo holds the compiled exe, the licence PDF, the README, ReleaseNotes.txt and SECURITY.md.
 
@@ -122,7 +123,8 @@ Microsoft never says "Windows only" in so many words. The conclusion rests on th
   4. Run `build-package.sh intune` from Git Bash. It calls the exe with `cygpath -w` paths and `-q`, and captures stdout to a log.
   5. **Gate on the output file being present and non-empty, and on no `ERROR` lines.** Do not rely on the exit code.
   6. Rename the output, since it is named after the setup file (no output-name flag, issue #7).
-  7. Upload only the `.intunewin` files as artifacts. Never upload or cache the exe.
+  7. Upload only the `.intunewin` files as artifacts. Never upload or cache the
+     exe.
 - The full YAML sketch is in the Eval notes section 10. It is a sketch: Phase 2 measures the real exit codes, the `-v` output and relative-path behaviour.
 
 ### 2.10 What a registry entry would need (not written)
@@ -264,7 +266,8 @@ So the sentence in design.md 3(a), "a `.intunewin` needs Microsoft's tool", **ma
 1. **Who accepts the Microsoft licence terms for nobul-tech CI?** *Suggested:* the commander records it as a decision (P-8) before B9a. It covers use, not redistribution.
 2. **Approve P-4 for this tool:** Windows-only build-host tool, registry entry with Windows `evaluating` and macOS/Linux `n/a`, Phase 2 on a Windows host or the runner? *Suggested:* approve. The evaluation record is written from the Eval notes.
 3. **Evaluate IntuneAppBuilder now, or only if local Mac builds are needed?** *Suggested:* only if needed. CI covers the requirement, and principle 1 favours the official tool. Revisit if Microsoft stops maintaining the exe or #167 is a live regression. *Superseded in v1.1 by 6.4 Q7: the choice is now native encoder vs IntuneAppBuilder.*
-4. **Telemetry: accept or block egress?** *Suggested:* accept for v1 and record it.
+4. **Telemetry: accept or block egress?** *Suggested:* accept for v1 and record
+   it.
 5. **Cache the exe in CI?** *Suggested:* no (62 KB).
 6. **Delete the Probe's patched copy of the exe** (`.scratch/session-mdmw-prb/dl-x/patched/IntuneWinAppUtil.exe`)? Patching was diagnostic, but it conflicts with licence 4(a)/(c). *Suggested:* yes, delete it. Future probes must not modify licensed binaries.
 

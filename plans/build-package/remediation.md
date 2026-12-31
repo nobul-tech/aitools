@@ -8,7 +8,8 @@ codebase needs for the package distribution (`build-package`), and of the defect
 the way. Each item gives a file:function citation, a severity, the batch that fixes it, and
 the open PR that already fixes it. **Scope**: The remediation lists and INCIDENT markers in
 the five S3-BuildPkg code reviews (RevBuild, RevInstall, RevLib, RevSetup, RevTools), the
-packaging notes (PkgWin, PkgMac, PkgLinux), the language evaluation (Lang), the docs
+packaging notes (PkgWin, PkgMac, PkgLinux), the language evaluation (Lang), the
+docs
 inventory (DocsInv) and S3-MdmPkg report section 8. NOT the design or the implementation
 plan (`design.md`, `implementation-plan.md`). NOT code. NOT filed incidents (candidates
 only; `registries/incidents.json` is protected and the orchestrator triages). **Audience**:
@@ -46,7 +47,8 @@ RM-118 payload version).
   data (skill-gated, `governed-data-access.md`), a run-time behaviour, or an upstream page.
 - **PRs checked.** `gh pr diff <n> -R nobul-tech/aitools` for #98-#106 and #108-#116,
   saved under `.scratch/session-remedwr/prs/`. I grepped the added lines for each fix
-  (`pr-scan.sh`, `pr-ctx.sh`). "none" in the PR column means no open PR's added lines
+  (`pr-scan.sh`, `pr-ctx.sh`). "none" in the PR column means no open PR's added
+  lines
   fix it.
 - **Existing incidents checked.** `registries/incidents.json` (open max id 145) and PR #102's
   drafts (#146-#167), so that duplicates are linked, not re-proposed (`inc-scan.py`).
@@ -204,7 +206,8 @@ RM-118 payload version).
 
 ## 8. Docs and specs
 
-DocsWriter owns the doc edits (`doc-edits-pending.md`). Rows marked "done" were applied
+DocsWriter owns the doc edits (`doc-edits-pending.md`). Rows marked "done" were
+applied
 by a parallel writer and are committed (5494d93, 32bf20c; rev 1 check); I did not review
 that content. Row numbers are DocsInv section 1.
 
@@ -514,6 +517,7 @@ of `implementation-plan.md` section 4: 118 rows, all pass):
 #99, which has merged (3c4f8fe). The rest have no PR.
 
 **Unverified items (14):** RM-19, RM-52, RM-82, RM-84 (registry side), RM-85
-(registry side), RM-91, RM-92, RM-112, RM-113, RM-114, RM-115, RM-116, plus the reproductions
+(registry side), RM-91, RM-92, RM-112, RM-113, RM-114, RM-115, RM-116, plus the
+reproductions
 behind RM-7 and RM-54, which belong to their reviewers (code re-checked; run not
 repeated).

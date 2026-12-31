@@ -94,7 +94,8 @@ All open incidents were filed between 2026-03-07 and 2026-03-15 (1-9 days old).
 None exceed the 90-day staleness threshold. However, none of the 42 open
 incidents have a `linked` plan or roadmap item except:
 - #1 (linked to GitHub issue #51)
-- #28, #30, #31, #32, #33, #42 (status: planned, but `linked` field is null for all)
+- #28, #30, #31, #32, #33, #42 (status: planned, but `linked` field is null for
+  all)
 
 This means 36 open incidents have no linked plan at all.
 

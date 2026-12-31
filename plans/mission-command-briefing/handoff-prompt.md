@@ -39,7 +39,8 @@ Read these files IN FULL before entering plan mode. They are the S2 intelligence
 4. `plans/mission-command-briefing/delegation-evolution.md` — how the execution protocol was born through 7 user interventions in session 84280c8b
 5. `harvesting/2026-03-16_aar-tool-ops-plan.md` — AAR from the tool-ops plan execution (first 100 lines minimum for executive summary; full file is 731 lines)
 6. `harvesting/2026-03-16_investigate-estimate-enforcement.md` — S2 barrier analysis on running estimate enforcement (Option 4 selected: SessionStart hook + /delegate skill)
-7. `harvesting/2026-03-16_briefing-analysis.md` — S2 quality audit of the brief itself
+7. `harvesting/2026-03-16_briefing-analysis.md` — S2 quality audit of the brief
+   itself
 8. `.claude/rules/aitools-workspace.md` — **NEW**: workspace governance rule. Cross-machine carry-forward principle, `.aitools/` namespace structure, scope boundaries. This rule governs decisions #3, #22, #26, #34, #50.
 
 ### What the running estimate says
