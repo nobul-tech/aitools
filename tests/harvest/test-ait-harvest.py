@@ -20,10 +20,13 @@ Purpose: Verify the fixes for the gaps in reference/artifact-harvesting.md:
       SIGTERM on POSIX and left to finish on Windows, never killed; pending
       archives are added in bounded batches; a spent budget or a timeout is
       warned with the count still pending; a harvester killed or interrupted
-      mid-add leaves no lock either.
+      mid-add leaves no lock either; pending deletions and renames never
+      fail a batch; no push while a git left running may hold the index.
   #189 one archive per session: a session archived again on a later date
-      reuses its first archive (newest content, one copy); a different
-      session that shares the 8-character id prefix is never overwritten.
+      reuses its existing archive (newest content, one copy), even when its
+      new date's name is taken by another session; a different session that
+      shares the 8-character id prefix is never overwritten; an empty
+      archive is reused.
 Also: catch-up skips the current session (full or legacy name) and live dirs;
 Grok Build's nested subagent layout (<dir>/subagents/<id>/<id>.jsonl) is
 archived with the parent session, the nested file winning over a flat copy.
@@ -469,6 +472,45 @@ class IndexLockSafety(unittest.TestCase):
                     setattr(ah, attr, value)
         self.assertEqual(git(self.dot, "status", "--porcelain", "--", "sessions"), "")
 
+    def test_deletions_and_renames_committed(self) -> None:
+        """Pending deletions and renames (staged, or in the worktree column
+        after `git add -N`) never make a batch fail: a removed path is staged
+        with git rm --cached, not given to git add (review of PR #294)."""
+        base = self.dot / "sessions" / "r"
+        for name in ("gone.jsonl", "moved.jsonl", "wt-moved.jsonl", "unstaged-gone.jsonl"):
+            write(base / f"2026-10-01_{name}", '{"keep":"' + name + '"}\n')
+        git(self.dot, "add", "sessions")
+        git(self.dot, "commit", "-q", "-m", "archives")
+        git(self.dot, "rm", "-q", "sessions/r/2026-10-01_gone.jsonl")              # staged deletion
+        base.mkdir(parents=True, exist_ok=True)
+        git(self.dot, "mv", "sessions/r/2026-10-01_moved.jsonl", "sessions/r/2026-10-02_moved.jsonl")
+        os.replace(base / "2026-10-01_wt-moved.jsonl", base / "2026-10-02_wt-moved.jsonl")
+        git(self.dot, "add", "-N", "sessions/r/2026-10-02_wt-moved.jsonl")      # worktree rename
+        (base / "2026-10-01_unstaged-gone.jsonl").unlink()                       # unstaged deletion
+        write(base / "2026-10-03_new.jsonl", "{}\n")
+        n = ah.commit_pending_archives(self.dot, time.monotonic() + 60)
+        self.assertGreaterEqual(n, 5)
+        self.assertEqual(git(self.dot, "status", "--porcelain", "--", "sessions"), "")
+        self.assertEqual(sorted(git(self.dot, "ls-files", "sessions/r").split()), [
+            "sessions/r/2026-10-02_moved.jsonl",
+            "sessions/r/2026-10-02_wt-moved.jsonl",
+            "sessions/r/2026-10-03_new.jsonl",
+        ])
+
+    def test_no_push_while_a_git_left_running(self) -> None:
+        if not hasattr(ah, "_ABANDONED_GIT"):
+            self.fail("pre-fix helper: no left-running git to check")
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        ah._ABANDONED_GIT.append(sleeper)
+        before = len(harvest_log())
+        try:
+            ah._pull_and_push(self.dot, "x", time.monotonic() + 10)
+        finally:
+            sleeper.kill()
+            sleeper.wait(10)
+            ah._ABANDONED_GIT.remove(sleeper)
+        self.assertIn("a git left running", harvest_log()[before:])
+
     def _run_driver(self) -> subprocess.Popen[bytes]:
         kwargs: dict[str, object] = {}
         if os.name != "nt":
@@ -585,6 +627,25 @@ class OneArchivePerSession(unittest.TestCase):
         self.assertIn('"more": 1', newer.read_text(encoding="utf-8"))
         self.assertNotIn('"more": 1', older.read_text(encoding="utf-8"))
         self.assertEqual(len(self.committed()), 2, "no third copy")
+
+    def test_own_earlier_archive_used_when_dated_name_is_another_session(self) -> None:
+        self.assertTrue(self.archive())  # first archive, date d1
+        d2 = self.next_day()
+        other = write(self.dest / f"{d2}_{self.p8}.jsonl",
+                      json.dumps({"sessionId": self.OTHER}) + "\n")
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"later": True}) + "\n")
+        os.utime(self.transcript, (OLD + 86400, OLD + 86400))
+        self.assertTrue(self.archive())
+        self.assertIn('"later": true',
+                      (self.dest / f"{self.d1}_{self.p8}.jsonl").read_text(encoding="utf-8"))
+        self.assertNotIn("later", other.read_text(encoding="utf-8"))
+
+    def test_empty_dated_archive_is_reused(self) -> None:
+        empty = write(self.dest / f"{self.d1}_{self.p8}.jsonl", "")
+        self.assertTrue(self.archive())
+        self.assertEqual(empty.read_text(encoding="utf-8"),
+                         self.transcript.read_text(encoding="utf-8"))
 
     def test_cursor_session_two_dates_one_copy(self) -> None:
         cid = "c0de1234-5678-4abc-8def-0123456789ab"

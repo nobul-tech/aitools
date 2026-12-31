@@ -12,7 +12,8 @@ Per-source functions (plan imperative-gliding-newell.md §4):
     then commit ONLY those paths + push (deadline-guarded). Idempotent: an
     archive is re-copied only when the transcript grew. One archive per
     session (incident #189): a session archived before keeps the name, and so
-    the date, of its first archive.
+    the date, of its existing archive (the newest-dated one when copies from
+    before this fix exist under several dates).
   - harvest_scratch: classify + route + manifest a session's
     .scratch/session-<name>/ dir, name used verbatim (stdlib json; never
     deletes scratch dirs). A per-dir harvest record (.harvested, JSON) makes
@@ -134,7 +135,7 @@ INDEX_LOCK_STALE_SECONDS = 10 * 60
 # .git/index.lock cannot remove the lock, and every later git command in that
 # repo then fails until a person deletes it. So a git that runs past its
 # budget is never killed: on POSIX it gets SIGTERM, on which git removes its
-# own lock files and exits, and this long to do so; on Windows (no such
+# own lock files and exits, and is given this long to do so; on Windows (no such
 # signal) it is left to finish. This tool never deletes a lock file itself.
 GIT_TERM_GRACE_SECONDS = 5.0
 # True where SIGTERM exists and git cleans up on it (POSIX); False on Windows,
@@ -586,6 +587,11 @@ def _stop_timed_out_git(proc: subprocess.Popen[bytes], sub: str, timeout: float)
              f"{proc.pid}) to finish on its own, so it removes its own index.lock")
 
 
+def _git_left_running() -> bool:
+    """True while a git left running after a timeout has not exited."""
+    return any(proc.poll() is None for proc in _ABANDONED_GIT)
+
+
 def wait_for_abandoned_git(timeout: float) -> bool:
     """Wait up to `timeout` seconds for every git left running after a
     timeout. Returns True when all have exited. Used by tests; the harvester
@@ -608,7 +614,7 @@ def _git(
 
     Output goes to temp files, not pipes, so a git left running after a
     timeout can never block on a full pipe while it holds a lock. stdin is
-    closed: git never reads a hook's stdin. On a timeout git is stopped by
+    the null device: git never reads a hook's stdin. On a timeout git is stopped by
     _stop_timed_out_git, never killed."""
     timeout = max(1.0, remaining)
     sub = _git_subcommand(args)
@@ -702,10 +708,25 @@ def commit_and_push(
         log_warn(f"deadline exceeded before git add ({label}); left uncommitted")
         return False
 
-    rc, _, err = _git(repo, ["add", "--", *rel_paths], remaining())
-    if rc != 0:
-        log_warn(f"git add failed for {label}, left uncommitted: {err}")
-        return False
+    # A path that no longer exists (a deleted archive, or the source of a
+    # rename) cannot be given to `git add`: git rejects a pathspec that
+    # matches no file, and the whole batch would fail at every run. Its
+    # removal is staged with `git rm --cached` instead; the commit below
+    # still names every path, which matches the deleted one in HEAD.
+    present = [p for p in rel_paths if os.path.lexists(repo / p)]
+    missing = [p for p in rel_paths if not os.path.lexists(repo / p)]
+    if present:
+        rc, _, err = _git(repo, ["add", "--", *present], remaining())
+        if rc != 0:
+            log_warn(f"git add failed for {label}, left uncommitted: {err}")
+            return False
+    if missing:
+        rc, _, err = _git(
+            repo, ["rm", "--cached", "--ignore-unmatch", "-q", "--", *missing],
+            remaining())
+        if rc != 0:
+            log_warn(f"git rm --cached failed for {label}, left uncommitted: {err}")
+            return False
 
     rc, out, err = _git(
         repo, ["commit", "-m", commit_msg, "--", *rel_paths], remaining())
@@ -728,6 +749,10 @@ def _pull_and_push(repo: Path, label: str, deadline: float) -> None:
     def remaining() -> float:
         return deadline - time.monotonic()
 
+    if _git_left_running():
+        log_warn(f"push skipped, commit kept ({label}): a git left running "
+                 "after a timeout may still hold the index; the next run pushes")
+        return
     reason = dotprofile_push_blocked_reason(repo, remaining())
     if reason is not None:
         log_warn(f"push skipped, commit kept: {reason}")
@@ -776,8 +801,13 @@ def _pending_archive_paths(repo: Path, remaining: float) -> Optional[list[str]]:
         if len(entry) < 4:
             continue
         paths.append(entry[3:])
-        if entry[0] in "RC":
-            i += 1  # a rename or copy is followed by its source path
+        if entry[0] in "RC" or entry[1] in "RC":
+            # A rename or copy (staged, or in the worktree column after
+            # `git add -N`) is followed by its source path, which is pending
+            # too (its removal is part of the change).
+            if i < len(entries) and entries[i].startswith("sessions/"):
+                paths.append(entries[i])
+            i += 1
     return paths
 
 
@@ -866,26 +896,60 @@ def dotprofile_is_ahead(repo: Path, remaining: float) -> bool:
 # One archive per session (incident #189)
 # ---------------------------------------------------------------------------
 
-def _same_session(archive: Path, source: Path) -> bool:
-    """True when `archive` is a copy of `source` at an earlier (or the same)
-    length. A transcript only grows, so an earlier copy of it is a byte
-    prefix of it: compare the first SAME_SESSION_PROBE_BYTES (fewer when
-    either file is shorter). False on any read error (logged)."""
+def _same_session(archive: Path, source: Path) -> Optional[bool]:
+    """Is `archive` a copy of `source` at an earlier (or the same) length?
+
+    A transcript only grows, so an earlier copy of it is a byte prefix of it:
+    compare the first SAME_SESSION_PROBE_BYTES (fewer when either file is
+    shorter). An empty archive holds nothing to protect and counts as this
+    session. None when either file cannot be read (logged)."""
     try:
-        n = min(SAME_SESSION_PROBE_BYTES, archive.stat().st_size, source.stat().st_size)
+        archive_size = archive.stat().st_size
+        if archive_size == 0:
+            return True
+        n = min(SAME_SESSION_PROBE_BYTES, archive_size, source.stat().st_size)
         if n <= 0:
             return False
         with open(archive, "rb") as a, open(source, "rb") as s:
             return a.read(n) == s.read(n)
     except OSError as e:
-        log_detail(f"cannot compare {archive.name} with {source.name}: {e}")
-        return False
+        log_warn(f"cannot compare archive {archive.name} with {source.name}: {e}")
+        return None
+
+
+# Archive names per sessions/<project>/ dir, cached for one run and keyed by
+# the dir's mtime (a new file changes it), so the global catch-up sweep does
+# not list a large archive dir once per transcript.
+_ARCHIVE_NAMES: dict[Path, tuple[int, list[str]]] = {}
+
+
+def _archive_names(dest_dir: Path) -> list[str]:
+    """File names in dest_dir (no symlinks), cached while the dir is
+    unchanged. [] when the dir does not exist; logged on other errors."""
+    try:
+        mtime_ns = dest_dir.stat().st_mtime_ns
+    except FileNotFoundError:
+        return []  # first archive in this project
+    except OSError as e:
+        log_warn(f"cannot stat archive dir {dest_dir}: {e}")
+        return []
+    cached = _ARCHIVE_NAMES.get(dest_dir)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+    try:
+        names = [e.name for e in os.scandir(dest_dir) if e.is_file(follow_symlinks=False)]
+    except OSError as e:
+        log_warn(f"cannot list archives in {dest_dir}: {e}")
+        return []
+    _ARCHIVE_NAMES[dest_dir] = (mtime_ns, names)
+    return names
 
 
 def _resolve_archive_dest(
     dest_dir: Path, date: str, prefix: str, ext: str, source: Path,
 ) -> Optional[tuple[Path, str]]:
-    """Choose the one archive file for a session: (path, date in its name).
+    """Choose the one archive file for a session: (path, date in its name),
+    or None when nothing may be written (logged).
 
     The archive name is <date>_<prefix><ext>, and <date> comes from the
     transcript's mtime, which moves when a session is resumed on a later day.
@@ -893,37 +957,38 @@ def _resolve_archive_dest(
     (incident #189). A session is identified by its id prefix (the name) and
     its first bytes (_same_session), so:
       1. <date>_<prefix><ext> exists and is this session: use it.
-      2. It exists and is another session (two ids that share the prefix):
-         return None, so nothing is written over that archive (logged).
-      3. Else the newest-dated <any date>_<prefix><ext> that is this session:
-         use it, keeping the date of the session's first archive.
+      2. Else an existing <other date>_<prefix><ext> that is this session:
+         use it and keep its date. When copies from before this fix exist
+         under several dates, the newest-dated one is used.
+      3. Else, when <date>_<prefix><ext> exists, it is another session (two
+         ids that share the prefix) or cannot be read: return None, so
+         nothing is written over it.
       4. Else a new archive, <date>_<prefix><ext>.
     Copies made under other dates before this fix are left as they are."""
-    dated = dest_dir / f"{date}_{prefix}{ext}"
+    dated_name = f"{date}_{prefix}{ext}"
+    dated = dest_dir / dated_name
+    dated_match: Optional[bool] = None
     if dated.is_file():
-        if _same_session(dated, source):
+        dated_match = _same_session(dated, source)
+        if dated_match:
             return dated, date
-        log_warn(f"archive {dest_dir.name}/{dated.name} holds another session "
-                 f"with the same id prefix; {source.name} not archived")
-        return None
     pattern = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})_{re.escape(prefix)}{re.escape(ext)}")
-    try:
-        names = sorted(
-            (e.name for e in os.scandir(dest_dir)
-             if pattern.fullmatch(e.name) and e.is_file(follow_symlinks=False)),
-            reverse=True,
-        )
-    except FileNotFoundError:
-        names = []  # first archive in this project
-    except OSError as e:
-        log_warn(f"cannot list archives in {dest_dir}: {e}; archiving as {dated.name}")
-        names = []
-    for name in names:
+    candidates = sorted(
+        (n for n in _archive_names(dest_dir) if n != dated_name and pattern.fullmatch(n)),
+        reverse=True,
+    )
+    for name in candidates:
         match = pattern.fullmatch(name)
         if match is not None and _same_session(dest_dir / name, source):
             log_detail(f"{source.name}: keeping its archive {dest_dir.name}/{name} "
                        f"(transcript date is now {date})")
             return dest_dir / name, match.group(1)
+    if dated.is_file():
+        why = "holds another session with the same id prefix" if dated_match is False \
+            else "cannot be read"
+        log_warn(f"archive {dest_dir.name}/{dated_name} {why}; {source.name} not archived")
+        return None
+    _ARCHIVE_NAMES.pop(dest_dir, None)  # a new file follows; list the dir again next time
     return dated, date
 
 
