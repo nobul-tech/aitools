@@ -62,9 +62,9 @@ python scripts/generate-harness-matrix.py --check
 | `claude-code` | Claude Code | Tier 1 | cli, desktop, web | `json-config` | `~/.claude/settings.json` / `%USERPROFILE%\.claude\settings.json` | `seconds` | yes | T | `reference/tool-ops-claude-code.md` |
 | `antigravity` | Antigravity | Tier 1 | app, ide, cli | `json-config` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` | `seconds` | no | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-antigravity.md` |
 | `cursor` | Cursor | Tier 1 | ide, cloud | `json-config` | `~/.cursor/hooks.json` / `%USERPROFILE%\.cursor\hooks.json` | `seconds` | yes | D | `reference/tool-ops-grok-build.md` |
-| `opencode` | OpenCode | Tier 1 | cli, tui | `plugin-ts` | `~/.config/opencode/plugins/aitools/index.ts` / `%USERPROFILE%\.config\opencode\plugins\aitools\index.ts` | `milliseconds` | yes | D | `reference/tool-ops-opencode.md` |
+| `opencode` | OpenCode CLI | Tier 1 | cli, tui | `plugin-ts` | `~/.config/opencode/plugins/aitools/index.ts` / `%USERPROFILE%\.config\opencode\plugins\aitools\index.ts` | `milliseconds` | yes | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-opencode.md` |
 | `grok-tui` | Grok TUI (Grok Build) | Tier 2 | cli (tui) | `json-config` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | `seconds` | yes | T (macOS compat) / D (native) / U (Win, Linux) | `reference/tool-ops-grok-build.md` |
-| `codex` | Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | D | `reference/tool-ops-codex.md` |
+| `codex` | OpenAI Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-codex.md` |
 | `gemini-cli` | Gemini CLI | Tier 2 | cli | `json-config` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | `milliseconds` | yes | U | — |
 
 ## Supported Lifecycle Events
@@ -148,14 +148,18 @@ registration state.
 - **`cursor`**: Empirical status: D. Matched via `/tool-ops` former key under
   `grok-build` (preserved Cursor IDE records); native adapter present
   (unit-tested), live hooks canary pending.
-- **`opencode`**: Empirical status: D. Joined to `/tool-ops` key `opencode`;
-  live hooks canary pending; native adapter present.
+- **`opencode`**: Empirical status: T (macOS runtime) / D (hooks) / U (Win,
+  Linux). Joined to `/tool-ops` key `opencode`; macOS runtime probes verified,
+  live real-home hooks canary pending, Windows and Linux untested; native
+  adapter present.
 - **`grok-tui`**: Empirical status: T (macOS compat) / D (native) / U (Win,
   Linux). Joined to `/tool-ops` key `grok-build`; macOS Claude-compat hooks
   verified, native registration pending, Windows and Linux untested; native
   adapter present.
-- **`codex`**: Empirical status: D. Joined to `/tool-ops` key `codex`; live
-  hooks canary pending; native adapter present.
+- **`codex`**: Empirical status: T (macOS runtime) / D (hooks) / U (Win, Linux).
+  Joined to `/tool-ops` key `codex`; macOS runtime probes verified, live
+  real-home hooks canary pending, Windows and Linux untested; native adapter
+  present.
 - **`gemini-cli`**: Empirical status: U. No `/tool-ops` entry yet; native
   adapter present (unit-tested only).
 

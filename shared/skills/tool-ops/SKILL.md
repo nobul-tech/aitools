@@ -31,12 +31,16 @@ or setup scripts updating or reading governance modes.
 ## Where the files live
 
 This is a user-level skill. `aitools install` stages it under
-`~/.aitools/skills/` and fans it out to `~/.claude/skills/`,
-`~/.cursor/skills/`, and (collision-guarded)
-`~/.gemini/config/plugins/aitools/skills/`. On Windows, replace `~/` with
-`%USERPROFILE%\`. In Antigravity, read `SKILL.md` in full via `read_file`
-(continuing with `ByteOffset` / `StartLine` on `Partial read`). Companion
-behavior tests live beside this skill at `./tests/expected-behaviors.md`.
+`~/.aitools/skills/` and fans it out to `~/.claude/skills/`
+(`setup-user-claude`), `~/.agents/skills/` (`setup-user-agents`; the hub
+Antigravity, Cursor / Grok Build, Codex and OpenCode read; Antigravity guards
+collisions with `~/.gemini/config/skills.json` `"exclude"`), and
+`~/.cursor/skills/` in `cursor-cloud` only (aitools
+`.claude/rules/managed-file-deployment.md` "Skills"). On Windows, replace
+`~/` with `%USERPROFILE%\`. In Antigravity, read `SKILL.md` in full via
+`read_file` (continuing with `ByteOffset` / `StartLine` on `Partial read`).
+Companion behavior tests live beside this skill at
+`./tests/expected-behaviors.md`.
 
 Deployed read-only copies vs editable clone files:
 
@@ -138,6 +142,9 @@ Step 3 names the sections an entry returns. An entry may also carry:
 - `versionDeps`: `verifiedVersion`, `verifiedOn`, `recheckWhen`, and `items`
   (`id`, `fact`, `source`). The same name under `governanceModes` is only
   that section's audit/active flag
+- `versionDeps.platforms`: `macos`, `windows` and `linux`, each `tested` or
+  `untested`; the harness matrix reads it instead of the `verifiedOn` prose.
+  Record a value only with evidence
 - `cursorIde`: on `grok-build`, recorded Cursor IDE facts, kept as recorded
   and not maintained (commander, GB-1). The Cursor IDE is a separate product
 - `hookChannels`: inside `contextInjection`, events whose output reaches no
@@ -224,7 +231,7 @@ Answer from the source, not from memory; if the source is not reachable
 | Antigravity ops metadata, governance modes, version deps, doc access, verification | `<repoPath>/registries/tool-ops.json` (fallback `~/.aitools/registries/tool-ops.json`) `tools.antigravity` |
 | Quick Tool Mapping, tool equivalents (no `Grep`/`Glob`, `read_file` 800-line / 46,080-byte cap, `run_command` zsh) | `~/.aitools/reference/tool-ops-antigravity.md` "Quick Tool Mapping" & "Tool Equivalents" |
 | Harness loading, global rule auto-load (7/9 verified paths, `trigger: always_on`, 24 KB / 20k-token limits), Option (b) read depth | `~/.aitools/reference/tool-ops-antigravity.md` "Loading the Harness" & "Global Rule Auto-Load (Verified)" |
-| Bootstrap plugin deployment (`~/.gemini/config/plugins/aitools/`, presence guard, no `config.json` edit) | `~/.aitools/reference/tool-ops-antigravity.md` "Bootstrap Plugin Deployment" |
+| Native user-scope delivery (Option AGY-Direct: `AGENTS.md`, `rules/*.md` with `trigger: always_on`, `skills.json` `"exclude"` guard, legacy `plugins/aitools/` retired, presence guard, no `config.json` edit) | `~/.aitools/reference/tool-ops-antigravity.md` "Native User-Scope Delivery and Bootstrap Retirement (Option AGY-Direct)" & "Global Skills Discovery (Nov 2026)" |
 | Delegation (`invoke_subagent`, `Conversation ID`, mandatory `send_message` hand-back, `self` nesting depth `>=10` verified, `research` 9-tool set + `<user_rules>`, UI "Queue" vs "Send now") | `~/.aitools/reference/tool-ops-antigravity.md` "Delegation and Subagent Behavior" & `<repoPath>/registries/tool-ops.json` (fallback `~/.aitools/registries/tool-ops.json`) `tools.antigravity.contextInjection.delegationAndOps` |
 | Workflows (`run_workflow` from main/`self`, `agent(type_name="self")` 22-tool main-agent set `+ finish`, nested `invoke_subagent`/`run_workflow` allowed, `call_tool` `NameError` when undeclared) | `~/.aitools/reference/tool-ops-antigravity.md` "Delegation and Subagent Behavior" & `<repoPath>/registries/tool-ops.json` (fallback `~/.aitools/registries/tool-ops.json`) `tools.antigravity.contextInjection.delegationAndOps` |
 | Transcripts (`brain/<id>/.system_generated/logs/transcript.jsonl`, `jq` queries since `read-session.py` cannot parse) & scratch (`.current-session` prohibition) | `~/.aitools/reference/tool-ops-antigravity.md` "Loading the Harness" & "Scratch Files and Artifacts" |

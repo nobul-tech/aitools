@@ -352,6 +352,7 @@
       "versionDeps": {
         "verifiedVersion": "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified] (agent-host)",
         "verifiedOn": "macOS arm64 (nobul-mac), 2026-12-10; not verified on Windows or Linux",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "the agent-host version changes; read it only under isolation (F-15), never with the real home (F-11)",
         "items": [
           { "id": "one-binary", "fact": "agent, grok, cursor-agent, agent-host and the cursor agent shim run one X.AI-signed binary, ~/.grok/downloads/agent-host-2.0.15-macos-aarch64, installed by the Cursor CLI's agent-host switch at 2026-12-10T01:26:17Z (~/.cursor/grok-switch.json); switch back: cursor-agent update --channel cursor", "source": "baf2-4 report, Objective 1" },
@@ -459,7 +460,7 @@
       "synonyms": ["AGY", "agy", "Antigravity 2.0", "Antigravity IDE", "Antigravity CLI"],
       "formerKeys": [],
       "reference": "reference/tool-ops-antigravity.md",
-      "scope": "Antigravity 2.0 (App, IDE, and agy CLI) operational behavior for running the aitools harness: quick tool mapping, rule/skill loading, bootstrap plugin deployment, subagent delegation, transcript queries, scratch handling, and hooks contract. Install/upgrade methods belong in /tool-registry",
+      "scope": "Antigravity 2.0 (App, IDE, and agy CLI) operational behavior for running the aitools harness: quick tool mapping, rule/skill loading, native user-scope delivery (Option AGY-Direct), subagent delegation, transcript queries, scratch handling, and hooks contract. Install/upgrade methods belong in /tool-registry",
       "governanceModes": {
         "hooks": "audit",
         "contextInjection": "audit",
@@ -553,9 +554,10 @@
         ],
         "rulesAndSkills": {
           "claudeFilesAutoLoaded": false,
-          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero app restart, stripped trigger: always_on frontmatter, self/research/run_workflow-agent inheritance, injection order user_global -> plugin rules -> global rules, and zero <skills> pollution (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; shipped aitools bootstrap plugin target: ~/.gemini/config/plugins/aitools/ (source shared/antigravity/, deployed by scripts/setup-user-antigravity.sh/.ps1, presence-guarded, <2 KB pointer rule); browser inheritance and Windows %USERPROFILE%\\.gemini\\config (# UNVERIFIED) untested",
+          "nativeRuleLocations": "GEMINI.md, AGENTS.md, .agents/rules/*.md (workspace ancestor walk); global auto-load verified on 7/9 paths with zero app restart, stripped trigger: always_on frontmatter, self/research/run_workflow-agent inheritance, injection order user_global -> plugin rules -> global rules, and zero <skills> pollution (~/.gemini/GEMINI.md, ~/.gemini/config/{AGENTS,GEMINI}.md as user_global; ~/.gemini/config/plugins/<name>/rules/{AGENTS.md,<name>.md with trigger: always_on}; ~/.gemini/config/rules/{AGENTS.md,<name>.md with trigger: always_on}); plain named *.md in rules/ without trigger: always_on are silently ignored; local plugins under ~/.gemini/config/plugins/<name>/ with plugin.json auto-enable without editing config.json; Option AGY-Direct targets (scripts/setup-user-antigravity.sh/.ps1, presence-guarded on ~/.gemini/config, never edits config.json): native ~/.gemini/config/AGENTS.md (no frontmatter) and ~/.gemini/config/rules/*.md (trigger: always_on) auto-load into <user_rules>, skills come from ~/.agents/skills/ with the ~/.gemini/config/skills.json \"exclude\" guard, and the legacy ~/.gemini/config/plugins/aitools/ bootstrap plugin is retired (backed up and removed by setup-user-antigravity); browser inheritance and Windows %USERPROFILE%\\.gemini\\config (# UNVERIFIED) untested",
           "rulesLimits": "24,000-byte per-file cap (truncated on line boundaries); 20,000-token aggregate defaultRulesBudget (over-budget rules demote to path pointers; builtin plugin rules exempt)",
           "skillLoading": "no Skill tool for ~/.claude/skills/; read SKILL.md via read_file (capped at 800 lines / 46,080 bytes per call — continue with ByteOffset and StartLine/EndLine past 800 lines on Partial read)",
+          "skillsExcludeGuard": "T on macOS (2026-12-30): anchored \"/.agents/skills/<name>\" entries in ~/.gemini/config/skills.json \"exclude\" (the form setup-user-antigravity writes) hide only the ~/.agents/skills/ copy of a colliding skill; canary probes Me7bd-023 and Me7bd-023b loaded 36 skills with a chrome-devtools skill in ~/.agents/skills/ beside the enabled Marketplace chrome-devtools-plugin and 35 with {\"exclude\": [\"/.agents/skills/chrome-devtools\"]}, the plugin skills staying loaded (evidence of record: plans/user-scope-harness-overhaul/implementation-plan.md, Wave 2A steps); bare-name entries untested; Windows %USERPROFILE%\\.gemini\\config\\skills.json # UNVERIFIED",
           "delegateReadDepth": "Option (b) (commander, 2026-12-10, RFI 1d6c-6): full read of /delegate, /scratch, task skills, all user/project CLAUDE.md and rules, plus compact summary lists of remaining aitools skills, hooks, and Superpowers skills",
           "verifiedOn": "Antigravity 2.0, macOS Darwin arm64, 2026-12-10 (session 83f8be3d, probes 1d6c-1-probe-subagent and 1d6c-11-bootstrap-probe); Windows and Linux untested"
         },
@@ -597,7 +599,7 @@
           "commitAttribution": "none — leave attribution line off on Antigravity commits (commander, 2026-12-10, RFI 1d6c-4)",
           "uiQueueSendNow": "while direct subagents run after a parent ends its turn, the parent remains in waiting_for_dependents and the Agents UI offers Queue; choosing Send now safely wakes the parent without killing or interrupting running subagents or level-2 dependents (verified session 1d6c, 2026-12-10T19:51Z: 1d6c-9 received a level-2 reply 12s after Send now)"
         },
-        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; bootstrap plugin at ~/.gemini/config/plugins/aitools/ (shared/antigravity/) auto-loads into <user_rules> (7/9 verified global paths; inherited by self, research, and run_workflow agents); invoke_subagent (self) verified to depth >= 10 (safety cap); run_workflow agent(self) has 22 tools (+ finish) and can call invoke_subagent/run_workflow (call_tool NameError when undeclared); hooks dispatch via shared/hooks/dispatch.py --harness antigravity registered in ~/.gemini/config/hooks.json (observe mode, Task 14 live canary pending commander run); read skills via read_file (with ByteOffset over 46,080 bytes), hand back via send_message (finish for workflow agents), leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
+        "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; native ~/.gemini/config/AGENTS.md and ~/.gemini/config/rules/*.md (trigger: always_on) auto-load into <user_rules> (Option AGY-Direct; 7/9 verified global paths; inherited by self, research, and run_workflow agents); skills come from ~/.agents/skills/ with the ~/.gemini/config/skills.json \"exclude\" guard, and the legacy ~/.gemini/config/plugins/aitools/ bootstrap plugin is retired (backed up and removed by setup-user-antigravity); invoke_subagent (self) verified to depth >= 10 (safety cap); run_workflow agent(self) has 22 tools (+ finish) and can call invoke_subagent/run_workflow (call_tool NameError when undeclared); hooks dispatch via shared/hooks/dispatch.py --harness antigravity registered in ~/.gemini/config/hooks.json (observe mode, Task 14 live canary pending commander run); read skills via read_file (with ByteOffset over 46,080 bytes), hand back via send_message (finish for workflow agents), leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
       },
       "kpis": [
         { "name": "hookFireRate", "source": "~/.aitools/logs/hook-compliance.jsonl (one record per dispatch.py run, harness antigravity) and session events.jsonl", "unit": "fires/session" },
@@ -690,6 +692,7 @@
       "versionDeps": {
         "verifiedVersion": "Antigravity 2.0",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-13 (sessions 83f8be3d, f965c607; probes 1d6c-1, 1d6c-11, f026-1, f026-2); Windows and Linux untested",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "Antigravity updates its tool declarations, rule auto-load caps, or hooks.json schema, or when Task 14 live canaries / Windows verification run",
         "items": [
           { "id": "read-file-cap", "fact": "read_file caps each call at 800 lines or 46,080 bytes and returns Partial read; callers must continue with ByteOffset (and StartLine/EndLine past 800 lines) until the entire file is read", "source": "probe 1d6c-1 (2026-12-10)" },
@@ -831,7 +834,7 @@
         "quickRef": "Codex reads ~/.codex/AGENTS.md (<= 65,536 B; AGENTS.override.md shadows it), ~/.codex/config.toml (project_doc_max_bytes = 65536, [features] multi_agent = true, preserve [hooks.state]), and universal ~/.agents/skills/. NEVER create ~/.codex/skills/ or write Markdown into ~/.codex/rules/ (Starlark execpolicy only). Hooks live in ~/.codex/hooks.json (Tier-2 opt-in, /hooks SHA-256 trust required, observe mode HAK-11, file_read empty so standing-order-guard skips file-op checks, SessionEnd <= 3s, pre_emit 12,288 B cap). Full ops reference: reference/tool-ops-codex.md"
       },
       "kpis": [
-        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "hookFireRate", "source": "~/.aitools/logs/hook-compliance.jsonl (one record per dispatch.py run, harness codex) and session events.jsonl", "unit": "fires/session" },
         { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
         { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per spawn_agent/Agent/Task call) in session events.jsonl", "unit": "elements present / 10" },
         { "name": "shFixupCount", "source": "sh_file_fixup.py events (src fixup, multi-file apply_patch/Edit/Write .sh repairs) in session events.jsonl", "unit": "repairs/session" }
@@ -921,6 +924,7 @@
       "versionDeps": {
         "verifiedVersion": "codex-cli 0.180.0 (isolated HOME)",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/2026-12-30 (isolated HOME install/upgrade matrix + hook unit/dispatch suites); live real-HOME, Windows 11, Linux, and desktop ChatGPT.app untested",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "Codex CLI changes standalone install layout, AGENTS.md project_doc_max_bytes limit, Starlark .rules execpolicy engine, hooks.json schema / SHA-256 trust model, or when live real-HOME / Windows 11 / Linux / desktop canaries run",
         "items": [
           { "id": "standalone-layout", "fact": "Standalone installer places releases under ~/.codex/packages/standalone/releases/<ver>-<target>/ and links ~/.local/bin/codex + ~/.local/bin/codex-code-mode-host (Windows: NTFS junction %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin # UNVERIFIED); CODEX_NON_INTERACTIVE=1 is mandatory to suppress /dev/tty prompts", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md (2026-12-29)" },
@@ -1173,6 +1177,7 @@
       "versionDeps": {
         "verifiedVersion": "opencode v2.7.0 (archive + isolated trials); bundled OpenCode.app opencode-cli v2.6.7 (read-only audit)",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/30; Windows 11 and Ubuntu Linux # UNVERIFIED",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "OpenCode V2 changes @opencode/plugin hook API, tool names, read cap, Code Mode execute behavior, or config schema, or when live macOS/Windows/Linux trials execute",
         "items": [
           { "id": "min-safe-version", "fact": "Enforce minVersion >= 2.2.6 across setup-opencode.{sh,ps1} (patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx)", "source": "reference/evaluations/opencode-multiplatform-2026-12-29.md §4.2" },

@@ -15,8 +15,8 @@ Antigravity operational behavior, verification evidence, quick tool mapping,
 native user-scope delivery and bootstrap retirement, hooks contract alignment,
 and Claude Code-to-Antigravity mappings. Excludes install or upgrade methods
 (`/tool-registry` skill), per-tool governance metadata (`/tool-ops` skill),
-behavioral directives (rules, skills, and `aitools-bootstrap.md`, retiring in
-Wave 2A), delegation practice itself (`/delegate` skill and
+behavioral directives (rules, skills, and `aitools-bootstrap.md`, retired in
+Wave 2A (PR `#282`)), delegation practice itself (`/delegate` skill and
 `shared/rules/delegation.md`), and harness-agnostic hook engine internals
 (`plans/harness-agnostic-hooks/design.md`).
 
@@ -26,6 +26,10 @@ Agents running in Antigravity across any repo, delegating agents writing
 Antigravity prompts and mission briefs, and maintainers updating harness docs
 or adapters.
 
+v1.7 (2026-12-31, mission `M1bb6-002-toolops-data`): records the anchored
+`~/.gemini/config/skills.json` `"exclude"` guard as `T` on macOS (canary
+probes `Me7bd-023`/`Me7bd-023b`) and marks the bootstrap plugin retired in
+Wave 2A (PR `#282`).
 v1.6 (2026-12-30, mission `M69a8-004-author-tool-ops`): migrates Intent to
 heading shape and wraps prose to 80 columns; upgrades live global
 `~/.gemini/config/hooks.json` auto-load and `PreToolUse(invoke_subagent)`
@@ -78,7 +82,8 @@ Antigravity behavior: untested.
 
 **Status key:** **T** — Tested empirically on macOS (`1d6c` on 2026-12-10,
 `f026` on 2026-12-13, live hooks on `nobul-mac` `2026-12-11`..`2026-12-29`,
-`viewsesh#426/#427`, and `Me7bd-003` transcript checks). **D** — Documented in
+`viewsesh#426/#427`, `Me7bd-003` transcript checks, and `Me7bd-023` /
+`Me7bd-023b` `skills.json` canaries on 2026-12-30). **D** — Documented in
 Antigravity built-in `agy-customizations` (`SKILL.md`, `docs/rules.md`,
 `docs/skills.md`, `docs/hooks.md`) or live `antigravity.google/docs/` pages.
 **U** — Untested / unknown.
@@ -167,7 +172,7 @@ Claude Code files and the `read_file` cap: [Shared Context](#shared-context).
 
 | Claude Code | Antigravity equivalent | Status |
 | --- | --- | --- |
-| `CLAUDE.md` and rules auto-loaded | Claude Code paths are not auto-loaded. Native Antigravity user rules (`~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md` with `trigger: always_on`) auto-load directly into `<user_rules>` under Option AGY-Direct (retiring the `aitools-bootstrap.md` plugin rule in Wave 2A). Repos without workspace `AGENTS.md` still require reading `<repo>/CLAUDE.md` once when present. | T (probes `1d6c-1` items c-d, `1d6c-11`) |
+| `CLAUDE.md` and rules auto-loaded | Claude Code paths are not auto-loaded. Native Antigravity user rules (`~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md` with `trigger: always_on`) auto-load directly into `<user_rules>` under Option AGY-Direct (the `aitools-bootstrap.md` plugin rule was retired in Wave 2A, PR `#282`). Repos without workspace `AGENTS.md` still require reading `<repo>/CLAUDE.md` once when present. | T (probes `1d6c-1` items c-d, `1d6c-11`) |
 | Rules with `paths:` frontmatter (lazy load) | No lazy trigger for Claude Code `paths:` rules. | T |
 | Native Antigravity rules (`GEMINI.md`, `AGENTS.md`, `.agents/rules/*.md`, `~/.gemini/`, `~/.gemini/config/`) | Workspace ancestor walk plus live global auto-load across 7 of 9 candidate paths (zero app restart, inherited by `self`, `research`, and `run_workflow` agents; see [Global Rule Auto-Load](#global-rule-auto-load-verified)). Caps: [Shared Context](#shared-context). | T (global rules: probe `1d6c-11`), D (`agy-customizations/docs/rules.md`) |
 | `Skill` tool (`/x`) | No `Skill` tool for `~/.claude/skills/`. Antigravity App `v2.36.0+` and `agy` CLI `v1.5.16+` natively discover global skills in `~/.agents/skills/<name>/SKILL.md` (rank 4 below `~/.gemini/config/skills/`); skill bodies are read via `read_file` on `SKILL.md` (see [Global Skills Discovery](#global-skills-discovery-nov-2026)). | T (probe `1d6c-1` item e), D (`antigravity.google/docs/customization-discovery.md`) |
@@ -254,15 +259,23 @@ Verified against live `antigravity.google/docs/customization-discovery.md` and
   marketplace plugins such as `chrome-devtools-plugin` (7 vendored skills).
   `~/.gemini/config/skills.json` `"exclude"` suppresses colliding copies for
   Antigravity while leaving `~/.agents/skills/` intact for peer harnesses.
-  Whether bare names or anchored path suffixes hide only the
-  `~/.agents/skills/` copy without hiding the marketplace plugin skill requires
-  a live macOS canary (`U`).
+  Anchored path suffixes (`"/.agents/skills/<name>"`, the form
+  `setup-user-antigravity` writes) hide only the `~/.agents/skills/` copy
+  (`T` on macOS, 2026-12-30): canary probes `Me7bd-023` and `Me7bd-023b`
+  loaded 36 skills with a `chrome-devtools` skill in `~/.agents/skills/` beside
+  the enabled Marketplace `chrome-devtools-plugin`, and 35 once `skills.json`
+  held `{"exclude": ["/.agents/skills/chrome-devtools"]}`; the plugin's skills
+  stayed loaded (evidence of record:
+  `plans/user-scope-harness-overhaul/implementation-plan.md`, Wave 2A steps).
+  Bare-name entries are untested (`U`); Windows
+  `%USERPROFILE%\.gemini\config\skills.json` stays `# UNVERIFIED`.
 
 ### Native User-Scope Delivery and Bootstrap Retirement (Option AGY-Direct)
 
 Commander decisions `RFI e7bd-14` and `RFI e7bd-15` (`2026-12-29`,
-`Me7bd-005`) retire the `<2 KB` `aitools-bootstrap.md` plugin rule and the
-bootstrap plugin (`plugin.json`) in Wave 2A in favor of **Option AGY-Direct**:
+`Me7bd-005`) retired the `<2 KB` `aitools-bootstrap.md` plugin rule and the
+bootstrap plugin (`plugin.json`) in Wave 2A (PR `#282`) in favor of **Option
+AGY-Direct**:
 
 - **Why bootstrap existed previously**: Before Wave 1B trimmed user rules,
   mirroring the untrimmed user and project rule tree (~88 KB user-only, ~194 KB
@@ -289,9 +302,11 @@ bootstrap plugin (`plugin.json`) in Wave 2A in favor of **Option AGY-Direct**:
   Native `<user_rules>` arrive at Turn 0, survive `/compact`, and inherit into
   `self`, `research`, and `run_workflow` subagents with zero Turn-1 or
   post-compaction `read_file` loops. Skills move to `~/.agents/skills/` with
-  `~/.gemini/config/skills.json` `"exclude"`, retiring the bootstrap plugin
-  (`aitools-bootstrap.md` and `plugin.json`) in Wave 2A (Standalone IDE
-  packaging remains on the multi-harness plugin roadmap).
+  `~/.gemini/config/skills.json` `"exclude"`; the bootstrap plugin
+  (`aitools-bootstrap.md` and `plugin.json`) was retired in Wave 2A (PR
+  `#282`), and `setup-user-antigravity` backs up and removes a legacy
+  `~/.gemini/config/plugins/aitools/` (Standalone IDE packaging remains on the
+  multi-harness plugin roadmap).
 - **Single-owner and presence-guard invariants**: Never deploy user rules or
   `AGENTS.md` to both `~/.gemini/config/` and a plugin directory (Antigravity
   deduplicates by resolved file path only, so copies in both double-inject).
@@ -350,7 +365,7 @@ Verified on macOS by probe `1d6c-1-probe-subagent`
 | Subagent tools and nesting (`self`) | `self` subagents receive `invoke_subagent`, `define_subagent`, `run_workflow`, `swarm`, `send_message`, `ask_question`, file tools, `run_command`, MCP tools. Recursive `invoke_subagent` (`TypeName: "self"`) chains verified through **depth 10** on macOS (safety cap; `>10` untested) with all 10 probed tools and `<user_rules>` intact at every level (`0abef0ac` -> `c1470f04`). | T (probes `1d6c-1`, `f026-1`) |
 | Custom `.agents/agents/*.md` roster (`viewsesh#426`) | When a workspace or plugin defines custom `.agents/agents/*.md` subagents, Antigravity restricts `Available subagents` to those workspace/plugin custom agents, **omitting built-in `research` and `self`**. | T (`viewsesh#426`, `Me7bd-004`) |
 | Custom-agent workspace-root preload and session cache (`viewsesh#427`) | Antigravity preloads `.agents/agents/<name>.md` from the **workspace root** rather than from a linked git worktree, and **session-caches** custom-agent prompts across turns. A delegate working in a linked worktree that edits `.agents/agents/<name>.md` sees the workspace-root/cached prompt unless it reads the worktree copy from disk. | T (`viewsesh#427`, `Me7bd-004`) |
-| `research` subagent tools | `research` subagents inherit `<user_rules>` (verified with `aitools-bootstrap.md`, retiring in Wave 2A, and `remote-env-auth.md` in probe `f026-2`) and receive 9 declared tools (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`); no `write_file`, `edit_file`, or delegation tools (`invoke_subagent`, `run_workflow`, `swarm`, `define_subagent`). | T (probe `f026-2`) |
+| `research` subagent tools | `research` subagents inherit `<user_rules>` (verified with `aitools-bootstrap.md`, retired in Wave 2A (PR `#282`), and `remote-env-auth.md` in probe `f026-2`) and receive 9 declared tools (`read_file`, `search_web`, `run_command`, `send_message`, `schedule`, `call_mcp_tool`, `list_resources`, `read_resource`, `manage_task`); no `write_file`, `edit_file`, or delegation tools (`invoke_subagent`, `run_workflow`, `swarm`, `define_subagent`). | T (probe `f026-2`) |
 | `browser` subagent tools | `browser` subagents operate the built-in webview browser. They have no shell. File access is sandboxed to `browser_sandbox/uploads` and `browser_sandbox/references`; host and workspace paths outside that sandbox are unavailable. | U (recorded in `/planning` and the prior `/delegate` Antigravity reference; not re-probed here) |
 | Launch asynchrony | `invoke_subagent` launches asynchronously in the background. The launch call returns `conversationId` and `logAbsoluteUri`; the child's result arrives later through `send_message`. The parent can continue independent work or end the turn and wait for that notification. | U (recorded in `/planning` and the prior `/delegate` Antigravity reference; UI wait state is T in the Queue / Send now row) |
 | Workflow-spawned agents (`run_workflow`) | Callable from main session and level-1 `self` subagents (`task-36`). `agent(type_name="self")` runs as a full main agent with **22 declared tools** (21-tool main-agent set **plus `finish`**), inherits `<user_rules>` (`74` `<skills>`), and **can** call both `invoke_subagent` and nested `run_workflow` (unlike Claude Code `Workflow` `agent()`). `run_workflow` `agent()` returns via `finish` (matching `schema`); `invoke_subagent` children return via `send_message`. `call_tool` inside a workflow script raises `NameError: name 'call_tool' is not defined` when the `run_workflow` tool declaration lists no `call_tool` tools. | T (probe `f026-2`) |
@@ -542,17 +557,18 @@ lives in the `/scratch` skill.
 - **Subagent nesting depth (`>10`)**: `invoke_subagent` (`TypeName: "self"`)
   nesting verified through **depth 10** on macOS (safety cap in probe `f026-1`;
   depths `>10` remain untested, `U`).
-- **Skills collision `"exclude"` canary and `browser` inheritance**: global
-  rule auto-load (7 of 9 candidate paths, live reload with zero restart,
-  `self`, `research`, and `run_workflow` `agent(type_name="self")`
-  inheritance, local plugin auto-enable) and global
-  `~/.gemini/config/hooks.json` auto-load are verified on macOS (`T`). Live
-  `~/.gemini/config/skills.json` `"exclude"` matching (bare name vs anchored
-  path suffix for `~/.agents/skills/` vs marketplace plugins),
+- **Skills `"exclude"` bare names and `browser` inheritance**: global rule
+  auto-load (7 of 9 candidate paths, live reload with zero restart, `self`,
+  `research`, and `run_workflow` `agent(type_name="self")` inheritance, local
+  plugin auto-enable), global `~/.gemini/config/hooks.json` auto-load, and
+  anchored `"/.agents/skills/<name>"` entries in
+  `~/.gemini/config/skills.json` `"exclude"` (canaries `Me7bd-023` /
+  `Me7bd-023b`: [Global Skills Discovery](#global-skills-discovery-nov-2026))
+  are verified on macOS (`T`). Bare-name `"exclude"` entries,
   `~/.gemini/config/skills/` override behavior, Standalone IDE
   `~/.agents/skills/` wiring, `browser` subagent `<user_rules>` inheritance,
-  and Windows `%USERPROFILE%\.gemini\config` paths remain untested (`U`).
-  Rule-cap fit: [Shared Context](#shared-context).
+  and Windows `%USERPROFILE%\.gemini\config` paths (including `skills.json`)
+  remain untested (`U`). Rule-cap fit: [Shared Context](#shared-context).
 - **Windows and Linux platforms**: [Shared Context](#shared-context).
 - **Compaction (`/compact`)**: whether Antigravity `/compact` preserves the
   last reply verbatim (as Claude Code #36 does for `/handoff`) is untested
@@ -635,8 +651,8 @@ parent's `Conversation ID`.
 - Grok Build (`agent` CLI) ops reference: `reference/tool-ops-grok-build.md`
 - Google Chrome (`chrome-devtools-mcp`) operational reference:
   `reference/tool-ops-google-chrome.md`
-- Antigravity user-scope deployer (retiring the bootstrap plugin under Option
-  AGY-Direct): `scripts/setup-user-antigravity.sh/.ps1`
+- Antigravity user-scope deployer (Option AGY-Direct; removes the retired
+  bootstrap plugin): `scripts/setup-user-antigravity.sh/.ps1`
 - Harness-agnostic hooks design: `plans/harness-agnostic-hooks/design.md`
 - Hook engine, adapter, registration, and manifest:
   `shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/adapters/antigravity.py`,

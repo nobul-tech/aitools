@@ -77,15 +77,22 @@ HARNESS_TOOL_OPS_ALIASES: dict[str, str] = {
     "grok-tui": "grok-build",
 }
 
+# Names for harnesses whose /tool-ops entry, if any, is not joined by direct
+# key or has no displayName. A direct-key /tool-ops displayName wins over this
+# table (_derive_display_name), so do not add a harness that has one.
 KNOWN_DISPLAY_NAMES: dict[str, str] = {
     "claude-code": "Claude Code",
-    "antigravity": "Antigravity",
     "cursor": "Cursor",
     "grok-tui": "Grok TUI (Grok Build)",
-    "codex": "Codex CLI",
     "gemini-cli": "Gemini CLI",
-    "opencode": "OpenCode",
 }
+
+# /tool-ops versionDeps.platforms keys that can be reported untested, in label
+# order: (key, short label for the summary, long label for the note).
+UNTESTED_PLATFORM_LABELS: tuple[tuple[str, str, str], ...] = (
+    ("windows", "Win", "Windows"),
+    ("linux", "Linux", "Linux"),
+)
 
 KNOWN_SURFACES: dict[str, tuple[str, ...]] = {
     "claude-code": ("cli", "desktop", "web"),
@@ -328,13 +335,23 @@ def _derive_display_name(
     harness_cfg: Mapping[str, Any],
     tool_ops_entry: Mapping[str, Any] | None,
     is_cursor_ide: bool,
+    joined_by_direct_key: bool = False,
 ) -> str:
-    """Resolve human-readable display name for a harness."""
+    """Resolve human-readable display name for a harness.
+
+    Order: manifest displayName, the Cursor IDE, the /tool-ops displayName when
+    the entry is joined by direct key, KNOWN_DISPLAY_NAMES, the /tool-ops
+    displayName of an entry joined by alias, formerKeys or synonyms, title case.
+    """
     explicit = harness_cfg.get("displayName")
     if isinstance(explicit, str) and explicit.strip():
         return explicit.strip()
     if is_cursor_ide:
         return "Cursor"
+    if joined_by_direct_key and tool_ops_entry is not None:
+        direct_disp = tool_ops_entry.get("displayName")
+        if isinstance(direct_disp, str) and direct_disp.strip():
+            return direct_disp.strip()
     if harness_id in KNOWN_DISPLAY_NAMES:
         return KNOWN_DISPLAY_NAMES[harness_id]
     if tool_ops_entry is not None:
@@ -500,6 +517,41 @@ def _derive_event_map(
     return event_map
 
 
+def _platform_coverage(
+    version_deps: Any,
+    verified_on_parts: list[str],
+    verified_on_blob: str,
+) -> tuple[bool, list[tuple[str, str]]]:
+    """Return (macOS runtime verified, untested platforms as (short, long) labels).
+
+    A structured /tool-ops `versionDeps.platforms` mapping is the only source
+    when present: macOS counts as verified only when it is "tested", and
+    Windows then Linux are listed only when "untested". Without the field,
+    the `verifiedOn` prose heuristics decide.
+    """
+    platforms = version_deps.get("platforms") if isinstance(version_deps, Mapping) else None
+    if isinstance(platforms, Mapping):
+        macos_verified = platforms.get("macos") == "tested"
+        untested = [
+            (short, long_label)
+            for key, short, long_label in UNTESTED_PLATFORM_LABELS
+            if platforms.get(key) == "untested"
+        ]
+        return macos_verified, untested
+
+    macos_verified = bool(verified_on_parts) and "macos" in verified_on_blob
+    win_linux_untested = (
+        "windows and linux untested" in verified_on_blob
+        or "not verified on windows or linux" in verified_on_blob
+    )
+    untested = (
+        [(short, long_label) for _, short, long_label in UNTESTED_PLATFORM_LABELS]
+        if win_linux_untested
+        else []
+    )
+    return macos_verified, untested
+
+
 def _derive_empirical_status(
     harness_id: str,
     harness_cfg: Mapping[str, Any],
@@ -589,11 +641,11 @@ def _derive_empirical_status(
                 hooks_status_parts.append(tgt.strip())
     hooks_status_blob = " ".join(hooks_status_parts).lower()
 
-    win_linux_untested = (
-        "windows and linux untested" in verified_on_blob
-        or "not verified on windows or linux" in verified_on_blob
+    has_runtime_verified, untested = _platform_coverage(
+        version_deps, verified_on_parts, verified_on_blob
     )
-    has_runtime_verified = bool(verified_on_parts) and "macos" in verified_on_blob
+    untested_short = ", ".join(short for short, _ in untested)
+    untested_clause = " and ".join(long_label for _, long_label in untested) + " untested"
     hooks_pending = "pending" in hooks_status_blob or "pending" in verified_on_blob
     compat_tested_native_pending = (
         hooks_pending
@@ -602,11 +654,11 @@ def _derive_empirical_status(
     )
 
     if compat_tested_native_pending:
-        if win_linux_untested:
+        if untested:
             summary = (
-                "T (macOS compat) / D (native) / U (Win, Linux)"
+                f"T (macOS compat) / D (native) / U ({untested_short})"
                 if has_runtime_verified
-                else "T (compat) / D (native) / U (Win, Linux)"
+                else f"T (compat) / D (native) / U ({untested_short})"
             )
             compat_clause = (
                 "macOS Claude-compat hooks verified"
@@ -616,7 +668,7 @@ def _derive_empirical_status(
             clauses = [
                 compat_clause,
                 "native registration pending",
-                "Windows and Linux untested",
+                untested_clause,
             ]
         else:
             summary = "T (compat) / D (native)"
@@ -632,12 +684,12 @@ def _derive_empirical_status(
         return EmpiricalStatus(summary=summary, note=note)
 
     if hooks_pending:
-        if has_runtime_verified and win_linux_untested:
-            summary = "T (macOS runtime) / D (hooks) / U (Win, Linux)"
+        if has_runtime_verified and untested:
+            summary = f"T (macOS runtime) / D (hooks) / U ({untested_short})"
             note = (
                 f"Empirical status: {summary}. Joined to `/tool-ops` key "
                 f"`{tool_key}`; macOS runtime probes verified, live real-home "
-                f"hooks canary pending, Windows and Linux untested; "
+                f"hooks canary pending, {untested_clause}; "
                 f"{adapter_phrase}{session_end_phrase}."
             )
         else:
@@ -649,7 +701,7 @@ def _derive_empirical_status(
         return EmpiricalStatus(summary=summary, note=note)
 
     if tool_ops_entry.get("hooks") and mock_probe_count > 0:
-        summary = "T (macOS) / U (Win, Linux)" if win_linux_untested else "T"
+        summary = f"T (macOS) / U ({untested_short})" if untested else "T"
         note = (
             f"Empirical status: {summary}. Joined to `/tool-ops` key "
             f"`{tool_key}` with {mock_probe_count} mock-pipe verification "
@@ -715,7 +767,15 @@ def _build_harness_records(
             continue
         has_adapter, adapter_events = _load_adapter_event_map(root, harness_id)
         tool_key, tool_ops_entry, is_cursor_ide = _resolve_tool_ops_entry(harness_id, tools_raw)
-        display_name = _derive_display_name(harness_id, raw_cfg, tool_ops_entry, is_cursor_ide)
+        # _resolve_tool_ops_entry returns the harness id itself as the key only
+        # for a direct-key join (alias, formerKeys and synonyms return another key).
+        display_name = _derive_display_name(
+            harness_id,
+            raw_cfg,
+            tool_ops_entry,
+            is_cursor_ide,
+            joined_by_direct_key=tool_key == harness_id,
+        )
         raw_tier = raw_cfg.get("tier")
         tier = f"Tier {raw_tier}" if isinstance(raw_tier, int) and not isinstance(raw_tier, bool) else EM_DASH
         surfaces = _derive_surfaces(harness_id, raw_cfg)
