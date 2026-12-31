@@ -3863,7 +3863,10 @@ _fanout_skill_reserved() {
 # of TARGET without OS junk files (.DS_Store, Thumbs.db, desktop.ini, any
 # depth, case-insensitive), so a Finder or Explorer file never blocks a
 # retired prune. Same exit codes; 2 also when the temp copy fails (detail log).
-# Parity: Test-FanoutDirMatchesIgnoringJunk in aitools-lib.ps1.
+# A TARGET holding a symlink is 1: cp -R copies a link as a link and
+# fanout_dir_matches rejects it (the .ps1 checks Test-FanoutTreeHasReparse
+# first, since its copy follows links). Parity:
+# Test-FanoutDirMatchesIgnoringJunk in aitools-lib.ps1.
 _fanout_matches_ignoring_junk() {
     local t="$1" c="$2" tmpd rc=0 why=""
     if ! tmpd=$(mktemp -d); then
@@ -3930,6 +3933,85 @@ _fanout_prune_dest_backups() {
     done <<< "$list"
 }
 
+# _fanout_backup_remove TOOL DEST PATH NAME WHAT REMOVED_WHAT WHY: back up the
+# fan-out's copy PATH (DEST/NAME) to DEST.bak.<UTC>/NAME beside DEST and remove
+# it; the one backup-and-remove step of the retired prune and the collision
+# cleanup (fanout_harness_skills) and of fanout_prune_local_skills. The caller
+# has proven PATH the fan-out's copy (no symlink in it) and sets
+# _FANOUT_BAK_ROOT="" and _FANOUT_BACKED=0 once per run: one DEST.bak.<UTC>
+# directory per run, made on the first copy (lazily). The copy is cp -R (a
+# symlink would be copied as a symlink) verified with fanout_dir_matches; the
+# newest 5 DEST.bak.<UTC> directories are kept, rotated only after this run's
+# first verified copy (PR #291 review N3). A failed backup: one write_error
+# TOOL "Not removed: NAME (WHAT)" with its reason, a failed tracker item, its
+# partial copy removed, and the backup directory too while it holds no
+# verified copy. A failed remove (rm -rf; a read-only file in a writable
+# directory is no obstacle, a read-only subdirectory is): one write_error TOOL
+# "Cannot remove PATH (WHAT; it may be partly removed; backup in ...)" with
+# rm's output, a failed tracker item. Removed: an info log "Removed NAME
+# (REMOVED_WHAT; WHY; backup in ...)" and a "removed" tracker item. Returns 0.
+# Parity: Invoke-FanoutBackupRemove in aitools-lib.ps1.
+_FANOUT_BAK_ROOT=""
+_FANOUT_BACKED=0
+_fanout_backup_remove() {
+    local tool="$1" dest="$2" path="$3" name="$4" what="$5" rwhat="$6" why="$7"
+    local ts n err rc made=false
+    if [ -z "$_FANOUT_BAK_ROOT" ]; then
+        ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+        _FANOUT_BAK_ROOT="${dest}.bak.${ts}"
+        n=0
+        while [ -e "$_FANOUT_BAK_ROOT" ] || [ -L "$_FANOUT_BAK_ROOT" ]; do
+            n=$((n + 1))
+            _FANOUT_BAK_ROOT="${dest}.bak.${ts}-$n"
+        done
+        if ! err=$(mkdir -p "$_FANOUT_BAK_ROOT" 2>&1); then
+            write_warn "$tool" "Cannot create the backup directory $(display_path "$_FANOUT_BAK_ROOT"): ${err:-mkdir failed}"
+        fi
+    fi
+    rc=1
+    err="no backup directory"
+    if [ -d "$_FANOUT_BAK_ROOT" ] && [ ! -e "$_FANOUT_BAK_ROOT/$name" ] && [ ! -L "$_FANOUT_BAK_ROOT/$name" ]; then
+        made=true
+        if err=$(cp -R "$path" "$_FANOUT_BAK_ROOT/$name" 2>&1); then
+            rc=0
+            err="the copy differs"
+            fanout_dir_matches "$path" "$_FANOUT_BAK_ROOT/$name" || rc=$?
+        fi
+    fi
+    if [ "$rc" -ne 0 ]; then
+        write_error "$tool" "Not removed: $name ($what)" "backup to $(display_path "$_FANOUT_BAK_ROOT") failed: ${err:-cp failed}"
+        deploy_tracker_record "failed" "$tool" "$name"
+        # Leave no partial copy, and no backup directory that holds nothing
+        # (PR #291 review N3); a failure is a detail log line
+        if [ "$made" = "true" ] && { [ -e "$_FANOUT_BAK_ROOT/$name" ] || [ -L "$_FANOUT_BAK_ROOT/$name" ]; }; then
+            _fanout_rm_tmp "$_FANOUT_BAK_ROOT/$name"
+        fi
+        if [ "$_FANOUT_BACKED" -eq 0 ] && [ -d "$_FANOUT_BAK_ROOT" ]; then
+            if err=$(rmdir "$_FANOUT_BAK_ROOT" 2>&1); then
+                _FANOUT_BAK_ROOT=""
+            else
+                log_detail "fanout: cannot remove the empty backup directory $(display_path "$_FANOUT_BAK_ROOT"): ${err:-rmdir failed}"
+            fi
+        fi
+        return 0
+    fi
+    _FANOUT_BACKED=$((_FANOUT_BACKED + 1))
+    if [ "$_FANOUT_BACKED" -eq 1 ]; then
+        # Keep the newest 5 DEST.bak.<UTC> directories (this one included),
+        # rotated only once this run's backup holds a verified copy
+        _fanout_prune_dest_backups "$dest" 5
+    fi
+    err=""
+    if ! err=$(rm -rf "$path" 2>&1) || [ -e "$path" ] || [ -L "$path" ]; then
+        write_error "$tool" "Cannot remove $(display_path "$path") ($what; it may be partly removed; backup in $(display_path "$_FANOUT_BAK_ROOT/$name"))" "$(printf '%s' "${err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
+        deploy_tracker_record "failed" "$tool" "$name"
+        return 0
+    fi
+    log "Removed $name ($rwhat; $why; backup in $(display_path "$_FANOUT_BAK_ROOT"))"
+    deploy_tracker_record "removed" "$tool" "$name"
+    return 0
+}
+
 # ---------------------------------------------------------------------------
 # fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE [SKIP_SKILLS]
 # Skills fan-out (plans/skills-and-rules-fanout.md section 3.4): every skill
@@ -3962,7 +4044,12 @@ _fanout_prune_dest_backups() {
 # there), after a verified backup to DEST.bak.<UTC>/<name>/ beside DEST (not in
 # DEST, where the tool would still load it as a skill); else kept, a warning
 # and one ACTION; OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the
-# copy do not block it; the newest 5 DEST.bak.<UTC> directories are kept. A
+# copy do not block it; a copy holding a symlink is kept (cp -R copies a link
+# as a link and fanout_dir_matches rejects it: never followed). Backup and
+# removal: _fanout_backup_remove (one DEST.bak.<UTC> directory per run, made
+# lazily; the newest 5 kept, rotated only after this run's first verified
+# copy; a failed backup leaves neither its partial copy nor an empty backup
+# directory; rm -rf removes a read-only file in a writable directory). A
 # file with a NUL byte or invalid UTF-8 is copied byte for byte (no review
 # menu, backup kept). The names synced and anthropic-skills* belong to Claude
 # Code: a harness skill of that name is a failed item, never written, and is
@@ -4317,7 +4404,11 @@ fanout_harness_skills() {
     # deploy-harness made when it retired the skill. Any other directory of that
     # name may be the user's own: kept, with a warning.
     local _fs_rm _fs_rm_lc _fs_rm_path _fs_rm_dir _fs_rm_why _fs_cand _fs_rc _fs_rm_kept=""
-    local _fs_bak_root="" _fs_ts _fs_n _fs_dlist="" _fs_rm_seen_lc=""
+    local _fs_dlist="" _fs_rm_seen_lc=""
+    # One DEST.bak.<UTC> directory for this run's retired prune and collision
+    # cleanup (_fanout_backup_remove)
+    _FANOUT_BAK_ROOT=""
+    _FANOUT_BACKED=0
     if [ -n "$_fs_retired" ] && [ -d "$_fs_dest" ]; then
         if ! _fs_dlist=$(_fanout_list_dir "$_fs_dest" 2>&1); then
             write_warn "$_fs_tool" "Cannot list $(display_path "$_fs_dest") for the retired skills -- $_fs_dlist -- check its permissions"
@@ -4370,44 +4461,8 @@ fanout_harness_skills() {
             log "[DRY RUN] Would back up and remove $_fs_rm_dir (retired skill; $_fs_rm_why)"
             continue
         fi
-        # Backup beside DEST (DEST.bak.<UTC>/<name>), one directory per run
-        if [ -z "$_fs_bak_root" ]; then
-            _fs_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
-            _fs_bak_root="${_fs_dest}.bak.${_fs_ts}"
-            _fs_n=0
-            while [ -e "$_fs_bak_root" ] || [ -L "$_fs_bak_root" ]; do
-                _fs_n=$((_fs_n + 1))
-                _fs_bak_root="${_fs_dest}.bak.${_fs_ts}-$_fs_n"
-            done
-            if ! _fs_err=$(mkdir -p "$_fs_bak_root" 2>&1); then
-                write_warn "$_fs_tool" "Cannot create the backup directory $(display_path "$_fs_bak_root"): ${_fs_err:-mkdir failed}"
-            else
-                # Keep the newest 5 DEST.bak.<UTC> directories (this one included)
-                _fanout_prune_dest_backups "$_fs_dest" 5
-            fi
-        fi
-        _fs_rc=1
-        _fs_err="no backup directory"
-        if [ -d "$_fs_bak_root" ] && [ ! -e "$_fs_bak_root/$_fs_rm_dir" ]; then
-            if _fs_err=$(cp -R "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" 2>&1); then
-                _fs_rc=0
-                _fs_err="the copy differs"
-                fanout_dir_matches "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" || _fs_rc=$?
-            fi
-        fi
-        if [ "$_fs_rc" -ne 0 ]; then
-            write_error "$_fs_tool" "Not removed: $_fs_rm_dir (retired skill)" "backup to $(display_path "$_fs_bak_root") failed: ${_fs_err:-cp failed}"
-            deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
-            continue
-        fi
-        _fs_err=""
-        if ! _fs_err=$(rm -rf "$_fs_rm_path" 2>&1) || [ -e "$_fs_rm_path" ] || [ -L "$_fs_rm_path" ]; then
-            write_error "$_fs_tool" "Cannot remove $(display_path "$_fs_rm_path") (retired skill; it may be partly removed; backup in $(display_path "$_fs_bak_root/$_fs_rm_dir"))" "$(printf '%s' "${_fs_err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
-            deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
-            continue
-        fi
-        log "Removed $_fs_rm_dir (retired skill; $_fs_rm_why; backup in $(display_path "$_fs_bak_root"))"
-        deploy_tracker_record "removed" "$_fs_tool" "$_fs_rm_dir"
+        # Backup beside DEST (DEST.bak.<UTC>/<name>, one directory per run), then remove
+        _fanout_backup_remove "$_fs_tool" "$_fs_dest" "$_fs_rm_path" "$_fs_rm_dir" "retired skill" "retired skill" "$_fs_rm_why"
     done <<< "$_fs_retired"
     if [ -n "$_fs_rm_kept" ]; then
         _aitlib_action_once "$_fs_who still loads retired skills in $_fs_shown: $_fs_rm_kept -- delete them unless you wrote them"
@@ -4463,42 +4518,8 @@ fanout_harness_skills() {
                 log "[DRY RUN] Would back up and remove $_fs_rm_dir (collides with enabled plugin; $_fs_rm_why)"
                 continue
             fi
-            if [ -z "$_fs_bak_root" ]; then
-                _fs_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
-                _fs_bak_root="${_fs_dest}.bak.${_fs_ts}"
-                _fs_n=0
-                while [ -e "$_fs_bak_root" ] || [ -L "$_fs_bak_root" ]; do
-                    _fs_n=$((_fs_n + 1))
-                    _fs_bak_root="${_fs_dest}.bak.${_fs_ts}-$_fs_n"
-                done
-                if ! _fs_err=$(mkdir -p "$_fs_bak_root" 2>&1); then
-                    write_warn "$_fs_tool" "Cannot create the backup directory $(display_path "$_fs_bak_root"): ${_fs_err:-mkdir failed}"
-                else
-                    _fanout_prune_dest_backups "$_fs_dest" 5
-                fi
-            fi
-            _fs_rc=1
-            _fs_err="no backup directory"
-            if [ -d "$_fs_bak_root" ] && [ ! -e "$_fs_bak_root/$_fs_rm_dir" ]; then
-                if _fs_err=$(cp -R "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" 2>&1); then
-                    _fs_rc=0
-                    _fs_err="the copy differs"
-                    fanout_dir_matches "$_fs_rm_path" "$_fs_bak_root/$_fs_rm_dir" || _fs_rc=$?
-                fi
-            fi
-            if [ "$_fs_rc" -ne 0 ]; then
-                write_error "$_fs_tool" "Not removed: $_fs_rm_dir (collides with enabled plugin)" "backup to $(display_path "$_fs_bak_root") failed: ${_fs_err:-cp failed}"
-                deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
-                continue
-            fi
-            _fs_err=""
-            if ! _fs_err=$(rm -rf "$_fs_rm_path" 2>&1) || [ -e "$_fs_rm_path" ] || [ -L "$_fs_rm_path" ]; then
-                write_error "$_fs_tool" "Cannot remove $(display_path "$_fs_rm_path") (collides with enabled plugin; backup in $(display_path "$_fs_bak_root/$_fs_rm_dir"))" "$(printf '%s' "${_fs_err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
-                deploy_tracker_record "failed" "$_fs_tool" "$_fs_rm_dir"
-                continue
-            fi
-            log "Removed $_fs_rm_dir (collides with enabled plugin; $_fs_rm_why; backup in $(display_path "$_fs_bak_root"))"
-            deploy_tracker_record "removed" "$_fs_tool" "$_fs_rm_dir"
+            # The same backup directory as the retired prune of this run
+            _fanout_backup_remove "$_fs_tool" "$_fs_dest" "$_fs_rm_path" "$_fs_rm_dir" "collides with enabled plugin" "collides with enabled plugin" "$_fs_rm_why"
         done <<< "$_fs_collision_rm"
     fi
 
@@ -4666,9 +4687,11 @@ _fanout_files_match_harness() {
 #     (_fanout_matches_ignoring_junk).
 # An aitools copy is copied to DEST.bak.<UTC>/<name>/ beside DEST (one
 # directory per run, verified with fanout_dir_matches) and removed: a
-# "removed" tracker item (a DETAIL row). The newest 5 DEST.bak.<UTC>
+# "removed" tracker item (a DETAIL row), through _fanout_backup_remove (the
+# step fanout_harness_skills shares). The newest 5 DEST.bak.<UTC>
 # directories are kept, rotated only after this run's first verified copy; a
-# failed backup leaves neither its partial copy nor an empty backup directory. A copy with an aitools name
+# failed backup leaves neither its partial copy nor an empty backup directory;
+# rm -rf removes a read-only file in a writable directory. A copy with an aitools name
 # that does not match stays: one write_warn TOOL, and one ACTION row for all of
 # them. A symlink at DEST/<name> or inside a copy is never followed or removed
 # (a copy holding one is not an aitools copy); a directory with any other name
@@ -4763,8 +4786,10 @@ fanout_prune_local_skills() {
     fi
 
     deploy_tracker_init
-    local _lp_path _lp_why _lp_rc _lp_h _lp_b _lp_kept="" _lp_bak_root="" _lp_ts _lp_n _lp_err
-    local _lp_made _lp_backed=0
+    local _lp_path _lp_why _lp_rc _lp_h _lp_b _lp_kept=""
+    # One DEST.bak.<UTC> directory for this run (_fanout_backup_remove)
+    _FANOUT_BAK_ROOT=""
+    _FANOUT_BACKED=0
     while IFS= read -r _lp_ent; do
         [ -n "$_lp_ent" ] || continue
         # Hidden entries and *.bak.* directories are not skills
@@ -4823,62 +4848,8 @@ fanout_prune_local_skills() {
             log "[DRY RUN] Would back up and remove $_lp_ent (an old aitools copy; $_lp_why)"
             continue
         fi
-        # Backup beside DEST (DEST.bak.<UTC>/<name>), one directory per run
-        if [ -z "$_lp_bak_root" ]; then
-            _lp_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
-            _lp_bak_root="${_lp_dest}.bak.${_lp_ts}"
-            _lp_n=0
-            while [ -e "$_lp_bak_root" ] || [ -L "$_lp_bak_root" ]; do
-                _lp_n=$((_lp_n + 1))
-                _lp_bak_root="${_lp_dest}.bak.${_lp_ts}-$_lp_n"
-            done
-            if ! _lp_err=$(mkdir -p "$_lp_bak_root" 2>&1); then
-                write_warn "$_lp_tool" "Cannot create the backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-mkdir failed}"
-            fi
-        fi
-        _lp_rc=1
-        _lp_err="no backup directory"
-        _lp_made=false
-        if [ -d "$_lp_bak_root" ] && [ ! -e "$_lp_bak_root/$_lp_ent" ]; then
-            _lp_made=true
-            if _lp_err=$(cp -R "$_lp_path" "$_lp_bak_root/$_lp_ent" 2>&1); then
-                _lp_rc=0
-                _lp_err="the copy differs"
-                fanout_dir_matches "$_lp_path" "$_lp_bak_root/$_lp_ent" || _lp_rc=$?
-            fi
-        fi
-        if [ "$_lp_rc" -ne 0 ]; then
-            write_error "$_lp_tool" "Not removed: $_lp_ent (old aitools copy)" "backup to $(display_path "$_lp_bak_root") failed: ${_lp_err:-cp failed}"
-            deploy_tracker_record "failed" "$_lp_tool" "$_lp_ent"
-            # Leave no partial copy, and no backup directory that holds nothing
-            # (PR #291 review N3); a failure is a detail log line
-            if [ "$_lp_made" = "true" ] && { [ -e "$_lp_bak_root/$_lp_ent" ] || [ -L "$_lp_bak_root/$_lp_ent" ]; }; then
-                _fanout_rm_tmp "$_lp_bak_root/$_lp_ent"
-            fi
-            if [ "$_lp_backed" -eq 0 ] && [ -d "$_lp_bak_root" ]; then
-                if _lp_err=$(rmdir "$_lp_bak_root" 2>&1); then
-                    _lp_bak_root=""
-                else
-                    log_detail "fanout: cannot remove the empty backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-rmdir failed}"
-                fi
-            fi
-            continue
-        fi
-        _lp_backed=$((_lp_backed + 1))
-        if [ "$_lp_backed" -eq 1 ]; then
-            # Keep the newest 5 DEST.bak.<UTC> directories (this one included),
-            # rotated only once this run's backup holds a verified copy
-            # (PR #291 review N3)
-            _fanout_prune_dest_backups "$_lp_dest" 5
-        fi
-        _lp_err=""
-        if ! _lp_err=$(rm -rf "$_lp_path" 2>&1) || [ -e "$_lp_path" ] || [ -L "$_lp_path" ]; then
-            write_error "$_lp_tool" "Cannot remove $(display_path "$_lp_path") (old aitools copy; it may be partly removed; backup in $(display_path "$_lp_bak_root/$_lp_ent"))" "$(printf '%s' "${_lp_err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
-            deploy_tracker_record "failed" "$_lp_tool" "$_lp_ent"
-            continue
-        fi
-        log "Removed $_lp_ent (an old aitools copy; $_lp_why; backup in $(display_path "$_lp_bak_root"))"
-        deploy_tracker_record "removed" "$_lp_tool" "$_lp_ent"
+        # Backup beside DEST (DEST.bak.<UTC>/<name>, one directory per run), then remove
+        _fanout_backup_remove "$_lp_tool" "$_lp_dest" "$_lp_path" "$_lp_ent" "old aitools copy" "an old aitools copy" "$_lp_why"
     done <<< "$_lp_dlist"
     if [ -n "$_lp_kept" ]; then
         _aitlib_action_once "$_lp_who still loads old skill copies in $_lp_shown beside ~/.agents/skills: $_lp_kept -- delete them unless you wrote them"

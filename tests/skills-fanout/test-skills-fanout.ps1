@@ -349,6 +349,77 @@ try {
     function BakDirs { @(BakNames).Count }
     function NewestBak([string]$Parent = ".claude") { $n = @(BakNames $Parent); if ($n.Count) { PJ $script:C $L $Parent $n[-1] } else { "" } }
 
+    # Windows-only fixtures of the prune cases (RFI d8de-24): a ReadOnly file,
+    # a file held open without FileShare.Delete, an ACL deny
+    function Set-ReadOnly([string]$Path) {
+        [IO.File]::SetAttributes($Path, ([IO.File]::GetAttributes($Path) -bor [IO.FileAttributes]::ReadOnly))
+    }
+    function IsLink([string]$Path) { (Exists $Path) -and $null -ne ([IO.DirectoryInfo]::new($Path)).LinkTarget }
+    # Hold-Open PATH: open PATH for reading, sharing read only (no delete), in
+    # this process; the handle goes to $script:Held (closed with Release-Held)
+    $script:Held = $null
+    function Hold-Open([string]$Path) {
+        $script:Held = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    }
+    function Release-Held { if ($script:Held) { $script:Held.Dispose(); $script:Held = $null } }
+    # Test-HeldBlocksDelete: $true when a file held open that way cannot be
+    # deleted (the failed-delete cases need it)
+    function Test-HeldBlocksDelete {
+        $d = Join-Path $tmpRoot "held-probe"
+        WriteText (Join-Path $d "x.md") "x`n"
+        $blocks = $false
+        try {
+            Hold-Open (Join-Path $d "x.md")
+            try { [IO.Directory]::Delete($d, $true) } catch { $blocks = $true }
+        } finally {
+            Release-Held
+        }
+        if (Exists $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+        return $blocks
+    }
+    # Deny-CreateFilesBelow PATH: an inherit-only ACE on PATH that denies this
+    # user creating files in any directory below PATH (PATH itself unaffected;
+    # a directory made below it inherits the deny); Undo-Deny removes it
+    $script:Me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    function Deny-CreateFilesBelow([string]$Path) {
+        $acl = Get-Acl -LiteralPath $Path
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($script:Me,
+            [Security.AccessControl.FileSystemRights]::CreateFiles,
+            [Security.AccessControl.InheritanceFlags]::ContainerInherit,
+            [Security.AccessControl.PropagationFlags]::InheritOnly,
+            [Security.AccessControl.AccessControlType]::Deny))
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    }
+    function Undo-Deny([string]$Path) {
+        $acl = Get-Acl -LiteralPath $Path
+        foreach ($r in @($acl.Access | Where-Object { $_.AccessControlType -eq 'Deny' -and -not $_.IsInherited -and $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $script:Me.Value })) {
+            $null = $acl.RemoveAccessRule($r)
+        }
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    }
+    # Test-DenyBlocksBelow: $true when that deny stops a file write in a
+    # directory made below PATH, but not the directory itself
+    function Test-DenyBlocksBelow {
+        $d = Join-Path $tmpRoot "deny-probe"
+        New-Item -ItemType Directory -Path $d -Force | Out-Null
+        $blocks = $false
+        try {
+            Deny-CreateFilesBelow $d
+            try {
+                [IO.Directory]::CreateDirectory((Join-Path $d "sub")) | Out-Null
+                try { [IO.File]::WriteAllText((Join-Path $d "sub/f.md"), "f`n") } catch { $blocks = $true }
+            } catch {
+                $blocks = $false
+            }
+        } finally {
+            Undo-Deny $d
+        }
+        Remove-Item -LiteralPath $d -Recurse -Force
+        return $blocks
+    }
+    $heldBlocks = Test-HeldBlocksDelete
+    $denyBlocks = Test-DenyBlocksBelow
+
     # TreeSig DIR: "<path> <md5> [x]" per file (x: IsExecLike); a backup file is
     # "<path>.bak.TS (backup)", listed once; reparse points neither listed nor
     # followed; names as Git Bash showed them (U+F0xx back to ASCII); ordinal order
@@ -540,6 +611,84 @@ try {
     Check "retired, user-modified: kept, OK status, one WARN record, ACTION row" ((Rc) -eq "0" -and (Status) -ceq 'OK|claude skills|1 added' -and (Row 'WARN|claude skills|Kept gone: the skills manifest retires gone, but this directory matches no harness copy (it may be your own) -- Claude Code still loads it; delete it if it is an old fan-out copy') -and (NRows WARN) -eq 1 -and (HasLine (PJ (S) gone SKILL.md) 'gone, edited by me') -and (Row 'ACTION||Claude Code still loads retired skills in ~/.claude/skills: gone -- delete them unless you wrote them'))
     Check "retired, user-modified: not counted again as preserved" (-not (OutHas 'Preserved unmanaged skill: gone') -and (OutHas 'Skills (claude skills): 1 added, 0 preserved'))
     Parity retired-mod
+
+    # A retired copy holding a directory link (a junction here: no symlink
+    # privilege needed; the .sh uses a symlink), its files otherwise the harness
+    # copy's (PR #291 review N1 for this prune; RFI d8de-24): not the fan-out's
+    # copy -- kept, one WARN, ACTION, no ERROR, no backup dir, the junction never
+    # followed. Golden record shared with the .sh harness.
+    $seedRetiredLink = {
+        manifest 'a|shared' 'old|retired'
+        hskill a SKILL.md 'skill a'
+        hskill old.bak.2026-10-25T000000Z SKILL.md 'old'; hskill old.bak.2026-10-25T000000Z refs/r.md 'ref'
+        dskill old SKILL.md 'old'
+        WriteText (PJ $script:H elsewhere refs r.md) "ref`n"
+        New-Item -ItemType Junction -Path (PJ $script:H .claude skills old refs) -Target (PJ $script:H elsewhere refs) | Out-Null
+    }
+    Case-Run retired-link $seedRetiredLink
+    $keptOld = 'WARN|claude skills|Kept old: the skills manifest retires old, but this directory matches no harness copy (it may be your own) -- Claude Code still loads it; delete it if it is an old fan-out copy'
+    Check "retired, copy holding a junction: kept, OK status 1 added, one WARN record, ACTION, no ERROR, no backup dir" ((Rc) -eq "0" -and (Status) -ceq 'OK|claude skills|1 added' -and (Row $keptOld) -and (NRows WARN) -eq 1 -and (NRows ERROR) -eq 0 -and (Row 'ACTION||Claude Code still loads retired skills in ~/.claude/skills: old -- delete them unless you wrote them') -and (BakDirs) -eq 0)
+    Check "retired, copy holding a junction: the junction kept and never followed, its target untouched" ((IsLink (PJ (S) old refs)) -and (HasLine (PJ $script:C $L elsewhere refs r.md) ref) -and (LsIs (PJ $script:C $L elsewhere refs) "r.md") -and (HasLine (PJ (S) old SKILL.md) old))
+    Parity retired-link
+
+    # A retired copy holding a ReadOnly file (chmod 444 in the .sh; PR #291
+    # review N9; RFI d8de-24): removed after its verified backup, and an old
+    # backup holding a ReadOnly file is rotated out; no WARN, no ERROR.
+    # Directory.Delete fails on a ReadOnly file, and File.Copy keeps the
+    # attribute in the backup. Golden record shared with the .sh harness.
+    $seedRetiredReadOnly = {
+        manifest 'a|shared' 'gone|retired'
+        hskill a SKILL.md 'skill a'
+        hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'; hskill gone.bak.2026-10-25T000000Z ro.md 'read-only'
+        dskill gone SKILL.md 'gone'; dskill gone ro.md 'read-only'
+        Set-ReadOnly (PJ $script:H .claude skills gone ro.md)
+        foreach ($i in 1..5) { dskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i" }
+        Set-ReadOnly (PJ $script:H .claude skills.bak.2026-01-01T000000Z old1 SKILL.md)
+    }
+    Case-Run retired-readonly $seedRetiredReadOnly
+    Check "retired, copy holding a ReadOnly file: removed, OK status 1 added, 1 removed, no WARN, no ERROR" ((Rc) -eq "0" -and (Status) -ceq 'OK|claude skills|1 added, 1 removed' -and (NRows WARN) -eq 0 -and (NRows ERROR) -eq 0 -and -not (Exists (PJ (S) gone)) -and (Row 'DETAIL|claude skills|removed: gone'))
+    $b = NewestBak
+    Check "retired, copy holding a ReadOnly file: the backup holds it; the old backup holding one rotated out (newest 5 kept)" ($b -and (HasLine (PJ $b gone ro.md) 'read-only') -and (BakDirs) -eq 5 -and -not (Exists (PJ $script:C $L .claude skills.bak.2026-01-01T000000Z)) -and (IsDir (PJ $script:C $L .claude skills.bak.2026-01-02T000000Z)) -and (OutHas 'Pruned old backup') -and -not (OutHas 'Could not prune'))
+    Parity retired-readonly
+
+    # A retired copy whose delete fails (a file in it held open by this process
+    # without FileShare.Delete): the verified backup stays, exactly one ERROR,
+    # naming it
+    if ($heldBlocks) {
+        $seedRetiredHeld = {
+            manifest 'a|shared' 'gone|retired'
+            hskill a SKILL.md 'skill a'
+            hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'; hskill gone.bak.2026-10-25T000000Z held.md 'held'
+            dskill gone SKILL.md 'gone'; dskill gone held.md 'held'
+            Hold-Open (PJ $script:H .claude skills gone held.md)
+        }
+        try { Case-Run retired-held $seedRetiredHeld } finally { Release-Held }
+        $heldPrefix = 'ERROR|claude skills|Cannot remove ' + (Mixed (S)) + '/gone (retired skill; it may be partly removed; backup in ' + (Mixed (PJ $script:C $L .claude)) + '/skills.bak.'
+        $b = NewestBak
+        Check "retired, cannot remove (a file held open): exit 1, OK status 1 added, 1 failed, one ERROR naming the backup, the backup kept" ((Rc) -eq "1" -and (Status) -ceq 'OK|claude skills|1 added, 1 failed' -and (NRows ERROR) -eq 1 -and @(SlashRows | Where-Object { $_.StartsWith($heldPrefix, [StringComparison]::Ordinal) }).Count -eq 1 -and (Row 'DETAIL|claude skills|failed: gone') -and $b -and (HasLine (PJ $b gone held.md) held) -and (HasLine (PJ $b gone SKILL.md) gone) -and (HasLine (PJ (S) gone held.md) held))
+    } else {
+        Skip "retired, cannot remove (a file held open): an open handle without FileShare.Delete does not block a delete here"
+    }
+
+    # The backup of a retired copy fails (an inherited ACL deny stops file
+    # writes in every directory made below ~/.claude; the .sh uses a cp stub;
+    # PR #291 review N3 for this prune; RFI d8de-24): the copy stays, one ERROR,
+    # no old backup rotated out and no new backup dir left. No skill is fanned
+    # out here: the deny reaches ~/.claude/skills too.
+    if ($denyBlocks) {
+        $seedRetiredBakFail = {
+            manifest 'gone|retired'
+            hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'
+            dskill gone SKILL.md 'gone'
+            foreach ($i in 1..5) { dskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i" }
+            Deny-CreateFilesBelow (PJ $script:H .claude)
+        }
+        try { Case-Run retired-bakfail $seedRetiredBakFail } finally { Undo-Deny (PJ $script:C $L .claude) }
+        Check "retired, backup fails: exit 1, copy kept, one ERROR, a failed DETAIL row" ((Rc) -eq "1" -and (HasLine (PJ (S) gone SKILL.md) gone) -and (NRows ERROR) -eq 1 -and (SummaryHas 'ERROR|claude skills|Not removed: gone (retired skill)|') -and (Row 'DETAIL|claude skills|failed: gone'))
+        Check "retired, backup fails: no old backup rotated out, no new backup dir left" ((BakDirs) -eq 5 -and (IsDir (PJ $script:C $L .claude skills.bak.2026-01-01T000000Z)) -and @(BakNames | Where-Object { $_ -cnotmatch '^skills\.bak\.2026-01-0[1-5]T000000Z$' }).Count -eq 0 -and -not (OutHas 'Pruned old backup'))
+    } else {
+        Skip "retired, backup fails: an inherited ACL deny does not block file writes here"
+    }
 
     # A retired copy that cannot be removed (read-only subdirectory) and a DEST that
     # cannot be listed: built with chmod in the .sh
@@ -872,6 +1021,43 @@ try {
     Cursor-Case cursor-local-prune-retired-link $seedCursorPruneRetiredLink
     Check "cursor local prune, retired copy holding a junction: kept, one WARN, ACTION, no ERROR, no backup dir" ((Rc) -eq "0" -and (Row $ckeptOld) -and (NRows WARN "cursor skills") -eq 1 -and (NRows ERROR "cursor skills") -eq 0 -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them') -and (CBakDirs) -eq 0 -and (HasLine (PJ $script:C $L elsewhere refs r.md) ref))
     CParity cursor-local-prune-retired-link
+
+    # A copy holding a ReadOnly file (chmod 444 in the .sh; PR #291 review N9;
+    # RFI d8de-24): removed after its verified backup, and an old backup holding
+    # a ReadOnly file is rotated out; no WARN, no ERROR. Golden record shared
+    # with the .sh harness.
+    $seedCursorPruneReadOnly = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'cur|shared'
+        hskill cur SKILL.md 'cur v2'; hskill cur ro.md 'read-only'
+        cskill cur SKILL.md 'cur v2'; cskill cur ro.md 'read-only'
+        Set-ReadOnly (PJ $script:H .cursor skills cur ro.md)
+        foreach ($i in 1..5) { cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i" }
+        Set-ReadOnly (PJ $script:H .cursor skills.bak.2026-01-01T000000Z old1 SKILL.md)
+    }
+    Cursor-Case cursor-local-prune-readonly $seedCursorPruneReadOnly
+    Check "cursor local prune, a copy holding a ReadOnly file: removed, no WARN, no ERROR" ((Rc) -eq "0" -and -not (Exists (PJ (CS) cur)) -and (Row 'DETAIL|cursor skills|removed: cur') -and (NRows WARN "cursor skills") -eq 0 -and (NRows ERROR "cursor skills") -eq 0)
+    $b = NewestBak ".cursor"
+    Check "cursor local prune, a copy holding a ReadOnly file: the backup holds it; the old backup holding one rotated out (newest 5 kept)" ($b -and (HasLine (PJ $b cur ro.md) 'read-only') -and (CBakDirs) -eq 5 -and -not (Exists (PJ $script:C $L .cursor skills.bak.2026-01-01T000000Z)) -and (IsDir (PJ $script:C $L .cursor skills.bak.2026-01-02T000000Z)) -and -not (OutHas 'Could not prune'))
+    CParity cursor-local-prune-readonly
+
+    # A copy whose delete fails (a file in it held open by this process without
+    # FileShare.Delete): the verified backup stays, exactly one ERROR, naming it
+    if ($heldBlocks) {
+        $seedCursorPruneHeld = {
+            New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+            manifest 'cur|shared'
+            hskill cur SKILL.md 'cur v2'; hskill cur held.md 'held'
+            cskill cur SKILL.md 'cur v2'; cskill cur held.md 'held'
+            Hold-Open (PJ $script:H .cursor skills cur held.md)
+        }
+        try { Cursor-Case cursor-local-prune-held $seedCursorPruneHeld } finally { Release-Held }
+        $heldPrefix = 'ERROR|cursor skills|Cannot remove ' + (Mixed (CS)) + '/cur (old aitools copy; it may be partly removed; backup in ' + (Mixed (PJ $script:C $L .cursor)) + '/skills.bak.'
+        $b = NewestBak ".cursor"
+        Check "cursor local prune, cannot remove (a file held open): exit 1, one ERROR naming the backup, the backup kept" ((Rc) -eq "1" -and (NRows ERROR "cursor skills") -eq 1 -and @(SlashRows | Where-Object { $_.StartsWith($heldPrefix, [StringComparison]::Ordinal) }).Count -eq 1 -and (Row 'DETAIL|cursor skills|failed: cur') -and $b -and (HasLine (PJ $b cur held.md) held) -and (HasLine (PJ $b cur SKILL.md) 'cur v2') -and (HasLine (PJ (CS) cur held.md) held))
+    } else {
+        Skip "cursor local prune, cannot remove (a file held open): an open handle without FileShare.Delete does not block a delete here"
+    }
 
     # PR #291 review N4(b): a name retired only in the manifest (no harness dir,
     # no backup dir; Read-HarnessManifest path): kept with WARN and ACTION

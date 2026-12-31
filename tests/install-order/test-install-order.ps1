@@ -1,8 +1,11 @@
 # test-install-order.ps1 -- Windows TDD tests for Issue #236:
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified Deploy-Configs / deploy_configs order in scripts/aitools.ps1 and scripts/aitools
-#   - Codex + OpenCode in one install order: setup-user-opencode before setup-user-agents and
-#     setup-user-codex once in all four orchestrators
+#   - Codex + OpenCode in one install order: setup-user-opencode and setup-user-codex before
+#     setup-user-agents, each once, in all four orchestrators
+#   - Real run in the orchestrator's own order (RFI d8de-19): setup-user-opencode,
+#     setup-user-codex and setup-user-agents as $deployScripts lists them, under an isolated
+#     USERPROFILE: a machine with only the codex CLI gets .agents\skills\ on the first run
 #   - H7 Get-HarnessPython lookup (finds bare python on Windows)
 #   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
 #   - Preservation of extraction markers and no UTF-8 BOM on modified .ps1 files
@@ -29,6 +32,7 @@ if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) {
 $ErrorActionPreference = "Stop"
 $suiteStart = Get-Date
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $root "tests/lib/platform-lib.ps1")   # Invoke-TestScript (the fanout run cases)
 $tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("install-order-test-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmpRoot | Out-Null
 $pwshExe = (Get-Process -Id $PID).Path
@@ -115,10 +119,10 @@ try {
     $wantDeploy = @(
         "setup-user-claude",
         "setup-user-opencode",
+        "setup-user-codex",
         "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
-        "setup-user-codex",
         "setup-user-mcp",
         "setup-cursor-ide-mcp",
         "setup-user-skills",
@@ -154,11 +158,11 @@ try {
 
     $mSyncPs = [regex]::Match($aitoolsPs1, '^ +\$deployScripts = @\(([^\n]+)\)', [Text.RegularExpressions.RegexOptions]::Multiline)
     $gotSyncPs = if ($mSyncPs.Success) { @([regex]::Matches($mSyncPs.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value -replace '\.ps1$', '' }) } else { @() }
-    Check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cursor before cursor-ide-mcp)" (($gotSyncPs -join ",") -ceq $wantSyncStr) "got=$($gotSyncPs -join ',')"
+    Check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (opencode and codex before agents; cursor before cursor-ide-mcp)" (($gotSyncPs -join ",") -ceq $wantSyncStr) "got=$($gotSyncPs -join ',')"
 
     $mSyncSh = [regex]::Match($aitoolsBash, '^ +local deploy_scripts="([^"]+)"', [Text.RegularExpressions.RegexOptions]::Multiline)
     $gotSyncSh = if ($mSyncSh.Success) { @($mSyncSh.Groups[1].Value -split '\s+' | ForEach-Object { $_ -replace '\.sh$', '' }) } else { @() }
-    Check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" (($gotSyncSh -join ",") -ceq $wantSyncStr) "got=$($gotSyncSh -join ',')"
+    Check "H5: scripts/aitools deploy_configs matches unified Phase E order (opencode and codex before agents; cursor before cursor-ide-mcp)" (($gotSyncSh -join ",") -ceq $wantSyncStr) "got=$($gotSyncSh -join ',')"
 
     $mapOk = (
         ($aitoolsBash -cmatch 'setup-user-agents\)\s+tool="agents skills"') -and
@@ -189,9 +193,10 @@ try {
     Check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-user-antigravity -> antigravity, setup-user-codex/setup-codex -> codex, and setup-user-opencode/setup-opencode -> opencode" $mapOk
 
     # --- 2b. Codex + OpenCode in one install order ---------------------------
-    # setup-user-opencode before setup-user-agents (so .config\opencode exists
-    # when .agents\skills\ is filled) and setup-user-codex exactly once, in all
-    # four orchestrators (twin of the .sh "combined" check).
+    # setup-user-opencode and setup-user-codex before setup-user-agents (so
+    # .config\opencode and .codex exist when .agents\skills\ is filled; RFI
+    # d8de-19), each exactly once, in all four orchestrators (twin of the .sh
+    # "combined" check).
     $combinedLists = [ordered]@{
         "scripts/aitools"             = $gotSyncSh
         "scripts/aitools.ps1"         = $gotSyncPs
@@ -205,11 +210,125 @@ try {
             $n = @($l | Where-Object { $_ -ceq $need }).Count
             if ($n -ne 1) { $combinedProblems += "${name}: $need appears $n time(s), expected exactly 1" }
         }
-        $iOc = [Array]::IndexOf([string[]]$l, "setup-user-opencode")
         $iAg = [Array]::IndexOf([string[]]$l, "setup-user-agents")
-        if ($iOc -ge 0 -and $iAg -ge 0 -and $iOc -gt $iAg) { $combinedProblems += "${name}: setup-user-opencode runs after setup-user-agents" }
+        foreach ($before in @("setup-user-opencode", "setup-user-codex")) {
+            $iBefore = [Array]::IndexOf([string[]]$l, $before)
+            if ($iBefore -ge 0 -and $iAg -ge 0 -and $iBefore -gt $iAg) { $combinedProblems += "${name}: $before runs after setup-user-agents" }
+        }
     }
-    Check "combined: all four orchestrators run setup-user-opencode before setup-user-agents and setup-user-codex exactly once" ($combinedProblems.Count -eq 0) ($combinedProblems -join "; ")
+    Check "combined: all four orchestrators run setup-user-opencode and setup-user-codex before setup-user-agents, each exactly once" ($combinedProblems.Count -eq 0) ($combinedProblems -join "; ")
+
+    # --- 2c. Real run in the orchestrator's own order (RFI d8de-19) ----------
+    # The setup-user-opencode, setup-user-codex and setup-user-agents entries of
+    # $deployScripts in scripts\aitools.ps1, in that list's order, run for real
+    # (this checkout's .ps1 scripts, native pwsh) under an isolated USERPROFILE
+    # with a staged .aitools. PATH is a stub bin directory, the pwsh directory
+    # and System32, and LOCALAPPDATA is isolated, so a real codex or opencode on
+    # this machine is never found. A machine with only the codex CLI must get
+    # .agents\skills\ on the first run (setup-user-codex creates .codex, the
+    # consumer directory setup-user-agents looks for). Twin of the .sh case.
+    $foOrder = @($gotSyncPs | Where-Object { $_ -cin @("setup-user-opencode", "setup-user-codex", "setup-user-agents") })
+    Check "fanout run: `$deployScripts in scripts/aitools.ps1 lists setup-user-opencode, setup-user-codex and setup-user-agents once each" (
+        $foOrder.Count -eq 3 -and (@($foOrder | Sort-Object -CaseSensitive) -join ",") -ceq "setup-user-agents,setup-user-codex,setup-user-opencode") "got=$($foOrder -join ',')"
+    $foUtf8 = [System.Text.UTF8Encoding]::new($false)
+    $foPwshDir = Split-Path -Parent $pwshExe
+    $foSys32 = Join-Path $env:SystemRoot "System32"
+
+    # Fo-Run NAME CLI...: a fresh isolated USERPROFILE with a staged .aitools
+    # (one skill, USER.md, one rule), a stub bin directory holding a fake .cmd
+    # for each CLI named, then ONE pass of the three scripts in $foOrder.
+    # Returns the case directory; each script's exit code goes to <case>\rcs.
+    function Fo-Run([string]$Name, [string[]]$Clis = @()) {
+        $c = Join-Path $tmpRoot $Name
+        $h = Join-Path $c "home"
+        $b = Join-Path $c "bin"
+        $la = Join-Path $c "localappdata"
+        foreach ($d in @((Join-Path $h ".aitools\skills\demo"), (Join-Path $h ".aitools\instructions"), (Join-Path $h ".aitools\rules"), $b, $la, (Join-Path $c "logs"))) {
+            New-Item -ItemType Directory -Path $d -Force | Out-Null
+        }
+        [IO.File]::WriteAllText((Join-Path $h ".aitools\skills\demo\SKILL.md"), "# demo skill`n", $foUtf8)
+        [IO.File]::WriteAllText((Join-Path $h ".aitools\skills\.aitools-skills-manifest"), "# aitools skills manifest v1`ndemo`tshared`n", $foUtf8)
+        [IO.File]::WriteAllText((Join-Path $h ".aitools\instructions\USER.md"), "# Shared AI Harness Preferences`n`nPrefer simple, minimal solutions.`n", $foUtf8)
+        [IO.File]::WriteAllText((Join-Path $h ".aitools\rules\scratch.md"), "## Scratch`n`nUse session scratch.`n", $foUtf8)
+        [IO.File]::WriteAllText((Join-Path $h ".aitools\rules\.aitools-rules-manifest"), "# aitools rules manifest v1`nscratch.md`tshared`n", $foUtf8)
+        foreach ($t in $Clis) {
+            [IO.File]::WriteAllText((Join-Path $b "$t.cmd"), "@echo off`r`necho $t 0.0.0-stub`r`n", $foUtf8)
+        }
+        [IO.File]::WriteAllText((Join-Path $c "summary"), "", $foUtf8)
+        $rcs = @()
+        foreach ($s in $foOrder) {
+            $envs = @{
+                HOME = $h; USERPROFILE = $h; LOCALAPPDATA = $la
+                PATH = "$b;$foPwshDir;$foSys32"
+                AITOOLS_LOG_DIR = (Join-Path $c "logs"); AITOOLS_SUMMARY_FILE = (Join-Path $c "summary")
+                AITOOLS_FORCE = $null; AITOOLS_DRY_RUN = $null; AITOOLS_RUN_ID = $null
+                AITOOLS_USER_REPO_PATH = $null; AITOOLS_PROFILE_FILE = $null; AITOOLS_PROFILE_PS1 = $null
+                AITOOLS_ANTIGRAVITY_CONFIG_DIR = $null; CODEX_HOME = $null; OPENCODE_CONFIG_DIR = $null
+                GROK_HOME = $null; XDG_CONFIG_HOME = $null
+            }
+            $argv = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\$s.ps1"))
+            $rc = Invoke-TestScript -FilePath $pwshExe -ArgumentList $argv -Environment $envs -OutFile (Join-Path $c "$s.out")
+            $rcs += "$s $rc"
+        }
+        [IO.File]::WriteAllText((Join-Path $c "rcs"), (($rcs -join "`n") + "`n"), $foUtf8)
+        return $c
+    }
+    function Fo-AllOk([string]$CaseDir) {
+        $rcLines = @(([IO.File]::ReadAllText((Join-Path $CaseDir "rcs")) -replace "`r", "") -split "`n" | Where-Object { $_ })
+        $okCount = @($rcLines | Where-Object { $_ -cmatch ' 0$' }).Count
+        $errRows = @(([IO.File]::ReadAllText((Join-Path $CaseDir "summary")) -replace "`r", "") -split "`n" | Where-Object { $_.StartsWith("ERROR|", [StringComparison]::Ordinal) })
+        return ($okCount -eq 3 -and $errRows.Count -eq 0)
+    }
+    function Fo-Detail([string]$CaseDir) {
+        $parts = @("rcs=" + (([IO.File]::ReadAllText((Join-Path $CaseDir "rcs")) -replace "`r", "") -replace "`n", "; "))
+        foreach ($s in $foOrder) {
+            $of = Join-Path $CaseDir "$s.out"
+            if (Test-Path -LiteralPath $of -PathType Leaf) {
+                $parts += "${s}: " + ((@(([IO.File]::ReadAllText($of) -replace "`r", "") -split "`n" | Where-Object { $_ }) | Select-Object -Last 3) -join " / ")
+            }
+        }
+        return ($parts -join " || ")
+    }
+
+    # (a) only the codex CLI (codex.cmd on PATH), no .codex yet
+    $foC = Fo-Run "fanout-codex-only" @("codex")
+    $foH = Join-Path $foC "home"
+    Check "fanout run (codex CLI only): every script exits 0, no ERROR record" (Fo-AllOk $foC) (Fo-Detail $foC)
+    Check "fanout run (codex CLI only): .agents\skills\demo\SKILL.md after ONE pass" (Test-Path -LiteralPath (Join-Path $foH ".agents\skills\demo\SKILL.md") -PathType Leaf) (Fo-Detail $foC)
+    Check "fanout run (codex CLI only): .codex created, .codex\skills never" (
+        (Test-Path -LiteralPath (Join-Path $foH ".codex") -PathType Container) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".codex\skills")))
+    Check "fanout run (codex CLI only): no .agents\rules, .agents\AGENTS.md, .opencode or .config\opencode" (
+        -not (Test-Path -LiteralPath (Join-Path $foH ".agents\rules")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".agents\AGENTS.md")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".opencode")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".config\opencode")))
+
+    # (b) no codex, no opencode, no consumer directory
+    $foC = Fo-Run "fanout-none"
+    $foH = Join-Path $foC "home"
+    $foProbe = Join-Path $foC "probe.ps1"
+    [IO.File]::WriteAllText($foProbe, "if (Get-Command codex -ErrorAction SilentlyContinue) { exit 1 }`nif (Get-Command opencode -ErrorAction SilentlyContinue) { exit 1 }`nexit 0`n", $foUtf8)
+    $foProbeRc = Invoke-TestScript -FilePath $pwshExe -ArgumentList @("-NoProfile", "-NonInteractive", "-File", $foProbe) -Environment @{ PATH = "$(Join-Path $foC 'bin');$foPwshDir;$foSys32" } -OutFile (Join-Path $foC "probe.out")
+    Check "fanout run (no consumer): codex and opencode are not on the test PATH" ($foProbeRc -eq 0)
+    Check "fanout run (no consumer): every script exits 0, no ERROR record" (Fo-AllOk $foC) (Fo-Detail $foC)
+    Check "fanout run (no consumer): no .codex, .agents, .config\opencode or .opencode" (
+        -not (Test-Path -LiteralPath (Join-Path $foH ".codex")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".agents")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".config\opencode")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".opencode")))
+
+    # (c) only the opencode CLI (opencode.cmd on PATH): still works
+    $foC = Fo-Run "fanout-opencode-only" @("opencode")
+    $foH = Join-Path $foC "home"
+    Check "fanout run (opencode CLI only): every script exits 0, no ERROR record" (Fo-AllOk $foC) (Fo-Detail $foC)
+    Check "fanout run (opencode CLI only): .agents\skills\demo\SKILL.md after ONE pass, .config\opencode created" (
+        (Test-Path -LiteralPath (Join-Path $foH ".agents\skills\demo\SKILL.md") -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $foH ".config\opencode") -PathType Container)) (Fo-Detail $foC)
+    Check "fanout run (opencode CLI only): no .codex, .opencode or .config\opencode\skills" (
+        -not (Test-Path -LiteralPath (Join-Path $foH ".codex")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".opencode")) -and
+        -not (Test-Path -LiteralPath (Join-Path $foH ".config\opencode\skills")))
 
     # --- 3. Agent Relay Channel retirement & H7 Get-HarnessPython ------------
     $retiredFiles = @(

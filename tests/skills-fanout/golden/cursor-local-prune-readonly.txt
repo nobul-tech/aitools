@@ -1,0 +1,6 @@
+# exit code
+0
+# skills tree (path md5 [x]; symlinks not listed)
+# summary rows (ACTION and skills, sorted)
+DETAIL|cursor skills|removed: cur
+OK|cursor skills|n/a (uses ~/.agents/skills)

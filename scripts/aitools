@@ -1179,9 +1179,10 @@ deploy_configs() {
     # deploy-harness first: it fills ~/.aitools and runs the config writer
     # (setup-user-config) itself, so the writer is not in this list (once per run).
     # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
-    # (setup-user-opencode runs before setup-user-agents so ~/.config/opencode
-    # exists for ~/.agents/skills/; setup-user-cursor before setup-cursor-ide-mcp).
-    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
+    # (setup-user-opencode and setup-user-codex run before setup-user-agents so
+    # ~/.config/opencode and ~/.codex exist for ~/.agents/skills/ on a machine
+    # with only that CLI, RFI d8de-19; setup-user-cursor before setup-cursor-ide-mcp).
+    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-codex.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
     for script in $deploy_scripts; do
         local script_path="$script_dir/$script" tool
         # The tool name the script records under (the tool name table,

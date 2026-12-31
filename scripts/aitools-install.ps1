@@ -892,13 +892,17 @@ if ($harnessStepRc -eq 2) {
 # ============================================================
 Log "Step 24: Deploy configurations"
 
+# Same order as Deploy-Configs in scripts/aitools.ps1 (deploy-harness ran in Step 23):
+# setup-user-opencode and setup-user-codex run before setup-user-agents so
+# .config\opencode and .codex exist for .agents\skills\ on a machine with only
+# that CLI (RFI d8de-19); setup-user-cursor before setup-cursor-ide-mcp.
 $deployScripts = @(
     "setup-user-claude.ps1",
     "setup-user-opencode.ps1",
+    "setup-user-codex.ps1",
     "setup-user-agents.ps1",
     "setup-user-cursor.ps1",
     "setup-user-antigravity.ps1",
-    "setup-user-codex.ps1",
     "setup-user-mcp.ps1",
     "setup-cursor-ide-mcp.ps1",
     "setup-user-skills.ps1",
