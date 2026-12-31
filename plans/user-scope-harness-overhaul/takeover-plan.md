@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.8 (2026-12-31): mission 004 done (`#291` passes the gate, waits for a
+merge order); RFIs d8de-21 to d8de-26 added.
 v1.7 (2026-12-31): mission 010 done (`#289` passes the gate, waits for a
 merge order); mission 004 launched; RFI d8de-20 added.
 v1.6 (2026-12-31): `#284` merged, so all 14 overhaul PRs are on `main`;
@@ -51,9 +53,10 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
   `#286` 2026-12-31T02:47Z (`d17643ca`) and `#284` 2026-12-31T05:14Z
   (`95394094`); the hook suites and the matrix gate pass on `main` after
   each.
-- Two PRs are open and each waits for a merge order: `#287` (model-policy
-  RFCs, RFI d8de-14) and `#289` (the fix for a flaky Windows test that `#286`
-  brought to `main`, RFI d8de-18).
+- Three PRs are open, pass the merge gate, and each waits for a merge order:
+  `#287` (model-policy RFCs, RFI d8de-14), `#289` (the fix for a flaky
+  Windows test that `#286` brought to `main`, RFI d8de-18) and `#291` (the
+  overhaul leftovers, RFI d8de-26).
 - `CI / windows` on `main` fails now and then on
   `test_live_node_async_round_trip` until `#289` lands; a rerun of the failed
   job passes.
@@ -165,7 +168,7 @@ Missions:
 | `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Done, verified; `#285` merged at `2644a5fb` (merge `37bac436`) |
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Done, verified; `#286` merged at `90709ccd` (merge `d17643ca`) |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Done, verified; `#284` merged at `9ff631e0` (merge `95394094`) |
-| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Running since 2026-12-31T06:55Z on Opus 5.5 |
+| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Done, verified: PR `#291` at `4708ae27`, 8/8 green (Windows on its second attempt; the first hit the flaky test `#289` fixes), code review `Yes` after three fix rounds on the MD013 table logic, doc review `PASS`; waits for a merge order (RFI d8de-26) |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
@@ -193,6 +196,27 @@ results do not replace the gate.
 - **RFI d8de-18: may the session commander merge `#289` when it passes the
   gate?** It fixes the flaky Windows test on `main` and passes the gate at
   `b34b2176`. TD-4 names `#285`, `#286` and `#284` only. Suggest: yes.
+- **RFI d8de-26: may the session commander merge `#291`?** It passes the gate
+  at `4708ae27`. TD-4 names `#285`, `#286` and `#284` only. Suggest: yes,
+  after `#289`.
+- **RFI d8de-21: run `markdownlint-cli2` in CI?** CI runs only the Python
+  engine, which lacks 12 rules that `cli2` checks and still differs from it
+  on a few table edge cases. Suggest: an issue to install `cli2` in the CI
+  markdown step (global npm install).
+- **RFI d8de-22: who re-wraps the lines the stricter Python engine flags?**
+  After `#291`, 128 lines outside the PR fail `MD013`. Suggest: one follow-up
+  docs mission.
+- **RFI d8de-23: a follow-up docs and data pass after `#291`?** Stale
+  `/tool-ops` entries, a rule clause on the local Cursor prune, and the
+  review advisories `#291` left out. Suggest: yes, one mission, with the
+  d8de-17 items.
+- **RFI d8de-24: a follow-up PR for Windows prune robustness?** The Claude
+  skills retired-prune in `.ps1` follows links, and deleting ReadOnly files
+  fails; nothing is lost. Suggest: yes, one small code mission.
+- **RFI d8de-25: is `removed` the right outcome word for the local Cursor
+  prune?** The governed term means "the source retired it"; the prune also
+  records it for copies that are not retired. Suggest: `/glossary`, in the
+  follow-up docs mission.
 - **RFI d8de-20: file an issue for concurrent appends to shared hook logs on
   Windows?** When several sessions end at once, `session_end` hooks append to
   the same log files at the same time; on Windows a line can be lost or
