@@ -34,9 +34,12 @@ verifying versions, or writing a registry entry after evaluation.
 ## Where the files live
 
 This is a user-level skill deployed by `aitools install` to
-`~/.claude/skills/tool-registry/`, `~/.cursor/skills/tool-registry/`, and
-`~/.gemini/config/plugins/aitools/skills/tool-registry/` (under
-`%USERPROFILE%\` on Windows; in Antigravity, load via `read_file` — see
+`~/.claude/skills/tool-registry/`, `~/.agents/skills/tool-registry/`
+(`setup-user-agents`; read by Antigravity behind its
+`~/.gemini/config/skills.json` `"exclude"` guard, and by Cursor, Grok Build,
+Codex and OpenCode), and `~/.cursor/skills/tool-registry/` in `cursor-cloud`
+only (under `%USERPROFILE%\` on Windows; in Antigravity, load via `read_file`
+— see
 `~/.aitools/reference/tool-ops-antigravity.md`).
 
 - **Read-only deployed copies** (available on every machine after

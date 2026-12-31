@@ -34,8 +34,10 @@ or running generalization reviews in any project.
 
 This is a user-level skill: `aitools install` deploys it to
 `~/.aitools/skills/harvest/` and fans it out to `~/.claude/skills/`,
-`~/.cursor/skills/`, and (collision-guarded)
-`~/.gemini/config/plugins/aitools/skills/`. In Antigravity, load it via
+`~/.agents/skills/` (`setup-user-agents`; read by Antigravity behind its
+`~/.gemini/config/skills.json` `"exclude"` guard, and by Cursor, Grok Build,
+Codex and OpenCode), and `~/.cursor/skills/` in `cursor-cloud` only. In
+Antigravity, load it via
 `read_file` (see `~/.aitools/reference/tool-ops-antigravity.md`).
 
 - `<repo>/.scratch/`, `<repo>/harvesting/`, and

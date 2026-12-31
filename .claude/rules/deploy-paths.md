@@ -89,8 +89,8 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
 `~/.aitools/antigravity/`. Downstream scripts depend on it (orchestrator order,
 `deploy_scripts` in `@scripts/aitools` / `$deployScripts` in
 `@scripts/aitools.ps1`: `deploy-harness`, `setup-user-claude`,
-`setup-user-opencode`, `setup-user-agents`, `setup-user-cursor`,
-`setup-user-antigravity`, `setup-user-codex`, `setup-user-mcp`,
+`setup-user-opencode`, `setup-user-codex`, `setup-user-agents`,
+`setup-user-cursor`, `setup-user-antigravity`, `setup-user-mcp`,
 `setup-cursor-ide-mcp`, `setup-user-skills`, `setup-user-settings`,
 `setup-user-hooks`):
 
@@ -102,10 +102,12 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
   presence-guarded on `~/.cursor`, step 6 on `${GROK_HOME:-~/.grok}`) reads
   `~/.aitools/rules`, `~/.aitools/instructions/USER.md`
   (`~/.cursor/rules/user-preferences.mdc`, `alwaysApply: true`), and
-  `~/.aitools/skills` (`~/.cursor/skills/` in `cursor-cloud` only; local emits
-  `n/a (uses ~/.agents/skills)`). Rules and skills come from aitools `shared/`
-  only (commander, 2026-11-06). Run before `deploy-harness`, rules fan-outs
-  report `n/a (no harness rules)` and deploy no rules, `setup-user-agents`
+  `~/.aitools/skills` (`~/.cursor/skills/` in `cursor-cloud` only; elsewhere it
+  emits `n/a (uses ~/.agents/skills)` and prunes the old aitools copies there:
+  `@.claude/rules/config-file-safety.md` "Directory deployment"). Rules and
+  skills come from aitools `shared/` only (commander, 2026-11-06). Run before
+  `deploy-harness`, rules fan-outs report `n/a (no harness rules)` and deploy
+  no rules, `setup-user-agents`
   reports `n/a (no harness skills)`, and `setup-user-skills` deploys skills
   (`SKILL.md` only; `~/.cursor/skills/` gated to `cursor-cloud`) as the
   fallback (FD-9 of `@plans/skills-and-rules-fanout.md`).
@@ -121,7 +123,9 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
   `~/.aitools/skills` and the 3-state read-only `config.json.plugins` guard.
 - `setup-user-codex` (presence-guarded via `codex_is_installed` /
   `Test-CodexInstalled`; never creates `~/.codex` when absent and `codex` is
-  not installed) compiles `~/.codex/AGENTS.md` (`<= 65,536 B` enforced
+  not installed) runs before `setup-user-agents`, so a machine with only the
+  `codex` CLI has `~/.codex/` when the skills fan-out looks for a consumer
+  directory. It compiles `~/.codex/AGENTS.md` (`<= 65,536 B` enforced
   pre/post-write with rollback; non-blocking `WARN` if `AGENTS.override.md`
   exists) from `~/.aitools/instructions/USER.md` + non-retired
   `~/.aitools/rules/*.md` and merges managed defaults

@@ -7,7 +7,7 @@
       "scope": "Definitions, facets, and abbreviation mappings only.",
       "audience": "/glossary skill, agents resolving terminology questions"
     },
-    "lastUpdated": "2026-12-19"
+    "lastUpdated": "2026-12-31"
   },
   "facets": {
     "scopeModifiers": {
@@ -495,7 +495,7 @@
       "source": "shared/rules/delegation.md; /delegate skill; decisions D-DEL2 (2026-10-05), D-DEL10, D-DEL11 (2026-11-15)"
     },
     "delegation duty": {
-      "definition": "What a delegating agent puts into a delegation prompt and mission brief and checks on return, on every platform and in every environment. Outbound: eight core elements (identity; explicit absolute-path list of rules and CLAUDE.md files to read in full; skills with /delegate first and loaded at start per D-DEL13; operational learning; conflict priority per D-DEL6; WRITE_BLOCKED; access; name prefix per D-DEL1) plus mission brief file (D-DEL10), verbatim mission objectives (D-DEL8), chain-of-command transcript paths, and skills-list injection or manual gather fallback (D-DEL15). Inbound (owed by the delegate): after action review (AAR, D-DEL11), immediate blocker reporting (D-DEL9), WRITE_BLOCKED, name-prefixed *.md files (D-DEL1), versions not drafts (D-DEL5), scope adherence, cited sources, and self-shipping code changes (D-DEL4). Recursive across every delegation level.",
+      "definition": "What a delegating agent puts into a delegation prompt and mission brief and checks on return, on every platform and in every environment. Outbound: the ten /delegate prompt elements (identity; required context: always-on rules, modified_rules and the brief's RC IDs; skills with /delegate first and loaded at start per D-DEL13; operational learning; the parent's and every ancestor's transcript path; conflict priority per D-DEL6; permissions and WRITE_BLOCKED per D-DEL9; name prefix per D-DEL1; mission brief file per D-DEL10 with verbatim mission objectives per D-DEL8; scratch directory per /scratch) plus skills-list injection or manual gather fallback (D-DEL15). Inbound (owed by the delegate): after action review (AAR, D-DEL11), immediate blocker reporting (D-DEL9), WRITE_BLOCKED, name-prefixed *.md files (D-DEL1), versions not drafts (D-DEL5), scope adherence, cited sources, and self-shipping code changes (D-DEL4). Recursive across every delegation level.",
       "source": "shared/rules/delegation.md; /delegate skill; decisions D-DEL1 through D-DEL15"
     },
     "handoff": {
@@ -604,12 +604,12 @@
       "source": "reference/rules.md section 6; reference/skills.md section 6; plans/skills-and-rules-fanout.md FD-1..FD-4, FD-9 (2026-10-26); scripts/setup-user-antigravity.sh/.ps1; scripts/register-hooks.py"
     },
     "retired": {
-      "definition": "Manifest state of a rule or skill: its name was in the previous rules or skills manifest and no source listed on this deploy-harness run has it. deploy-harness backs up and removes its ~/.aitools copy; each fan-out consumer backs up and removes its own deployed copy when that copy matches a harness copy (outcome: removed), and keeps any other file of that name with a warning. Only a source listed on the run retires its names. A manifest state, not a deployment outcome.",
-      "source": "reference/harness.md \"Rules manifest and retired rules\", \"Skills manifest and retired skills\"; PR #100; plans/skills-and-rules-fanout.md contract 3.2"
+      "definition": "Manifest state of a rule or skill: its name was in the previous rules or skills manifest and no source listed on this deploy-harness run has it. deploy-harness backs up and removes its ~/.aitools copy; each fan-out consumer backs up and removes its own deployed copy when that copy matches a harness copy (outcome: removed), and keeps any other file of that name with a warning. Only a source listed on the run retires its names. As a manifest state it is not a deployment outcome. As a word for the outcome of a prune (a deployed copy backed up and deleted, including the Cursor prune outside cursor-cloud) it is a synonym of removed, which is the word scripts record and report (commander, 2026-12-31, RFI d8de-25).",
+      "source": "reference/harness.md \"Rules manifest and retired rules\", \"Skills manifest and retired skills\"; PR #100; plans/skills-and-rules-fanout.md contract 3.2; RFI d8de-25 (commander, 2026-12-31)"
     },
     "removed": {
-      "definition": "Deployment outcome: a deployed copy was backed up (backup verified) and deleted because its source retired it. Recorded by a fan-out consumer with deploy_tracker_record / Record-DeployOutcome and counted as 'N removed' in the tracker's summary row. Not a deploy_managed_file return value. A copy that does not match a harness copy is kept with a warning and an ACTION row instead.",
-      "source": "reference/managed-file-deployment.md (Functions, Caller Responsibilities); plans/rules-fanout-claude.md Q7 and Batch A; PR #118"
+      "definition": "Deployment outcome: a fan-out consumer backed up a deployed copy (backup verified) and deleted it, because its source retired it or, in the Cursor prune outside cursor-cloud (setup-user-cursor step 5), because it is an old aitools skill copy in a directory that is no longer a fan-out target. Recorded with deploy_tracker_record / Record-DeployOutcome and counted as 'N removed' in the tracker's summary row. Not a deploy_managed_file return value. A copy that does not match a harness copy is kept with a warning and an ACTION row instead. Synonym: retired, when that word names this outcome (commander, 2026-12-31, RFI d8de-25); scripts record and report removed.",
+      "source": "reference/managed-file-deployment.md (Functions, Caller Responsibilities); plans/rules-fanout-claude.md Q7 and Batch A; PR #118; reference/skills.md 5.2 (local Cursor prune, PR #291); RFI d8de-25 (commander, 2026-12-31)"
     },
     "harness files": {
       "definition": "The summary tool name of deploy-harness: the files it deploys into ~/.aitools (reference, registries, hooks, skills, rules, bin) and the rules and skills manifests it writes. Its OK / WARN / ERROR rows cover that whole step, including name conflicts between sources, manifest writes and retired copies it could not remove; config.json has its own row. Distinct from harness (the whole aitools system).",

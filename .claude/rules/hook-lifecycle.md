@@ -15,12 +15,19 @@ paths:
 
 ## Hook Lifecycle
 
-**Intent**: **Purpose**: Govern the lifecycle of every multi-harness hook the
-aitools harness manages (Claude Code, Antigravity, Cursor, and Tier-2
-harnesses): one canonical source under `shared/hooks/`, two-stage deterministic
-deployment (`deploy-harness` -> `~/.aitools/hooks/` + `setup-user-hooks` ->
+### Intent
+
+#### Purpose
+
+Govern the lifecycle of every multi-harness hook the aitools harness manages
+(Claude Code, Antigravity, Cursor, OpenCode, and Tier-2 harnesses): one
+canonical source under `shared/hooks/`, two-stage deterministic deployment
+(`deploy-harness` -> `~/.aitools/hooks/` + `setup-user-hooks` ->
 `register-hooks.py`) across dev, MDM, and package paths, the adopt target,
-user-created hooks, manifest-driven retirement, and verification. **Scope**:
+user-created hooks, manifest-driven retirement, and verification.
+
+#### Scope
+
 Source of truth, manifest v2.0, two-stage deployment, `Q-HAK-4` fail-fast
 ordering, pure-extract `build-deploy.sh`, adopt targets, user-created hooks,
 prompt safety, retirement, and verification. NOT the observe-then-enforce
@@ -28,12 +35,15 @@ rollout of a check (`@.claude/rules/hook-rollout.md`). NOT the managed-file
 state machine or menu options (`@reference/managed-file-deployment.md`,
 `@.claude/rules/interactive-menus.md`). NOT hook portability
 (`@.claude/rules/cross-platform.md` "Hook portability"). NOT what an individual
-hook enforces (each module's docstring/header). **Audience**: Every agent, in
-any repo on any machine, that adds, changes, adopts, or retires an
-aitools-managed hook, or edits `shared/hooks/**`, `scripts/deploy-harness.sh/.ps1`,
-`scripts/register-hooks.py`, `scripts/setup-user-hooks.sh/.ps1`,
-`scripts/check-hook-parity.py`, or the hook sections of
-`scripts/build-deploy.sh`.
+hook enforces (each module's docstring/header).
+
+#### Audience
+
+Every agent, in any repo on any machine, that adds, changes, adopts, or
+retires an aitools-managed hook, or edits `shared/hooks/**`,
+`scripts/deploy-harness.sh/.ps1`, `scripts/register-hooks.py`,
+`scripts/setup-user-hooks.sh/.ps1`, `scripts/check-hook-parity.py`, or the
+hook sections of `scripts/build-deploy.sh`.
 
 Paths below are relative to the aitools clone (`~/repos/aitools/` on macOS and
 Linux, `%USERPROFILE%\repos\aitools\` on Windows) unless they start with `~/`,
@@ -110,13 +120,30 @@ stages in strict order:
   absolute Python >= 3.10 path and reject Windows Store/system shims
   (`WindowsApps`, `System32`, `Sysnative`), so every registered `dispatch.py`
   command runs even under an empty `PATH`.
-- **Managed harness configs (read-then-merge, `<file>.bak.<UTC>` keep 20, atomic write + post-write JSON validation)**:
-  - Claude Code: `~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json`) — aitools-managed handlers under `hooks.*`.
-  - Antigravity: global `~/.gemini/config/hooks.json` (`RFI 1d6c-19`, detected via `antigravity_config_dir()` / `antigravity_is_installed()` in `@scripts/aitools-lib.sh` and `Get-AntigravityConfigDir` / `Test-AntigravityInstalled` in `@scripts/aitools-lib.ps1`) — top-level `aitools-*` groups only. NEVER creates `~/.gemini/config` when absent, NEVER writes plugin-root `hooks.json`, and NEVER touches `config.json` or `mcp_config.json`.
-  - Cursor: `~/.cursor/hooks.json` (`%USERPROFILE%\.cursor\hooks.json`) — `version` and aitools-managed entries under `hooks.*`.
-  - Explicit targeting: `--harness <csv>` / `--harnesses <csv>` (bash) or `-Harness <csv>` (PowerShell); default `auto` detects installed Tier-1 harnesses.
-  - Corrupt existing JSON: refused with an error unless `--force` / `-Force` is passed (which backs up before overwriting).
-  - Dedup marker: `register-hooks.py` writes `~/.aitools/hooks/.deployed-harnesses.json` so `should_skip_compat_duplicate()` in `@shared/hooks/ait_hooks/dedup.py` prevents double-firing when Cursor or Grok Build loads `~/.claude/settings.json` alongside a native config.
+- **Managed harness configs (read-then-merge, `<file>.bak.<UTC>` keep 20,
+  atomic write + post-write JSON validation)**:
+  - Claude Code: `~/.claude/settings.json`
+    (`%USERPROFILE%\.claude\settings.json`) — aitools-managed handlers under
+    `hooks.*`.
+  - Antigravity: global `~/.gemini/config/hooks.json` (`RFI 1d6c-19`,
+    detected via `antigravity_config_dir()` / `antigravity_is_installed()` in
+    `@scripts/aitools-lib.sh` and `Get-AntigravityConfigDir` /
+    `Test-AntigravityInstalled` in `@scripts/aitools-lib.ps1`) — top-level
+    `aitools-*` groups only. NEVER creates `~/.gemini/config` when absent,
+    NEVER writes plugin-root `hooks.json`, and NEVER touches `config.json` or
+    `mcp_config.json`.
+  - Cursor: `~/.cursor/hooks.json` (`%USERPROFILE%\.cursor\hooks.json`) —
+    `version` and aitools-managed entries under `hooks.*`.
+  - Explicit targeting: `--harness <csv>` / `--harnesses <csv>` (bash) or
+    `-Harness <csv>` / `-Harnesses <csv>` (PowerShell); default `auto`
+    detects installed Tier-1 harnesses.
+  - Corrupt existing JSON: refused with an error unless `--force` / `-Force`
+    is passed (which backs up before overwriting).
+  - Dedup marker: `register-hooks.py` writes
+    `~/.aitools/hooks/.deployed-harnesses.json` so
+    `should_skip_compat_duplicate()` in `@shared/hooks/ait_hooks/dedup.py`
+    prevents double-firing when Cursor or Grok Build loads
+    `~/.claude/settings.json` alongside a native config.
 - **Zero `build-deploy.sh` duplication (`HAK-9`)**: `@scripts/build-deploy.sh`
   builds `<userRepoPath>/deploy/setup-user-hooks.sh/.ps1` as a **pure extract**
   (`extract_between` body and exit markers with `inline_lib_bash` /
@@ -198,8 +225,18 @@ stages in strict order:
   hook).
 - **Any `hooks-manifest.json`, `register-hooks.py`, `setup-user-hooks.sh/.ps1`,
   `deploy-harness.sh/.ps1`, or `build-deploy.sh` change**:
-  - Parity audit (macOS/Linux `python3`, Windows `python`):
-    `python3 scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh`
+  - Parity audit, macOS / Linux (bash):
+
+    ```bash
+    python3 scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh
+    ```
+
+    Windows (PowerShell):
+
+    ```powershell
+    python scripts/check-hook-parity.py shared/hooks/hooks-manifest.json scripts/setup-user-hooks.sh scripts/setup-user-hooks.ps1 scripts/build-deploy.sh
+    ```
+
   - Syntax checks: `bash -n scripts/setup-user-hooks.sh`, PowerShell parser on
     `scripts/setup-user-hooks.ps1`, `python3 -m py_compile scripts/register-hooks.py`.
   - Unit and isolated-`HOME` runs: `python3 tests/hooks/test-register-hooks.py`,
@@ -217,10 +254,13 @@ stages in strict order:
 ### Cross-references
 
 - Rollout modes, smoke tests, and observe log review checklist: `@.claude/rules/hook-rollout.md`
-- Deployment types and adopt targets: `@.claude/rules/managed-file-deployment.md`, `@reference/managed-file-deployment.md`
+- Deployment types and adopt targets:
+  `@.claude/rules/managed-file-deployment.md`,
+  `@reference/managed-file-deployment.md`
 - Delivery paths and pure-extract `build-deploy.sh`: `@.claude/rules/deploy-paths.md`
 - Config read-then-merge and backup policy: `@.claude/rules/config-file-safety.md`
 - Menus and non-interactive fallback: `@.claude/rules/interactive-menus.md`
 - Hook portability and OS-guard exemptions: `@.claude/rules/cross-platform.md`
-- Per-harness operational specs: `@reference/tool-ops-claude-code.md`, `@reference/tool-ops-antigravity.md`, `@reference/tool-ops-grok-build.md`
+- Per-harness operational specs: `@reference/tool-ops-claude-code.md`,
+  `@reference/tool-ops-antigravity.md`, `@reference/tool-ops-grok-build.md`
 - Incidents #80, #81, #82, #86, #196: `/incident` skill (aitools repo)

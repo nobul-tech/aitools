@@ -63,9 +63,11 @@ Rationale and detail live in `~/.aitools/reference/tool-evaluation-criteria.md`
 ## Where the files live
 
 This is a user-level skill deployed by `aitools install` to
-`~/.claude/skills/tool-eval/`, `~/.cursor/skills/tool-eval/`, and
-`~/.gemini/config/plugins/aitools/skills/tool-eval/` (under `%USERPROFILE%\` on
-Windows; in Antigravity, load via `read_file` — see
+`~/.claude/skills/tool-eval/`, `~/.agents/skills/tool-eval/`
+(`setup-user-agents`; read by Antigravity behind its
+`~/.gemini/config/skills.json` `"exclude"` guard, and by Cursor, Grok Build,
+Codex and OpenCode), and `~/.cursor/skills/tool-eval/` in `cursor-cloud` only
+(under `%USERPROFILE%\` on Windows; in Antigravity, load via `read_file` — see
 `~/.aitools/reference/tool-ops-antigravity.md`).
 
 - **Read-only deployed copies** (available on every machine after
