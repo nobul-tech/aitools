@@ -24,7 +24,8 @@ commands. Excludes interactive review menus
 (`reference/artifact-manifests.md`), template interpolation detail
 (`reference/managed-context.md`), per-harness runtime behavior
 (`reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`,
-`reference/tool-ops-grok-build.md`), and managed-tool install metadata
+`reference/tool-ops-grok-build.md`, `reference/tool-ops-codex.md`,
+`reference/tool-ops-opencode.md`), and managed-tool install metadata
 (`/tool-registry`, `/tool-ops`).
 
 ### Audience
@@ -34,6 +35,10 @@ reference at `~/.aitools/reference/deploy-harness-fanout.md`
 (`%USERPROFILE%\.aitools\reference\deploy-harness-fanout.md` on Windows), and
 maintainers updating staging or fan-out scripts.
 
+v1.1 (2026-12-31): describes the Codex and OpenCode V2 fan-outs as shipped
+(PRs `#285` and `#286`), read from the merged scripts and the OpenCode adapter;
+the run order has twelve scripts; the macOS `skills.json` `"exclude"` status is
+`T`; the byte baseline is re-measured.
 v1.0 (2026-12-30).
 
 **Core principle:** User-scope artifacts originate from one canonical source
@@ -52,9 +57,10 @@ is the single canonical deployed reference store across all five harnesses (no
 
 **Search keywords:** `deploy-harness`, `fan-out`, `~/.aitools`, `~/.claude`,
 `~/.agents/skills`, `~/.gemini/config`, `~/.cursor`, `~/.grok/config.toml`,
-`~/.codex`, `~/.config/opencode`, `Option AGY-Direct`, `trigger: always_on`,
-`user-preferences.mdc`, `compat.cursor`, `skills.json`, `cursor-cloud`,
-`double-loading`, `presence-guarded`, `forbidden global paths`.
+`~/.codex`, `~/.config/opencode`, `opencode.json`, `plugin-ts`,
+`Option AGY-Direct`, `trigger: always_on`, `user-preferences.mdc`,
+`compat.cursor`, `skills.json`, `cursor-cloud`, `double-loading`,
+`presence-guarded`, `forbidden global paths`.
 
 ## 1. Source to `~/.aitools/` to 5-Harness Fan-Out Topology
 
@@ -93,7 +99,7 @@ dotprofile `claude/{rules,skills}` never enter `~/.aitools/`.
   |  bin/          <- harness-db, read-session(-full), ait-harvest,           |
   |                   register-hooks.py                                       |
   |  config.json   <- setup-user-config (derived from profile.json)           |
-  |  backups/      <- out-of-band Antigravity plugin & retired-rule backups   |
+  |  backups/      <- out-of-band Antigravity/OpenCode plugin & rule backups  |
   |  (retires legacy ~/.aitools/antigravity/ -> antigravity.bak.<UTC>/)       |
   +-------------------------------------+-------------------------------------+
                                         |
@@ -118,20 +124,27 @@ dotprofile `claude/{rules,skills}` never enter `~/.aitools/`.
   +-------------------+ +-----------+-----------+ +--------------------+ |  compat.cursor=F  |
                                     |                                    +-------------------+
                         +-----------+-----------+
-                        |   Planned (Wave 4)    |
+                        | read skills from hub  |
                         v                       v
           +---------------------------+   +--------------------------------+
-          | 4. CODEX  (Wave 4)        |   | 5. OPENCODE V2  (Wave 4)       |
+          | 4. CODEX CLI              |   | 5. OPENCODE V2                 |
           | ~/.codex/  (presence-grd) |   | ~/.config/opencode/ (pres-grd) |
-          |  AGENTS.md (USER + rules) |   |  AGENTS.md (masks CLAUDE.md)   |
-          |  config.toml (64 KiB cap) |   |  opencode.json                 |
-          |  hooks.json (Tier-2 now)  |   |   instructions:                |
-          |  (skills from ~/.agents;  |   |    ["~/.aitools/rules/*.md"]   |
-          |   NEVER ~/.codex/skills/) |   |  plugins/aitools/ (async V2)   |
-          |  (rules/*.rules=Starlark) |   |  (skills from ~/.agents;       |
-          +---------------------------+   |   NEVER ~/.opencode/)          |
-                                          +--------------------------------+
+          |  AGENTS.md (USER + rules; |   |  AGENTS.md (= USER.md; masks   |
+          |   <= 65,536 B)            |   |   ~/.claude/CLAUDE.md)         |
+          |  config.toml (2 managed   |   |  opencode.json  instructions:  |
+          |   keys + codex.config)    |   |   ["~/.aitools/rules/*.md"]    |
+          |  hooks.json (Tier-2,      |   |  plugins/aitools/ (Tier-1      |
+          |   opt-in only)            |   |   plugin-ts: index.ts +        |
+          |  (skills from ~/.agents;  |   |   package.json; async spawn)   |
+          |   NEVER ~/.codex/skills/) |   |  (skills from ~/.agents;       |
+          |  (rules/*.rules=Starlark) |   |   NEVER ~/.opencode/)          |
+          +---------------------------+   +--------------------------------+
 ```
+
+Harnesses 4 and 5 are part of the same Stage 2: `setup-user-codex` and
+`setup-user-opencode` write the files in their boxes, `setup-user-hooks`
+writes the hook targets, and both harnesses read skills from the hub
+(section 4 gives the run order).
 
 Note on skill count: `shared/skills/` currently contains 21 user-scope skill
 directories (14 aitools-authored skills plus 7 vendored Chrome DevTools MCP
@@ -166,13 +179,13 @@ to each harness's native global root and format.
   |                       |  name-deduped)   |                   | ~/.claude/{CLAUDE,rules}|
   |                       |                  |                   | (compat.cursor = false) |
   +-----------------------+------------------+-------------------+-------------------------+
-  | Codex (Wave 4)        | YES (canonical;  | NO                | ~/.codex/AGENTS.md      |
+  | Codex CLI             | YES (canonical;  | NO                | ~/.codex/AGENTS.md      |
   |                       |  NEVER populate  |                   | (USER.md + all rules;   |
   |                       |  ~/.codex/skills)|                   |  *.rules is Starlark)   |
   +-----------------------+------------------+-------------------+-------------------------+
-  | OpenCode V2 (Wave 4)  | YES (compat ON;  | NO                | ~/.config/opencode/     |
+  | OpenCode V2           | YES (compat ON;  | NO                | ~/.config/opencode/     |
   |                       |  ID-deduped)     |                   | AGENTS.md + opencode    |
-  |                       |                  |                   | instructions -> aitools |
+  |                       |                  |                   | .json instructions      |
   +-----------------------+------------------+-------------------+-------------------------+
 
   PART B -- ARTIFACT ROUTING DECISION FLOW ("Where does a new artifact go?")
@@ -222,7 +235,12 @@ user-scope rules in `shared/rules/*.md` omit YAML frontmatter (no `paths:`) so
 rule cleanly to `trigger: always_on`, while `cursor_rule_from_md()`
 (`scripts/setup-user-cursor.sh`) / `ConvertTo-CursorRule`
 (`scripts/setup-user-cursor.ps1`) emits `alwaysApply: true` (and retains
-`paths:` -> `globs:` conversion if a conditional rule is ever added).
+`paths:` -> `globs:` conversion if a conditional rule is ever added). Codex
+and OpenCode get no per-rule copy: `setup-user-codex` step 1 inlines `USER.md`
+and every non-retired staged rule into one `~/.codex/AGENTS.md`, and
+`setup-user-opencode` step 2 keeps `"~/.aitools/rules/*.md"` in the
+`instructions` array of `~/.config/opencode/opencode.json`, which points
+OpenCode at the staged rules in place.
 
 ## 3. Antigravity Option AGY-Direct Budget and Collision Guard Flow
 
@@ -333,12 +351,19 @@ omitting `"entries"` per RFI `e7bd-15`):
 }
 ```
 
-Status note (`U`): Anchored `"/.agents/skills/<name>"` exclusion in live
-Antigravity runtime remains marked **`U`** (pending live macOS canary
-verification; see `reference/tool-ops-antigravity.md`). When a plugin is later
-disabled, Step 5 automatically prunes its stale managed
-`"/.agents/skills/<name>"` entries via `managedPool` while preserving every
-user-authored exclude entry.
+Status note (`T`, macOS): anchored `"/.agents/skills/<name>"` exclusion is
+verified in the live Antigravity runtime. On 2026-12-30 the canary probes
+`Me7bd-023` and `Me7bd-023b` loaded 36 skills with a `chrome-devtools` skill in
+`~/.agents/skills/` beside the enabled Marketplace `chrome-devtools-plugin`,
+and 35 once `skills.json` held
+`{"exclude": ["/.agents/skills/chrome-devtools"]}`: only the
+`~/.agents/skills/` copy was hidden and the plugin's skills stayed loaded. The
+result is recorded in `plans/user-scope-harness-overhaul/implementation-plan.md`
+(Wave 2A steps). Windows stays `# UNVERIFIED`, and
+`reference/tool-ops-antigravity.md` lists this item as `U` until `/tool-ops`
+records the canary. When a plugin is later disabled, Step 5 automatically
+prunes its stale managed `"/.agents/skills/<name>"` entries via `managedPool`
+while preserving every user-authored exclude entry.
 
 ### Shipped Antigravity Byte Budget Headroom
 
@@ -366,8 +391,14 @@ aggregate headroom below the shared fallback baseline shown here:
 | `shared/rules/scratch.md` | 970 B | 1,122 B | `< 24,000 B` per file | `22,878 B` |
 | `shared/rules/tool-ops.md` | 772 B | 925 B | `< 24,000 B` per file | `23,075 B` |
 | **Subtotal: 6 Always-On rules** | **25,228 B** | **26,159 B** | Summed with `AGENTS.md` | Rules-only (`931 B` headers) |
-| `shared/claude-shared.md` (fallback `USER.md`) | 13,748 B | ~13,840 B | `< 24,000 B` per file | `> 10,100 B` (after footer) |
-| **Combined baseline (`AGENTS.md` + 6 rules)** | **38,976 B** | **~40.0 KB** | `<= 60,000 B` (`~9.7k-11.1k tok`) | `~20.0 KB` to WARN / `~8.9k-10.3k tok` free |
+| `shared/claude-shared.md` (fallback `USER.md`) | 14,403 B | 14,494 B | `< 24,000 B` per file | `9,506 B` |
+| **Combined baseline (`AGENTS.md` + 6 rules)** | **39,631 B** | **40,653 B** | `<= 60,000 B` (`~9.9k-11.3k tok`) | `19,347 B` to WARN / `~8.7k-10.1k tok` free |
+
+Measured on macOS on 2026-12-31 with the section 8.1 isolated-`HOME` run and no
+dotprofile. The same baseline compiles to a `40,041 B` `~/.codex/AGENTS.md`
+(`25,495 B` under the `65,536 B` cap that `setup-user-codex` enforces) and
+deploys a `14,494 B` `~/.config/opencode/AGENTS.md`, byte-identical to
+`USER.md`. Token figures are estimates.
 
 Why retired Antigravity rules back up outside `~/.gemini/config/rules/`:
 Antigravity scans `~/.gemini/config/rules/` for rule files. Placing backups
@@ -391,32 +422,39 @@ discovery of `%USERPROFILE%\.agents\skills\` inherits `# UNVERIFIED`.
 | **Staging** (`deploy-harness`) | `~/.aitools/` | `%USERPROFILE%\.aitools\` | **Shipped**; always created by `deploy-harness` | `rules/`, `skills/`, `hooks/` (+ `<dir>/.aitools-<kind>-manifest`), `instructions/USER.md` (`MANAGED_NO_REVIEW=true`), `reference/`, `registries/`, `bin/` (5 CLIs), `config.json`, `backups/` | Retires legacy `~/.aitools/antigravity/`; single canonical `reference/` store; summary: `"harness files"`, `"aitools config"` (normal), `"config.json"` (`--skip-config` / no bootstrap) |
 | **Claude Code** (`setup-user-claude`, `-mcp`, `-settings`, `-hooks`) | `~/.claude/` + `~/.claude.json` | `%USERPROFILE%\.claude\` + `%USERPROFILE%\.claude.json` | **Shipped**; `setup-user-claude` creates `~/.claude/` | `CLAUDE.md` (adopt filter -> dotprofile), `rules/*.md` (adopt -> `shared/rules/`), `skills/<21>/` (adopt -> `shared/skills/`), `settings.json` (profile sync + `hooks`), `~/.claude.json` (`mcpServers`) | Required skill copy because Claude Code refuses `~/.agents/skills/`; summary: `"claude.md"`, `"claude rules"`, `"claude skills"`, `"claude mcp"`, `"claude settings"`, `"claude hooks"` |
 | **Universal Skills Hub** (`setup-user-agents`) | `~/.agents/skills/` | `%USERPROFILE%\.agents\skills\` *(Win AGY/Codex/OC `# UNVERIFIED`)* | **Shipped**; presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` | `skills/<21>/` fanned out from `~/.aitools/skills/` (adopt -> `shared/skills/`); preserves user skills and symlinks | **SKILLS ONLY** (never creates `rules/` or `AGENTS.md`); read by 4/5 harnesses; summary: `"agents skills"` |
-| **Antigravity** (`setup-user-antigravity`, `-mcp`, `-hooks`) | `~/.gemini/config/` | `%USERPROFILE%\.gemini\config\` `# UNVERIFIED` | **Shipped** (Option AGY-Direct); `setup-user-antigravity` & `setup-user-hooks` strictly dir-guarded (never create `~/.gemini/config`); `setup-user-mcp` checks `antigravity_is_installed` / `Test-AntigravityInstalled` (dir OR `agy` on `PATH`) and creates dir if `agy` is on `PATH` | `AGENTS.md` (from `USER.md`, no FM, `<24,000 B`), `rules/*.md` (`trigger: always_on`, no adopt), `skills.json` (`exclude`, live match `U`), `mcp_config.json`, `hooks.json` | `config.json` strictly READ-ONLY; retires `plugins/aitools/`; `skills.json` anchored `"/.agents/skills/<name>"` shields enabled-plugin collisions; summary: `"antigravity"`, `"antigravity agents"`, `"antigravity rules"`, `"antigravity skills"`, `"antigravity mcp"`, `"antigravity hooks"` |
+| **Antigravity** (`setup-user-antigravity`, `-mcp`, `-hooks`) | `~/.gemini/config/` | `%USERPROFILE%\.gemini\config\` `# UNVERIFIED` | **Shipped** (Option AGY-Direct); `setup-user-antigravity` & `setup-user-hooks` strictly dir-guarded (never create `~/.gemini/config`); `setup-user-mcp` checks `antigravity_is_installed` / `Test-AntigravityInstalled` (dir OR `agy` on `PATH`) and creates dir if `agy` is on `PATH` | `AGENTS.md` (from `USER.md`, no FM, `<24,000 B`), `rules/*.md` (`trigger: always_on`, no adopt), `skills.json` (`exclude`, live match `T` on macOS), `mcp_config.json`, `hooks.json` | `config.json` strictly READ-ONLY; retires `plugins/aitools/`; `skills.json` anchored `"/.agents/skills/<name>"` shields enabled-plugin collisions; summary: `"antigravity"`, `"antigravity agents"`, `"antigravity rules"`, `"antigravity skills"`, `"antigravity mcp"`, `"antigravity hooks"` |
 | **Cursor IDE / CLI** (`setup-user-cursor`, `setup-cursor-ide-mcp`, `-hooks`) | `~/.cursor/` | `%USERPROFILE%\.cursor\` | **Shipped**; `setup-user-cursor` steps 4-5 (rules/skills) & `setup-user-hooks` presence-guarded on `~/.cursor`; `setup-cursor-ide-mcp` unconditionally creates `~/.cursor/` | `rules/*.mdc` (`alwaysApply: true` via `cursor_rule_from_md` / `ConvertTo-CursorRule`, no adopt), `rules/user-preferences.mdc` (from `USER.md`), `skills/<21>/` in `cursor-cloud` ONLY, `mcp.json`, `hooks.json` | Step 4a strips zombie `~/.cursor/AGENTS.md` relay section; local Cursor emits `OK "cursor skills" "n/a (uses ~/.agents/skills)"`; `cli-config.json` untouched; summary: `"cursor cli"`, `"cursor rules"`, `"cursor skills"`, `"cursor ide mcp"`, `"cursor hooks"` |
 | **Grok Build 2.x** (`setup-user-cursor` step 6) | `~/.grok/` (`$GROK_HOME`) | `%USERPROFILE%\.grok\` (`$env:GROK_HOME`) | **Shipped**; presence-guarded on `${GROK_HOME:-~/.grok}` (never creates it) | `config.toml` ONLY via `toml_config_merge` / `Invoke-TomlConfigMerge` (managed `[compat.cursor] = false` defaults + `profile.json` `grok.config`) | Keeps `~/.grok/{AGENTS.md,rules/,skills/}` absent; reads `~/.claude/*` (`compat.claude = true`) + `~/.agents/skills/` (name-deduped) with zero Cursor double-load; summary: `"grok config"` |
-| **Codex** (`setup-user-codex`, `-hooks`) | `~/.codex/` (`$CODEX_HOME`) | `%USERPROFILE%\.codex\` (`$env:CODEX_HOME`) `# UNVERIFIED` | `hooks.json` **Shipped** as Tier-2 opt-in (`register-hooks.py --harnesses codex`); `setup-user-codex` & Tier-1 auto-detect **Planned (Wave 4)**, presence-guarded on `${CODEX_HOME:-~/.codex}` | `AGENTS.md` (`USER.md` + all Always-On rules inlined), `config.toml` (`project_doc_max_bytes = 65536` via `toml_config_merge`), `hooks.json` (SHA-256 trust approval via `/hooks`) | Reads skills from `~/.agents/skills/`; **never** populates `~/.codex/skills/` (duplicate UI entries); `~/.codex/rules/*.rules` is Starlark execpolicy ONLY |
-| **OpenCode V2** (`setup-user-opencode`) | `~/.config/opencode/` (`$OPENCODE_CONFIG_DIR`) | `%USERPROFILE%\.config\opencode\` (`$env:OPENCODE_CONFIG_DIR`) `# UNVERIFIED` | **Planned (Wave 4)**; presence-guarded on `${OPENCODE_CONFIG_DIR:-~/.config/opencode}` | `AGENTS.md` (exclusively masks `~/.claude/CLAUDE.md`), `opencode.json` (`instructions: ["~/.aitools/rules/*.md"]`), async V2 TS plugin in `plugins/aitools/` | Reads skills from `~/.agents/skills/` (ID-deduped); **never** creates `~/.opencode/` (ancestor-walk footgun) or puts repo `.claude/rules/*.md` in global `opencode.json` |
+| **Codex CLI** (`setup-user-codex`, `-hooks`) | `~/.codex/` (`$CODEX_HOME`) | `%USERPROFILE%\.codex\` (`$env:CODEX_HOME`) `# UNVERIFIED` | **Shipped**; `setup-user-codex` presence-guarded via `codex_is_installed` / `Test-CodexInstalled` (config dir exists or the `codex` CLI is installed; creates the dir only in the second case); `hooks.json` stays Tier-2 opt-in (`setup-user-hooks.sh --harnesses codex` / `setup-user-hooks.ps1 -Harness codex`) | `AGENTS.md` (`USER.md` + every non-retired Always-On rule inlined, `<= 65,536 B` checked before and after the write with rollback, no adopt), `config.toml` (`project_doc_max_bytes = 65536` and `[features] multi_agent = true` plus `profile.json` `codex.config`, via `toml_config_merge` / `Invoke-TomlConfigMerge`; `[hooks.state]` preserved), `hooks.json` (opt-in; SHA-256 trust approval via `/hooks`) | Reads skills from `~/.agents/skills/`; **never** creates `~/.codex/skills/` (duplicate UI entries); never writes Markdown to `~/.codex/rules/` (`*.rules` is Starlark execpolicy ONLY); never modifies `AGENTS.override.md` (`WARN` when present); summary: `"codex"`, `"codex agents"`, `"codex config"`, `"codex hooks"` |
+| **OpenCode V2** (`setup-user-opencode`, `-hooks`) | `~/.config/opencode/` (`$OPENCODE_CONFIG_DIR`) | `%USERPROFILE%\.config\opencode\` (`$env:OPENCODE_CONFIG_DIR`) `# UNVERIFIED` | **Shipped**; `setup-user-opencode` presence-guarded via `opencode_is_installed` / `Test-OpencodeInstalled` (config dir exists or `opencode` is on `PATH`; creates the dir only in the second case); `setup-user-hooks` registers OpenCode as Tier-1 only when the config dir already exists (never creates it) | `AGENTS.md` (copy of `USER.md`, non-empty check, no adopt), `opencode.json` (read-then-merge: keeps `"~/.aitools/rules/*.md"` in `instructions`, strips stale `.claude/rules` entries, writes `$schema` on a new file, preserves every other key), `plugins/aitools/{index.ts,package.json}` (generated `plugin-ts` package written by `register-hooks.py`) | Reads skills from `~/.agents/skills/` (ID-deduped); **never** creates `~/.opencode/` (ancestor-walk footgun) or `~/.config/opencode/skills/`; `WARN` on an existing `~/.opencode/opencode.json*` and on V1 keys (`plugin`, `permission`, `tools`); `register-hooks.py` never edits `opencode.json(c)` and backs the plugin dir up to `~/.aitools/backups/opencode-plugin/`; summary: `"opencode"`, `"opencode agents"`, `"opencode config"`, `"opencode hooks"` |
 
 ### Locked Phase E Orchestrator Run Order
 
 `scripts/aitools` (`deploy_scripts`) and `scripts/aitools.ps1` (`$deployScripts`)
-execute the ten shipped deployment scripts in this locked order. Both variable
-declarations must stay on a **single line** so the CLI's self-reload check
-detects script-list changes after `git pull`.
+execute the twelve shipped deployment scripts in this locked order;
+`scripts/aitools-install.sh/.ps1` run the same order (`deploy-harness` as
+Step 23, the other eleven as Step 24). Both variable declarations must stay on
+a **single line** so the CLI's self-reload check detects script-list changes
+after `git pull`.
 
 | Order | Script Pair | Role & Key Dependency | `build-deploy.sh` Mode |
 | ---: | --- | --- | --- |
 | 1 | `scripts/deploy-harness.sh/.ps1` | Runs first: populates `~/.aitools/` (`reference`, `registries`, `hooks`, `rules`, `skills`, `bin`, `instructions/USER.md`, `config.json`), writes 3 state manifests inside `{rules,skills,hooks}/`, retires `~/.aitools/antigravity/` | Extract + embed (`deploy-harness.payload`) |
 | 2 | `scripts/setup-user-claude.sh/.ps1` | Deploys `~/.claude/{CLAUDE.md,rules/*.md,skills/<21>/}` from `~/.aitools/` + dotprofile | Pure extract (with resolver + fallback templates/profile snapshot) |
-| 3 | `scripts/setup-user-agents.sh/.ps1` | Presence-guarded universal `~/.agents/skills/` fan-out (`agents_skills_applicable` / `Test-AgentsSkillsApplicable`) | Pure extract |
-| 4 | `scripts/setup-user-cursor.sh/.ps1` | Steps 1-2: `rg`/Cursor CLI; step 3: `cli-config.json` untouched; step 4 (`~/.cursor` guard): zombie `~/.cursor/AGENTS.md` strip + `rules/*.mdc` + `user-preferences.mdc`; step 5 (`~/.cursor` + `cursor-cloud` guard): `skills/`; step 6 (`~/.grok` guard): `config.toml` `[compat.cursor] = false` | Pure extract (with resolver) |
-| 5 | `scripts/setup-user-antigravity.sh/.ps1` | Option AGY-Direct (`~/.gemini/config` dir-guarded): legacy `plugins/aitools/` cleanup, `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` | Pure extract |
-| 6 | `scripts/setup-user-mcp.sh/.ps1` | Reconciles user-scope MCP servers for Claude Code (`~/.claude.json`) and Antigravity (`~/.gemini/config/mcp_config.json`, 3-state plugin guard; creates `~/.gemini/config` if `agy` is on `PATH`) | Pure extract |
-| 7 | `scripts/setup-cursor-ide-mcp.sh/.ps1` | Merges managed MCP servers into `~/.cursor/mcp.json` (**unconditionally creates `~/.cursor/`**, which causes Order 10 `setup-user-hooks` and subsequent runs to treat `~/.cursor/` as present) | Copy + inline lib |
-| 8 | `scripts/setup-user-skills.sh/.ps1` | FD-9 fallback only: emits `OK "skills" "n/a (fanned out)"` when `~/.aitools/skills` exists; dev path keeps reverse discovery excluding retired skill names (MDM skips reverse discovery) | Extract + embed (fallback only) |
-| 9 | `scripts/setup-user-settings.sh/.ps1` | Field-level bidirectional sync of `~/.claude/settings.json` (except `hooks`) with dotprofile `profile.json` | Pure extract (with resolver) |
-| 10 | `scripts/setup-user-hooks.sh/.ps1` | `Q-HAK-4` fail-fast (exits 1 if `deploy-harness` absent): invokes `~/.aitools/bin/register-hooks.py` for native hook configs + `.deployed-harnesses.json` | Pure extract |
-| *Wave 4* | `scripts/setup-user-codex.sh/.ps1`, `scripts/setup-user-opencode.sh/.ps1` <!-- path-ref: ignore --> | Planned (Wave 4, after `/tool-adopt codex` and `/tool-adopt opencode`): presence-guarded fan-out consuming `~/.aitools/{instructions/USER.md,rules/}` | Planned pure extract |
+| 3 | `scripts/setup-user-opencode.sh/.ps1` | Presence-guarded (`opencode_is_installed` / `Test-OpencodeInstalled`): `~/.config/opencode/AGENTS.md` from `USER.md`, then the `opencode.json` `instructions` merge. Runs before `setup-user-agents` so a machine with only the `opencode` CLI already has `~/.config/opencode/` when the skills fan-out looks for a consumer directory | Pure extract |
+| 4 | `scripts/setup-user-agents.sh/.ps1` | Presence-guarded universal `~/.agents/skills/` fan-out (`agents_skills_applicable` / `Test-AgentsSkillsApplicable`) | Pure extract |
+| 5 | `scripts/setup-user-cursor.sh/.ps1` | Steps 1-2: `rg`/Cursor CLI; step 3: `cli-config.json` untouched; step 4 (`~/.cursor` guard): zombie `~/.cursor/AGENTS.md` strip + `rules/*.mdc` + `user-preferences.mdc`; step 5 (`~/.cursor` + `cursor-cloud` guard): `skills/`; step 6 (`~/.grok` guard): `config.toml` `[compat.cursor] = false` | Pure extract (with resolver) |
+| 6 | `scripts/setup-user-antigravity.sh/.ps1` | Option AGY-Direct (`~/.gemini/config` dir-guarded): legacy `plugins/aitools/` cleanup, `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` | Pure extract |
+| 7 | `scripts/setup-user-codex.sh/.ps1` | Presence-guarded (`codex_is_installed` / `Test-CodexInstalled`): compiles `~/.codex/AGENTS.md` (`USER.md` + non-retired rules, `<= 65,536 B`), then merges `~/.codex/config.toml` | Pure extract (with resolver) |
+| 8 | `scripts/setup-user-mcp.sh/.ps1` | Reconciles user-scope MCP servers for Claude Code (`~/.claude.json`) and Antigravity (`~/.gemini/config/mcp_config.json`, 3-state plugin guard; creates `~/.gemini/config` if `agy` is on `PATH`) | Pure extract |
+| 9 | `scripts/setup-cursor-ide-mcp.sh/.ps1` | Merges managed MCP servers into `~/.cursor/mcp.json` (**unconditionally creates `~/.cursor/`**, which causes Order 12 `setup-user-hooks` and subsequent runs to treat `~/.cursor/` as present) | Copy + inline lib |
+| 10 | `scripts/setup-user-skills.sh/.ps1` | FD-9 fallback only: emits `OK "skills" "n/a (fanned out)"` when `~/.aitools/skills` exists; dev path keeps reverse discovery excluding retired skill names (MDM skips reverse discovery) | Extract + embed (fallback only) |
+| 11 | `scripts/setup-user-settings.sh/.ps1` | Field-level bidirectional sync of `~/.claude/settings.json` (except `hooks`) with dotprofile `profile.json` | Pure extract (with resolver) |
+| 12 | `scripts/setup-user-hooks.sh/.ps1` | `Q-HAK-4` fail-fast (exits 1 if `deploy-harness` absent): invokes `~/.aitools/bin/register-hooks.py` for native hook configs, the OpenCode `plugin-ts` package (when `~/.config/opencode` exists), and `.deployed-harnesses.json`; Codex, Grok TUI and Gemini CLI only when named | Pure extract |
+
+The two CLIs themselves are installed earlier by `aitools install`:
+`scripts/setup-codex.sh/.ps1` (Step 16b) and `scripts/setup-opencode.sh/.ps1`
+(Step 16c). `build-deploy.sh` copies both with the library inlined.
 
 ## 5. Cross-Harness Compatibility, Dedup Guards, and Operations
 
@@ -455,11 +493,38 @@ detects script-list changes after `git pull`.
   writes anchored `"/.agents/skills/<skill>"` entries into
   `~/.gemini/config/skills.json` `"exclude"` (omitting `"entries"` per RFI
   `e7bd-15`).
-- **OpenCode V2 global isolation (Planned Wave 4):**
-  `~/.config/opencode/AGENTS.md` suppresses OpenCode V2's `~/.claude/CLAUDE.md`
-  fallback without environment variables, and `opencode.json` points
-  `"instructions"` strictly to `["~/.aitools/rules/*.md"]` (never repo-scope
-  `".claude/rules/*.md"`).
+- **OpenCode V2 global isolation:** `setup-user-opencode` step 1 deploys
+  `~/.config/opencode/AGENTS.md` from `USER.md`; a global `AGENTS.md` there
+  stops OpenCode V2 falling back to `~/.claude/CLAUDE.md`
+  (`reference/tool-ops-opencode.md`). Step 2 read-then-merges `opencode.json`:
+  it keeps `"~/.aitools/rules/*.md"` in `"instructions"` and strips stale
+  `.claude/rules` entries (`~/.claude/rules/*.md`, `.claude/rules/*.md`,
+  `./.claude/rules/*.md`, and the same three without `/*.md`), so no
+  repo-scope rule loads globally. It writes only `$schema` (new file) and
+  `instructions`, preserves every other key, and warns without deleting
+  anything when V1 keys (`plugin`, `permission`, `tools`) or a shadowing
+  `~/.opencode/opencode.json` / `opencode.jsonc` exist. Invalid JSON is an
+  error unless `--force` / `-Force` (backup kept).
+- **Codex single instruction file:** `setup-user-codex` step 1 compiles
+  `USER.md` and every non-retired staged rule into one `~/.codex/AGENTS.md`,
+  checks `<= 65,536` UTF-8 bytes before and after the write (rolling back on a
+  violation), and warns when `~/.codex/AGENTS.override.md` exists, because
+  Codex gives that file precedence. Step 2 merges
+  `project_doc_max_bytes = 65536` and `[features] multi_agent = true` plus
+  `profile.json` `codex.config` into `~/.codex/config.toml` through
+  `toml_config_merge()` / `Invoke-TomlConfigMerge`, leaving `[hooks.state]`
+  and every other user key in place.
+- **Hook registration tiers (`scripts/register-hooks.py`):** with
+  `--harnesses auto`, `_detect_target_harnesses()` selects Claude Code always,
+  and Antigravity, Cursor, and OpenCode when their config directory exists;
+  Codex, Grok TUI, and Gemini CLI register only when named. For OpenCode,
+  `_register_plugin_ts()` writes the generated `index.ts` and `package.json`
+  into `~/.config/opencode/plugins/aitools/`. It never creates
+  `~/.config/opencode`, never edits `opencode.json(c)`, refuses a symlinked
+  plugin directory, rejects plugin code that contains `spawnSync` or lacks
+  `Plugin.define`, and backs an existing plugin directory up to
+  `~/.aitools/backups/opencode-plugin/` (5 kept). OpenCode `pre_tool_use`
+  guards run in `observe` (`.claude/rules/hook-rollout.md`).
 - **Single deployed reference store & user-scope boundary:**
   `~/.aitools/reference/` is the only deployed copy of `reference/*.md`; skills
   pair skill-relative `references/*.md` with deployed `~/.aitools/reference/`
@@ -487,6 +552,10 @@ detects script-list changes after `git pull`.
   - `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`, and
     `setup-user-antigravity` emit `OK ... "n/a (no harness rules|skills)"` (or
     `"n/a (no staged instructions)"`) and skip fan-out cleanly.
+  - `setup-user-opencode` and `setup-user-codex` report
+    `"n/a (no staged instructions)"` for `AGENTS.md` (Codex only when no rule
+    is staged either) and still run their config step: the `opencode.json`
+    merge and the `config.toml` merge.
   - `setup-user-skills` activates its FD-9 fallback and deploys `SKILL.md`
     directly from `shared/skills/`.
   - `setup-user-hooks` fails fast (`ERROR`, exit `1`) per `Q-HAK-4` without
@@ -501,6 +570,11 @@ detects script-list changes after `git pull`.
     after `~/.cursor/mcp.json` edits.
   - **Grok Build 2.x:** quit all TUI windows to restart the daemon after
     `config.toml` changes; reload hooks interactively via `/hooks` then `r`.
+  - **Codex CLI:** after `setup-user-hooks` creates or updates
+    `~/.codex/hooks.json`, run `/hooks` in Codex to review and trust the new
+    config (`register-hooks.py` prints this reminder).
+  - **OpenCode V2:** one shared background server serves the CLI, TUI, and
+    Desktop app; its restart rules are in `reference/tool-ops-opencode.md`.
 
 ## 6. Forbidden Global Paths and Common Mistakes
 
@@ -516,6 +590,7 @@ or triggers silent double-loading.
 | `~/.codex/skills/` | `%USERPROFILE%\.codex\skills\` | Deprecated root still scanned with path-only dedup -> duplicate Codex UI entries alongside `~/.agents/skills/` plus Cursor IDE third-party skill scan (leave Codex's built-in `.system/` dir untouched) | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) via `setup-user-agents` |
 | `~/.codex/rules/*.rules` *(for Markdown)* | `%USERPROFILE%\.codex\rules\*.rules` | Starlark `prefix_rule(...)` command execpolicy ONLY; Markdown behavioral rules placed here are ignored | Inline Markdown rules in `~/.codex/AGENTS.md` (`%USERPROFILE%\.codex\AGENTS.md`) |
 | `~/.opencode/` | `%USERPROFILE%\.opencode\` | Unexcluded ancestor-walk project root; OpenCode V2 fails to skip it, silently overriding `~/.config/opencode/` for every repo under `~/repos/*` | `~/.config/opencode/` (`$OPENCODE_CONFIG_DIR`; Windows `%USERPROFILE%\.config\opencode\` `# UNVERIFIED`) |
+| `~/.config/opencode/skills/` | `%USERPROFILE%\.config\opencode\skills\` | A second OpenCode skill root beside `~/.agents/skills/`; `setup-user-opencode` never creates it | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) via `setup-user-agents` |
 | `~/.cursor/AGENTS.md` | `%USERPROFILE%\.cursor\AGENTS.md` | Ignored by Cursor IDE; ingested by Grok Build as bloated legacy relay text | `~/.cursor/rules/user-preferences.mdc` (strip zombie relay section via `setup-user-cursor` step 4a) |
 | `~/.cursor/skills/` *(local workstations)* | `%USERPROFILE%\.cursor\skills\` | Redundant local third skill root; local Cursor reads `~/.agents/skills/` natively (`~/.cursor/skills/` is strictly `cursor-cloud` VM ONLY) | `~/.agents/skills/` locally; `~/.cursor/skills/` in `cursor-cloud` only |
 | `~/.grok/{AGENTS.md,rules/,skills/}` | `%USERPROFILE%\.grok\{AGENTS.md,rules\,skills\}` | Duplicates `~/.claude/*` and `~/.agents/skills/` inside Grok Build (and Cursor IDE scans `~/.grok/skills/` undocumentedly) | Manage `~/.grok/config.toml` ONLY (`[compat.cursor] = false`) |
@@ -535,7 +610,7 @@ or triggers silent double-loading.
 | `setup-user-hooks` exits `1` on a fresh machine | `Q-HAK-4` fail-fast ordering: `~/.aitools/hooks/` or `~/.aitools/bin/register-hooks.py` is absent | Run `deploy-harness` before `setup-user-hooks` (locked Phase E order) |
 | Backing up a retired Antigravity rule inside `~/.gemini/config/rules/` | Antigravity scans the directory and risks loading stray rule backups | `setup-user-antigravity` writes retired-rule backups outside `rules/` to `~/.aitools/backups/antigravity-rules/` (`%USERPROFILE%\.aitools\backups\antigravity-rules\`) |
 | Editing `~/.gemini/config/config.json` from a setup script | Violates read-only safety rule and risks corrupting Antigravity runtime settings | Inspect `config.json` read-only via `antigravity_enabled_plugin_info()` / `Get-AntigravityEnabledPluginInfo` (`scripts/aitools-lib.sh/.ps1`); write excludes only to `~/.gemini/config/skills.json` |
-| Putting `.claude/rules/*.md` in `~/.config/opencode/opencode.json` | Leaks project-scope rules unconditionally (ignoring `paths:`) across every repo | Restrict global `opencode.json` `"instructions"` to `["~/.aitools/rules/*.md"]` |
+| Putting `.claude/rules/*.md` in `~/.config/opencode/opencode.json` | Leaks project-scope rules unconditionally (ignoring `paths:`) across every repo | Keep `"~/.aitools/rules/*.md"` as the only aitools entry in global `opencode.json` `"instructions"`; `setup-user-opencode` strips `.claude/rules` entries on its next run |
 | Splitting `deploy_scripts` or `$deployScripts` across multiple lines | Breaks the self-reload detector in `scripts/aitools` / `scripts/aitools.ps1` | Keep `deploy_scripts="..."` and `$deployScripts = @(...)` on a single line |
 | Running `deploy-harness` or `build-deploy.sh` against real `HOME` in tests | Mutates live user configs and dotprofile `deploy/` tree | Always isolate `HOME` / `USERPROFILE` (and `$env:AITOOLS_LOG_DIR` on Windows) under `.scratch/session-<id>/` or OS temp |
 
@@ -567,7 +642,7 @@ Commander RFIs `e7bd-14`, `e7bd-15`, and `e7bd-28` retired both
 `~/.gemini/config/` delivery:
 
 - **Why retirement succeeded:** Wave 1 rule trimming reduced the six Always-On
-  rules plus `USER.md` to ~40 KB deployed (~9.7k-11.1k tokens, well under the
+  rules plus `USER.md` to ~41 KB deployed (~9.9k-11.3k tokens, well under the
   20,000-token `defaultRulesBudget`, with every file well below `24,000 B`).
   Native `<user_rules>` auto-loads at Turn 0, survives `/compact`, and inherits
   into `self`, `research`, and `run_workflow` subagents with zero `read_file`
@@ -608,7 +683,10 @@ green.
 
 Verifies that `deploy-harness` auto-deploys `reference/deploy-harness-fanout.md`
 to `~/.aitools/reference/deploy-harness-fanout.md` and stages
-`instructions/USER.md`, `rules/`, `skills/`, and `hooks/`.
+`instructions/USER.md`, `rules/`, `skills/`, and `hooks/`, then runs the
+OpenCode and Codex fan-outs into empty config directories under the same
+temporary `HOME` (expected: `AGENTS.md` and `opencode.json` under
+`.config/opencode/`, `AGENTS.md` and `config.toml` under `.codex/`).
 
 macOS / Linux (save to `.scratch/session-<id>/verify-fanout.sh` and run with
 `bash`; uses an absolute OS-temp `HOME` cleaned via `trap`, never deleting
@@ -623,16 +701,27 @@ HOME="$TMP_HOME" bash scripts/deploy-harness.sh --force --skip-config < /dev/nul
 test -f "$TMP_HOME/.aitools/reference/deploy-harness-fanout.md"
 diff -q reference/deploy-harness-fanout.md "$TMP_HOME/.aitools/reference/deploy-harness-fanout.md"
 ls -1 "$TMP_HOME/.aitools/rules" "$TMP_HOME/.aitools/instructions"
+export OPENCODE_CONFIG_DIR="$TMP_HOME/.config/opencode" CODEX_HOME="$TMP_HOME/.codex"
+mkdir -p "$OPENCODE_CONFIG_DIR" "$CODEX_HOME"
+HOME="$TMP_HOME" bash scripts/setup-user-opencode.sh --force < /dev/null
+HOME="$TMP_HOME" bash scripts/setup-user-codex.sh --force < /dev/null
+ls -1 "$TMP_HOME/.config/opencode" "$TMP_HOME/.codex"
+wc -c "$TMP_HOME/.codex/AGENTS.md"
 ```
 
 Windows (PowerShell — isolates `$env:USERPROFILE`, `$env:HOME`, and
 `$env:AITOOLS_LOG_DIR` to an absolute OS-temp path so `Initialize-Logging`
-never writes to real `$HOME\.aitools\logs`):
+never writes to real `$HOME\.aitools\logs`, and points
+`$env:OPENCODE_CONFIG_DIR` and `$env:CODEX_HOME` into it; the bash script does
+the same with `export`, so an override set in your shell cannot redirect the
+run to a real config directory):
 
 ```powershell
 $origUserProfile = $env:USERPROFILE
 $origHome = $env:HOME
 $origLogDir = $env:AITOOLS_LOG_DIR
+$origOpencodeDir = $env:OPENCODE_CONFIG_DIR
+$origCodexHome = $env:CODEX_HOME
 $tmpHome = Join-Path ([IO.Path]::GetTempPath()) ("ait-fanout-verify-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmpHome | Out-Null
 try {
@@ -643,7 +732,17 @@ try {
     Test-Path (Join-Path $tmpHome ".aitools\reference\deploy-harness-fanout.md")
     (Get-FileHash reference/deploy-harness-fanout.md).Hash -eq (Get-FileHash (Join-Path $tmpHome ".aitools\reference\deploy-harness-fanout.md")).Hash
     Get-ChildItem (Join-Path $tmpHome ".aitools\rules"), (Join-Path $tmpHome ".aitools\instructions")
+    # Codex and OpenCode Windows paths are # UNVERIFIED
+    $env:OPENCODE_CONFIG_DIR = Join-Path $tmpHome ".config\opencode"
+    $env:CODEX_HOME = Join-Path $tmpHome ".codex"
+    New-Item -ItemType Directory -Force -Path $env:OPENCODE_CONFIG_DIR, $env:CODEX_HOME | Out-Null
+    pwsh -NoProfile -File scripts/setup-user-opencode.ps1 -Force
+    pwsh -NoProfile -File scripts/setup-user-codex.ps1 -Force
+    Get-ChildItem $env:OPENCODE_CONFIG_DIR, $env:CODEX_HOME
+    (Get-Item (Join-Path $env:CODEX_HOME "AGENTS.md")).Length
 } finally {
+    if ($null -eq $origOpencodeDir) { Remove-Item Env:OPENCODE_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:OPENCODE_CONFIG_DIR = $origOpencodeDir }
+    if ($null -eq $origCodexHome) { Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue } else { $env:CODEX_HOME = $origCodexHome }
     $env:USERPROFILE = $origUserProfile
     if ($null -eq $origHome) { Remove-Item Env:HOME -ErrorAction SilentlyContinue } else { $env:HOME = $origHome }
     if ($null -eq $origLogDir) { Remove-Item Env:AITOOLS_LOG_DIR -ErrorAction SilentlyContinue } else { $env:AITOOLS_LOG_DIR = $origLogDir }
@@ -656,8 +755,10 @@ try {
 Checks deployed targets, confirms forbidden global paths are absent (ignoring
 Codex's built-in `~/.codex/skills/.system/`), guards optional harness checks
 gracefully, inspects Antigravity byte budgets and `trigger: always_on` headers,
-and inspects `skills.json` (absent on `absent-clean` machines) and
-`${GROK_HOME:-~/.grok}/config.toml`.
+inspects `skills.json` (absent on `absent-clean` machines) and
+`${GROK_HOME:-~/.grok}/config.toml`, and reports the Codex and OpenCode
+targets when those harnesses are present (it prints only the `rules` lines of
+`opencode.json`, never the whole file).
 
 macOS / Linux (save to `.scratch/session-<id>/audit-fanout.sh` and run with
 `bash`):
@@ -700,6 +801,20 @@ fi
 # 4. Inspect Grok Build [compat.cursor]
 GROK_CFG="${GROK_HOME:-$HOME/.grok}/config.toml"
 if [ -f "$GROK_CFG" ]; then cat "$GROK_CFG"; fi
+
+# 5. Inspect Codex and OpenCode targets (when present)
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+if [ -f "$CODEX_DIR/AGENTS.md" ]; then wc -c "$CODEX_DIR/AGENTS.md"; fi
+if [ -e "$CODEX_DIR/AGENTS.override.md" ]; then printf 'PRESENT (shadows AGENTS.md): %s\n' "$CODEX_DIR/AGENTS.override.md"; fi
+OC_DIR="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"
+if [ -d "$OC_DIR" ]; then
+    if [ -f "$OC_DIR/AGENTS.md" ]; then wc -c "$OC_DIR/AGENTS.md"; fi
+    if [ -f "$OC_DIR/opencode.json" ]; then
+        grep -n 'rules' "$OC_DIR/opencode.json" || printf 'CHECK: no rules entry in opencode.json\n'
+    fi
+    if [ -d "$OC_DIR/plugins/aitools" ]; then ls -1 "$OC_DIR/plugins/aitools"; else printf 'INFO: no aitools plugin package in %s\n' "$OC_DIR/plugins"; fi
+    if [ -e "$OC_DIR/skills" ]; then printf 'PRESENT (check): %s\n' "$OC_DIR/skills"; fi
+fi
 ```
 
 Windows (PowerShell — Antigravity, Codex, and OpenCode Windows paths are
@@ -770,6 +885,33 @@ $grokDir = if ($env:GROK_HOME) { $env:GROK_HOME } else { "$env:USERPROFILE\.grok
 if (Test-Path -LiteralPath (Join-Path $grokDir "config.toml")) {
     Get-Content (Join-Path $grokDir "config.toml")
 }
+
+# 5. Inspect Codex and OpenCode targets (# UNVERIFIED on Windows)
+$codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$env:USERPROFILE\.codex" }
+if (Test-Path -LiteralPath (Join-Path $codexDir "AGENTS.md")) {
+    Get-Item (Join-Path $codexDir "AGENTS.md") | Select-Object Name, Length
+}
+if (Test-Path -LiteralPath (Join-Path $codexDir "AGENTS.override.md")) {
+    Write-Output "PRESENT (shadows AGENTS.md): $(Join-Path $codexDir 'AGENTS.override.md')"
+}
+$ocDir = if ($env:OPENCODE_CONFIG_DIR) { $env:OPENCODE_CONFIG_DIR } else { "$env:USERPROFILE\.config\opencode" }
+if (Test-Path -LiteralPath $ocDir) {
+    if (Test-Path -LiteralPath (Join-Path $ocDir "AGENTS.md")) {
+        Get-Item (Join-Path $ocDir "AGENTS.md") | Select-Object Name, Length
+    }
+    if (Test-Path -LiteralPath (Join-Path $ocDir "opencode.json")) {
+        $ruleLines = Select-String -Path (Join-Path $ocDir "opencode.json") -Pattern "rules"
+        if ($ruleLines) { $ruleLines } else { Write-Output "CHECK: no rules entry in opencode.json" }
+    }
+    if (Test-Path -LiteralPath (Join-Path $ocDir "plugins\aitools")) {
+        Get-ChildItem (Join-Path $ocDir "plugins\aitools") | Select-Object Name
+    } else {
+        Write-Output "INFO: no aitools plugin package in $(Join-Path $ocDir 'plugins')"
+    }
+    if (Test-Path -LiteralPath (Join-Path $ocDir "skills")) {
+        Write-Output "PRESENT (check): $(Join-Path $ocDir 'skills')"
+    }
+}
 ```
 
 ### 8.3 Repository Documentation, Metadata, and Size Checks
@@ -817,7 +959,10 @@ Deployed paths below live under `~/.aitools/reference/` on macOS/Linux and
   (`~/.aitools/reference/rules.md`, `~/.aitools/reference/skills.md`)
 - Per-harness verified operational references:
   `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`,
-  `reference/tool-ops-grok-build.md`
+  `reference/tool-ops-grok-build.md`, `reference/tool-ops-codex.md`,
+  `reference/tool-ops-opencode.md`
+- Hook wire contracts and the generated capability matrix:
+  `reference/hook-spec-template.md`, `reference/harness-matrix.md`
 - Supported platforms, environments, and Windows notes:
   `reference/cross-platform-detail.md`
 - Dotprofile and machine-profile resolution: `reference/user-repo.md`
