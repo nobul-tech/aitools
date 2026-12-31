@@ -17,9 +17,9 @@ and Grok Build 2.x, Codex, and OpenCode V2: source boundaries, staging in
 `~/.aitools/`, universal `~/.agents/skills/` versus per-harness rules and
 instructions, Antigravity Option AGY-Direct budget and collision guards,
 macOS/Linux and Windows target paths, locked Phase E orchestrator order,
-environment overrides, forbidden global paths, Agent Relay and
-`aitools-bootstrap.md` retirement, and dual bash/PowerShell verification
-commands. Excludes interactive review menus
+environment overrides, post-deploy reload pointers, forbidden global paths,
+Agent Relay, `aitools-bootstrap.md` and user-scope skill retirements, and
+dual bash/PowerShell verification commands. Excludes interactive review menus
 (`reference/managed-file-deployment.md`), manifest reconciliation internals
 (`reference/artifact-manifests.md`), template interpolation detail
 (`reference/managed-context.md`), per-harness runtime behavior
@@ -412,19 +412,21 @@ completely outside Antigravity's auto-load scan paths.
 
 ### Target Directories Across Staging and All Five Harnesses
 
-Windows paths for Antigravity, Codex, and OpenCode remain `# UNVERIFIED` until
-empirically tested on Windows 11. On Windows, `%USERPROFILE%\.agents\skills\`
-is verified for Cursor/Grok Build, while Antigravity, Codex, and OpenCode
-discovery of `%USERPROFILE%\.agents\skills\` inherits `# UNVERIFIED`.
+Windows paths for Antigravity, Grok Build, Codex, and OpenCode remain
+`# UNVERIFIED` until empirically tested on Windows 11
+(`reference/tool-ops-grok-build.md` records Grok Build as not verified on
+Windows). No harness's discovery of `%USERPROFILE%\.agents\skills\` has been
+verified on Windows either, so the hub path carries `# UNVERIFIED` for every
+consumer.
 
 | Target / Harness | macOS / Linux (`~/`) | Windows (`%USERPROFILE%\`) | Status & Per-Script Presence Guard | Managed Files & Conversion | Single-Owner / Dedup Guard & Summary Tool Labels |
 | --- | --- | --- | --- | --- | --- |
 | **Staging** (`deploy-harness`) | `~/.aitools/` | `%USERPROFILE%\.aitools\` | **Shipped**; always created by `deploy-harness` | `rules/`, `skills/`, `hooks/` (+ `<dir>/.aitools-<kind>-manifest`), `instructions/USER.md` (`MANAGED_NO_REVIEW=true`), `reference/`, `registries/`, `bin/` (5 CLIs), `config.json`, `backups/` | Retires legacy `~/.aitools/antigravity/`; single canonical `reference/` store; summary: `"harness files"`, `"aitools config"` (normal), `"config.json"` (`--skip-config` / no bootstrap) |
 | **Claude Code** (`setup-user-claude`, `-mcp`, `-settings`, `-hooks`) | `~/.claude/` + `~/.claude.json` | `%USERPROFILE%\.claude\` + `%USERPROFILE%\.claude.json` | **Shipped**; `setup-user-claude` creates `~/.claude/` | `CLAUDE.md` (adopt filter -> dotprofile), `rules/*.md` (adopt -> `shared/rules/`), `skills/<21>/` (adopt -> `shared/skills/`), `settings.json` (profile sync + `hooks`), `~/.claude.json` (`mcpServers`) | Required skill copy because Claude Code refuses `~/.agents/skills/`; summary: `"claude.md"`, `"claude rules"`, `"claude skills"`, `"claude mcp"`, `"claude settings"`, `"claude hooks"` |
-| **Universal Skills Hub** (`setup-user-agents`) | `~/.agents/skills/` | `%USERPROFILE%\.agents\skills\` *(Win AGY/Codex/OC `# UNVERIFIED`)* | **Shipped**; presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` | `skills/<21>/` fanned out from `~/.aitools/skills/` (adopt -> `shared/skills/`); preserves user skills and symlinks | **SKILLS ONLY** (never creates `rules/` or `AGENTS.md`); read by 4/5 harnesses; summary: `"agents skills"` |
+| **Universal Skills Hub** (`setup-user-agents`) | `~/.agents/skills/` | `%USERPROFILE%\.agents\skills\` `# UNVERIFIED` (discovery by every consumer) | **Shipped**; presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` | `skills/<21>/` fanned out from `~/.aitools/skills/` (adopt -> `shared/skills/`); preserves user skills and symlinks | **SKILLS ONLY** (never creates `rules/` or `AGENTS.md`); read by 4/5 harnesses; summary: `"agents skills"` |
 | **Antigravity** (`setup-user-antigravity`, `-mcp`, `-hooks`) | `~/.gemini/config/` | `%USERPROFILE%\.gemini\config\` `# UNVERIFIED` | **Shipped** (Option AGY-Direct); `setup-user-antigravity` & `setup-user-hooks` strictly dir-guarded (never create `~/.gemini/config`); `setup-user-mcp` checks `antigravity_is_installed` / `Test-AntigravityInstalled` (dir OR `agy` on `PATH`) and creates dir if `agy` is on `PATH` | `AGENTS.md` (from `USER.md`, no FM, `<24,000 B`), `rules/*.md` (`trigger: always_on`, no adopt), `skills.json` (`exclude`, live match `T` on macOS), `mcp_config.json`, `hooks.json` | `config.json` strictly READ-ONLY; retires `plugins/aitools/`; `skills.json` anchored `"/.agents/skills/<name>"` shields enabled-plugin collisions; summary: `"antigravity"`, `"antigravity agents"`, `"antigravity rules"`, `"antigravity skills"`, `"antigravity mcp"`, `"antigravity hooks"` |
 | **Cursor IDE / CLI** (`setup-user-cursor`, `setup-cursor-ide-mcp`, `-hooks`) | `~/.cursor/` | `%USERPROFILE%\.cursor\` | **Shipped**; `setup-user-cursor` steps 4-5 (rules/skills) & `setup-user-hooks` presence-guarded on `~/.cursor`; `setup-cursor-ide-mcp` unconditionally creates `~/.cursor/` | `rules/*.mdc` (`alwaysApply: true` via `cursor_rule_from_md` / `ConvertTo-CursorRule`, no adopt), `rules/user-preferences.mdc` (from `USER.md`), `skills/<21>/` in `cursor-cloud` ONLY, `mcp.json`, `hooks.json` | Step 4a strips zombie `~/.cursor/AGENTS.md` relay section; local Cursor emits `OK "cursor skills" "n/a (uses ~/.agents/skills)"`; `cli-config.json` untouched; summary: `"cursor cli"`, `"cursor rules"`, `"cursor skills"`, `"cursor ide mcp"`, `"cursor hooks"` |
-| **Grok Build 2.x** (`setup-user-cursor` step 6) | `~/.grok/` (`$GROK_HOME`) | `%USERPROFILE%\.grok\` (`$env:GROK_HOME`) | **Shipped**; presence-guarded on `${GROK_HOME:-~/.grok}` (never creates it) | `config.toml` ONLY via `toml_config_merge` / `Invoke-TomlConfigMerge` (managed `[compat.cursor] = false` defaults + `profile.json` `grok.config`) | Keeps `~/.grok/{AGENTS.md,rules/,skills/}` absent; reads `~/.claude/*` (`compat.claude = true`) + `~/.agents/skills/` (name-deduped) with zero Cursor double-load; summary: `"grok config"` |
+| **Grok Build 2.x** (`setup-user-cursor` step 6) | `~/.grok/` (`$GROK_HOME`) | `%USERPROFILE%\.grok\` (`$env:GROK_HOME`) `# UNVERIFIED` | **Shipped**; presence-guarded on `${GROK_HOME:-~/.grok}` (never creates it) | `config.toml` ONLY via `toml_config_merge` / `Invoke-TomlConfigMerge` (managed `[compat.cursor] = false` defaults + `profile.json` `grok.config`) | Keeps `~/.grok/{AGENTS.md,rules/,skills/}` absent; reads `~/.claude/*` (`compat.claude = true`) + `~/.agents/skills/` (name-deduped) with zero Cursor double-load; summary: `"grok config"` |
 | **Codex CLI** (`setup-user-codex`, `-hooks`) | `~/.codex/` (`$CODEX_HOME`) | `%USERPROFILE%\.codex\` (`$env:CODEX_HOME`) `# UNVERIFIED` | **Shipped**; `setup-user-codex` presence-guarded via `codex_is_installed` / `Test-CodexInstalled` (config dir exists or the `codex` CLI is installed; creates the dir only in the second case); `hooks.json` stays Tier-2 opt-in (`setup-user-hooks.sh --harnesses codex` / `setup-user-hooks.ps1 -Harness codex`) | `AGENTS.md` (`USER.md` + every non-retired Always-On rule inlined, `<= 65,536 B` checked before and after the write with rollback, no adopt), `config.toml` (`project_doc_max_bytes = 65536` and `[features] multi_agent = true` plus `profile.json` `codex.config`, via `toml_config_merge` / `Invoke-TomlConfigMerge`; `[hooks.state]` preserved), `hooks.json` (opt-in; SHA-256 trust approval via `/hooks`) | Reads skills from `~/.agents/skills/`; **never** creates `~/.codex/skills/` (duplicate UI entries); never writes Markdown to `~/.codex/rules/` (`*.rules` is Starlark execpolicy ONLY); never modifies `AGENTS.override.md` (`WARN` when present); summary: `"codex"`, `"codex agents"`, `"codex config"`, `"codex hooks"` |
 | **OpenCode V2** (`setup-user-opencode`, `-hooks`) | `~/.config/opencode/` (`$OPENCODE_CONFIG_DIR`) | `%USERPROFILE%\.config\opencode\` (`$env:OPENCODE_CONFIG_DIR`) `# UNVERIFIED` | **Shipped**; `setup-user-opencode` presence-guarded via `opencode_is_installed` / `Test-OpencodeInstalled` (config dir exists or `opencode` is on `PATH`; creates the dir only in the second case); `setup-user-hooks` registers OpenCode as Tier-1 only when the config dir already exists (never creates it) | `AGENTS.md` (copy of `USER.md`, non-empty check, no adopt), `opencode.json` (read-then-merge: keeps `"~/.aitools/rules/*.md"` in `instructions`, strips stale `.claude/rules` entries, writes `$schema` on a new file, preserves every other key), `plugins/aitools/{index.ts,package.json}` (generated `plugin-ts` package written by `register-hooks.py`) | Reads skills from `~/.agents/skills/` (ID-deduped); **never** creates `~/.opencode/` (ancestor-walk footgun) or `~/.config/opencode/skills/`; `WARN` on an existing `~/.opencode/opencode.json*` and on V1 keys (`plugin`, `permission`, `tools`); `register-hooks.py` never edits `opencode.json(c)` and backs the plugin dir up to `~/.aitools/backups/opencode-plugin/`; summary: `"opencode"`, `"opencode agents"`, `"opencode config"`, `"opencode hooks"` |
 
@@ -817,8 +819,8 @@ if [ -d "$OC_DIR" ]; then
 fi
 ```
 
-Windows (PowerShell — Antigravity, Codex, and OpenCode Windows paths are
-`# UNVERIFIED`):
+Windows (PowerShell — Antigravity, Grok Build, Codex, and OpenCode Windows
+paths, and the `.agents\skills` hub, are `# UNVERIFIED`):
 
 ```powershell
 # 1. Confirm deployed reference and (when present) universal skills hub
