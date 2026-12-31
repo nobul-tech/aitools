@@ -307,6 +307,10 @@ that tool.
 | `codex` | setup-codex, setup-user-codex (not-installed `n/a` skip, bad-argument, and config/work-dir errors) |
 | `codex agents` | setup-user-codex (`~/.codex/AGENTS.md` compilation, `<= 65,536 B` validation, and `AGENTS.override.md` warning) |
 | `codex config` | setup-user-codex (`~/.codex/config.toml` merge via `toml_config_merge` / `Invoke-TomlConfigMerge`, preserving `[hooks.state]`) |
+| `opencode` | setup-opencode, setup-user-opencode (not-installed `n/a` skip, bad-argument and config/work-dir errors, and the `~/.opencode/opencode.json*` shadow warning) |
+| `opencode agents` | setup-user-opencode (`~/.config/opencode/AGENTS.md` from `~/.aitools/instructions/USER.md`, non-empty validation) |
+| `opencode config` | setup-user-opencode (`~/.config/opencode/opencode.json` `instructions` merge, V1-key warning, post-write validation with rollback) |
+| `opencode hooks` | setup-user-hooks (`opencode` `plugin-ts` package in `~/.config/opencode/plugins/aitools/`, registered automatically when `~/.config/opencode` exists) |
 | `skills` | setup-user-skills (fanned-out mode: `n/a (fanned out)`, reverse-discovery errors) |
 | `cursor ide mcp` | setup-cursor-ide-mcp |
 | `python` | setup-python |
