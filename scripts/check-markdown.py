@@ -65,6 +65,8 @@ GFM_DELIM_CELL_RE = re.compile(r"^:?-+:?$")
 UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 # Start of an HTML block (CommonMark allows up to three leading spaces).
 HTML_BLOCK_START_RE = re.compile(r"^[ \t]{0,3}<")
+# A list item with no content: the marker alone on its line.
+EMPTY_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]*$")
 
 IGNORED_DIRS: frozenset[str] = frozenset(
     {
@@ -414,10 +416,13 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
     A table is a header row with an unescaped pipe, followed by a delimiter row
     with the same number of cells at the same blockquote depth, plus the rows
     after it up to a blank line, a heading, a fence, a thematic break, a list
-    item, an HTML block or comment, or a change of blockquote depth. Indentation is not checked: a table indented inside a
-    list item is a table, and an indented code block is exempt from MD013 too
-    (code_blocks: false). Stricter than doc.table_lines, which also counts any
-    line that starts with a pipe.
+    item (empty or not), an HTML block or comment, a line indented four or more
+    columns past the header, or a change of blockquote depth. Every stop errs
+    toward ending the table early, so MD013 never skips a line that
+    markdownlint checks. The header itself may be indented: a table indented
+    inside a list item is a table, and an indented code block is exempt from
+    MD013 too (code_blocks: false). Stricter than doc.table_lines, which also
+    counts any line that starts with a pipe.
     """
     skip = doc.in_fence_lines | doc.html_comment_lines
     lines = doc.clean_lines
@@ -438,17 +443,20 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
             i += 1
             continue
         found.update((i, i + 1))
+        head_indent = len(head) - len(head.lstrip(" \t"))
         j = i + 2
         while j < len(lines) and j not in skip:
             row_depth, row = _split_blockquote(lines[j])
             if (
                 row_depth != depth
                 or row.strip() == ""
+                or len(row) - len(row.lstrip(" \t")) >= head_indent + 4
                 or ATX_HEADING_RE.match(row)
                 or FENCE_OPEN_RE.match(row)
                 or THEMATIC_BREAK_RE.match(row)
                 or UL_ITEM_RE.match(row)
                 or OL_ITEM_RE.match(row)
+                or EMPTY_LIST_ITEM_RE.match(row)
                 or HTML_BLOCK_START_RE.match(row)
             ):
                 break
@@ -738,14 +746,15 @@ def check_core_markdown(rel_path: str, doc: ParsedDoc) -> tuple[list[Finding], s
         else:
             blank_run = 0
 
-    # MD013: 80-col line length (strict: false, stern: false; skips tables, fences, frontmatter, comments).
+    # MD013: 80-col line length (strict: false, stern: false; skips tables, fences, frontmatter).
     # Same test as markdownlint v0.42 md013.mjs: the last run of non-whitespace may
     # cross the limit only when it starts within it, so it is cut to one character
     # before measuring. Lengths are UTF-16 code units, as JavaScript counts them.
     # Tables are GFM tables only (_md013_table_lines), not every line with a pipe.
+    # HTML comment lines are checked: markdownlint checks them too.
     md013_tables = _md013_table_lines(doc)
     for i in range(doc.frontmatter_end, len(doc.lines)):
-        if i in doc.in_fence_lines or i in md013_tables or i in doc.html_comment_lines:
+        if i in doc.in_fence_lines or i in md013_tables:
             continue
         line = doc.lines[i]
         relaxed = MD013_LAST_RUN_RE.sub("#", line, count=1)

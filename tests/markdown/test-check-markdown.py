@@ -612,6 +612,28 @@ MD013_PARITY_CASES: list[tuple[str, list[str], int, bool]] = [
         3,
         True,
     ),
+    *[
+        (
+            f"line after an empty list item {marker} that ends a table",
+            ["| A | B |", "| --- | --- |", "| a | b |", marker, _md013_line(84, 80)],
+            4,
+            True,
+        )
+        for marker in ("-", "*", "+", "1.", "1)")
+    ],
+    (
+        "line after an indented code line that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "    code", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line inside an HTML comment block after a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "<!--", _md013_line(84, 80), "-->"],
+        4,
+        True,
+    ),
+    ("HTML comment on one line, 90 columns", ["<!-- " + _md013_line(86, 80) + " -->"], 0, True),
     ("pipe line that is not a table", ["| " + _md013_line(90, 85) + " | b |"], 0, True),
     (
         "header and delimiter cell counts differ, so not a table",
