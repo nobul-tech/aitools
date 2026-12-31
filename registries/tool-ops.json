@@ -352,6 +352,7 @@
       "versionDeps": {
         "verifiedVersion": "grok 2.0.15 (f5c6f2a85b5a, public 1.0.106) [unified] (agent-host)",
         "verifiedOn": "macOS arm64 (nobul-mac), 2026-12-10; not verified on Windows or Linux",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "the agent-host version changes; read it only under isolation (F-15), never with the real home (F-11)",
         "items": [
           { "id": "one-binary", "fact": "agent, grok, cursor-agent, agent-host and the cursor agent shim run one X.AI-signed binary, ~/.grok/downloads/agent-host-2.0.15-macos-aarch64, installed by the Cursor CLI's agent-host switch at 2026-12-10T01:26:17Z (~/.cursor/grok-switch.json); switch back: cursor-agent update --channel cursor", "source": "baf2-4 report, Objective 1" },
@@ -690,6 +691,7 @@
       "versionDeps": {
         "verifiedVersion": "Antigravity 2.0",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-13 (sessions 83f8be3d, f965c607; probes 1d6c-1, 1d6c-11, f026-1, f026-2); Windows and Linux untested",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "Antigravity updates its tool declarations, rule auto-load caps, or hooks.json schema, or when Task 14 live canaries / Windows verification run",
         "items": [
           { "id": "read-file-cap", "fact": "read_file caps each call at 800 lines or 46,080 bytes and returns Partial read; callers must continue with ByteOffset (and StartLine/EndLine past 800 lines) until the entire file is read", "source": "probe 1d6c-1 (2026-12-10)" },
@@ -921,6 +923,7 @@
       "versionDeps": {
         "verifiedVersion": "codex-cli 0.180.0 (isolated HOME)",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/2026-12-30 (isolated HOME install/upgrade matrix + hook unit/dispatch suites); live real-HOME, Windows 11, Linux, and desktop ChatGPT.app untested",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "Codex CLI changes standalone install layout, AGENTS.md project_doc_max_bytes limit, Starlark .rules execpolicy engine, hooks.json schema / SHA-256 trust model, or when live real-HOME / Windows 11 / Linux / desktop canaries run",
         "items": [
           { "id": "standalone-layout", "fact": "Standalone installer places releases under ~/.codex/packages/standalone/releases/<ver>-<target>/ and links ~/.local/bin/codex + ~/.local/bin/codex-code-mode-host (Windows: NTFS junction %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin # UNVERIFIED); CODEX_NON_INTERACTIVE=1 is mandatory to suppress /dev/tty prompts", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md (2026-12-29)" },
@@ -1173,6 +1176,7 @@
       "versionDeps": {
         "verifiedVersion": "opencode v2.7.0 (archive + isolated trials); bundled OpenCode.app opencode-cli v2.6.7 (read-only audit)",
         "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/30; Windows 11 and Ubuntu Linux # UNVERIFIED",
+        "platforms": { "macos": "tested", "windows": "untested", "linux": "untested" },
         "recheckWhen": "OpenCode V2 changes @opencode/plugin hook API, tool names, read cap, Code Mode execute behavior, or config schema, or when live macOS/Windows/Linux trials execute",
         "items": [
           { "id": "min-safe-version", "fact": "Enforce minVersion >= 2.2.6 across setup-opencode.{sh,ps1} (patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx)", "source": "reference/evaluations/opencode-multiplatform-2026-12-29.md §4.2" },

@@ -24,6 +24,7 @@ Platform: macOS, Linux, Windows (Python 3.10+ stdlib only, no OS guard).
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -52,6 +53,25 @@ if str(HOOKS_DIR) not in sys.path:
 
 from ait_hooks.ir import EVENT_TYPES  # noqa: E402
 from ait_hooks.lib.path_walk import DEFAULT_MAX_HOPS, resolve_safe_path  # noqa: E402
+
+
+def _load_generator_module() -> Any:
+    """Load scripts/generate-harness-matrix.py once as a module (its file name has hyphens).
+
+    The oracles below reuse the generator's own constants and join function, so
+    the test and the generator read one source instead of two copies.
+    """
+    spec = importlib.util.spec_from_file_location("generate_harness_matrix", SCRIPT_PATH)
+    if spec is None or spec.loader is None:
+        raise AssertionError(f"cannot load generator module: {SCRIPT_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses look the module up in sys.modules while building its classes.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+GEN = _load_generator_module()
 
 TOP_DIRS = (
     "registries/",
@@ -192,10 +212,19 @@ def _load_tool_ops_tools() -> dict[str, Any]:
 
 
 def _join_tool_ops_entry(tools: dict[str, Any], harness_id: str) -> dict[str, Any] | None:
-    """Join a manifest harness id to a /tool-ops entry by key, formerKeys, or synonyms."""
+    """Join a manifest harness id to a /tool-ops entry, in the generator's order.
+
+    Direct key, then the generator module's own HARNESS_TOOL_OPS_ALIASES table
+    (one source, not a copy), then formerKeys, then synonyms.
+    """
     direct = tools.get(harness_id)
     if isinstance(direct, dict):
         return direct
+    alias_key = GEN.HARNESS_TOOL_OPS_ALIASES.get(harness_id)
+    if alias_key is not None:
+        aliased = tools.get(alias_key)
+        if isinstance(aliased, dict):
+            return aliased
     for key in sorted(tools):
         entry = tools[key]
         if isinstance(entry, dict) and harness_id in (entry.get("formerKeys") or []):
@@ -216,9 +245,14 @@ def _expected_status_from_tool_ops(entry: dict[str, Any] | None) -> str | None:
 
     Follows the matrix's Empirical Status Key:
     - U: no /tool-ops entry joins the harness, so no verification record exists.
+    - T (macOS runtime) / D (hooks) / U (<platforms>): the entry has
+      verification records, its live real-home hooks canary is pending, and
+      its structured `versionDeps.platforms` records macOS as tested and at
+      least one of Windows (Win) or Linux as untested, listed in that order.
     - D: the entry has verification records but its live real-home hooks
-      canary is still pending (documented and unit-tested, not live-tested).
-    - None: neither rule applies (an entry with no verification records, or
+      canary is still pending (documented and unit-tested, not live-tested),
+      and the rule above does not apply.
+    - None: no rule applies (an entry with no verification records, or
       records without a pending live canary); such a harness needs a
       hand-written expectation.
     A manifest `empiricalStatus` override is not read here: a harness that
@@ -232,9 +266,19 @@ def _expected_status_from_tool_ops(entry: dict[str, Any] | None) -> str | None:
     blob = " ".join(
         [str(entry.get("hooksStatus") or "")] + [str(v.get("target") or "") for v in records]
     ).lower()
-    if "pending" in blob:
-        return "D"
-    return None
+    if "pending" not in blob:
+        return None
+    version_deps = entry.get("versionDeps")
+    platforms = version_deps.get("platforms") if isinstance(version_deps, dict) else None
+    if isinstance(platforms, dict) and platforms.get("macos") == "tested":
+        untested = [
+            label
+            for key, label in (("windows", "Win"), ("linux", "Linux"))
+            if platforms.get(key) == "untested"
+        ]
+        if untested:
+            return f"T (macOS runtime) / D (hooks) / U ({', '.join(untested)})"
+    return "D"
 
 
 def _expected_registration_mode_from_manifest(harness_cfg: dict[str, Any]) -> str | None:
@@ -588,6 +632,49 @@ class TestRealRepoMatrix(unittest.TestCase):
             self.assertEqual(hooks_by_id["partial-read-guard"][agy_h_idx], "`observe`")
             self.assertEqual(hooks_by_id["partial-read-guard"][cdx_h_idx], "\u2014")
 
+    def test_oracle_join_matches_generator_join_for_every_manifest_harness(self) -> None:
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        tools = _load_tool_ops_tools()
+        for hid in manifest["harnesses"]:
+            gen_key, gen_entry, _ = GEN._resolve_tool_ops_entry(hid, tools)
+            oracle_entry = _join_tool_ops_entry(tools, hid)
+            oracle_key = next((k for k, v in tools.items() if v is oracle_entry), None)
+            self.assertTrue(
+                oracle_entry is gen_entry,
+                f"{hid}: the test oracle joins /tool-ops key {oracle_key!r}, "
+                f"the generator joins {gen_key!r}",
+            )
+
+    def test_display_name_prefers_direct_key_tool_ops_display_name(self) -> None:
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        tools = _load_tool_ops_tools()
+        with tempfile.TemporaryDirectory() as td:
+            _, text, _ = self._generate_to_temp(td)
+            header = _extract_table_header(text, "Harness Overview")
+            name_idx = header.index("Display Name")
+            rows = {r[0].strip("`"): r for r in _extract_table_rows(text, "Harness Overview")}
+            for hid, cfg in manifest["harnesses"].items():
+                explicit = cfg.get("displayName")
+                direct = tools.get(hid)
+                direct_name = direct.get("displayName") if isinstance(direct, dict) else None
+                if isinstance(explicit, str) and explicit.strip():
+                    expected = explicit.strip()
+                elif hid == "cursor":
+                    # Cursor joins grok-build by formerKeys; the Cursor IDE keeps its name.
+                    expected = "Cursor"
+                elif isinstance(direct_name, str) and direct_name.strip():
+                    expected = direct_name.strip()
+                else:
+                    self.assertIn(
+                        hid,
+                        GEN.KNOWN_DISPLAY_NAMES,
+                        f"{hid}: no direct-key /tool-ops displayName and no "
+                        "KNOWN_DISPLAY_NAMES entry in the generator",
+                    )
+                    expected = GEN.KNOWN_DISPLAY_NAMES[hid]
+                with self.subTest(harness=hid):
+                    self.assertEqual(rows[hid][name_idx], expected, f"{hid} Display Name")
+
     def test_empirical_status_is_honest_against_tool_ops(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             _, text, _ = self._generate_to_temp(td)
@@ -619,9 +706,10 @@ class TestRealRepoMatrix(unittest.TestCase):
                 expected = _expected_status_from_tool_ops(_join_tool_ops_entry(tools, hid))
                 self.assertIsNotNone(
                     expected,
-                    f"{hid}: its /tool-ops data fits neither the U rule (no entry) "
-                    "nor the D rule (verification records, live canary pending); "
-                    "add a hand-written Empirical Status expectation for it",
+                    f"{hid}: its /tool-ops data fits none of the oracle's rules "
+                    "(U: no entry; D or T/D/U: verification records with the live "
+                    "canary pending); add a hand-written Empirical Status "
+                    "expectation for it",
                 )
                 self.assertEqual(
                     rows[hid][status_idx],
@@ -1227,6 +1315,110 @@ class TestFutureHarnesses(unittest.TestCase):
             if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
         ]
         self.assertNotIn("code", field_names, "dead EmpiricalStatus.code field must be removed")
+
+    def test_structured_platforms_drive_status_labels_and_prose_is_fallback(self) -> None:
+        def _hcfg(name: str) -> dict[str, Any]:
+            return {
+                "tier": 2,
+                "configPath": {"posix": f"~/.{name}/h.json", "windows": f"%USERPROFILE%\\.{name}\\h.json"},
+                "timeoutUnit": "seconds",
+                "supportsSessionEnd": True,
+            }
+
+        pending = "native hooks registered; live real-home canary pending"
+        both_prose = "macOS arm64, 2026-12-31; Windows and Linux untested"
+        tool_ops = {
+            "meta": {},
+            "tools": {
+                # platforms wins over prose that names both platforms
+                "plat-win": {
+                    "hooksStatus": pending,
+                    "versionDeps": {
+                        "verifiedOn": both_prose,
+                        "platforms": {"macos": "tested", "windows": "untested", "linux": "tested"},
+                    },
+                },
+                # platforms alone, prose names no untested platform
+                "plat-linux": {
+                    "hooksStatus": pending,
+                    "versionDeps": {
+                        "verifiedOn": "macOS arm64, 2026-12-31",
+                        "platforms": {"macos": "tested", "windows": "tested", "linux": "untested"},
+                    },
+                },
+                # platforms is the only source for macOS too: untested macOS -> plain D
+                "plat-no-macos": {
+                    "hooksStatus": pending,
+                    "versionDeps": {
+                        "verifiedOn": both_prose,
+                        "platforms": {"macos": "untested", "windows": "untested", "linux": "untested"},
+                    },
+                },
+                # no platforms field: the prose heuristic still applies
+                "prose-only": {
+                    "hooksStatus": pending,
+                    "versionDeps": {"verifiedOn": both_prose},
+                },
+                # compat label takes its untested list from platforms as well
+                "compat-plat": {
+                    "hooksStatus": "compat hooks verified; native registration pending",
+                    "versionDeps": {
+                        "verifiedOn": "macOS arm64, 2026-12-31",
+                        "platforms": {"macos": "tested", "windows": "untested", "linux": "tested"},
+                    },
+                },
+                # live-tested T label takes its untested list from platforms as well
+                "t-plat": {
+                    "hooks": [{"event": "PreToolUse", "matcher": "Bash", "script": "x", "purpose": "x"}],
+                    "verifications": [{"type": "mock-json-pipe", "target": "standing-order-guard"}],
+                    "versionDeps": {
+                        "verifiedOn": "macOS arm64, 2026-12-31",
+                        "platforms": {"macos": "tested", "windows": "tested", "linux": "untested"},
+                    },
+                },
+            },
+        }
+        manifest = {
+            "meta": {"schemaVersion": "2.0"},
+            "harnesses": {hid: _hcfg(hid) for hid in tool_ops["tools"]},
+            "capabilities": {},
+            "hooks": [],
+        }
+        expected_summary = {
+            "plat-win": "T (macOS runtime) / D (hooks) / U (Win)",
+            "plat-linux": "T (macOS runtime) / D (hooks) / U (Linux)",
+            "plat-no-macos": "D",
+            "prose-only": "T (macOS runtime) / D (hooks) / U (Win, Linux)",
+            "compat-plat": "T (macOS compat) / D (native) / U (Win)",
+            "t-plat": "T (macOS) / U (Linux)",
+        }
+        expected_note_clause = {
+            "plat-win": "live real-home hooks canary pending, Windows untested;",
+            "plat-linux": "live real-home hooks canary pending, Linux untested;",
+            "prose-only": "live real-home hooks canary pending, Windows and Linux untested;",
+            "compat-plat": "native registration pending, Windows untested;",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, _, out_path = _make_minimal_repo(root, manifest, tool_ops)
+            w = _run_generator(["--root", str(root), "--write"])
+            self.assertEqual(w.returncode, 0, _combined(w))
+            text = out_path.read_text(encoding="utf-8")
+
+            header = _extract_table_header(text, "Harness Overview")
+            rows = {r[0].strip("`"): r for r in _extract_table_rows(text, "Harness Overview")}
+            status_idx = header.index("Empirical Status")
+            for hid, summary in expected_summary.items():
+                self.assertEqual(rows[hid][status_idx], summary, f"{hid} Empirical Status")
+
+            notes_sec = text.split("## Empirical Verification Notes", 1)[1].split("## Cross-References", 1)[0]
+            notes = {
+                m.group(1): " ".join(m.group(2).split())
+                for m in re.finditer(r"^- \*\*`([^`]+)`\*\*: (.*?)(?=^- |\Z)", notes_sec, re.M | re.S)
+            }
+            for hid, clause in expected_note_clause.items():
+                self.assertIn(clause, notes[hid], f"{hid} note")
+            self.assertNotIn("Windows and Linux untested", notes["plat-win"])
 
     def test_backtick_fencing_windows_path_sanitization_and_post_render_leakage_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
