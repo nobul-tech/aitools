@@ -30,8 +30,7 @@ All 5 issues below are confirmed unfiled. Draft incident fields follow.
 ### Evidence
 
 - Windows session summary lines 6 and 114-115: `Stop hook error: Failed with non-blocking status code: C:/Users/jdpal/.claude/hooks/surfacing-duty-stop.sh: line 54: File: unbound variable`
-- The error fires on every agent turn, confirmed by appearing twice in a single
-  session
+- The error fires on every agent turn, confirmed by appearing twice in a single session
 - Irony: the hook designed to catch unfiled incidents is itself broken, disabling the detection layer on Windows
 
 ### Root Cause Analysis
@@ -124,8 +123,7 @@ Given that the AAR and test suite were "keep" candidates with rich descriptions 
 - Session archive hook archived it as `2026-03-15_eaacf9da.jsonl` (using transcript birth time: March 15)
 - Harvest hook recorded artifacts as `2026-03-16_*` (using `date -u +%Y-%m-%d`: March 16 at session end)
 - Manifest entries: `2026-03-16_aar-tool-ops-plan.md`, `2026-03-16_health-check.py`, `2026-03-16_test-tool-ops.py` all reference `session: aitools/2026-03-16_eaacf9da`
-- But the actual archive file is `2026-03-15_eaacf9da.jsonl` -- the date prefix
-  differs
+- But the actual archive file is `2026-03-15_eaacf9da.jsonl` -- the date prefix differs
 
 ### Root Cause Analysis
 

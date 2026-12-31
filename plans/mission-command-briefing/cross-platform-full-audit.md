@@ -88,8 +88,7 @@ Date: 2026-03-16
 
 ### File 4: `reference/script-standards-detail.md`
 
-**Languages/script types covered:** Bash, PowerShell, JavaScript (Node.js merge
-blocks)
+**Languages/script types covered:** Bash, PowerShell, JavaScript (Node.js merge blocks)
 
 **Platform-specific patterns documented:**
 
@@ -205,8 +204,7 @@ The release workflow (`.github/workflows/release.yml`) cross-compiles for 4 targ
 1. **Stripe CLI install** only automated on macOS (brew). Windows/Linux = manual. Documented as known limitation.
 2. **No Windows-specific log path using LOCALAPPDATA.** Uses `XDG_STATE_HOME` or `~/.local/state` for both Windows and Linux (different from aitools which uses `$env:LOCALAPPDATA\aitools` on Windows).
 3. **`generate-manifest.py`** has no platform checks -- pure data processing.
-4. **`release.sh`** is bash-only -- no PS1 pair. By design per KD #4 (no paired
-   scripts).
+4. **`release.sh`** is bash-only -- no PS1 pair. By design per KD #4 (no paired scripts).
 5. **Log directory on Windows** uses `%USERPROFILE%\.local\state\` which is unusual for Windows (normally `%LOCALAPPDATA%` or `%APPDATA%`). The Rust code falls through from the macOS branch to a generic XDG path that works but is non-standard on Windows.
 
 ---

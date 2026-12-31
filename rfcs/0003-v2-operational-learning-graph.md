@@ -87,8 +87,7 @@ These are explicit provenance chains — derived_from, informed, triggered — e
 
 ### Layer on top (D-F3)
 
-The graph does not ingest or duplicate data. OL stays where it lives. The graph
-adds:
+The graph does not ingest or duplicate data. OL stays where it lives. The graph adds:
 - **Nodes**: References to OL items wherever they live
 - **Edges**: Explicit relationships between nodes
 - **Properties**: Trust level, temporal validity, staleness thresholds, attribution, source location, visibility
@@ -560,8 +559,7 @@ Build adapters that detect implicit references:
 - Blast radius OL: harvesting/2026-03-27_session-8236ca9c-b_blast-radius-ol.md (OL-BR1 to OL-BR8)
 - Work product OL: harvesting/2026-03-27_session-8236ca9c-b_work-product-inventory-ol.md (OL-WP1 to OL-WP8)
 - Command channel OL: harvesting/2026-03-25_session-c0dc2ddc-f_command-channel-operational-learning.md (OL-CC1 to OL-CC5)
-- Processing observations: plans/session-f078fb16-ol-and-decisions.md (OL-F1 to
-  OL-F9)
+- Processing observations: plans/session-f078fb16-ol-and-decisions.md (OL-F1 to OL-F9)
 - Thinking awareness: .aitools/channel/8236ca9c-2026-03-26T2200Z-thinking-awareness.md (OL-51, OL-52, OL-53)
 - Failure mode gate: .aitools/channel/d5b52bf2-2026-03-26T2300Z-failure-mode-gate.md (OL-54 to OL-59)
 

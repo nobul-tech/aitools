@@ -31,8 +31,7 @@ Claude Code on Windows is hardcoded to Git Bash. CLAUDE_CODE_SHELL is broken (si
 
 This is the single most impactful platform constraint. It means:
 - All hooks must be portable bash (BSD + GNU compatible)
-- Git Bash PATH is a subset of Windows PATH — tools installed via winget may be
-  invisible
+- Git Bash PATH is a subset of Windows PATH — tools installed via winget may be invisible
 - The `pwsh -Command` pattern is required for any PowerShell operation from CC
 
 ## 3. The Dual-Script Rule

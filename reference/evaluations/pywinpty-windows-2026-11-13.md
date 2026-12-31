@@ -13,8 +13,7 @@ Suggest: add the hashes when an ARM Windows machine appears"): "21a) add hashes"
 (win_amd64 and win_arm64, cp310-cp315 incl. free-threaded; the sdist stays unpinned) and
 its `# wheel-tags:` line lists the 8 `cpXY[t]-win_arm64` tags as well. Every digest was
 read from the PyPI JSON API in a browser on 2026-11-14 and compared digit by digit with
-the pin by script; the 8 win_amd64 hashes still match (section 6, "Pin coverage
-(v1.4)").
+the pin by script; the 8 win_amd64 hashes still match (section 6, "Pin coverage (v1.4)").
 **win_arm64 is not runtime-verified**: no ARM64 Windows machine is available; CI and this
 workstation are x64. What was checked on x64: `setup-pywinpty.ps1` accepts the new tags
 (its tag check `^cp\d+t?-win_(amd64|arm64)$`; the interpreter tag comes from
@@ -22,8 +21,7 @@ workstation are x64. What was checked on x64: `setup-pywinpty.ps1` accepts the n
 CPython 3.14 stdlib source), and pip installs from the 16-hash pin on x64.
 
 v1.3 (M4-Winpty, 2026-11-14): the PEP 668 question (section 4 "Finding", section 8
-unknown 4) is decided -- commander, RFI fa81-9: "fix pep, add it to same branch
-commit,
+unknown 4) is decided -- commander, RFI fa81-9: "fix pep, add it to same branch commit,
 watch ci/cd, fix any errors, merge when ready" (option (b)). For an EXTERNALLY-MANAGED
 interpreter `setup-pywinpty.ps1` now runs `pip install --target <that interpreter's user
 site> --upgrade --only-binary=:all: --require-hashes -r scripts/requirements-pywinpty.txt`
@@ -52,8 +50,7 @@ say "then".
 
 v1.1 (M3-Fixes): the follow-up in section 6 is done in the same PR --
 `tests/managed-files/requirements-windows.txt` (then; `scripts/requirements-pywinpty.txt`
-since v1.2) pins every 3.1.2 win_amd64 wheel (cp310-cp315, incl. free-threaded;
-hashes
+since v1.2) pins every 3.1.2 win_amd64 wheel (cp310-cp315, incl. free-threaded; hashes
 re-read from the PyPI JSON API by M3-Fixes), so the proposed command uses that file
 instead of a temporary one-line file. Sections 1 and 4 describe the file as it was before
 that PR.
@@ -114,8 +111,7 @@ the state when this evaluation was written.
 | Release note | v0.75.0: "installed only on the CI runner (evaluated 2026-11-01: adopted with yellow flags, sole maintainer and low adoption)" | `RELEASE_NOTES.md` |
 
 The S2-Winpty evaluation itself was never written to `reference/evaluations/` (no file
-existed before this one); its conclusions survive only in the requirements-file
-header,
+existed before this one); its conclusions survive only in the requirements-file header,
 the plan and the release note. This file is the first evaluation document for pywinpty.
 
 ### Hash check (PyPI JSON API, read 2026-11-13)
@@ -180,8 +176,7 @@ pip: `pip install pywinpty`". Building from source needs a Rust toolchain
 CHANGELOG (https://raw.githubusercontent.com/andfoy/pywinpty/main/CHANGELOG.md), "Version
 3.1.2 (2026/10/28)": "Require winpty-rs 1.0.8, which makes EOF detection work and fixes
 spawning an executable whose path contains a space." "Closing a PTY no longer waits out a
-fixed five seconds." "**Still not fixed:** the output *truncation* half of #565
-is
+fixed five seconds." "**Still not fixed:** the output *truncation* half of #565 is
 cpython#86210". No release after 3.1.2 as of 2026-11-13, so the CI pin is current.
 
 Open upstream issue that the test suites already work around: #564 "Producer-dependent
@@ -252,8 +247,7 @@ M4-F-Registry). It corrects the assumption of sections 3 and 4 that this worksta
 `python3` (PyManager 3.14.6, first on PATH) is the relevant interpreter on every machine:
 
 - aitools Step 15 (`setup-python.ps1`, `uv python install --default`) makes `python` /
-  `python3` the uv-managed CPython: shim `%USERPROFILE%\.local\bin\python3.exe`
-  ->
+  `python3` the uv-managed CPython: shim `%USERPROFILE%\.local\bin\python3.exe` ->
   `%APPDATA%\uv\python\cpython-3.14-windows-x86_64-none\python.exe`, 3.14.10.
 - That interpreter carries `EXTERNALLY-MANAGED`.
   `python3 -m pip install --dry-run --user --only-binary=:all: --require-hashes -r scripts/requirements-pywinpty.txt`
@@ -264,11 +258,9 @@ M4-F-Registry). It corrects the assumption of sections 3 and 4 that this worksta
   shared with any non-managed CPython 3.14, so a `--user` install made by a
   python.org/PyManager interpreter is importable by the uv `python3` (option A still
   serves the suites).
-- v1.2 (then): `setup-pywinpty.ps1` reported WARN "python externally managed" +
-  ACTION
+- v1.2 (then): `setup-pywinpty.ps1` reported WARN "python externally managed" + ACTION
   and never passed `--break-system-packages`; the endpoint case was open.
-- v1.3 (decided, commander RFI fa81-9, 2026-11-14): for such an interpreter the
-  script
+- v1.3 (decided, commander RFI fa81-9, 2026-11-14): for such an interpreter the script
   installs with `pip install --target <its user site> --upgrade ...` (see the v1.3
   changelog at the top); WARN "managed python, no user site" + ACTION remains only when
   the user site is disabled or inside the install tree. Still never
@@ -313,8 +305,7 @@ direction 1 (an input seam so menus read scripted keystrokes without a terminal)
 Install pywinpty 3.1.2 into the Python 3.14 user site, wheel only, hash-pinned with the
 cp314 win_amd64 hash read from PyPI on 2026-11-13. Then add the 3.1.2 hashes for
 cp314 (and the other win_amd64/arm64 wheels) to `tests/managed-files/requirements-windows.txt`
-(then; `scripts/requirements-pywinpty.txt` since v1.2) so the canonical command
-in
+(then; `scripts/requirements-pywinpty.txt` since v1.2) so the canonical command in
 `pty-run.py`'s error message works on every supported interpreter; after that change the
 local command becomes
 `python -m pip install --user --require-hashes -r tests/managed-files/requirements-windows.txt`.
@@ -393,8 +384,7 @@ exit codes are not in the M4-Winpty brief (0 failed in both).
   `setup-pywinpty.ps1`.
 - `scripts/setup-pywinpty.ps1` (Windows): resolves `python3`, then `python`; WARN on no
   Python, an interpreter tag the pin does not cover, or an `EXTERNALLY-MANAGED` or venv
-  interpreter; never `--break-system-packages`; runs the install command above;
-  verifies
+  interpreter; never `--break-system-packages`; runs the install command above; verifies
   by import. `scripts/setup-pywinpty.sh` (macOS/Linux): OK row `n/a (<platform>)`, stdlib
   `pty`.
 - Three deployment paths (commander, RFI fa81-8): dev, `aitools install` "Step 15b:
@@ -411,8 +401,7 @@ win_amd64 wheels (since v1.1) and the 8 win_arm64 wheels (since v1.4); the sdist
 pinned (`--only-binary=:all:`). Source: https://pypi.org/pypi/pywinpty/3.1.2/json, read in
 the browser (chrome-devtools MCP, `document.body.innerText`) on 2026-11-14: 17 files, none
 yanked. A script compared every `--hash=sha256:` line of the pin with that saved text
-character by character: 16 of 16 equal (64/64 digits each), every wheel pinned,
-the
+character by character: 16 of 16 equal (64/64 digits each), every wheel pinned, the
 `# wheel-tags:` line equal to the tags of the pinned wheels. The 8 win_amd64 hashes are
 unchanged and still match.
 
@@ -429,8 +418,7 @@ unchanged and still match.
 
 **Not runtime-verified on ARM64**: no ARM64 Windows machine is available; CI and this
 workstation are x64, so no win_arm64 wheel was downloaded, installed or imported. Checked
-on x64 (Windows 11, 2026-11-14): `setup-pywinpty.ps1` accepts the new tags (pin
-check
+on x64 (Windows 11, 2026-11-14): `setup-pywinpty.ps1` accepts the new tags (pin check
 `^cp\d+t?-win_(amd64|arm64)$`); its interpreter tag is built from
 `sysconfig.get_platform()`, which returns `win-arm64` on 64-bit Windows on ARM64 (CPython
 3.14 stdlib `sysconfig.get_platform`, read on this workstation), giving
@@ -478,17 +466,14 @@ Updated in v1.2.
 1. pip's exact error for option A0 on 3.14 (expected a hash mismatch or "no matching
    distribution" under `--require-hashes`). **Still unknown**: A0 was never run, and v1.1
    removed its cause (the pin covers cp314), so the error was never observed.
-2. Whether the ConPTY probe results measured on CI (3.12, windows-2022) hold on
-   this
+2. Whether the ConPTY probe results measured on CI (3.12, windows-2022) hold on this
    workstation (3.14.6, Windows 11 Pro for Workstations 10.0.26300). **Answered: yes**
    (section 6, "Phase 2 result": `GOT[abc]` for git-bash CR, git-bash LF and pwsh CR).
 3. Whether the latest CI run on main shows the interactive cases running (no SKIP line) on
-   windows. **Answered: yes** for the last green main run, job 132196438940: it
-   showed
+   windows. **Answered: yes** for the last green main run, job 132196438940: it showed
    `GOT[abc]` and no pty SKIP (source: M4-Winpty brief, 2026-11-14). Issue #72's "Done
    when" depends on it.
-4. New (v1.2): how an endpoint whose only CPython is the aitools/uv-managed one
-   gets
+4. New (v1.2): how an endpoint whose only CPython is the aitools/uv-managed one gets
    pywinpty (section 4, "Finding"). Answered in v1.3: `pip --target <its user site>`
    (commander, RFI fa81-9, 2026-11-14).
 5. New (v1.4): whether the pinned win_arm64 wheels install and work (ConPTY probe, pty
@@ -502,8 +487,7 @@ Updated in v1.2.
 - https://pypi.org/project/pywinpty/ (browser, 2026-11-13)
 - https://pypistats.org/packages/pywinpty (browser, 2026-11-13; the `/api/` URL failed with ERR_NAME_NOT_RESOLVED, the HTML page loaded on retry)
 - https://pypi.org/pypi/terminado/json (browser, 2026-11-13)
-- https://raw.githubusercontent.com/andfoy/pywinpty/main/CHANGELOG.md (browser,
-  2026-11-13)
+- https://raw.githubusercontent.com/andfoy/pywinpty/main/CHANGELOG.md (browser, 2026-11-13)
 - `gh api repos/andfoy/pywinpty` (+ `/releases`, `/commits`, `/contributors`, `/license`, `/security-advisories`, `/contents/SECURITY.md`, `/issues/564`); `gh api advisories?ecosystem=pip&affects=pywinpty`
 - `gh issue view 72 --repo nobul-tech/aitools`; `gh pr view 139 --repo nobul-tech/aitools`
 - v1.2: https://pypi.org/pypi/pywinpty/3.1.2/json (raw JSON via python urllib, 2026-11-14, M4-Winpty); M4-Winpty brief and message to M4-F-Registry (install, probe, suite and CI results; the uv-managed python3 finding), 2026-11-14; `scripts/requirements-pywinpty.txt`

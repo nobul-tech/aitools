@@ -231,8 +231,7 @@ Design record: `plans/tooling-resolution-and-artifact-registry.md`
 
 - Setup script: `@scripts/setup-user-shell.sh` / `@scripts/setup-user-shell.ps1`
 - Install wiring: `@scripts/aitools-install.sh` / `.ps1` (Step 7, runs `setup-user-shell` only)
-- Tests: `tests/setup-user-shell/test-setup-user-shell.ps1` (Windows) and `.sh`
-  (macOS/Linux)
+- Tests: `tests/setup-user-shell/test-setup-user-shell.ps1` (Windows) and `.sh` (macOS/Linux)
 - Resolver: `harness_python` / `Get-HarnessPython` in `@scripts/aitools-lib.sh` / `.ps1`
 - Multi-harness hook dispatch & registration: `@shared/hooks/dispatch.py`, `@scripts/register-hooks.py`, `@scripts/setup-user-hooks.sh` / `@scripts/setup-user-hooks.ps1`
 - Cross-platform shell rules: `@.claude/rules/cross-platform.md`

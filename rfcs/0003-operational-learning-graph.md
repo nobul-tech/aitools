@@ -64,8 +64,7 @@ A flat index (like build-knowledge-db.py's FTS5 database) answers "find all OL a
 
 ### Layer on top (D-F3)
 
-The graph does not ingest or duplicate data. OL stays where it lives. The graph
-adds:
+The graph does not ingest or duplicate data. OL stays where it lives. The graph adds:
 - **Nodes**: References to OL items wherever they live (session DB, relay, harvesting, git)
 - **Edges**: Explicit relationships between nodes (derived_from, informed, triggered, validated, invalidated, superseded)
 - **Properties**: Trust level, temporal validity, staleness thresholds, attribution
@@ -367,8 +366,7 @@ Classification criteria are deferred (D-F11) — big topic for a dedicated sessi
 1. **Traverse provenance chains**: find basis and dependents from any node
 2. **Propagate staleness**: when a node is invalidated, flag downstream dependents
 3. **Handle ~400-600 nodes initially**: current OL scale, growing ~50-100 per week
-4. **Run locally and in cloud**: local SQLite for harness, cloud-compatible for
-   nobulai.tools
+4. **Run locally and in cloud**: local SQLite for harness, cloud-compatible for nobulai.tools
 5. **SaaS contingency**: adapter interface that can swap implementations
 6. **Startup program friendly**: check for credits/free tiers
 7. **Not overkill**: enterprise graph DB for 500 nodes is wrong
@@ -468,8 +466,7 @@ Implement the OL GraphQL types and queries (section 6) as part of the nobulai-to
 
 Build adapters that detect implicit references and create edges:
 - Text mention detector: scan OL content for "OL-N", "D-N", "OBS-N" references
-- Session boundary promoter: at SessionEnd, promote significant observations to
-  knowledge_items
+- Session boundary promoter: at SessionEnd, promote significant observations to knowledge_items
 - Staleness propagator: when an item is invalidated, propagate through edges (harness-db.py knowledge invalidate already does this)
 
 **Exit criteria**: New OL items automatically get connected to existing items. Staleness propagates through the graph.

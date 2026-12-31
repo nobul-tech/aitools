@@ -200,8 +200,7 @@ Add `userRepoPath` key. The installer (`aitools-install.sh/.ps1`) should detect 
 
 ### A6. Integration with Existing Commands
 
-- **`aitools` (no args)**: After deploy, also verify hook is installed (warn if
-  missing)
+- **`aitools` (no args)**: After deploy, also verify hook is installed (warn if missing)
 - **`aitools install`**: Prompt for user repo setup if `userRepoPath` not configured
 - **`aitools --help`**: Add `user` and `sessions` to help output
 

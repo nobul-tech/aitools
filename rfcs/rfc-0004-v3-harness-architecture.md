@@ -27,8 +27,7 @@
   2. User (personal global): ~/.claude/CLAUDE.md — you, all projects, this machine
   3. Project (team): ./CLAUDE.md in repo root — all team members via git
   4. Project (personal): ./CLAUDE.local.md — you only, auto-gitignored
-  5. Subdirectory: ./some-dir/CLAUDE.md — loaded on-demand when working in that
-     dir
+  5. Subdirectory: ./some-dir/CLAUDE.md — loaded on-demand when working in that dir
 
   Rules: .claude/rules/*.md — loaded incrementally across conversation turns, NOT all at session start. This was discovered in session 8236ca9c when the commander asked "how do you know that?" and the agent
   claimed rules were loaded at start — 17 of 25 were at start, 8 appeared mid-conversation attached to Read tool results. Claude Code spreads them across turns to manage context consumption.
@@ -280,8 +279,7 @@
   2.6 Provenance (cross-cutting)
 
   Boundary: Tracks what everything is based on, when, by whom, and whether the basis has been superseded. Provenance cuts across all five other components — it tracks the basis for configuration decisions,
-  orchestration changes, tool evaluations, framework adoptions, and operational
-  learning.
+  orchestration changes, tool evaluations, framework adoptions, and operational learning.
 
   Six source disciplines:
 
@@ -430,8 +428,7 @@
   When information conflicts, weight by recency:
   1. This conversation (highest weight — verified in real-time with commander)
   2. Files already in context (medium weight — loaded but potentially stale)
-  3. Files on disk not yet in context (lowest weight — may be from failure-mode
-     sessions)
+  3. Files on disk not yet in context (lowest weight — may be from failure-mode sessions)
 
   This IS steps 2-3 of the 7-step process. "Check against this conversation" = recency level 1 highest weight. "Check against files in context" = recency level 1 medium weight. The 7-step process and the
   resolution chain are THE SAME THING viewed from different angles. The 7-step process is the per-prompt workflow. The resolution chain is the decision framework within step 4 (disciplined initiative).
@@ -454,8 +451,7 @@
   - What was this based on? (provenance_edges: derived_from, informed)
   - Has the basis been invalidated? (knowledge_items: t_invalid != null)
   - Is the basis stale? (knowledge_items: past warn_after or error_after threshold)
-  - Is there a known dead end? (nogood_sets: this assumption combination proven
-    contradictory)
+  - Is there a known dead end? (nogood_sets: this assumption combination proven contradictory)
 
   Provenance defeats recency when the basis is invalid: "this information is recent, but what it was based on has been falsified." The OL graph (RFC 0003 v2) is the queryable interface. harness-db.py knowledge
   list, edge list, nogood check are the CLI tools.

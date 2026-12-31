@@ -212,8 +212,7 @@ The local dashboard (generate-dashboard.py, started by dashboard-serve.sh at Ses
 
 ## 7. SaaS Contingency
 
-Every external dependency follows the SaaS contingency lifecycle (nobul-ops RFC
-0023):
+Every external dependency follows the SaaS contingency lifecycle (nobul-ops RFC 0023):
 
 | Dependency | Stage | Contingency | Timeline trigger |
 |-----------|-------|-------------|-----------------|
@@ -303,8 +302,7 @@ The spiral ascends because each cycle has access to the provenance of the previo
 - Deploy to Cloudflare Pages
 - GraphQL API skeleton with session query
 - Session list and session view (all 8 tabs)
-- Populate OL graph with existing data (100+ nodes, 50+ edges via harness-db.py
-  CLI)
+- Populate OL graph with existing data (100+ nodes, 50+ edges via harness-db.py CLI)
 - Single-user, no auth, Jose's data only
 - **Exit criteria**: Jose can inspect any session from his phone — active, recent, or historical — and see the full 8-tab view
 

@@ -141,8 +141,7 @@ Source: https://pypi.org/project/cmake/
 
 **Chosen:** `uv tool install cmake` (Windows), `brew install cmake` (macOS)
 **Rationale:** Official method per cmake.org, user-level install, uv already managed,
-winget not listed on cmake.org and requires admin. `uv tool` preferred over
-`uv pip`
+winget not listed on cmake.org and requires admin. `uv tool` preferred over `uv pip`
 because it installs to `~/.local/bin` (already on PATH) vs Python Scripts dir (not on PATH).
 
 **Trial (Windows, 2026-03-12):**
@@ -152,8 +151,7 @@ because it installs to `~/.local/bin` (already on PATH) vs Python Scripts dir (n
 - Version: cmake 4.2.3
 - Elevation: no
 - PATH integration: automatic (`~/.local/bin` on user PATH)
-- Note: `uv pip install --system cmake` installs to Python Scripts dir which is
-  NOT
+- Note: `uv pip install --system cmake` installs to Python Scripts dir which is NOT
   on PATH with pymanager. `uv tool install` is the correct approach.
 
 ### NASM (2026-03-11)

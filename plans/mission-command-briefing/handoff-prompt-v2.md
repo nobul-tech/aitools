@@ -62,8 +62,7 @@ Read these files IN FULL before entering execution mode:
 - `.scratch/session-Z1IhGrcgGO/q4-q10-ambiguity-audit.md` -- 3 blockers, 15 should-resolve
 
 **Carry-forward** (read if working on workspace rule or carry-forward principle):
-- `.scratch/session-Z1IhGrcgGO/carry-forward-provenance.md` -- 5 phases, 7 user
-  quotes
+- `.scratch/session-Z1IhGrcgGO/carry-forward-provenance.md` -- 5 phases, 7 user quotes
 - `.scratch/session-Z1IhGrcgGO/carry-forward-frameworks.md` -- 6 framework intersections, 5 principles
 - `.scratch/session-Z1IhGrcgGO/carry-forward-barrier-C.md` -- the winning barrier analysis (C+A hybrid)
 
@@ -529,8 +528,7 @@ Changes from prior handoff (RTzBnBupE6 v0.62.0):
 - Brief remains at 54 decisions; 10 new approved decisions exist in scratch files awaiting implementation
 - Schwerpunkt shifted from "write the plan" to "implement approved decisions that unblock plan writing, then write the plan"
 - 5 hard exclusion clauses added (scope governance from provenance research)
-- 16 open threads documented with actionability classification (12 original + 4
-  new)
+- 16 open threads documented with actionability classification (12 original + 4 new)
 - Provenance research: 21 new concepts from 6 doctrinal traditions, 5 high-leverage recommendations
 - Delegation duty updated: Write failure RCA, WRITE_BLOCKED signal, Schwerpunkt declaration, 9 components, lifecycle transition awareness, pattern surfacing
 - Post-push bug fixes documented with self-contained delegation packages

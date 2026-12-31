@@ -65,8 +65,7 @@ Six input classes / failure modes implied by the spec that most threaten product
 - `shared/hooks/ait_hooks/registry.py` — Manifest v2 loader, hook filter, per-hook `try/except` executor (native Python modules + `runner: "subprocess"` fallback).
 - `shared/hooks/ait_hooks/adapters/__init__.py` — Adapter registry (`get_adapter(harness_id)`).
 - `shared/hooks/ait_hooks/adapters/base.py` — `HarnessAdapter` ABC (`parse_input`, `format_output`, `tool_display_name`, `generate_config`).
-- `shared/hooks/ait_hooks/adapters/claude_code.py` — Tier 1 Claude Code adapter
-  (`settings.json`).
+- `shared/hooks/ait_hooks/adapters/claude_code.py` — Tier 1 Claude Code adapter (`settings.json`).
 - `shared/hooks/ait_hooks/adapters/antigravity.py` — Tier 1 Antigravity adapter (`~/.gemini/config/hooks.json`, strict protojson, `PreInvocation` drain).
 - `shared/hooks/ait_hooks/adapters/cursor.py` — Tier 1 Cursor Agents Window adapter (`~/.cursor/hooks.json`, `postToolUse` drain).
 - `shared/hooks/ait_hooks/adapters/grok_tui.py` — Tier 2 Cursor / Grok Terminal UI adapter (`~/.grok/hooks/aitools.json`).
@@ -572,8 +571,7 @@ Expected: FAIL with `ModuleNotFoundError`.
 
 - [ ] **Step 3: Implement `standing_order_guard.py`, `glossary_skill_guard.py`, and `sh_file_fixup.py`**
 
-Implement each module against `CanonicalEvent` with zero hardcoded harness tool
-names.
+Implement each module against `CanonicalEvent` with zero hardcoded harness tool names.
 
 - [ ] **Step 4: Wire `tests/hooks/test-ait-hooks-guards.py` into `.github/workflows/check.yml` and run tests**
 
@@ -886,8 +884,7 @@ Write `<scratch>/commit-msg.txt`, stage Task 13 files, run `git commit -F <scrat
 
 With commander authorization (since it touches real `~/.gemini/config/hooks.json`), run a temporary non-blocking logger hook in Antigravity 2.0 covering `SessionStart` (main session AND a fresh `self` subagent), `PreToolUse` (`run_command`, `invoke_subagent`, `run_workflow`), `PostToolUse`, `PreInvocation`, and `Stop`. Capture sanitized payloads to scratch. Only if global `~/.gemini/config/hooks.json` fails to fire, test fallback `~/.gemini/config/plugins/aitools/hooks.json` — and lock `register-hooks.py` to whichever ONE path fires (never write both!).
 
-- [ ] **Step 2: Run Cursor Agents Window dedup canary (`~/.cursor/hooks.json` +
-  `~/.claude/settings.json`)**
+- [ ] **Step 2: Run Cursor Agents Window dedup canary (`~/.cursor/hooks.json` + `~/.claude/settings.json`)**
 
 Verify `CURSOR_PLUGIN_ROOT` / `CURSOR_VERSION` / `CURSOR_PROJECT_DIR` / `GROK_HOOK_EVENT` env vars when Cursor or Grok Build invokes a `~/.claude/settings.json` hook, confirming `dedup.py` prevents double firing.
 

@@ -8,8 +8,7 @@
 ## Intent
 
 **Purpose**: Make `aitools install` safe to run and re-run on a machine it does not yet
-fully support (Linux without Homebrew): never corrupt user config, never delete
-a
+fully support (Linux without Homebrew): never corrupt user config, never delete a
 working tool before its replacement is verified, never report success after failure.
 **Scope**: Bug fixes in 10 existing files (8 bash, 2 PowerShell), the release entry,
 one tool-name table row, and the Go registry rows. NOT new Linux install methods,
@@ -984,8 +983,7 @@ index d9c41a3..5ef8789 100755
 
 **Pre-existing, not changed** (adjacent):
 - `brew upgrade … 2>&1) || true` in both scripts' upgrade branches is consumed by the Standard 3 output grep.
-- `hash -r 2>/dev/null` in the cargo block has a comment; `hash -r` cannot fail
-  meaningfully.
+- `hash -r 2>/dev/null` in the cargo block has a comment; `hash -r` cannot fail meaningfully.
 - `PREREQ_MISSING=… || true` is consumed by the `-n` check.
 
 **Test**: `test-a5.sh`, 15/15:
@@ -1150,8 +1148,7 @@ Main agent, direct (no code). Every item below is part of **this review**:
 > PR C8 (batch C10, D-C8) shipped 2026-10-04 (#43).
 > PR C9 (batch C11, D-C9) shipped 2026-10-04 (#44).
 > PR C10 (batch C11b, D-C10) approved for execution 2026-10-04.**
-> Verbatim edits, the error-handling audits and the prototype test evidence are
-> in
+> Verbatim edits, the error-handling audits and the prototype test evidence are in
 > the "PR C1–C10 — verbatim edits" sections below; the logging audit plan is in
 > the PR C2 section. Batches C12–C15 remain scoped only: each needs its own verbatim-edit
 > revision of this section, presented for approval, before code is written.
@@ -1168,8 +1165,7 @@ A follow-up sub-agent audit then covered:
 - every `setup-*.sh/.ps1`, both installers and both entry points, read in full or by pattern
 - the four `*-lib` files, read in full by the main agent
 
-It checked them against `script-standards.md`, `script-standards-detail.md` and
-`logging.md`.
+It checked them against `script-standards.md`, `script-standards-detail.md` and `logging.md`.
 The main agent spot-checked the audit's findings: `aitools:345` "exit 0", `aitools:1405` override clobber, `setup-user-cursor.sh:70`.
 
 ### Issues
@@ -1309,8 +1305,7 @@ confirm the regenerated dotprofile `deploy/` contains it (pre-commit step 13).
 
 ### Detection (prevent recurrence)
 
-Add check-pre-commit steps, starting in observe/WARN mode per `hook-rollout.md`
-practice:
+Add check-pre-commit steps, starting in observe/WARN mode per `hook-rollout.md` practice:
 - piped `[ … ] && log` loops
 - `tail -N`/`head -N` piped into `log`
 - `exit $?` inside an `if !` branch
@@ -2256,8 +2251,7 @@ entry points or the installers.
 ### Decisions applied
 
 - **C-F2** (exit code decides, output logged in full) and **C-F3** (summary row on every
-  failure path; orchestrators add `ERROR "<script>" "script failed (exit N)"`):
-  approved
+  failure path; orchestrators add `ERROR "<script>" "script failed (exit N)"`): approved
   2026-10-03.
 - **C-F9 (#28): the entry points load aitools-lib as early as they can and define no
   logging of their own** (commander, 2026-10-03). `scripts/aitools` / `aitools.ps1`
@@ -2312,8 +2306,7 @@ Not changed (outside the issue list, noted as follow-ups): `git checkout HEAD --
 before each pull; the `profile:` lines printed with raw `printf`/`Write-Host` in the profile
 check; `Read-Host` for the machine alias in `aitools.ps1` migration; the `aitools-lib.sh`
 header comment still says both entry points override the log functions (fix with the
-JSONL follow-up below, which changes the lib anyway); `aitools-install`'s JSONL
-override
+JSONL follow-up below, which changes the lib anyway); `aitools-install`'s JSONL override
 (move JSONL into the lib so no script overrides logging).
 
 ### Tests (Linux)
@@ -2365,16 +2358,14 @@ hits are allowed only if listed in the exemptions table).
 **Process.**
 1. Each PR records the table above (scanner: `.scratch/session-3030c86a-9/audit-logging-baseline.sh`
    for now).
-2. Each batch re-runs the scan. For the checks it owns, its files reach zero or
-   each
+2. Each batch re-runs the scan. For the checks it owns, its files reach zero or each
    remaining hit is classified "allowed" in the plan with a reason. No count may rise
    anywhere else (ratchet).
 3. New batch **C15**: turn the scanner into `check-pre-commit` steps (bash + PS1) in
    observe/WARN mode, per `hook-rollout.md`; promote a check to FAIL once its count is
    zero. Classified A3 hits get an allowlist; A4 classifications go to the exemptions
    table (protected). The existing "Detection" list above becomes these steps.
-4. Promote the end-to-end harness (E1) to `tests/` once it no longer depends on
-   scratch
+4. Promote the end-to-end harness (E1) to `tests/` once it no longer depends on scratch
    paths, and run it in CI on Linux.
 
 **Exit criteria for epic #21.** A1, A5-A11 at zero; A2 at zero once the JSONL override
@@ -3867,8 +3858,7 @@ changed only the lib, which the step did not count). Step 7 in `check-pre-push.s
   into every deploy script; previously not counted);
 - SKIPs when `userRepoPath` is not configured (PS1: WARN when Git Bash is not found);
 - otherwise extracts the dotprofile's committed tree (`git archive HEAD`) twice into a
-  temp dir, runs this branch's `build-deploy.sh` into one copy (temp HOME whose
-  config
+  temp dir, runs this branch's `build-deploy.sh` into one copy (temp HOME whose config
   points `userRepoPath` at it), and compares its `deploy/` with the committed one: PASS
   when identical, FAIL naming each stale file, FAIL with the build output in
   `checks.log` when the rebuild fails.
@@ -4370,8 +4360,7 @@ apt on Linux); only its logging and checks change.
 | both PS1 | A4 | `Get-Command ... SilentlyContinue` lines carry the "command-existence check" comment |
 
 Generated `deploy/` (dotprofile): `setup-pandoc.sh`, `setup-pandoc.ps1` and
-`setup-typst.ps1` change; the build gives 40 scripts and every generated script
-passes
+`setup-typst.ps1` change; the build gives 40 scripts and every generated script passes
 `bash -n` / ParseFile.
 
 ### Error-handling audit
@@ -4686,10 +4675,8 @@ index 479ba1a..a32b854 100644
 Base: `main` @ 8cdd762 (after PR C4). Prototyped on a copy of the base (scratch:
 `.scratch/session-3030c86a-9/proto-c7/`); the diffs below are the exact edits. Decisions
 C-F2, C-F3 and C-F4 apply. Install methods are unchanged (uv tool, pip fallback; winget).
-uv 0.8.17 (here): `uv tool upgrade modal` for a tool uv does not manage exits 1
-with
-"`modal` is not installed", so the migration can be gated on the exit code (the
-PS1
+uv 0.8.17 (here): `uv tool upgrade modal` for a tool uv does not manage exits 1 with
+"`modal` is not installed", so the migration can be gated on the exit code (the PS1
 already was).
 
 ### What changes
@@ -5686,10 +5673,8 @@ regenerated `deploy/setup-user-cursor.sh` passes the same tests as the source.
 | `setup-user-cursor.ps1` | #23, #26d | Cursor installer in try/catch, all output streams logged as detail; a throw is an ERROR row; agent not on PATH = WARN row |
 | `setup-user-cursor.ps1` | #26b | cli-config write in try/catch; a failed write or post-write validation writes an ERROR row and no OK row (was OK "created"/"updated" after the LogError) |
 
-Not changed: the `console.error` in the "profile preferences" block (that block
-is
-replaced by `build-deploy.sh`; follow-up with C14's build-deploy work), and the
-unused
+Not changed: the `console.error` in the "profile preferences" block (that block is
+replaced by `build-deploy.sh`; follow-up with C14's build-deploy work), and the unused
 `STATUS_*` / `$status` bookkeeping.
 
 Generated `deploy/` (dotprofile): `setup-user-cursor.sh` and `setup-user-cursor.ps1`
@@ -6425,8 +6410,7 @@ with no `claude.settings` and no `settings.json` still reports `OK "verified"` w
 written (nothing to create) -- unchanged lib behaviour.
 
 Generated `deploy/` (dotprofile): `setup-user-settings.sh`, `setup-user-settings.ps1` and
-`setup-gh-cli.sh` change; the build gives 40 scripts and every generated script
-passes
+`setup-gh-cli.sh` change; the build gives 40 scripts and every generated script passes
 `bash -n` / ParseFile.
 
 ### Error-handling audit

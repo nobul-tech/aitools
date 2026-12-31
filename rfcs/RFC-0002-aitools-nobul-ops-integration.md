@@ -8,10 +8,8 @@
 Both `aitools` and `nobul-ops` are CLIs managing tools, config, and automation
 on the same machines. They share design patterns but have distinct scopes.
 
-- **aitools**: Dev tools + AI config (Claude Code, Cursor, MCP servers, pandoc,
-  etc.)
-- **nobul-ops**: Ops tools + business workflows (GWS, Stripe, Mercury, identity
-  audit)
+- **aitools**: Dev tools + AI config (Claude Code, Cursor, MCP servers, pandoc, etc.)
+- **nobul-ops**: Ops tools + business workflows (GWS, Stripe, Mercury, identity audit)
 
 ## Scope boundaries
 
