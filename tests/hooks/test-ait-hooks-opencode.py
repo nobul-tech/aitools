@@ -1628,14 +1628,22 @@ class TestNodeJsAsyncRoundTrip(unittest.TestCase):
                 'print(\'{"action":"allow"}\')\n',
                 encoding="utf-8",
             )
-            shutdown_log = root / "shutdown-events.jsonl"
+            # One record file per recorder call. location.shutdown dispatches
+            # session_end for every tracked session at once (Promise.allSettled),
+            # so two recorders run concurrently. A shared append file loses a
+            # record on Windows: the C runtime's _O_APPEND moves the file pointer
+            # to the end and then writes, two steps, so both processes can write
+            # at the same offset. POSIX O_APPEND is atomic per write.
+            shutdown_dir = root / "shutdown-events"
+            shutdown_dir.mkdir()
             shutdown_recorder = root / "shutdown-recorder.py"
             shutdown_recorder.write_text(
-                "import json, sys\n"
+                "import json, os, sys, uuid\n"
                 "raw = sys.stdin.read()\n"
                 "data = json.loads(raw) if raw.strip() else {}\n"
-                f"with open({str(shutdown_log)!r}, 'a', encoding='utf-8') as f:\n"
-                "    f.write(json.dumps({'event': data.get('event'), 'session_id': data.get('session_id')}) + '\\n')\n"
+                f"out = os.path.join({str(shutdown_dir)!r}, uuid.uuid4().hex + '.json')\n"
+                "with open(out, 'x', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({'event': data.get('event'), 'session_id': data.get('session_id')}))\n"
                 'print(\'{"action":"allow"}\')\n',
                 encoding="utf-8",
             )
@@ -2028,19 +2036,21 @@ console.log("NODE_ROUNDTRIP_OK");
             )
 
             # Verify Important #4: location.shutdown without sessionID drained session_end for both tracked sessions
-            self.assertTrue(shutdown_log.is_file(), "Expected shutdown recorder log")
-            shut_records = [
-                json.loads(line)
-                for line in shutdown_log.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-            shut_sids = {
+            shut_records = sorted(
+                (
+                    json.loads(rec_file.read_text(encoding="utf-8"))
+                    for rec_file in shutdown_dir.glob("*.json")
+                ),
+                key=lambda rec: (str(rec.get("event")), str(rec.get("session_id"))),
+            )
+            self.assertTrue(shut_records, "Expected shutdown recorder records")
+            shut_sids = sorted(
                 rec["session_id"] for rec in shut_records if rec.get("event") == "location.shutdown"
-            }
+            )
             self.assertEqual(
                 shut_sids,
-                {"loc-s1", "loc-s2"},
-                f"Expected location.shutdown for loc-s1 and loc-s2, got {shut_records!r}",
+                ["loc-s1", "loc-s2"],
+                f"Expected one location.shutdown each for loc-s1 and loc-s2, got {shut_records!r}",
             )
 
             # Verify Critical #1: commander directive in SQLite was acknowledged

@@ -12,6 +12,22 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 
 ---
 
+## v0.107.1 -- OpenCode Round-Trip Test: Windows Shutdown-Record Race (2026-12-31)
+
+Not tagged. Test-only fix; the generated OpenCode plugin is unchanged.
+
+### Bug fixes
+
+| # | Severity | Fix |
+|---|----------|-----|
+| 1 | Medium | `tests/hooks/test-ait-hooks-opencode.py` (`TestNodeJsAsyncRoundTrip`): the `location.shutdown` recorder now writes one file per call instead of appending to one shared file. The plugin dispatches `session_end` for every tracked session at once (`Promise.allSettled`), so two recorders run concurrently; on Windows the C runtime's `_O_APPEND` moves the file pointer to the end and then writes, so both could write at the same offset and one record was lost (`CI / windows` on `main` `81cb8345`, run 52889050702). The assertion is now stricter: exactly one `location.shutdown` record each for `loc-s1` and `loc-s2`. |
+
+**Verified on:** macOS (the round-trip test 50 times in a row; a harness that
+emulates the Windows append loses a record with the old recorder in every run
+and with the new one in none). Windows: `CI / windows` on the PR.
+
+---
+
 ## v0.107.0 -- Adopt OpenAI Codex CLI and OpenCode CLI V2, User-Scope Fan-Out, CodexAdapter Fixes & Option C `plugin-ts` Hooks (2026-12-30)
 
 Not tagged. Adopts two harness CLIs in one release. OpenAI Codex CLI (`codex`, Phase 2 approved via RFI `e7bd-24`) completes Phase 3-5 across macOS, Windows 11, and Linux: adds standalone installer and rerun-upgrade scripts (`setup-codex`), user-scope fan-out (`setup-user-codex`), fixes all four `CodexAdapter` / `hooks-manifest.json` defects, wires orchestrators, MDM build, `TOOL_CMDS`, and 3-OS CI suites, authors `reference/tool-ops-codex.md`, and updates `/tool-registry`, `/tool-ops`, `shared/claude-shared.md`, repo rules, and reference indices. OpenCode CLI V2 (`anomalyco/opencode`, Phase 2 approved `RFI e7bd-25 = Yes`) is adopted across macOS (Homebrew tap `anomalyco/tap/opencode-v2`), Windows 11 (global npm `@opencode/cli`, `# UNVERIFIED` live), and Linux (official V2 `curl` installer with `--no-modify-path`, `# UNVERIFIED` live), with user-scope `AGENTS.md` + V2 `opencode.json` deployment (`~/.config/opencode/` + universal `~/.agents/skills/`, never creating `~/.opencode/`), the Option C strictly-async `plugin-ts` hook bridge, `/tool-registry` and `/tool-ops` entries, and its test suites wired across 3-OS CI. Both run in one install order: `setup-codex` at Step 16b, `setup-opencode` at Step 16c, and in Phase E `setup-user-opencode` before `setup-user-agents` and `setup-user-codex` after `setup-user-antigravity`.
