@@ -51,7 +51,7 @@ reference document.
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
 | `harness-matrix.md` | Generated cross-harness capability, event, transport, and empirical status matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
-| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command and planned Wave 4 OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command hooks and the shipped OpenCode V2 `plugin-ts` async plugin, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |
@@ -67,7 +67,7 @@ reference document.
 | `script-standards-detail.md` | Script standards: patterns, summary rows, error handling, exemptions |
 | `logging.md` | Logging standard: location, rotation, format |
 | `cross-platform-detail.md` | Cross-platform background: OS guards, Windows gotchas, PERLIO |
-| `deploy-harness-fanout.md` | Deployed ASCII-art user-scope staging (`~/.aitools/`) and 5-harness fan-out map, presence guards, Antigravity Option AGY-Direct budget/collision flow, forbidden global paths, and verification commands |
+| `deploy-harness-fanout.md` | Deployed ASCII-art user-scope staging (`~/.aitools/`) and 5-harness fan-out map (Claude Code, Antigravity, Cursor / Grok Build, Codex, OpenCode V2), run order, presence guards, Antigravity Option AGY-Direct budget/collision flow, forbidden global paths, and verification commands |
 | `managed-file-deployment.md` | Managed file deployment state machine, menus, return values |
 | `artifact-manifests.md` | ASCII diagrams of rules, skills, hooks manifests plus reference and registry deployment |
 | `managed-configuration.md` | User-scope JSON/TOML configuration, MCP registrations, and shell profile blocks |
