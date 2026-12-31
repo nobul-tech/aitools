@@ -1,6 +1,34 @@
 # Artifact Harvesting
 
-Version 1.3 (2026-12-11, mission 1d6c-39-w4-3a-frameworks-harvest-refs).
+## Intent
+
+### Purpose
+
+Be the single reference for artifact harvesting in aitools: why it exists
+(source discipline), what must and must not be harvested, promoted or pruned
+(criteria), and exactly how the SessionStart/SessionEnd/Stop hooks move files
+from session scratch into `harvesting/`, the channel handoffs and the harvest
+manifest (mechanism). Spec and mechanism are kept side by side, so it is plain
+wherever the code is behind the spec.
+
+### Scope
+
+Source discipline and adoption rationale, harvest/prune/promote/generalize
+criteria, the Python v2.0 hook pipeline (`shared/hooks/dispatch.py`,
+`shared/hooks/ait_hooks/hooks/{session_start_init,session_catchup,harvest_session,session_archive,harness_db_sessionend}.py`,
+and their installed helper `~/.aitools/bin/ait-harvest.py`, source
+`scripts/ait-harvest.py`), the manifest lifecycle, channel touchpoints, safety
+guards and multi-harness archiving. NOT the step-by-step harvesting and
+promotion process or manifest edits (`/harvest` skill). NOT scratch directory
+conventions and naming (`/scratch` skill). NOT the harness DB, KPI telemetry
+or Stop hooks beyond the files they leave in scratch.
+
+### Audience
+
+Agents harvesting, promoting or pruning artifacts; agents changing the harvest
+hooks or `scripts/ait-harvest.py`; agents designing harvesting improvements.
+
+Version 1.4 (2026-12-31, mission Med21-001-refs-order-harvest).
 v1.0 merged the rule `artifact-harvesting.md` and
 `reference/framework-artifact-harvesting.md` into one document, and added a
 description, rebuilt from the code, of what the SessionStart and SessionEnd
@@ -13,26 +41,11 @@ installed-only `~/.aitools/bin/ait-harvest.py` resolution (`#196` / `HAK-6`),
 session-ID-first scratch resolution (`HAK-7`), Antigravity no-`SessionEnd`
 recovery (`SessionStart` catch-up + `Stop` checkpoint), and Antigravity /
 Cursor transcript archiving (`archive_antigravity_sessions()` /
-`archive_cursor_session()`).
-
-**Intent**: **Purpose**: Be the single reference for artifact harvesting in
-aitools: why it exists (source discipline), what must and must not be
-harvested, promoted or pruned (criteria), and exactly how the
-SessionStart/SessionEnd/Stop hooks move files from session scratch into
-`harvesting/`, the channel handoffs and the harvest manifest (mechanism).
-Spec and mechanism are kept side by side, so it is plain wherever the code
-is behind the spec. **Scope**: Source discipline and adoption rationale,
-harvest/prune/promote/generalize criteria, the Python v2.0 hook pipeline
-(`shared/hooks/dispatch.py`, `shared/hooks/ait_hooks/hooks/{session_start_init,session_catchup,harvest_session,session_archive,harness_db_sessionend}.py`,
-and their installed helper `~/.aitools/bin/ait-harvest.py`, source
-`scripts/ait-harvest.py`), the manifest lifecycle, channel touchpoints,
-safety guards and multi-harness archiving. NOT the step-by-step harvesting
-and promotion process or manifest edits (`/harvest` skill). NOT scratch
-directory conventions and naming (`/scratch` skill). NOT the harness DB,
-KPI telemetry or Stop hooks beyond the files they leave in scratch.
-**Audience**: Agents harvesting, promoting or pruning artifacts; agents
-changing the harvest hooks or `scripts/ait-harvest.py`; agents designing
-harvesting improvements.
+`archive_cursor_session()`). v1.4: PR #294 (incidents #188, #189): a git past
+its budget is stopped without a kill, catch-up commits pending archives in
+bounded batches, and each session keeps one archive (`_resolve_archive_dest()`);
+the intent block moves to the heading shape, and the four untyped code fences
+are marked `text`.
 
 ---
 
@@ -160,7 +173,7 @@ harness inventory, git history and KPIs). Triggers:
 | Canonical Event | Hook module (`shared/hooks/ait_hooks/hooks/`) | Calls | Role in harvesting | Blocking |
 |---|---|---|---|---|
 | `session_start` | `session_start_init.py` (`session-start-init`) | `~/.aitools/bin/harness-db.py` | Consolidates scratch init and DB registration: creates `.scratch/session-<full session id>/` (reuses the session's legacy `session-<id[:10]>/` if it exists; `mktemp` fallback on unsafe/empty ID), writes `.scratch/.current-session` **only for `claude-code`** (preventing Antigravity/Cursor from clobbering live Claude Code sessions), counts stale dirs (>24 h), announces the newest handoff, and registers the session in Harness DB once | Synchronous |
-| `session_start` | `session_catchup.py` (`session-catchup`) | `~/.aitools/bin/ait-harvest.py catchup --deadline 10` | Recovers what `SessionEnd` missed (and serves as the primary archiver/harvester on harnesses without `SessionEnd` such as Antigravity): reports a stale dotprofile `index.lock`, archives orphaned/grown Claude Code transcripts (`_catchup_archive`) and idle Antigravity transcripts (`archive_antigravity_sessions`), commits archives left uncommitted, harvests idle scratch dirs with pending files, audits the manifest, and pushes the dotprofile | Synchronous, ~10 s budget |
+| `session_start` | `session_catchup.py` (`session-catchup`) | `~/.aitools/bin/ait-harvest.py catchup --deadline 10` | Recovers what `SessionEnd` missed (and serves as the primary archiver/harvester on harnesses without `SessionEnd` such as Antigravity): reports a stale dotprofile `index.lock`, archives orphaned/grown Claude Code transcripts (`_catchup_archive`) and idle Antigravity transcripts (`archive_antigravity_sessions`), commits archives left uncommitted in bounded batches (`commit_pending_archives`), harvests idle scratch dirs with pending files, audits the manifest, and pushes the dotprofile | Synchronous, ~10 s budget |
 | `session_end` | `harvest_session.py` (`harvest-session`) | `~/.aitools/bin/ait-harvest.py harvest` | Harvests this session's scratch dir (new or changed files only); skips Grok Build child `SessionEnd` events (`subagent_context_type`) and `AITOOLS_DEPLOY_IN_PROGRESS`. Registered on harnesses with `SessionEnd` (`claude-code`, `cursor`, `grok-tui`, `codex`, `gemini-cli`) | Synchronous |
 | `session_end` | `session_archive.py` (`session-archive`) | `~/.aitools/bin/ait-harvest.py archive` | Copies Claude Code transcripts (and subagent transcripts) or Cursor transcripts (`--harness cursor` → `archive_cursor_session()`) to the dotprofile, commits those paths only, pushes; skips Grok Build child `SessionEnd` events | Detached (`start_new_session` / Windows `DETACHED_PROCESS`); returns at once |
 | `session_end` / `stop` (`antigravity`) | `harness_db_sessionend.py` (`harness-db-sessionend`, `harness-db-stop-checkpoint`) | `~/.aitools/bin/harness-db.py` | Not harvesting: on `SessionEnd`, ends the DB session, processes `events.jsonl`, ships, and exports `.aitools/channel/running-estimate.json` (with `cwd=project_root`); on Antigravity `Stop` with `fully_idle: true`, runs a lightweight `process-events --session <id>` checkpoint only | Synchronous |
@@ -210,7 +223,7 @@ own dir by `session_id` (G1).
 
 ### 5.1 Session lifecycle
 
-```
+```text
  SESSION START   (dispatch.py --event SessionStart --group session_start)
  ==========================================================================================
   session_start_init.py                        session_catchup.py
@@ -231,7 +244,11 @@ own dir by `session_id` (G1).
                                                   |            archive not smaller
                                                   |      --> archive_antigravity_sessions()  (5.4)
                                                   |- [C] COMMIT archive files left uncommitted
-                                                  |      under <dotprofile>/sessions/
+                                                  |      under <dotprofile>/sessions/, in batches
+                                                  |      (at most 100 files, 64 MiB; removed paths
+                                                  |      staged with git rm --cached); none started
+                                                  |      with < 2 s left or while an index.lock
+                                                  |      exists; pushed once, after the last batch
                                                   |- [H] HARVEST scratch dirs, THIS repo
                                                   |      every .scratch/session-* except own
                                                   |      (full or legacy name), with pending
@@ -272,7 +289,7 @@ own dir by `session_id` (G1).
 
 ### 5.2 `harvest_scratch()`: scratch to harvesting
 
-```
+```text
   input: a dir (catch-up passes each dir by path)  OR  a session id (SessionEnd)
      |
      v
@@ -343,19 +360,26 @@ and `SessionStart` catch-up.
 
 **Claude Code (`archive_claude_session()` in `scripts/ait-harvest.py`):**
 
-```
+```text
   transcript (~/.claude/projects/<dir>/<session-id>.jsonl)
      |  dotprofile = config.json userRepoPath (missing/unset -> skip, logged)
      |  zero-byte -> skip
      v
   project = git root name of the transcript's first recorded cwd
             (repo gone -> sanitized cwd name; no cwd -> sanitized projects-dir name)
-  dest    = <dotprofile>/sessions/<project>/<mtime-date>_<id8>.jsonl
+  dest    = one archive per session (_resolve_archive_dest(), #189):
+            an existing <any date>_<id8>.jsonl of the SAME session (same <id8>,
+            same first 4 KiB; an empty archive counts) is reused and keeps its
+            date (the newest-dated one when several exist); else
+            <dotprofile>/sessions/<project>/<mtime-date>_<id8>.jsonl
+     |  <mtime-date>_<id8>.jsonl holds another session or cannot be read
+     |      -> not written over, not archived (logged)
      |  dest exists and is not smaller than the transcript -> skip "already archived"
      |  dest smaller (the session grew: resumed or continued) -> copy again   (G5)
      v
   copy transcript; copy each subagents/*.jsonl (two layouts probed) as
-       <date>_<id8>_<subagent file stem>.jsonl  (named after the file, so a
+       <date>_<id8>_<subagent file stem>.jsonl, <date> = the date in dest's
+       name (a reused archive's date)  (named after the file, so a
        later subagent never shifts earlier names; a grown copy is replaced; a
        byte-identical legacy <date>_<id8>_subagent-<n>.jsonl is not duplicated)
      v
@@ -364,6 +388,8 @@ and `SessionStart` catch-up.
        "Archive session ..." / "Update archived session ..."
   push only if: no merge/rebase in progress, origin exists, upstream set, HEAD not detached;
   pull --rebase first unless tracked files are dirty; every git call deadline-bounded
+  (stopped without kill, #188: section 8); no pull or push while a git left running
+  after a timeout may still hold the index
   (any failure: log the reason; files left uncommitted are committed by catch-up [C])
 ```
 
@@ -376,7 +402,11 @@ and unchanged archives (`dest_size >= src_size`). Derives `project` from the
 first recorded workspace path (`_first_record_workspace_cwd()` inspecting up
 to 50 leading JSONL records; fallback `"antigravity"`), copies to
 `<dotprofile>/sessions/<project>/<date>_<id8>.jsonl`, and commits/pushes only
-that path.
+that path. The archive name follows the same one-archive-per-session rule
+(`_resolve_archive_dest()`, #189): an existing archive of the same session
+under any date is reused and keeps its date (the newest-dated one when several
+exist), and a `<date>_<id8>.jsonl` that holds another session is not written
+over.
 
 **Cursor (`archive_cursor_session()` in `scripts/ait-harvest.py`):**
 Invoked on Cursor `SessionEnd` by `session_archive.py`
@@ -385,7 +415,10 @@ Rejects missing, zero-byte, or symlinked transcript paths, derives `project`
 from `cwd` / first recorded workspace / parent directory (fallback `"cursor"`),
 copies idempotently (re-copying only when grown) to
 `<dotprofile>/sessions/<project>/<date>_<id8><ext>`, and commits/pushes only
-that path.
+that path. The same one-archive-per-session rule applies
+(`_resolve_archive_dest()`, #189): an existing archive of the same session
+under any date is reused and keeps its date, and a `<date>_<id8><ext>` that
+holds another session is not written over.
 
 The archive file prefix stays 8 characters across all harnesses; that is an
 archive name, not a scratch name.
@@ -416,7 +449,7 @@ marker; files not modified since then count as harvested.
 
 Status lifecycle:
 
-```
+```text
               harvest_scratch()
    (file) -----------------------> harvested
                                        |
@@ -478,6 +511,12 @@ is gitignored, so only the harvested files are committed). Because
   than 10 minutes in the log and on stdout (`SessionStart` injects it into
   agent context — stdout on Claude Code, `injectSteps.systemMessage` on
   Antigravity). It never deletes it: a live git may own it.
+- **No git is killed (#188).** A git past its budget gets SIGTERM on POSIX
+  and is left to finish on Windows (or on POSIX when it has not exited 5 s
+  after SIGTERM), so it removes its own `index.lock` (`_stop_timed_out_git()`
+  via `_git()`; output goes to temp files, not pipes). `_pull_and_push()`
+  runs no pull or push while one is left running; the commit is kept and the
+  next run pushes.
 - **Archive commits are scoped.** `git commit -- <paths>`: only the archive
   files, never other work staged in the dotprofile.
 - **Liveness.** The global transcript sweeps (Claude Code and Antigravity)
