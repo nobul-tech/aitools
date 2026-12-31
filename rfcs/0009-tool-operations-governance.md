@@ -13,9 +13,10 @@ references, governance modes and verification cases.
 Sections 1 to 11 record the tool-operations design as of 2026-03-28 (status
 Final). The amendment of 2026-12-30 at the end says how the Claude Code facts
 behind the subagent model policy (decision D-DEL16) are recorded and
-re-verified. Current operational data is read and written through the
-`/tool-ops` skill; current Claude Code facts live in
-`reference/tool-ops-claude-code.md`.
+re-verified; the amendment of 2026-12-31 records them, and one verification
+case, for decision D-DEL17, which replaced D-DEL16. Current operational data
+is read and written through the `/tool-ops` skill; current Claude Code facts
+live in `reference/tool-ops-claude-code.md`.
 
 ### Audience
 
@@ -38,6 +39,8 @@ reference-card skill, tool-ops-session-audit.sh hook, RFCs 0001-0008
 tool health) and 0002 v2 (MC health indicators).
 **Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
 "Amendment 2026-12-30" at the end
+**Amended**: 2026-12-31, decision D-DEL17 (the facts and the verification
+case recorded): see "Amendment 2026-12-31" at the end
 
 ---
 
@@ -337,6 +340,10 @@ behaviour is recorded and how it is re-verified.
 
 ### A.2 Implementation
 
+**Partly superseded by D-DEL17 (Amendment 2026-12-31, B.2):** item 2's
+verification case (a `wrong-model` advisory) and item 4's definitions are
+replaced there.
+
 1. **The per-tool ops reference holds the facts.**
    `reference/tool-ops-claude-code.md` records them as version-dependency
    items #39 (which source sets a subagent's model, and what the aliases
@@ -365,6 +372,9 @@ behaviour is recorded and how it is re-verified.
 
 ### A.3 Verification
 
+**Partly superseded by D-DEL17 (Amendment 2026-12-31, B.3):** steps 2 to 4
+are replaced there; no pinned agent type is probed.
+
 The facts are re-verified with the model probe:
 
 1. Read the documentation pages D1 to D5 in a real browser and compare them
@@ -383,3 +393,79 @@ The facts are re-verified with the model probe:
 The first full run is test T7 of RFC 0008 A.3.5. Steps 2 to 4 could not be run
 on 2026-12-30: the session had not loaded the pinned agent types (E4), so the
 section lists what is not established.
+
+## Amendment 2026-12-31: the facts behind decision D-DEL17
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-009-model-policy-enforcement`, session `ee20674a`, on Claude Code
+2.1.358 (macOS, Claude Desktop). It changes no text of sections 1 to 11, and
+adds to "Amendment 2026-12-30", whose A.2 item 2 and A.3 steps 2 and 4 it
+replaces (marked here, not edited there).
+
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort"
+(items #39 to #44).
+
+### B.1 Decision
+
+Commander decision D-DEL17 (2026-12-31) replaces D-DEL16: every Claude Code
+delegate runs on Opus 5.5 at high effort and is launched as `general-purpose`
+with `model: "opus"` and `effort: "high"`. The commander's words and the
+policy are in RFC 0006 "Amendment 2026-12-31", B.1. The policy rests on one
+more Claude Code fact than D-DEL16: the `opus` alias runs the version that
+`ANTHROPIC_DEFAULT_OPUS_MODEL` names.
+
+### B.2 Implementation
+
+1. **The per-tool ops reference holds the facts.**
+   `reference/tool-ops-claude-code.md` adds item #44 (the alias, the
+   variable, and that the settings `env` reaches every subprocess, hooks
+   included, per the docs; no hook environment was captured), updates #39
+   (the alias pinned) and #43 (the launch check now reads those inputs), and
+   records docs D6 to D8 and observations F1 to F3 in "Subagent Model and
+   Effort".
+2. **The registry holds the facts and a verification case**, written through
+   the `/tool-ops` skill, in the `claude-code` entry only:
+   - `versionDeps` with `verifiedVersion`, `verifiedOn`, `recheckWhen` and
+     `items` #39 to #44: the alias and the variable (#39, #44), the proof
+     field `message.model` in the delegate's transcript (#40), the effort
+     parameter (#41), the superseded definitions (#42) and the hook inputs
+     (#43).
+   - In the `delegation-duty-guard` verification: the first case (a 10/10
+     launch) now passes `subagent_type: "general-purpose"`, `model: "opus"`
+     and `effort: "high"`, so it stays silent under D-DEL17 where the
+     audit's environment has `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`
+     (on a machine without it the case reports the missing variable, which is
+     the drift it should show); a new second case
+     passes
+     `model: "fable"` and expects exit 0, `additionalContext` on stdout and
+     `model policy (D-DEL17): this launch passes model "fable", not "opus"`
+     on stderr.
+3. **Recheck triggers** (`recheckWhen`): every Claude Code upgrade, every
+   Opus release, and any change of `ANTHROPIC_DEFAULT_OPUS_MODEL` in the user
+   settings, for #39 and #44; #40 to #43 with the other HIGH items.
+4. **A changed fact changes what rests on it**: when #44 no longer holds (the
+   variable no longer pins the alias, or the alias stops meaning Opus 5.5),
+   the agent corrects the item, the launch check's `config.model_policy`, the
+   `/delegate` launch recipe, and raises an RFI: the policy is the
+   commander's.
+
+### B.3 Verification
+
+The re-verification probe of A.3, steps 2 to 4 replaced:
+
+1. Read pages D2, D6 and D7 in a real browser and compare them with the
+   paraphrases; note the date.
+2. From the main session launch one probe as `general-purpose` with
+   `model: "opus"` and `effort: "high"`, and from inside a delegate one more
+   the same way (the nested case). Each replies with one word and uses no
+   tool.
+3. Run the transcript check (RFC 0008 A.3.1) on each: only `claude-opus-5-5`
+   and `high`.
+4. Run the registry's `delegation-duty-guard` cases through `dispatch.py`
+   (the session-end audit does this on every session end).
+5. Record the Claude Code version, platform, entry point, agent ids and
+   results, and update "Last verified" of the items checked.
+
+The first run is F1 and F2 (2026-12-31): real launches of this wave, checked
+in their transcripts.

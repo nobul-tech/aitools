@@ -12,7 +12,9 @@ the observe-then-enforce rollout of those hooks, and CI.
 
 Sections 1 to 14 record the verification design as of 2026-03-28 (status
 Final). The amendment of 2026-12-30 at the end defines how the subagent model
-policy (decision D-DEL16) is verified. Current check steps live in the
+policy (decision D-DEL16) is verified; the amendment of 2026-12-31 defines the
+launch check as built for decision D-DEL17, which replaced D-DEL16. Current
+check steps live in the
 `scripts/check-*` scripts; current hook modes live in
 `.claude/rules/hook-rollout.md`.
 
@@ -36,6 +38,8 @@ tracking (manifest + shadows), tool-ops-session-audit.sh, RFCs 0001-0007
 (cross-platform).
 **Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
 "Amendment 2026-12-30" at the end
+**Amended**: 2026-12-31, decision D-DEL17 (the launch check as built): see
+"Amendment 2026-12-31" at the end
 
 ---
 
@@ -407,6 +411,9 @@ reference.
 `Md8de-009-model-policy-enforcement` builds layer 1 and the
 `read-session.py --models` form of layer 2 (A.3.1).
 
+**Updated 2026-12-31 (D-DEL17):** layer 1 is built to the D-DEL17 policy and
+the `--models` form is not built; the state is in "Amendment 2026-12-31", B.2.
+
 ### A.3 Verification
 
 #### A.3.1 The transcript check
@@ -450,6 +457,11 @@ and effort.
   does not replace the check at hand-back.
 
 #### A.3.2 The hook check and its mode
+
+**Superseded by D-DEL17 (Amendment 2026-12-31, B.2):** the check was built to
+the D-DEL17 policy. The work-type inputs, the prediction table and the codes
+`no-work-type`, `wrong-model`, `param-on-pinned` and `no-effort` below were not
+built. The text stays as the record of the D-DEL16 design.
 
 Home: a new check, `model-policy`, inside `delegation-duty-guard` (PreToolUse
 on capability `subagent`). It is evaluated for harness `claude-code` only.
@@ -509,6 +521,9 @@ Until then the transcript check is the only check of the actual model.
 
 #### A.3.3 The AAR field
 
+**Partly superseded by D-DEL17 (B.1):** `work_type` is dropped; the other
+fields stand.
+
 In Claude Code, each entry of `transcript_spot_checks` in an AAR (one entry
 per delegate the author launched) also carries:
 
@@ -523,6 +538,12 @@ An author that launched no delegate writes `none`. An author does not report
 its own model: its delegating agent checks it (A.3.4).
 
 #### A.3.4 What the delegating agent does on a mismatch
+
+**Partly superseded by D-DEL17 (B.1):** step 4 relaunches with
+`general-purpose`, `model: "opus"` and `effort: "high"` (RFC 0006 B.2), not
+through A.2.3 and A.2.4; in step 5 the usual cure is that the commander sets
+`ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` and restarts the session, not
+that definitions load. Steps 1 to 3, 6 and 7 stand.
 
 Every delegating agent runs the transcript check on a delegate when its AAR
 arrives, and on one of that delegate's own delegates as a spot check. The
@@ -555,6 +576,10 @@ level-1 mission. On a failed check, at launch or at hand-back:
 
 #### A.3.5 Tests
 
+**Superseded by D-DEL17 (Amendment 2026-12-31, B.3):** T1 to T3, T6 and T8
+are dropped or not built, T4 and T5 are replaced by the tests of B.3, and T7 by
+observations F1 and F2 (RFC 0006 B.2 lists each item).
+
 The implementing mission writes each test first and shows it failing.
 
 | # | Test | What it proves |
@@ -567,3 +592,109 @@ The implementing mission writes each test first and shows it failing.
 | T6 | `read-session.py --models` on fixture transcripts: one model, two models, no assistant message | The target form of A.3.1 |
 | T7 | Live probe, by the session commander, after the definitions are deployed, the interim project copies removed and the session restarted: a `code-delegate` and an `rfc-delegate` launched from the main session, and a `code-delegate` launched from inside an `rfc-delegate`; each passes the transcript check | D-DEL16 holds end to end; it settles most "Not established" items of `reference/tool-ops-claude-code.md` |
 | T8 | Observation, not an automated test: with a definition present in `~/.claude/agents/`, open the Cursor / Grok Build editor and the Grok Build terminal UI and record whether each lists the pinned types and what it does with them | What D5 means on this machine, for RFI e2e0-1 (RFC 0006 amendment, A.2.7) |
+
+## Amendment 2026-12-31: the launch check for decision D-DEL17
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-009-model-policy-enforcement`, session `ee20674a`, on Claude Code
+2.1.358 (macOS, Claude Desktop). It changes no text of sections 1 to 14; the
+superseded parts of "Amendment 2026-12-30" are marked in place.
+
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort"
+(items #39 to #44).
+
+### B.1 Decision
+
+Commander decision D-DEL17 (2026-12-31) replaces D-DEL16: every Claude Code
+delegate runs on Opus 5.5 at high effort and is launched as `general-purpose`
+with `model: "opus"` and `effort: "high"`; the alias means Opus 5.5 because
+the user settings set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`. The
+commander's words and the policy are in RFC 0006 "Amendment 2026-12-31", B.1.
+This amendment defines how the policy is verified.
+
+### B.2 Implementation
+
+The four layers of A.2 stand, with layer 1 built to D-DEL17:
+
+| Layer | State on 2026-12-31 |
+| --- | --- |
+| 1. Launch check (`delegation-duty-guard`, `model-policy`) | Built: `shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` `check_model_policy()`; policy data in `config.model_policy` of the guard's entry in `shared/hooks/hooks-manifest.json` |
+| 2. Transcript check | Written; run by the delegating agent with the commands of `reference/tool-ops-claude-code.md` |
+| 3. AAR record | Written: `shared/skills/delegate/references/claude-code.md` |
+| 4. Hand-back check | Written: same file |
+
+The launch check:
+
+- **Where it runs**: harness `claude-code`, native tools `Agent` and `Task`.
+  It skips other harnesses, a Grok Build `spawn_subagent` that arrives
+  through the Claude Code compatibility path, and a Cursor `Task` launch on
+  that path (marked by a non-empty `CURSOR_PLUGIN_ROOT`, `CURSOR_VERSION` or
+  `CURSOR_PROJECT_DIR`, the signals `ait_hooks.dedup` uses): neither is a
+  Claude Code launch.
+- **Inputs**: `tool_input.model`, `tool_input.subagent_type` (else the event's
+  agent type), `tool_input.effort` where the input carries it (item #43: not
+  established that it does), and `ANTHROPIC_DEFAULT_OPUS_MODEL` read with
+  `os.environ` from the hook's own environment. A hook process inherits
+  Claude Code's environment (D7), and the settings `env` reaches every
+  subprocess (D6). It reads no transcript and calls no network service.
+- **Policy data** (`config.model_policy`): `rule` `D-DEL17`, `harnesses`
+  `["claude-code"]`, `model` `opus`, `effort` `high`, `alias_env`
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`, `alias_model` `claude-opus-5-5`,
+  `superseded_types` `["code-delegate", "rfc-delegate"]`. With no
+  `model_policy`, the check does nothing.
+- **Findings**, one advisory line each, starting `model policy (D-DEL17):`,
+  with no file path, saying what to do (for the two `alias-` codes: report
+  it, do not change the user settings):
+
+  | Code | Finding |
+  | --- | --- |
+  | `no-model` | No `model` parameter |
+  | `other-model` | A `model` other than `opus` (compared without case) |
+  | `superseded-type` | Agent type `code-delegate` or `rfc-delegate` |
+  | `other-effort` | An `effort` other than `high`, only when the input carries `effort` |
+  | `alias-unset` | `ANTHROPIC_DEFAULT_OPUS_MODEL` unset or empty: the alias runs the newest Opus |
+  | `alias-other` | The variable set to another value |
+
+- **Silence**: a compliant launch adds no line, so a 10/10 prompt stays
+  silent (quiet-on-pass, #271).
+- **Telemetry**: the `delegation` event (`src: "ddg"`) gains
+  `d.model_policy` with `result` (`ok` or the codes), `model`, `effort`,
+  `subagent_type` and `alias`, on Claude Code only.
+- **Mode**: `observe` on every harness in the manifest. A model finding never
+  changes the verdict to deny, in any mode; a duty-element gap in `enforce`
+  still denies as before, with the model lines in its reason. Promotion is
+  not part of this amendment: a deny on a model finding would need the 1+
+  week checklist of `.claude/rules/hook-rollout.md` and the commander's order.
+- **Limit**: it checks the call and the variable, not the model the delegate
+  ran on; the transcript check (layer 2) stays the proof.
+
+The verification case of the tool-ops registry (RFC 0009 "Amendment
+2026-12-31", B.2) runs the check end to end in every session-end audit.
+
+### B.3 Verification
+
+Tests, written first and seen failing (mission AAR of `M93d4-001`):
+
+- `tests/hooks/test-ait-hooks-guards.py` class
+  `DelegationDutyGuardModelPolicyTests`: a compliant launch is silent and
+  logs `ok`; no `model`, an empty `model`, `fable` and `sonnet` give one named
+  advisory each; `code-delegate` and `rfc-delegate` with and without `model`;
+  `effort: "medium"` gives `other-effort` and an absent `effort` gives none;
+  the variable unset, empty and `claude-opus-5-6`; all findings at once carry
+  no file path; Antigravity, Codex, the Grok compatibility path and a Cursor
+  `Task` on the Claude Code compatibility path get no line and no telemetry;
+  the `alias-unset` line asks for a report, not a settings change; no or
+  malformed policy data gives no finding; `enforce` mode never blocks on a
+  model finding; the no-prompt path still reports it; end to end through
+  `dispatch.py` with the telemetry shape.
+- `tests/hooks/test-delegation-duty-guard.sh`, `test-hooks-smoke.sh` and
+  `test-ait-hooks-lifecycle.py`: their Claude Code `Agent` payloads and probe
+  environment follow D-DEL17, so they test the rest of the guard unchanged.
+- Pre-deploy smoke through `dispatch.py` (`.claude/rules/hook-rollout.md`): a
+  compliant `Agent` input exits 0 with empty stdout and stderr; a violating
+  one exits 0 with `hookSpecificOutput.additionalContext` naming D-DEL17. The
+  Claude Code adapter also mirrors observe context on stderr, which Claude
+  never sees on exit 0 (item #34).
+- Live: observations F1 and F2 (`reference/tool-ops-claude-code.md`) pass the
+  transcript check.

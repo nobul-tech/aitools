@@ -118,10 +118,16 @@
           "target": "delegation-duty-guard",
           "cases": [
             {
-              "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
+              "input": {"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"opus","effort":"high","prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
               "expectExit": 0,
               "expectStdout": null,
               "expectStderr": null
+            },
+            {
+              "input": {"tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"fable","effort":"high","prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Name every .md file you write with the prefix S2-Audit-. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*model policy \\(D-DEL17\\)",
+              "expectStderr": "model policy \\(D-DEL17\\): this launch passes model \"fable\", not \"opus\""
             },
             {
               "input": {"tool_name":"Agent","tool_input":{"prompt":"You are S2-Audit (level 1). Read your mission brief in full: .scratch/session-1/S2-Audit-brief.md. Read CLAUDE.md and .claude/rules/ by explicit path. Load /delegate first, then the /glossary skill. Operational learning (carry forward): none. Parent transcript: ~/.claude/projects/repo/parent.jsonl. Conflict priority (D-DEL6): commander, then prompt, then skills. Write notes to notes.md. If Write is denied, output WRITE_BLOCKED. Scratch: follow /scratch."}},
@@ -175,7 +181,20 @@
         }
       ],
       "docAccess": "chrome-devtools skill navigates to code.claude.com/docs/en/*.md",
-      "verificationMethod": "echo JSON | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --hook <id> — check exit code, stdout, and (where expectStderr is set) stderr"
+      "verificationMethod": "echo JSON | python3 shared/hooks/dispatch.py --harness claude-code --event PreToolUse --hook <id> — check exit code, stdout, and (where expectStderr is set) stderr",
+      "versionDeps": {
+        "verifiedVersion": "2.1.358 (macOS, Claude Desktop)",
+        "verifiedOn": "2026-12-31",
+        "recheckWhen": "Claude Code upgrades, Anthropic releases a model in the Opus family, or the user settings env changes ANTHROPIC_DEFAULT_OPUS_MODEL; items 39 and 44 every time, items 40 to 43 with the other HIGH items of reference/tool-ops-claude-code.md",
+        "items": [
+          {"id": "39", "fact": "A subagent's model is the first of: the Agent call's model parameter (an alias only), the definition's model field, CLAUDE_CODE_SUBAGENT_MODEL, the launcher's model. Without ANTHROPIC_DEFAULT_OPUS_MODEL the opus alias ran claude-opus-5-6 (2026-12-30)", "source": "docs sub-agents.md 'Choose a model' (D1); observation E1, reference/tool-ops-claude-code.md"},
+          {"id": "40", "fact": "Proof of a delegate's model is message.model on the assistant messages of its transcript (subagents/agent-<agentId>.jsonl); meta.json model, effort and pickedEffortModel are not evidence", "source": "observations E1 to E3 and F1 to F3, reference/tool-ops-claude-code.md"},
+          {"id": "41", "fact": "An effort parameter on the Agent call sets the delegate's effort (output_config.effort in its transcript); CLAUDE_CODE_EFFORT_LEVEL outranks it", "source": "docs sub-agents.md 'Choose an effort level' (D1); observations E1 to E3"},
+          {"id": "42", "fact": "Subagent definitions in ~/.claude/agents/ or <project>/.claude/agents/; not used by the harness since decision D-DEL17 (pinned agent types superseded)", "source": "docs sub-agents.md (D1); observation E4"},
+          {"id": "43", "fact": "The PreToolUse input of an Agent call carries tool_input.subagent_type and tool_input.model; whether it carries tool_input.effort is not established. delegation-duty-guard's model-policy check reads them", "source": "docs hooks.md 'PreToolUse input' (D3)"},
+          {"id": "44", "fact": "ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5 in the user settings env makes the opus alias run claude-opus-5-5, for the session and every delegate launched with model: opus; without it the alias runs the newest Opus from a launcher not on Opus; settings env reaches every subprocess, hooks included (docs; not captured in a hook process), so delegation-duty-guard reads it with os.environ", "source": "docs settings-reference.md 'env', hooks.md 'Environment variables a hook inherits', model-config.md 'Model aliases' (D2, D6, D7); observations F1 to F3 (2026-12-31), reference/tool-ops-claude-code.md"}
+        ]
+      }
     },
     "grok-build": {
       "displayName": "Grok Build",

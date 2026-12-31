@@ -4055,6 +4055,8 @@ class ToolOpsSessionAuditTests(unittest.TestCase):
                 "TMPDIR": str(iso_tmp),
                 "TEMP": str(iso_tmp),
                 "TMP": str(iso_tmp),
+                # D-DEL17 model policy (delegation-duty-guard): the alias pin the policy expects
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
             }
             ev = CanonicalEvent(
                 harness="claude-code",

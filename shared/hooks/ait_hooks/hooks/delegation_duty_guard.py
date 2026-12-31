@@ -11,10 +11,15 @@ Intent:
     on passing 10/10 launches with zero advisories/warnings (`#271`) while still
     emitting `delegation` telemetry (`src: "ddg"`), and return concise zero-path
     targeted guidance or non-blocking advisories when elements are missing or
-    `#269`/`#270` checks fire.
+    `#269`/`#270` checks fire. On harnesses listed in `config.model_policy`
+    (Claude Code `Agent|Task`), `check_model_policy()` adds decision D-DEL17
+    advisories (`no-model`, `other-model`, `superseded-type`, `other-effort`,
+    `alias-unset`, `alias-other`) and `d.model_policy` telemetry; they never
+    block, in any mode.
     Scope: Event filtering, prompt presence detection, delegation scoring,
-    observe-mode mission-brief auditing, message formatting, and telemetry record
-    construction. NOT workflow script AST/lexer checking
+    observe-mode mission-brief auditing, the advisory model-policy check (reads
+    the alias variable from `os.environ`), message formatting, and telemetry
+    record construction. NOT workflow script AST/lexer checking
     (`workflow-delegation-guard.sh`), or harness wire formatting (`adapters/`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and guard tests.
 
@@ -67,6 +72,20 @@ MAX_BRIEF_STAT_CALLS = 100  # Bounded os.stat() budget
 FRONTMATTER_PEEK_BYTES = 512  # Bounded YAML frontmatter peek
 
 _PROMPT_KEYS: tuple[str, ...] = ("prompt", "Prompt", "task")
+
+# D-DEL17 model policy: the native launch tools it checks, per harness. Grok Build
+# `spawn_subagent` payloads also arrive through the claude-code compat path; they are
+# not Claude Code launches, so they are skipped.
+_MODEL_POLICY_LAUNCH_TOOLS: dict[str, frozenset[str]] = {
+    "claude-code": frozenset({"Agent", "Task"}),
+}
+# Cursor also runs the hooks of ~/.claude/settings.json as harness claude-code and names
+# its launch tool Task; these signals (the same ones ait_hooks.dedup checks) mark it.
+_MODEL_POLICY_CURSOR_ENV_VARS: tuple[str, ...] = (
+    "CURSOR_PLUGIN_ROOT",
+    "CURSOR_VERSION",
+    "CURSOR_PROJECT_DIR",
+)
 
 _MODIFIED_RULES_RE = re.compile(
     r"^\s*(?:[-*]\s+)?modified_rules\s*:\s*(.*)$",
@@ -522,6 +541,136 @@ def audit_mission_brief(
     )
 
 
+@dataclass(frozen=True)
+class ModelPolicyResult:
+    """D-DEL17 model-policy findings for one subagent launch (advisory only, never blocks)."""
+
+    codes: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    detail: dict[str, str] = field(default_factory=dict)
+
+
+def _tool_input_of(raw: Mapping[str, Any]) -> Mapping[str, Any]:
+    if not isinstance(raw, Mapping):
+        return {}
+    for key in ("tool_input", "toolInput"):
+        container = raw.get(key)
+        if isinstance(container, Mapping):
+            return container
+    return {}
+
+
+def _param_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else str(value).strip()
+
+
+def _str_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item.strip().lower() for item in value if isinstance(item, str) and item.strip()]
+
+
+def check_model_policy(
+    event: CanonicalEvent,
+    policy: Any,
+    environ: Mapping[str, str],
+) -> ModelPolicyResult | None:
+    """Check one launch against `config.model_policy` (decision D-DEL17).
+
+    Returns None when the policy is absent or malformed, the harness is not
+    listed, or the launch is not a native launch of that harness (a Grok Build
+    `spawn_subagent` arriving through the Claude Code compat path is skipped).
+    Otherwise returns finding codes (`no-model`, `other-model`,
+    `superseded-type`, `other-effort`, `alias-unset`, `alias-other`), one
+    zero-path advisory line per code, and the `d.model_policy` telemetry detail.
+    """
+    if not isinstance(policy, Mapping):
+        return None
+    harness = event.harness.strip().lower()
+    if harness not in _str_list(policy.get("harnesses")):
+        return None
+    launch_tools = _MODEL_POLICY_LAUNCH_TOOLS.get(harness)
+    if launch_tools is not None and event.native_tool not in launch_tools:
+        return None
+    if harness == "claude-code" and any(
+        _param_text(environ.get(name, "")) for name in _MODEL_POLICY_CURSOR_ENV_VARS
+    ):
+        return None
+
+    rule = _param_text(policy.get("rule")) or "model policy"
+    want_model = _param_text(policy.get("model"))
+    want_effort = _param_text(policy.get("effort"))
+    alias_env = _param_text(policy.get("alias_env"))
+    alias_model = _param_text(policy.get("alias_model"))
+    superseded = _str_list(policy.get("superseded_types"))
+
+    tool_input = _tool_input_of(event.raw)
+    model = _param_text(tool_input.get("model"))
+    effort_present = "effort" in tool_input
+    effort = _param_text(tool_input.get("effort")) if effort_present else ""
+    subagent_type = _param_text(tool_input.get("subagent_type")) or _param_text(event.subagent_type)
+    alias_value = _param_text(environ.get(alias_env, "")) if alias_env else ""
+
+    prefix = f"model policy ({rule}):"
+    launch_fix = (
+        f'launch general-purpose with model: "{want_model}" and effort: "{want_effort}".'
+        if want_model and want_effort
+        else f'launch general-purpose with model: "{want_model}".'
+    )
+    # The user settings are the user's: the line asks for a report, not a change (RFC 0006 B.1).
+    wanted = f"{alias_env}={alias_model}" if alias_model else alias_env
+    env_fix = (
+        f"the user settings env needs {wanted} and a session restart; "
+        "report it to your delegating agent or the user, do not change it yourself."
+    )
+
+    codes: list[str] = []
+    lines: list[str] = []
+    if want_model:
+        if not model:
+            codes.append("no-model")
+            lines.append(f"{prefix} this launch passes no model parameter; {launch_fix}")
+        elif model.lower() != want_model.lower():
+            codes.append("other-model")
+            lines.append(
+                f'{prefix} this launch passes model "{model}", not "{want_model}"; {launch_fix}'
+            )
+    if subagent_type and subagent_type.lower() in superseded:
+        codes.append("superseded-type")
+        lines.append(
+            f'{prefix} agent type "{subagent_type}" is superseded; {launch_fix}'
+        )
+    if want_effort and effort_present and effort.lower() != want_effort.lower():
+        codes.append("other-effort")
+        lines.append(
+            f'{prefix} this launch passes effort "{effort}", not "{want_effort}"; {launch_fix}'
+        )
+    if alias_env:
+        if not alias_value:
+            codes.append("alias-unset")
+            lines.append(
+                f'{prefix} {alias_env} is not set, so the "{want_model or "opus"}" alias runs '
+                f"the newest Opus, not {alias_model or 'the pinned model'}; {env_fix}"
+            )
+        elif alias_model and alias_value != alias_model:
+            codes.append("alias-other")
+            lines.append(
+                f'{prefix} {alias_env} is "{alias_value}", so the "{want_model or "opus"}" alias '
+                f"does not run {alias_model}; {env_fix}"
+            )
+
+    detail = {
+        "result": ",".join(codes) if codes else "ok",
+        "model": model,
+        "effort": effort,
+        "subagent_type": subagent_type,
+        "alias": alias_value,
+    }
+    return ModelPolicyResult(codes=codes, lines=lines, detail=detail)
+
+
 def evaluate(
     event: CanonicalEvent,
     ctx: RuntimeContext,
@@ -535,23 +684,27 @@ def evaluate(
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode=mode)
 
     tool = event.native_tool or "subagent"
+    model_policy = check_model_policy(event, cfg.get("model_policy"), os.environ)
+    model_notes = list(model_policy.lines) if model_policy is not None else []
 
     if not event.prompt and not _has_explicit_empty_prompt(event.raw):
-        msg = f"{REMINDER}\n[delegation-guard] {tool}: no prompt in the input; duty elements not checked."
-        telemetry = [
-            {
-                "type": "delegation",
-                "src": "ddg",
-                "d": {
-                    "score": 0,
-                    "total": DUTY_TOTAL,
-                    "missing": "",
-                    "mode": mode,
-                    "tool": tool,
-                    "checked": 0,
-                },
-            }
+        msg_lines = [
+            REMINDER,
+            f"[delegation-guard] {tool}: no prompt in the input; duty elements not checked.",
         ]
+        msg_lines.extend(f"[delegation-guard] {tool} advisory: {note}" for note in model_notes)
+        msg = "\n".join(msg_lines)
+        np_detail: dict[str, Any] = {
+            "score": 0,
+            "total": DUTY_TOTAL,
+            "missing": "",
+            "mode": mode,
+            "tool": tool,
+            "checked": 0,
+        }
+        if model_policy is not None:
+            np_detail["model_policy"] = model_policy.detail
+        telemetry = [{"type": "delegation", "src": "ddg", "d": np_detail}]
         return HookVerdict(
             hook_id=HOOK_ID,
             action="allow",
@@ -590,7 +743,7 @@ def evaluate(
             seen_notes.add(warning)
             brief_warnings.append(warning)
 
-    all_notes = [*prompt_advisories, *brief_warnings]
+    all_notes = [*prompt_advisories, *brief_warnings, *model_notes]
     missing_csv = ",".join(res.missing)
 
     detail: dict[str, Any] = {
@@ -601,6 +754,8 @@ def evaluate(
         "tool": tool,
         "checked": 1,
     }
+    if model_policy is not None:
+        detail["model_policy"] = model_policy.detail
     if prompt_advisories:
         detail["advisories"] = prompt_advisories
     if brief_audit.brief_path:
@@ -680,7 +835,9 @@ __all__ = [
     "HOOK_ID",
     "MAX_BRIEF_READ_BYTES",
     "MAX_BRIEF_STAT_CALLS",
+    "ModelPolicyResult",
     "REMINDER",
     "audit_mission_brief",
+    "check_model_policy",
     "evaluate",
 ]

@@ -34,6 +34,8 @@ Safe to re-run. Platform: macOS, Windows, Linux (Python 3.10+ stdlib only).
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -44,6 +46,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -3901,6 +3904,379 @@ class DelegationDutyGuardTests(unittest.TestCase):
         )
         self.assertEqual(res_nonfull.read_in_full_bytes, 0)
         self.assertEqual(res_nonfull.warnings, [])
+
+
+_MP_ENV = "ANTHROPIC_DEFAULT_OPUS_MODEL"
+_MP_POLICY: dict[str, Any] = {
+    "rule": "D-DEL17",
+    "harnesses": ["claude-code"],
+    "model": "opus",
+    "effort": "high",
+    "alias_env": _MP_ENV,
+    "alias_model": "claude-opus-5-5",
+    "superseded_types": ["code-delegate", "rfc-delegate"],
+}
+_MP_PREFIX = "model policy (D-DEL17):"
+_MP_COMPLIANT: dict[str, Any] = {"model": "opus", "effort": "high", "subagent_type": "general-purpose"}
+_MP_UNSET = object()
+
+
+@contextlib.contextmanager
+def _alias_env(value: Any):
+    """Set (str) or remove (`_MP_UNSET`) the alias variable in os.environ for one block.
+
+    Cursor compat signals are cleared too, so a run inside Cursor stays hermetic.
+    """
+    with mock.patch.dict(os.environ):
+        for cursor_var in ("CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "CURSOR_PROJECT_DIR"):
+            os.environ.pop(cursor_var, None)
+        if value is _MP_UNSET:
+            os.environ.pop(_MP_ENV, None)
+        else:
+            os.environ[_MP_ENV] = value
+        yield
+
+
+def _mp_lines(context: str) -> list[str]:
+    return [line for line in context.splitlines() if _MP_PREFIX in line]
+
+
+class DelegationDutyGuardModelPolicyTests(unittest.TestCase):
+    """D-DEL17 model-policy check in delegation_duty_guard: Claude Code only, advisory, never blocks."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.home = self.tmp_path / "home"
+        self.home.mkdir()
+        self.hooks_root = self.tmp_path / "hooks"
+        self.repo = self.tmp_path / "repo"
+        _make_git_repo(self.repo)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _event(
+        self,
+        tool_input: dict[str, Any],
+        *,
+        harness: str = "claude-code",
+        native_tool: str = "Agent",
+        with_prompt: bool = True,
+        subagent_type: str | None = None,
+    ) -> CanonicalEvent:
+        ti = dict(tool_input)
+        prompt = _ddg_prompt_without(None) if with_prompt else ""
+        if with_prompt:
+            ti.setdefault("prompt", prompt)
+        raw = {"session_id": "mp", "cwd": str(self.repo), "tool_name": native_tool, "tool_input": ti}
+        st = subagent_type if subagent_type is not None else str(ti.get("subagent_type", ""))
+        return CanonicalEvent(
+            harness=harness,
+            event="pre_tool_use",
+            session_id="mp",
+            cwd=str(self.repo),
+            capability="subagent",
+            native_tool=native_tool,
+            prompt=prompt,
+            subagent_type=st,
+            raw=raw,
+        )
+
+    def _evaluate(
+        self,
+        event: CanonicalEvent,
+        *,
+        mode: str = "observe",
+        policy: Any = _MP_POLICY,
+        alias: Any = "claude-opus-5-5",
+    ):
+        ctx = build_runtime_context(
+            event.harness,
+            hooks_root=self.hooks_root,
+            cwd=self.repo,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        cfg: dict[str, Any] = {"mode": mode}
+        if policy is not None:
+            cfg["model_policy"] = policy
+        with _alias_env(alias):
+            return delegation_duty_guard.evaluate(event, ctx, cfg)
+
+    def test_compliant_launch_is_fully_silent_and_logs_ok(self) -> None:
+        v = self._evaluate(self._event(_MP_COMPLIANT))
+        self.assertEqual(v.action, "allow")
+        self.assertEqual(v.context, "")
+        self.assertEqual(
+            v.telemetry[0]["d"]["model_policy"],
+            {
+                "result": "ok",
+                "model": "opus",
+                "effort": "high",
+                "subagent_type": "general-purpose",
+                "alias": "claude-opus-5-5",
+            },
+        )
+        # Case-insensitive after strip; an absent effort key gives no finding.
+        v_case = self._evaluate(self._event({"model": " OPUS ", "subagent_type": "general-purpose"}))
+        self.assertEqual(v_case.context, "")
+        self.assertEqual(v_case.telemetry[0]["d"]["model_policy"]["result"], "ok")
+        self.assertEqual(v_case.telemetry[0]["d"]["model_policy"]["effort"], "")
+
+    def test_no_model_and_other_model_are_named_advisories(self) -> None:
+        for tool_input, tool in (
+            ({"subagent_type": "general-purpose"}, "Agent"),
+            ({"model": "", "subagent_type": "general-purpose"}, "Agent"),
+            ({"subagent_type": "general-purpose"}, "Task"),
+        ):
+            with self.subTest(tool_input=tool_input, tool=tool):
+                v = self._evaluate(self._event(tool_input, native_tool=tool))
+                self.assertEqual(v.action, "allow")
+                self.assertEqual(v.mode, "observe")
+                self.assertEqual(v.telemetry[0]["d"]["model_policy"]["result"], "no-model")
+                lines = _mp_lines(v.context)
+                self.assertEqual(len(lines), 1, v.context)
+                self.assertTrue(lines[0].startswith(f"[delegation-guard] {tool} advisory: {_MP_PREFIX}"), lines)
+                self.assertIn('model: "opus"', lines[0])
+                self.assertIn('effort: "high"', lines[0])
+                self.assertIn("general-purpose", lines[0])
+
+        for other in ("fable", "sonnet"):
+            with self.subTest(model=other):
+                v = self._evaluate(self._event({"model": other, "effort": "high", "subagent_type": "general-purpose"}))
+                self.assertEqual(v.telemetry[0]["d"]["model_policy"]["result"], "other-model")
+                self.assertEqual(v.telemetry[0]["d"]["model_policy"]["model"], other)
+                lines = _mp_lines(v.context)
+                self.assertEqual(len(lines), 1, v.context)
+                self.assertIn(f'"{other}"', lines[0])
+
+    def test_superseded_type_with_and_without_model(self) -> None:
+        v = self._evaluate(self._event({"subagent_type": "code-delegate"}))
+        self.assertEqual(v.telemetry[0]["d"]["model_policy"]["result"], "no-model,superseded-type")
+        self.assertEqual(v.telemetry[0]["d"]["model_policy"]["subagent_type"], "code-delegate")
+        lines = _mp_lines(v.context)
+        self.assertEqual(len(lines), 2, v.context)
+        self.assertTrue(any('"code-delegate"' in line for line in lines), lines)
+
+        v_model = self._evaluate(self._event({"model": "opus", "effort": "high", "subagent_type": "code-delegate"}))
+        self.assertEqual(v_model.telemetry[0]["d"]["model_policy"]["result"], "superseded-type")
+        self.assertEqual(len(_mp_lines(v_model.context)), 1)
+
+        # Type only on the canonical event (no tool_input.subagent_type)
+        v_ev = self._evaluate(self._event({"model": "opus"}, subagent_type="rfc-delegate"))
+        self.assertEqual(v_ev.telemetry[0]["d"]["model_policy"]["result"], "superseded-type")
+        self.assertIn('"rfc-delegate"', v_ev.context)
+
+    def test_other_effort_only_when_effort_key_present(self) -> None:
+        v = self._evaluate(self._event({"model": "opus", "effort": "medium", "subagent_type": "general-purpose"}))
+        self.assertEqual(v.telemetry[0]["d"]["model_policy"]["result"], "other-effort")
+        self.assertEqual(v.telemetry[0]["d"]["model_policy"]["effort"], "medium")
+        lines = _mp_lines(v.context)
+        self.assertEqual(len(lines), 1, v.context)
+        self.assertIn('"medium"', lines[0])
+
+        v_absent = self._evaluate(self._event({"model": "opus", "subagent_type": "general-purpose"}))
+        self.assertEqual(v_absent.context, "")
+
+    def test_alias_variable_unset_empty_and_other_value(self) -> None:
+        for alias in (_MP_UNSET, ""):
+            with self.subTest(alias=alias):
+                v = self._evaluate(self._event(_MP_COMPLIANT), alias=alias)
+                self.assertEqual(v.action, "allow")
+                mp = v.telemetry[0]["d"]["model_policy"]
+                self.assertEqual(mp["result"], "alias-unset")
+                self.assertEqual(mp["alias"], "")
+                lines = _mp_lines(v.context)
+                self.assertEqual(len(lines), 1, v.context)
+                self.assertIn(_MP_ENV, lines[0])
+                self.assertIn("newest Opus", lines[0])
+                self.assertIn(f"{_MP_ENV}=claude-opus-5-5", lines[0])
+                self.assertIn("restart", lines[0])
+                # The settings are the user's: the line asks for a report, not a change (RFC 0006 B.1)
+                self.assertIn("do not change it yourself", lines[0])
+                self.assertNotIn("set ANTHROPIC", lines[0])
+
+        v_other = self._evaluate(self._event(_MP_COMPLIANT), alias="claude-opus-5-6")
+        mp_other = v_other.telemetry[0]["d"]["model_policy"]
+        self.assertEqual(mp_other["result"], "alias-other")
+        self.assertEqual(mp_other["alias"], "claude-opus-5-6")
+        lines_other = _mp_lines(v_other.context)
+        self.assertEqual(len(lines_other), 1, v_other.context)
+        self.assertIn('"claude-opus-5-6"', lines_other[0])
+        self.assertIn(f"{_MP_ENV}=claude-opus-5-5", lines_other[0])
+
+    def test_all_findings_together_have_no_file_paths(self) -> None:
+        v = self._evaluate(
+            self._event({"model": "fable", "effort": "low", "subagent_type": "rfc-delegate"}),
+            alias="claude-opus-5-6",
+        )
+        self.assertEqual(
+            v.telemetry[0]["d"]["model_policy"]["result"],
+            "other-model,superseded-type,other-effort,alias-other",
+        )
+        lines = _mp_lines(v.context)
+        self.assertEqual(len(lines), 4, v.context)
+        for line in lines:
+            self.assertNotIn("/", line, line)
+            self.assertNotIn("\\", line, line)
+            self.assertNotIn(".json", line, line)
+
+    def test_other_harnesses_and_grok_compat_get_no_check_or_telemetry(self) -> None:
+        for harness, tool in (("antigravity", "invoke_subagent"), ("codex", "spawn_agent")):
+            with self.subTest(harness=harness):
+                v = self._evaluate(self._event({}, harness=harness, native_tool=tool), alias=_MP_UNSET)
+                self.assertEqual(v.context, "")
+                self.assertNotIn("model_policy", v.telemetry[0]["d"])
+        # Grok Build spawn_subagent arriving through the claude-code compat path is not a Claude Code launch
+        v_grok = self._evaluate(self._event({}, native_tool="spawn_subagent"), alias=_MP_UNSET)
+        self.assertEqual(v_grok.context, "")
+        self.assertNotIn("model_policy", v_grok.telemetry[0]["d"])
+
+    def test_cursor_compat_task_launch_gets_no_check(self) -> None:
+        # Cursor runs the hooks of ~/.claude/settings.json as harness claude-code and
+        # names its launch tool Task; its CURSOR_* signals mark it (as in dedup.py).
+        for cursor_var in ("CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "CURSOR_PROJECT_DIR"):
+            with self.subTest(cursor_var=cursor_var):
+                with mock.patch.dict(os.environ, {cursor_var: "1"}):
+                    ev = self._event({"subagent_type": "general-purpose"}, native_tool="Task")
+                    ctx = build_runtime_context(
+                        ev.harness,
+                        hooks_root=self.hooks_root,
+                        cwd=self.repo,
+                        env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+                    )
+                    os.environ.pop(_MP_ENV, None)
+                    v = delegation_duty_guard.evaluate(ev, ctx, {"mode": "observe", "model_policy": _MP_POLICY})
+                self.assertEqual(v.context, "")
+                self.assertNotIn("model_policy", v.telemetry[0]["d"])
+        # An empty signal is not a Cursor launch
+        with mock.patch.dict(os.environ, {"CURSOR_VERSION": ""}):
+            os.environ.pop(_MP_ENV, None)
+            v_empty = delegation_duty_guard.evaluate(
+                self._event({"subagent_type": "general-purpose"}, native_tool="Task"),
+                build_runtime_context(
+                    "claude-code",
+                    hooks_root=self.hooks_root,
+                    cwd=self.repo,
+                    env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+                ),
+                {"mode": "observe", "model_policy": _MP_POLICY},
+            )
+        self.assertEqual(v_empty.telemetry[0]["d"]["model_policy"]["result"], "no-model,alias-unset")
+
+    def test_no_or_malformed_policy_config_gives_no_finding(self) -> None:
+        for policy in (None, "D-DEL17", {"rule": "D-DEL17", "harnesses": ["codex"], "model": "opus"}):
+            with self.subTest(policy=policy):
+                v = self._evaluate(self._event({"subagent_type": "code-delegate"}), policy=policy, alias=_MP_UNSET)
+                self.assertEqual(v.context, "")
+                self.assertNotIn("model_policy", v.telemetry[0]["d"])
+
+    def test_enforce_mode_never_blocks_on_model_findings(self) -> None:
+        v = self._evaluate(self._event({"subagent_type": "general-purpose"}), mode="enforce")
+        self.assertEqual(v.action, "allow")
+        self.assertIn(_MP_PREFIX, v.context)
+        self.assertEqual(v.telemetry[0]["d"]["score"], 10)
+        self.assertEqual(v.telemetry[0]["d"]["model_policy"]["result"], "no-model")
+
+        # A duty-element gap still denies in enforce (existing behaviour); the model line rides along
+        ev_gap = self._event({"subagent_type": "general-purpose", "prompt": _ddg_prompt_without("OL")})
+        ev_gap = dataclasses.replace(ev_gap, prompt=_ddg_prompt_without("OL"))
+        v_gap = self._evaluate(ev_gap, mode="enforce")
+        self.assertEqual(v_gap.action, "deny")
+        self.assertIn("Missing: OL.", v_gap.reason)
+        self.assertIn(_MP_PREFIX, v_gap.reason)
+
+    def test_no_prompt_path_still_reports_model_findings(self) -> None:
+        v = self._evaluate(self._event({"description": "x", "subagent_type": "general-purpose"}, with_prompt=False))
+        self.assertEqual(v.action, "allow")
+        self.assertIn(delegation_duty_guard.REMINDER, v.context)
+        self.assertIn("no prompt in the input", v.context)
+        self.assertIn(_MP_PREFIX, v.context)
+        d = v.telemetry[0]["d"]
+        self.assertEqual(d["checked"], 0)
+        self.assertEqual(d["model_policy"]["result"], "no-model")
+
+    def test_dispatch_e2e_telemetry_shape_and_wire_output(self) -> None:
+        entry: dict[str, Any] = {
+            "id": "delegation-duty-guard",
+            "event": "pre_tool_use",
+            "group": "subagent",
+            "capabilities": ["subagent"],
+            "harnesses": ["*"],
+            "runner": "python",
+            "module": "ait_hooks.hooks.delegation_duty_guard",
+            "mode": {"claude-code": "observe", "default": "observe"},
+            "config": {"model_policy": _MP_POLICY},
+        }
+        _write_manifest(self.hooks_root, [entry])
+
+        def payload(sid: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+            ti = {"description": "t", "prompt": _ddg_prompt_without(None), **tool_input}
+            return {
+                "session_id": sid,
+                "cwd": str(self.repo),
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Agent",
+                "tool_input": ti,
+            }
+
+        with _alias_env("claude-opus-5-5"):
+            rc, out, err = _run_dispatch(
+                harness="claude-code",
+                native_event="PreToolUse",
+                payload=payload("mp-ok", _MP_COMPLIANT),
+                hooks_root=self.hooks_root,
+                home_dir=self.home,
+            )
+        self.assertEqual((rc, out, err), (0, "", ""))
+        ev_file = self.repo / ".scratch" / "session-mp-ok" / "events.jsonl"
+        rec = json.loads(ev_file.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(
+            rec["d"],
+            {
+                "score": 10,
+                "total": 10,
+                "missing": "",
+                "mode": "observe",
+                "tool": "Agent",
+                "checked": 1,
+                "model_policy": {
+                    "result": "ok",
+                    "model": "opus",
+                    "effort": "high",
+                    "subagent_type": "general-purpose",
+                    "alias": "claude-opus-5-5",
+                },
+            },
+        )
+        keys = list(rec["d"].keys())
+        self.assertEqual(keys[keys.index("checked") + 1], "model_policy")
+
+        with _alias_env(_MP_UNSET):
+            rc_v, out_v, _err_v = _run_dispatch(
+                harness="claude-code",
+                native_event="PreToolUse",
+                payload=payload("mp-bad", {"subagent_type": "code-delegate"}),
+                hooks_root=self.hooks_root,
+                home_dir=self.home,
+            )
+        self.assertEqual(rc_v, 0)
+        ctx_text = json.loads(out_v)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("D-DEL17", ctx_text)
+        self.assertEqual(len(_mp_lines(ctx_text)), 3, ctx_text)
+
+        entry["mode"] = {"claude-code": "enforce", "default": "enforce"}
+        _write_manifest(self.hooks_root, [entry])
+        with _alias_env(_MP_UNSET):
+            rc_e, out_e, _err_e = _run_dispatch(
+                harness="claude-code",
+                native_event="PreToolUse",
+                payload=payload("mp-enf", {"model": "sonnet"}),
+                hooks_root=self.hooks_root,
+                home_dir=self.home,
+            )
+        self.assertEqual(rc_e, 0)
+        self.assertIn("D-DEL17", json.loads(out_e)["hookSpecificOutput"]["additionalContext"])
 
 
 class BlockedSubagentGuardTests(unittest.TestCase):

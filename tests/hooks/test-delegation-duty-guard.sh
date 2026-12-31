@@ -58,10 +58,14 @@ prompt_without() {  # prompt_without <element|none>
     printf '%s' "$out"
 }
 
+# D-DEL17 model policy: Claude Code Agent payloads carry model "opus" and effort
+# "high", and the alias variable is pinned, so 10/10 launches stay quiet.
+OPUS_PIN="ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5"
+
 run_ddg() {  # run_ddg <payload-file> [extra run_dispatch args...]
     local payload="$1"
     shift
-    run_dispatch claude-code PreToolUse "$payload" "$NOGIT" --hook delegation-duty-guard ${1+"$@"}
+    run_dispatch claude-code PreToolUse "$payload" "$NOGIT" --hook delegation-duty-guard "$OPUS_PIN" ${1+"$@"}
 }
 
 run_ddg_grok() {  # run_ddg_grok <payload-file> [extra run_dispatch args...]
@@ -74,7 +78,7 @@ run_ddg_grok() {  # run_ddg_grok <payload-file> [extra run_dispatch args...]
 # fields, which must not count as the access element (review B2, PR #122).
 COMMON='"session_id":"abc","transcript_path":"/Users/x/.claude/projects/p/abc.jsonl","cwd":"/Users/x/repos/r","permission_mode":"default","hook_event_name":"PreToolUse"'
 agent_payload() {  # agent_payload <tool> <prompt> > file
-    printf '{%s,"tool_name":"%s","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"},"tool_use_id":"toolu_01S3abcS9"}' "$COMMON" "$1" "$2"
+    printf '{%s,"tool_name":"%s","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose","model":"opus","effort":"high"},"tool_use_id":"toolu_01S3abcS9"}' "$COMMON" "$1" "$2"
 }
 
 echo "== Agent and Task: all ten elements (quiet-on-pass) =="
@@ -223,7 +227,7 @@ check "truncated Agent JSON: logged to hook-dispatch.log" contains "$(cat "$CORR
 : > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "empty stdin: silent, exit 0" quiet0
-printf '{\n  "tool_name": "Agent",\n  "tool_input": {\n    "prompt": "%s"\n  }\n}\n' "$(prompt_without none)" > "$WORK/p.json"
+printf '{\n  "tool_name": "Agent",\n  "tool_input": {\n    "prompt": "%s",\n    "model": "opus"\n  }\n}\n' "$(prompt_without none)" > "$WORK/p.json"
 run_ddg "$WORK/p.json"
 check "pretty-printed JSON 10/10: quiet-on-pass" quiet0
 
@@ -250,12 +254,12 @@ T_REPO_NATIVE="$(native_path "$T_REPO")"
 printf '%s\n' "$(native_path "$T_REPO/.scratch/session-fallback")" > "$T_REPO/.scratch/.current-session"
 
 # 1. Session-ID-first telemetry (build_runtime_context resolves git root from event.cwd)
-printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"}}' \
+printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose","model":"opus","effort":"high"}}' \
     "$T_REPO_NATIVE" "$(prompt_without conflict)" > "$WORK/p.json"
-run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
-printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose"}}' \
+run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard "$OPUS_PIN"
+printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"description":"t","prompt":"%s","subagent_type":"general-purpose","model":"opus","effort":"high"}}' \
     "$T_REPO_NATIVE" "$(prompt_without none)" > "$WORK/p.json"
-run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard
+run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-duty-guard "$OPUS_PIN"
 check "passing 10/10 in repo: quiet-on-pass output" quiet0
 printf '{"session_id":"t-sid","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Workflow","tool_input":{"script":"%s"}}' \
     "$T_REPO_NATIVE" "$WF_FULL" > "$WORK/p.json"
@@ -267,8 +271,9 @@ run_dispatch claude-code PreToolUse "$WORK/p.json" "$T_REPO" --hook delegation-d
 EV="$T_REPO/.scratch/session-t-sid/events.jsonl"
 n="$(sed -n '$=' "$EV" 2>/dev/null || echo 0)"
 check "one event per Agent call (2), none for Workflow or Bash" [ "$n" = "2" ]
-check "Agent gap event: score 9, total 10, tool Agent, missing conflict" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":9,"total":10,"missing":"conflict","mode":"observe","tool":"Agent","checked":1}'
-check "Agent pass event: score 10, total 10 still logged on quiet-on-pass" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":10,"total":10,"missing":"","mode":"observe","tool":"Agent","checked":1}'
+MP_OK='"model_policy":{"result":"ok","model":"opus","effort":"high","subagent_type":"general-purpose","alias":"claude-opus-5-5"}'
+check "Agent gap event: score 9, total 10, tool Agent, missing conflict" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":9,"total":10,"missing":"conflict","mode":"observe","tool":"Agent","checked":1,'"$MP_OK"'}'
+check "Agent pass event: score 10, total 10 still logged on quiet-on-pass" contains "$(cat "$EV" 2>/dev/null || echo none)" '"type":"delegation","src":"ddg","d":{"score":10,"total":10,"missing":"","mode":"observe","tool":"Agent","checked":1,'"$MP_OK"'}'
 check "events are valid JSON" "$PYBIN" -c 'import json, sys; [json.loads(l) for l in open(sys.argv[1], encoding="utf-8")]' "$(native_path "$EV")"
 
 # Grok spawn_subagent telemetry into same session-id

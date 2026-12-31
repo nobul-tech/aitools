@@ -13,7 +13,10 @@ on.
 
 Sections 1 to 13 record the design as of 2026-03-28 (status Final). The
 amendment of 2026-12-30 at the end records decision D-DEL16: the subagent
-model policy table, how it is implemented and how it is verified. Current
+model policy table, how it is implemented and how it is verified. The
+amendment of 2026-12-31 after it records decision D-DEL17, which replaces
+that table with one model for every delegate and marks the superseded parts
+of the D-DEL16 amendment in place. Current
 delegation practice lives in the `/delegate` skill; current Claude Code
 behaviour lives in `reference/tool-ops-claude-code.md`.
 
@@ -37,6 +40,9 @@ RFC 0003 v2 (delegation-produced OL), RFC 0004 (chain of command), RFC 0005
 (delegation_log, KPIs)
 **Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
 "Amendment 2026-12-30" at the end
+**Amended**: 2026-12-31, decision D-DEL17 (every Claude Code delegate on Opus
+5.5 through the `opus` alias; supersedes most of D-DEL16): see "Amendment
+2026-12-31" at the end
 
 ---
 
@@ -609,6 +615,11 @@ Commander, 2026-12-30T21:49Z, session `ee20674a`, verbatim:
 It is recorded as D-DEL16 in the `delegation.md` decisions ledger
 (`reference/delegation-reference.md`). Scope: Claude Code only.
 
+**Superseded by D-DEL17 (Amendment 2026-12-31, B.1):** the policy table
+below, its rows `code`, `rfc`, `doc` and `other`, and "How the rows are read".
+Since 2026-12-31 every delegate runs on Opus 5.5 at `high`, whatever its work.
+The text stays as the record of D-DEL16.
+
 Policy table. The models and efforts have this one copy: RFC 0004 v3, RFC
 0008, RFC 0009, the ledger and the `/delegate` Claude Code reference point
 here. That reference repeats two columns, the work types and their agent
@@ -646,6 +657,15 @@ session agent's reading, written here for his review after (D-DEL5):
 
 ### A.2 Implementation
 
+**Superseded by D-DEL17 (Amendment 2026-12-31, B.2):** A.2.1 items 1 and 2
+(the work type and the pinned type at launch), A.2.2 (the pinned agent types
+`code-delegate` and `rfc-delegate`), A.2.3 (their launch recipe), A.2.4 (the
+fallback table), A.2.5 (work type `other`), A.2.6 ("Mechanisms considered and
+not chosen": its `ANTHROPIC_DEFAULT_OPUS_MODEL` row is the mechanism D-DEL17
+uses), the subagent-definition part of A.2.7 and the A.2.8 state table. No
+pinned type is deployed. A.2.1 items 3 to 5 (check, record, pass the duty
+down) stand.
+
 **The pinned agent types are not deployed yet.** Until
 `Md8de-009-model-policy-enforcement` ships them, a `code` delegate reaches
 Opus 5.5 only through the fallback of A.2.4, and the checks of A.3 are run by
@@ -667,6 +687,9 @@ On every `Agent` launch in Claude Code the delegating agent:
    launches.
 
 #### A.2.2 The pinned agent types
+
+**Superseded by D-DEL17 (B.2):** `code-delegate` and `rfc-delegate` are not
+deployed and not launched.
 
 Each pinned agent type of the policy table is one subagent definition. Its
 frontmatter has exactly four fields:
@@ -702,6 +725,9 @@ name would win over the user one (D1).
 
 #### A.2.3 Launching a delegate, at any nesting level
 
+**Superseded by D-DEL17 (B.2):** launch `general-purpose` with
+`model: "opus"` and `effort: "high"` instead.
+
 ```text
 Agent(
   subagent_type: "<pinned agent type of the row>",
@@ -732,6 +758,9 @@ Agent(
 
 #### A.2.4 When a pinned type is not loaded
 
+**Superseded by D-DEL17 (B.2):** no pinned type is used, so there is no
+fallback.
+
 A launch through a type the session has not loaded fails with `Agent type
 '<name>' not found` and the list of available types; nothing starts (E4). The
 delegating agent then uses the first row that applies:
@@ -759,12 +788,19 @@ on Opus 5.5.
 
 #### A.2.5 Work type `other`
 
+**Superseded by D-DEL17 (B.1):** there are no work types; every delegate
+runs on Opus 5.5.
+
 D-DEL16 sets no model for `other`. The delegating agent launches
 `general-purpose` and states the model and effort it chose in the mission
 brief. When that choice is one of the two pinned models at `high` effort, it
 launches the pinned type that carries it.
 
 #### A.2.6 Mechanisms considered and not chosen
+
+**Superseded by D-DEL17 (B.1):** the commander chose the second row,
+`ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` with `model: "opus"`; its "Why
+not" is answered in B.1 and B.4.
 
 | Mechanism | What it would do (D1, D2, D4) | Why not |
 | --- | --- | --- |
@@ -777,6 +813,10 @@ launches the pinned type that carries it.
 | Running the session on Opus 5.5 so delegates inherit | A delegate with no `model` runs on the launcher's model | It holds only while every launcher in the chain is on Opus 5.5, and an `rfc` delegate still needs a switch. Kept as the first fallback row of A.2.4 |
 
 #### A.2.7 Other harnesses
+
+**Partly superseded by D-DEL17 (B.2):** no subagent definition is written,
+so the part about `~/.claude/agents/` and the Cursor / Grok Build editor no
+longer applies. The scope, Claude Code only, stands.
 
 The harness changes nothing for another harness. The definitions are written
 under `~/.claude/agents/` only; nothing is written under `~/.agents/`,
@@ -797,6 +837,8 @@ definitions are deployed.
 
 #### A.2.8 State on 2026-12-30
 
+**Superseded by D-DEL17:** the state on 2026-12-31 is in B.2.
+
 | Piece | State |
 | --- | --- |
 | Decision and policy table | Recorded: this amendment and ledger entry D-DEL16 |
@@ -809,6 +851,10 @@ definitions are deployed.
 | Transcript check | Two shell commands in `reference/tool-ops-claude-code.md`; the `read-session.py --models` form is not built |
 
 ### A.3 Verification
+
+**Partly superseded by D-DEL17 (Amendment 2026-12-31, B.3):** the launch check
+compares the call with the D-DEL17 policy, not the table, and the AAR record
+has no work type. The transcript check and the mismatch handling stand.
 
 The delegating agent checks every delegate it launches and reports the result.
 RFC 0008 "Amendment 2026-12-30" defines the checks; in short:
@@ -831,6 +877,13 @@ RFC 0008 "Amendment 2026-12-30" defines the checks; in short:
    up the chain of command.
 
 ### A.4 Open points
+
+**Updated 2026-12-31 (D-DEL17):** every point below except 5 is closed. 1: the
+commander answered "opus" (TD-11). 2: the commander set the variable ("i set
+it already", RFI d8de-15) and D-DEL17 relies on it. 3: withdrawn, no
+definition is deployed to `~/.claude/agents/`. 4: no `other` row; every
+delegate runs on Opus 5.5. 5: still open, carried to B.4 item 1. 6: superseded
+with the rows. The open points of D-DEL17 are in B.4.
 
 1. **RFI d8de-7** (open): which model for document-only work that is not an
    RFC. The `doc` row is provisional.
@@ -855,3 +908,131 @@ RFC 0008 "Amendment 2026-12-30" defines the checks; in short:
    launched with the `Agent` tool.
 6. The reading of the rows in A.1 beyond the commander's two sentences is the
    session agent's and awaits his review.
+
+## Amendment 2026-12-31: every Claude Code delegate on Opus 5.5 (D-DEL17)
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-009-model-policy-enforcement`, session `ee20674a`, on Claude Code
+2.1.358 (macOS, Claude Desktop). It supersedes most of "Amendment 2026-12-30"
+(D-DEL16), whose superseded parts are marked in place and not deleted; it
+changes no text of sections 1 to 13. Its parts are numbered B.1 to B.4 so they
+do not collide with A.1 to A.4.
+
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
+`reference/tool-ops-claude-code.md` "Subagent Model and Effort"
+(items #39 to #44).
+
+### B.1 Decision
+
+Commander, 2026-12-31, session `ee20674a`, verbatim (TD-10):
+
+> also for any missions/subagents you launch from now on make sure they are
+> opus
+
+Asked whether that means Opus 5.5 and replaces Fable for RFC work for good
+(RFI d8de-27), verbatim (TD-11):
+
+> yes but i already made sure they are opus 55 when using the alias "opus".
+> you dont need to worry about that, just use the alias opus.
+
+Asked which model for documents that are not RFCs (RFI d8de-7): "opus". Asked
+whether to set `ANTHROPIC_DEFAULT_OPUS_MODEL` (RFI d8de-15, raised as RFI
+33ec-1 in A.4): "i set it already".
+
+It is recorded as D-DEL17 in the `delegation.md` decisions ledger
+(`reference/delegation-reference.md`), which marks D-DEL16 superseded. Scope:
+Claude Code only, as D-DEL16. It keeps the duty of D-DEL16, in the
+commander's words of 2026-12-30: "it is the delegating agents duty to ensure
+this".
+
+The policy, the one copy (RFC 0004 v3, RFC 0008, RFC 0009, the ledger and the
+`/delegate` Claude Code reference point here):
+
+| Work | Model | Effort | Launch |
+| --- | --- | --- | --- |
+| Every delegate, at every level, whatever its work (code, RFCs, other documents, reviews, probes, research) | Opus 5.5 (`claude-opus-5-5`) | `high` | `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"` |
+
+Why the alias means Opus 5.5: the commander's user settings `env` set
+`ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`. Claude Code applies the
+settings `env` to the session and to every subprocess it starts (D6), and the
+variable pins the version of the `opus` alias (D2, item #44). Observed on
+2026-12-31: `model: "opus"` ran `claude-opus-5-5` from a Fable 5.2 launcher
+(F1) and from an Opus 5.5 launcher (F2). The settings file itself was not
+read.
+
+Where the variable is not set (another machine or profile without it, or a
+cloud session, which does not read the local `~/.claude/settings.json`: D7),
+`model: "opus"` from a launcher that is not on Opus runs the newest Opus: on
+2026-12-30 that was Opus 5.6 (E1, D2). A launcher on another Opus version
+keeps its own version (D1, item #39). Either way the launch breaks D-DEL17
+with no error. It is detected in two ways: where the harness hooks run, the
+launch check (B.3, item 1) reads the variable from the hook's own environment
+and adds an `alias-unset` or `alias-other` advisory to the launch; in every
+session, the transcript check (B.3, item 2) finds a model other than
+`claude-opus-5-5`. A session that does not load the local settings has no
+harness hooks either, so there only the transcript check detects it. The
+agent never sets the variable itself: the settings are the commander's.
+
+### B.2 Implementation
+
+1. **The delegating agent's duty**, on every `Agent` launch at every level:
+   launch `general-purpose` with `model: "opus"` and `effort: "high"`; check
+   the delegate's transcript (B.3); record the result in the AAR; pass the
+   duty down. The recipe is in `shared/skills/delegate/references/claude-code.md`
+   "Model and effort of delegates (D-DEL17)".
+2. **No subagent definitions.** The pinned agent types of A.2.2 are not
+   shipped: nothing is written under `shared/subagents/` or
+   `~/.claude/agents/`, and the artifact kind of RFC 0004 v3 "Amendment
+   2026-12-30" is not built (RFC 0004 v3 "Amendment 2026-12-31"). The
+   untracked interim copies in the aitools main checkout's `.claude/agents/`
+   are removed by the session commander.
+3. **The launch check** in `delegation-duty-guard`: RFC 0008 "Amendment
+   2026-12-31".
+4. **The facts and a verification case** in the `claude-code` entry of the
+   tool-ops registry and in `reference/tool-ops-claude-code.md`: RFC 0009
+   "Amendment 2026-12-31".
+
+The work list that PR #287 left in A.2 and in the RFC 0008 and 0009
+amendments, and what became of each item:
+
+| Item | State |
+| --- | --- |
+| Pinned definitions in `shared/subagents/`, their deployment to `~/.claude/agents/`, tests T1, T3 and T8 of RFC 0008 A.3.5 | Dropped: D-DEL17 uses no definitions |
+| Policy-drift test T2 | Dropped with the table: one row is left, held in `config.model_policy` of the hook and in B.1 |
+| `work_type` and `model` in the mission brief schema and the prompt skeleton | Dropped: the work type no longer selects a model |
+| Launch check in `delegation-duty-guard` (T4, T5) | Built, to the D-DEL17 policy (RFC 0008 B.2) |
+| Live probe T7 | Replaced by F1 and F2: real launches through the D-DEL17 recipe, checked in their transcripts |
+| `read-session.py --models` (T6) | Not built: the two transcript commands of `reference/tool-ops-claude-code.md` are the check; outside this mission's files |
+| Registry items and verification case (RFC 0009 A.2) | Built (RFC 0009 B.2) |
+
+### B.3 Verification
+
+1. **Launch check** (hook, automatic, `observe`): the `model-policy` check of
+   `delegation-duty-guard` adds one advisory line per finding to the
+   launcher's context. It never blocks (RFC 0008 B.2).
+2. **Transcript check** (the delegating agent, every launch): every
+   `message.model` in the delegate's transcript is `claude-opus-5-5` and
+   every `output_config.effort` is `high`. `meta.json` is not evidence
+   (item #40). When it runs is unchanged from A.3 item 2.
+3. **AAR record**: for every delegate its author launched, the launch (type,
+   `model`, `effort`), the models and efforts the transcript check found, and
+   the result.
+4. **On a mismatch**: RFC 0008 "Amendment 2026-12-30" A.3.4 stands, read with
+   one row: stop the delegate, treat its output as a lead, report
+   `MODEL_BLOCKED: <mission> ran on <model>, needs claude-opus-5-5`. A
+   mismatch caused by the variable is the commander's to cure.
+
+### B.4 Open points
+
+1. **Workflow `agent()` calls.** The workflows page (D8) says a model the script
+   names for a stage counts as the per-invocation model, in the same order as
+   for subagents. Whether D-DEL17 covers workflow agents is not decided, and
+   `workflow-delegation-guard` does not check their model. Raised as an RFI
+   by mission Md8de-009; until it is answered, delegates are launched with
+   the `Agent` tool.
+2. **The effort field of the hook input.** Whether the PreToolUse input of an
+   `Agent` call carries `tool_input.effort` is not established (item #43). The
+   launch check reports `other-effort` only when the field is present.
+3. **The variable on other machines.** The check detects a missing variable;
+   whether every machine of the commander gets it (for example through the
+   dotprofile settings) is his to confirm.
