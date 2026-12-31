@@ -15,12 +15,12 @@ Multiple changes on the same day roll into one release. Bug fixes ship alongside
 ## v0.109.0 -- Waves 5-6: Harvester, Model Policy, Fan-Out Order (2026-12-31)
 
 Not tagged. One entry for waves 5 and 6 of the user-scope harness overhaul:
-PRs #294, #295, #296, #297 and #298 (merged), #299 (rules and vocabulary)
-and #300 (reference corrections). The session archiver no longer leaves a
-stale `index.lock` or a second archive per session; decision D-DEL17 (every
-Claude Code delegate on Opus 5.5) is recorded and gets an observe-mode check;
-`setup-user-codex` runs before the skills hub; and the references, rules and
-`/tool-ops` data say what the wave shipped.
+PRs #294, #295, #296, #297, #298 and #299 (rules and vocabulary), all
+merged, and #300 (reference corrections). The session archiver no longer
+leaves a stale `index.lock` or a second archive per session; decision
+D-DEL17 (every Claude Code delegate on Opus 5.5) is recorded and gets an
+observe-mode check; `setup-user-codex` runs before the skills hub; and the
+references, rules and `/tool-ops` data say what the wave shipped.
 
 ### Bug fixes
 
@@ -47,11 +47,9 @@ Claude Code delegate on Opus 5.5) is recorded and gets an observe-mode check;
 
 ### Documentation
 
-<!-- session commander: confirm #299 merged -->
-
 | # | Change |
 |---|--------|
-| 9 | Rules and vocabulary follow wave 5 (PR #299): `.claude/rules/deploy-paths.md` lists the new run order and why `setup-user-codex` runs before `setup-user-agents`; `config-file-safety`, `managed-file-deployment` and `deploy-paths` (and their Cursor twins) name the Cursor skills prune outside `cursor-cloud` and the verified backup every fan-out skill prune makes; `/glossary` records `removed` and `retired` as synonyms for the prune outcome (RFI `d8de-25`), lists the ten `/delegate` prompt elements under `delegation duty`, and cites element 9 as the `mission brief` source; `CLAUDE.md` says ten prompt elements (was eight); `.claude/rules/hook-lifecycle.md` names `-Harnesses`, moves its intent to the heading shape (OpenCode added) and re-wraps its long lines; the `harvest`, `tool-eval` and `tool-registry` skills replace the retired `~/.gemini/config/plugins/aitools/skills/` path with `~/.agents/skills/` and `~/.cursor/skills/` in `cursor-cloud` only, and `chrome-devtools-aitools` describes the anchored `"/.agents/skills/<name>"` entries in `~/.gemini/config/skills.json` `"exclude"` in its place. |
+| 9 | Rules and vocabulary follow wave 5 (PR #299, merged): `.claude/rules/deploy-paths.md` lists the new run order and why `setup-user-codex` runs before `setup-user-agents`; `config-file-safety`, `managed-file-deployment` and `deploy-paths` (and their Cursor twins) name the Cursor skills prune outside `cursor-cloud` and the verified backup every fan-out skill prune makes; `/glossary` records `removed` and `retired` as synonyms for the prune outcome (RFI `d8de-25`), lists the ten `/delegate` prompt elements under `delegation duty`, and cites element 9 as the `mission brief` source; `CLAUDE.md` says ten prompt elements (was eight); `.claude/rules/hook-lifecycle.md` names `-Harnesses`, moves its intent to the heading shape (OpenCode added) and re-wraps its long lines; the `harvest`, `tool-eval` and `tool-registry` skills replace the retired `~/.gemini/config/plugins/aitools/skills/` path with `~/.agents/skills/` and `~/.cursor/skills/` in `cursor-cloud` only, and `chrome-devtools-aitools` describes the anchored `"/.agents/skills/<name>"` entries in `~/.gemini/config/skills.json` `"exclude"` in its place. |
 | 10 | D-DEL17 records (PR #297): RFCs 0004 v3, 0006, 0008 and 0009 each gain an "Amendment 2026-12-31" (v1.0): the decision verbatim and the policy (0006), the launch check as built and its tests (0008), the facts and the verification case (0009), and the subagent definition artifact withdrawn (0004 v3); the D-DEL16 policy table, pinned agent types and fallback are marked superseded in place, and `rfcs/README.md` gains an amendments row. `reference/delegation-reference.md` v1.3 -> v1.4 adds ledger entry D-DEL17, marks D-DEL16 superseded and describes the check. `reference/tool-ops-claude-code.md` "Subagent Model and Effort" v1.0 -> v1.1 adds item #44 (the alias pinned by the variable), updates items #39 and #43, and adds docs D6 to D8 and observations F1 to F3. `/tool-ops` `claude-code` records `versionDeps` items 39 to 44 and a fifth `delegation-duty-guard` probe case. The `/delegate` Claude Code launch recipe and the `delegation-duty-guard` rows of `.claude/rules/hook-rollout.md` and `.cursor/rules/hook-rollout.mdc` follow D-DEL17. |
 | 11 | `reference/tool-ops-antigravity.md` v1.6 -> v1.7 (PR #296): records the anchored `skills.json` `"exclude"` guard as `T` on macOS (canaries `Me7bd-023` / `Me7bd-023b`; bare-name entries and Windows untested) and marks the bootstrap plugin retired in Wave 2A (PR #282). |
 | 12 | `reference/framework-governed-vocabulary.md` (PR #295): the one line the stricter python-engine `MD013` of PR #291 newly flags is split inside its list item, wording unchanged, and the file passes the Markdown lint gate in both engines. |
@@ -76,8 +74,8 @@ Claude Code delegate on Opus 5.5) is recorded and gets an observe-mode check;
 **Verified on:** macOS, each PR's own checks run locally (test suites under an
 isolated `HOME`; Markdown lint in both engines on changed `.md` files);
 `CI / linux`, `macos` and `windows` green on the merged heads of
-PRs #294 to #298 (the `.ps1` suites run only there). PRs #299 and #300 change
-docs, rules, skills and registry data; their CI runs on each PR.
+PRs #294 to #299 (the `.ps1` suites run only there). PR #300 changes docs,
+skills and registry data; its CI runs on the PR.
 
 ---
 
