@@ -158,7 +158,7 @@ bash deploy/setup-cursor-ide-mcp.sh    # Cursor MCP servers
 bash deploy/setup-user-skills.sh       # Skills fallback (no ~/.aitools/skills) + reverse discovery
 bash deploy/setup-user-settings.sh     # settings.json <-> profile.json
 bash deploy/setup-user-hooks.sh        # Cross-harness hooks (Claude Code, Antigravity, Cursor, OpenCode)
-bash deploy/setup-<tool>.sh            # one per managed tool (brew, antigravity, codex, opencode, gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
+bash deploy/setup-<tool>.sh            # one per managed tool (e.g. brew, antigravity, codex, opencode, gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
 ```
 
 Windows (PowerShell):
