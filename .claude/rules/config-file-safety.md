@@ -213,16 +213,12 @@ pattern — deploy managed files, preserve everything else:
    Antigravity skill collision guarding uses read-then-merge on
    `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<name>"`)
    rather than deleting skills from `~/.agents/skills/`. Outside `cursor-cloud`,
-   `setup-user-cursor` step 5 also prunes `~/.cursor/skills/` (no longer a
-   fan-out target there): an aitools skill copy whose files all match the
-   harness copy or its backups is backed up and removed, a changed one is kept
-   with a warning and an ACTION row (`@reference/skills.md` 5.2). Every
-   skill-directory prune backs up to `<dir>.bak.<UTC>/<name>/` beside the
-   skills directory, verified before the removal, and keeps the newest 5,
-   rotated only after the run's first verified copy; a failed backup removes
-   nothing and leaves no partial copy or empty backup directory, and a copy
-   holding a symlink or junction is kept (`_fanout_backup_remove` /
-   `Invoke-FanoutBackupRemove`; `@reference/skills.md` 6.3).
+   `setup-user-cursor` step 5 also prunes the old aitools copies in
+   `~/.cursor/skills/`; a changed copy is kept with a warning and an ACTION row
+   (`@reference/skills.md` 5.2). Every fan-out skill prune backs up beside the
+   skills directory and verifies the backup before it removes anything
+   (`_fanout_backup_remove` / `Invoke-FanoutBackupRemove`;
+   `@reference/skills.md` 6.3).
 5. Validate each deployed file (non-empty)
 6. Log counts: added, updated, unchanged, preserved
 7. If source directory is empty or missing: log info, leave target untouched

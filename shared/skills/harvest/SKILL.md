@@ -36,9 +36,9 @@ This is a user-level skill: `aitools install` deploys it to
 `~/.aitools/skills/harvest/` and fans it out to `~/.claude/skills/`,
 `~/.agents/skills/` (`setup-user-agents`; read by Antigravity behind its
 `~/.gemini/config/skills.json` `"exclude"` guard, and by Cursor, Grok Build,
-Codex and OpenCode), and `~/.cursor/skills/` in `cursor-cloud` only. In
-Antigravity, load it via
-`read_file` (see `~/.aitools/reference/tool-ops-antigravity.md`).
+Codex and OpenCode), and `~/.cursor/skills/` in `cursor-cloud` only. If
+Antigravity has not loaded it, read it with `read_file` (see
+`~/.aitools/reference/tool-ops-antigravity.md`).
 
 - `<repo>/.scratch/`, `<repo>/harvesting/`, and
   `<repo>/harvesting/harvest-manifest.json` belong to the **current**

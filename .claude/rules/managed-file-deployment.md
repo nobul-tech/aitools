@@ -233,8 +233,8 @@ These apply equally regardless of file type:
    `skipped` the warning; the run continues with the next file. A fan-out
    consumer that backs up and deletes its copy of a retired rule or skill, or
    an old aitools skill copy (the Cursor prune outside `cursor-cloud`),
-   records `removed` (synonym: `retired`, `/glossary`); an outcome the
-   tracker does not know is logged and counted as `failed`.
+   records `removed` (the outcome `/glossary` also calls `retired`); an
+   outcome the tracker does not know is logged and counted as `failed`.
 
 ### Platform-specific config values
 

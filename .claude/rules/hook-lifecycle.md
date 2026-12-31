@@ -134,6 +134,11 @@ stages in strict order:
     `mcp_config.json`.
   - Cursor: `~/.cursor/hooks.json` (`%USERPROFILE%\.cursor\hooks.json`) —
     `version` and aitools-managed entries under `hooks.*`.
+  - OpenCode: not a merged config; `register-hooks.py` writes the generated
+    `plugin-ts` package (`index.ts`, `package.json`) into
+    `~/.config/opencode/plugins/aitools/` only when `~/.config/opencode`
+    exists, and never edits `opencode.json`
+    (`@.claude/rules/config-file-safety.md`).
   - Explicit targeting: `--harness <csv>` / `--harnesses <csv>` (bash) or
     `-Harness <csv>` / `-Harnesses <csv>` (PowerShell); default `auto`
     detects installed Tier-1 harnesses.

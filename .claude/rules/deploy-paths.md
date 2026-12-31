@@ -107,10 +107,10 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
   `@.claude/rules/config-file-safety.md` "Directory deployment"). Rules and
   skills come from aitools `shared/` only (commander, 2026-11-06). Run before
   `deploy-harness`, rules fan-outs report `n/a (no harness rules)` and deploy
-  no rules, `setup-user-agents`
-  reports `n/a (no harness skills)`, and `setup-user-skills` deploys skills
-  (`SKILL.md` only; `~/.cursor/skills/` gated to `cursor-cloud`) as the
-  fallback (FD-9 of `@plans/skills-and-rules-fanout.md`).
+  no rules, `setup-user-agents` reports `n/a (no harness skills)`, and
+  `setup-user-skills` deploys skills (`SKILL.md` only; `~/.cursor/skills/`
+  gated to `cursor-cloud`) as the fallback (FD-9 of
+  `@plans/skills-and-rules-fanout.md`).
 - `setup-user-antigravity` (Option AGY-Direct, presence-guarded on
   `~/.gemini/config`; never creates it or edits `config.json`) cleans legacy
   `~/.gemini/config/plugins/aitools/` (backed up to
