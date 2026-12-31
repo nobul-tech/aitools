@@ -3976,7 +3976,11 @@ function Test-FanoutDirMatchesIgnoringJunk([string]$Target, [string]$Candidate) 
 # inside is never followed and its attribute never changed (Directory.Delete
 # removes the link, not its target); Path itself being one throws, nothing
 # removed. Throws when an entry cannot be listed or changed, when the delete
-# fails, or when Path is still there after it. Used by
+# fails, or when Path is still there after it. Accepted limits: a file hard
+# linked from outside Path loses ReadOnly there too (NTFS keeps attributes per
+# file, not per link; callers remove only a copy proven to match the harness
+# copy), and a delete that fails partway does not restore ReadOnly on what is
+# left (the verified backup keeps it). Used by
 # Invoke-FanoutBackupRemove, Remove-FanoutOldDestBackups and
 # Test-FanoutDirMatchesIgnoringJunk. Parity: rm -rf in aitools-lib.sh (there a
 # read-only file in a writable directory is no obstacle).

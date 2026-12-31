@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 $suiteStart = Get-Date
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $root "tests/lib/platform-lib.ps1")   # Invoke-TestScript (the fanout run cases)
-$tmpRoot =Join-Path ([IO.Path]::GetTempPath()) ("install-order-test-" + [guid]::NewGuid().ToString("N"))
+$tmpRoot = Join-Path ([IO.Path]::GetTempPath()) ("install-order-test-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmpRoot | Out-Null
 $pwshExe = (Get-Process -Id $PID).Path
 
@@ -284,7 +284,7 @@ try {
         foreach ($s in $foOrder) {
             $of = Join-Path $CaseDir "$s.out"
             if (Test-Path -LiteralPath $of -PathType Leaf) {
-                $parts += "${s}: " +((@(([IO.File]::ReadAllText($of) -replace "`r", "") -split "`n" | Where-Object { $_ }) | Select-Object -Last 3) -join " / ")
+                $parts += "${s}: " + ((@(([IO.File]::ReadAllText($of) -replace "`r", "") -split "`n" | Where-Object { $_ }) | Select-Object -Last 3) -join " / ")
             }
         }
         return ($parts -join " || ")
