@@ -22,6 +22,10 @@ Every agent writing a delegation prompt, executing as a delegate, auditing
 historical delegation decisions, or changing a delegation rule, skill, or hook
 in any repo.
 
+v1.4 (2026-12-31, mission `Md8de-009-model-policy-enforcement`): adds ledger
+entry D-DEL17 (every Claude Code delegate on Opus 5.5 through the `opus`
+alias), marks D-DEL16 superseded, and describes the built `model-policy` check
+of `delegation-duty-guard`.
 v1.3 (2026-12-30, mission `Md8de-008-model-policy-rfcs`): adds ledger entry
 D-DEL16 (the commander's subagent model policy for Claude Code) and a pointer
 to the designed model-policy check of `delegation-duty-guard`.
@@ -137,7 +141,8 @@ rules stay lean.
 | D-DEL13 | Every delegate loads `/delegate` at start, before any other work, so standing duties (conflict priority, `WRITE_BLOCKED`, reporting blockers at once, objectives verbatim down the chain) reach it from the skill and `shared/rules/delegation.md`. A mission brief does not restate them | 2026-11-15 | session agent dbd05b0c, review after (D-DEL5) |
 | D-DEL14 | When a mission stops short or its outcome is ambiguous or vague, the delegating agent brings clarity and does not assume: it reads the delegate's transcript directly or launches a mission to find out, then takes the appropriate action, and applies the prompt-turn checklist when it thinks it is done. Commander: "the delegating agents duty is to bring clarity and not assume, by reading transcript directly or launching mission, then take appropriate action ad always applly per prompt turn when it thinks its done." Practice: `/delegate` "When a mission stops short or its outcome is unclear" | 2026-12-08 | commander |
 | D-DEL15 | Every delegate gets the available-skills list from a hook that gathers it at run time by iterating skill directories. `shared/rules/delegation.md` names the hook and what it does and points delegates without a list to `/delegate` and this reference (updated 2026-12-29 per RFI 12 to move fallback directory paths out of the always-on rule; full verbatim commander quote in `plans/grok-build-context-management.md` GB-5) | 2026-12-10 (updated 2026-12-29) | commander |
-| D-DEL16 | Subagent model policy. Scope: Claude Code only. The delegating agent sets the model and effort of every delegate it launches, and checks them. Commander: "Code writing/reviewing subagents should be Opus 5.5 high, for writing or review rfcs use Fable 52 high. it is the delegating agents duty to ensure this. thats a decision specifically for claude code harness. record it. it will require amendments/revisions to rfcs including how it will be implemented and verified." The policy table (the one copy of the models and efforts), the implementation and the verification: `rfcs/0006-delegation-architecture.md` and `rfcs/0008-verification-quality-pipeline.md`, "Amendment 2026-12-30". Launch recipe: `shared/skills/delegate/references/claude-code.md` "Model and effort of delegates" | 2026-12-30 | commander |
+| D-DEL16 | Subagent model policy. Scope: Claude Code only. The delegating agent sets the model and effort of every delegate it launches, and checks them. Commander: "Code writing/reviewing subagents should be Opus 5.5 high, for writing or review rfcs use Fable 52 high. it is the delegating agents duty to ensure this. thats a decision specifically for claude code harness. record it. it will require amendments/revisions to rfcs including how it will be implemented and verified." The policy table (the one copy of the models and efforts), the implementation and the verification: `rfcs/0006-delegation-architecture.md` and `rfcs/0008-verification-quality-pipeline.md`, "Amendment 2026-12-30". Launch recipe: `shared/skills/delegate/references/claude-code.md` "Model and effort of delegates". **Superseded by D-DEL17** (2026-12-31), except the delegating agent's duty, which D-DEL17 keeps | 2026-12-30 | commander |
+| D-DEL17 | Subagent model policy, replacing D-DEL16. Scope: Claude Code only. Every delegate, whatever its work, runs on Opus 5.5 at high effort: the delegating agent launches it as `general-purpose` with `model: "opus"` and `effort: "high"`, checks `message.model` in the delegate's transcript, and passes the duty down. The `opus` alias means Opus 5.5 because the user settings `env` set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`; the pinned agent types `code-delegate` and `rfc-delegate` are superseded. Commander: "also for any missions/subagents you launch from now on make sure they are opus" (TD-10) and "yes but i already made sure they are opus 55 when using the alias "opus". you dont need to worry about that, just use the alias opus." (TD-11). Decision, implementation and verification: `rfcs/0006-delegation-architecture.md`, `rfcs/0008-verification-quality-pipeline.md` and `rfcs/0009-tool-operations-governance.md`, "Amendment 2026-12-31"; launch check: `delegation-duty-guard` `model-policy` | 2026-12-31 | commander |
 | RFI 1d6c-5 | Treat superpowers skills as available when installed; use `writing-skills` and `writing-plans` for rules, skills, briefs, and plans; on any conflict, this harness wins, delegation conflicts first | 2026-12-10 | commander |
 | RFI 1d6c-6 | Default routine delegates to Option (b) read depth: `/delegate`, user-scope and repo-scope `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, user-scope and repo-scope rules, `/scratch`, and task skills; compact skills front matter for remaining skills, hooks, and optional packs. Harness-audit missions read every skill and hook file | 2026-12-10 | commander |
 | RFI 12 | Remove fallback skill directory paths from always-on `shared/rules/delegation.md` (keep them in this reference and `/delegate`); explicitly name all five harnesses' agent, subagent, and workflow launch tools in `shared/rules/delegation.md` | 2026-12-29 | commander |
@@ -200,7 +205,7 @@ and repo-neutral; `aitools`-repo guidance moved to project skill
 
 | File | Contents |
 | --- | --- |
-| `shared/skills/delegate/references/claude-code.md` | Claude Code launch, single-owner rules, worktree freshness, the model and effort of delegates (D-DEL16), 10-element hook scoring, limits |
+| `shared/skills/delegate/references/claude-code.md` | Claude Code launch, single-owner rules, worktree freshness, the model and effort of delegates (D-DEL17), 10-element hook scoring, limits |
 | `shared/skills/delegate/references/grok-build.md` | Grok Build `Task` / `Execute`, `[compat.cursor]` single-owner config, depth 5, `SendToAgent` |
 | `shared/skills/delegate/references/antigravity.md` | Antigravity native `<user_rules>`, `send_message` hand-back, zero-semicolon `jq` spot-check, commit attestation |
 | `shared/skills/delegate/references/prompt-skeleton.md` | Copy-paste prompt with all ten elements, brief RC-IDs, `modified_rules:`, and `pr_contract:` |
@@ -412,10 +417,16 @@ distinct ancestor transcript counts, and unnegated foreign
 (`delegation_duty_guard.py` intent). Observe mode never blocks
 (`.claude/rules/hook-rollout.md`).
 
-A model-policy check for Claude Code launches (decision D-DEL16) is designed
-for this guard and not built: `rfcs/0008-verification-quality-pipeline.md`
-"Amendment 2026-12-30", A.3.2. It will compare the `Agent` call with the
-policy table and add an advisory in observe mode.
+The `model-policy` check (decision D-DEL17; it replaces the D-DEL16 design of
+`rfcs/0008-verification-quality-pipeline.md` "Amendment 2026-12-30", A.3.2)
+runs on Claude Code `Agent` and `Task` launches only. It compares the call with
+`config.model_policy` of the guard's manifest entry (`model` `opus`, `effort`
+`high`, superseded agent types `code-delegate` and `rfc-delegate`) and reads
+`ANTHROPIC_DEFAULT_OPUS_MODEL` from the hook's environment. Each finding
+(`no-model`, `other-model`, `superseded-type`, `other-effort`, `alias-unset`,
+`alias-other`) adds one advisory line `model policy (D-DEL17): ...`; the
+`delegation` event gains `d.model_policy`. It never blocks, in any mode:
+`rfcs/0008-verification-quality-pipeline.md` "Amendment 2026-12-31".
 
 Capability tool names (`hooks-manifest.json` `capabilities.subagent`): Claude
 Code `Agent|Task`, Antigravity `invoke_subagent`, Cursor `Task`, Grok Build

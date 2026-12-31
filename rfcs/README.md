@@ -32,6 +32,7 @@ keywords, Abstract, Motivation, Specification, etc.).
 | Date | Decision | Title | RFCs amended |
 | --- | --- | --- | --- |
 | 2026-12-30 | D-DEL16 | Subagent model policy (Claude Code): the policy table, its implementation and its verification | [0006](0006-delegation-architecture.md) (policy table, launch rules), [0008](0008-verification-quality-pipeline.md) (checks, tests), [0009](0009-tool-operations-governance.md) (recorded facts, re-verification), [0004 v3](0004-v3-harness-architecture.md) (subagent definitions as a deployed artifact) |
+| 2026-12-31 | D-DEL17 | Every Claude Code delegate on Opus 5.5 through the `opus` alias (supersedes most of D-DEL16): the decision, the launch check and the recorded facts | [0006](0006-delegation-architecture.md) (decision, policy, superseded parts marked), [0008](0008-verification-quality-pipeline.md) (launch check, tests), [0009](0009-tool-operations-governance.md) (facts, verification case), [0004 v3](0004-v3-harness-architecture.md) (subagent definition artifact withdrawn) |
 
 ## Process
 

@@ -13,8 +13,9 @@ carries from one session to the next.
 Sections 1 to 15 record the architecture as of 2026-03-28 (status Final; v3
 supersedes v1 and v2). The amendment of 2026-12-30 at the end adds one
 deployed artifact kind, the Claude Code subagent definition, for the subagent
-model policy (decision D-DEL16). Current component and deployment detail lives
-in `reference/harness.md` and `reference/aitools.md`.
+model policy (decision D-DEL16). The amendment of 2026-12-31 withdraws that
+artifact kind before it was built (decision D-DEL17). Current component and
+deployment detail lives in `reference/harness.md` and `reference/aitools.md`.
 
 ### Audience
 
@@ -35,6 +36,8 @@ cut-corners analysis of all 11 RFCs, fear pattern discovery
 **Relationship**: Foundation for the entire RFC stack.
 **Amended**: 2026-12-30, decision D-DEL16 (subagent model policy): see
 "Amendment 2026-12-30" at the end
+**Amended**: 2026-12-31, decision D-DEL17 (the subagent definition artifact
+is not built): see "Amendment 2026-12-31" at the end
 
 ---
 
@@ -364,6 +367,10 @@ harness artifact.
 
 ### A.2 Implementation
 
+**Superseded by D-DEL17 (Amendment 2026-12-31):** the artifact kind below is
+not built and no definition is deployed. The text stays as the record of
+D-DEL16.
+
 **Not built on 2026-12-30.** `Md8de-009-model-policy-enforcement` builds what
 follows.
 
@@ -428,3 +435,35 @@ The tests are T1 to T3 and T7 of RFC 0008 "Amendment 2026-12-30", A.3.5:
 - T7 is the live proof: after the commander's next `aitools` run and a session
   restart, a delegate launched through each deployed type passes the
   transcript check.
+
+## Amendment 2026-12-31: the subagent definition artifact is withdrawn (D-DEL17)
+
+Version 1.0 (a version, not a draft: D-DEL5). Written by mission
+`Md8de-009-model-policy-enforcement`, session `ee20674a`, on Claude Code
+2.1.358 (macOS, Claude Desktop). It changes no text of sections 1 to 15; the
+superseded part of "Amendment 2026-12-30" is marked in place.
+
+### B.1 Decision
+
+Commander decision D-DEL17 (2026-12-31) replaces D-DEL16: every Claude Code
+delegate runs on Opus 5.5 at high effort and is launched as `general-purpose`
+with `model: "opus"` and `effort: "high"`. The commander's words and the
+policy are in RFC 0006 "Amendment 2026-12-31", B.1. No pinned agent type is
+needed, because the user settings pin the `opus` alias to Opus 5.5.
+
+### B.2 Implementation
+
+Section 2.2 gains no artifact kind. Nothing is added under
+`shared/subagents/`, `~/.aitools/subagents/` or `~/.claude/agents/`;
+`deploy-harness` and `setup-user-claude` are unchanged, and none of the
+documents listed in A.2 needs the change it names. The model policy is
+carried by the launch recipe of the `/delegate` Claude Code reference and
+checked by `delegation-duty-guard` (RFC 0008 "Amendment 2026-12-31").
+
+### B.3 Verification
+
+Tests T1 to T3 of RFC 0008 A.3.5 are dropped with the artifact. T7 is
+replaced by observations F1 and F2 of `reference/tool-ops-claude-code.md`
+(real launches through the D-DEL17 recipe, checked in their transcripts). A
+later change that adds a definition under `~/.claude/agents/` would need a new
+decision and a new amendment.
