@@ -2,14 +2,16 @@
 
 Intent:
     Purpose: Carry a session's `/handoff` across context compactions in Claude
-    Code and Grok Build across 5 lifecycle events (`stop`, `pre_compact`,
-    `post_compact`, `session_start` [source="compact"], and `post_tool_use`
-    [Grok Build]), preserving 100% of PR #205 security invariants (`B-1`
-    symlink/mode hardening and ignoring arbitrary external paths inside
-    `<id>.pending`, `B-3` top-level `session_id` only, `B-5` explicit JSON
-    `null`/`""` `subagentType` stays main-session, `NB-6` fresh record on a 2nd
-    compaction within 30 min without `PreCompact`, `NB-8` dangling `.pending`
-    symlinks, `NB-9` atomic `0600` LF writes) via `ait_hooks.state`.
+    Code, Grok Build, and Codex CLI across 5 lifecycle events (`stop`,
+    `pre_compact`, `post_compact`, `session_start` [source="compact"], and
+    `post_tool_use` [Grok Build]), deduplicating Codex `PostCompact` and
+    `SessionStart` [source="compact"] so each compaction delivers once, and
+    preserving 100% of PR #205 security invariants (`B-1` symlink/mode
+    hardening and ignoring arbitrary external paths inside `<id>.pending`,
+    `B-3` top-level `session_id` only, `B-5` explicit JSON `null`/`""`
+    `subagentType` stays main-session, `NB-6` fresh record on a 2nd compaction
+    within 30 min without `PreCompact`, `NB-8` dangling `.pending` symlinks,
+    `NB-9` atomic `0600` LF writes) via `ait_hooks.state`.
     Scope: `HOOK_ID`, `evaluate()`, and state/note/summary helpers. NOT harness
     wire adapters (`adapters/`) or SessionStart scratch init (`session_start_init.py`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and lifecycle tests.
@@ -33,6 +35,7 @@ from ait_hooks.ir import CanonicalEvent, HookVerdict
 from ait_hooks.runtime import RuntimeContext
 from ait_hooks.state import (
     claim_exclusive_marker,
+    dir_is_safe,
     ensure_state_dir,
     prune_old_files,
     sanitize_token,
@@ -45,6 +48,7 @@ HOOK_ID = "compaction-handoff"
 STATE_SUBDIR = "compaction"
 STALE_MINUTES = 30
 STALE_SECONDS = STALE_MINUTES * 60
+POST_COMPACT_DEDUP_SECONDS = 60
 PRUNE_MAX_AGE_DAYS = 7
 NOTE_MAX_CHARS = 2000
 SUMMARY_MAX_CHARS = 1500
@@ -145,12 +149,19 @@ def _str_field(record: Mapping[str, Any], key: str) -> str:
     return val if isinstance(val, str) else ""
 
 
-def _serialize_record(record: Mapping[str, Any], *, delivered: bool) -> str:
+def _serialize_record(
+    record: Mapping[str, Any],
+    *,
+    delivered: bool,
+    delivered_by: str = "",
+) -> str:
     payload: dict[str, Any] = {}
     for key in _RECORD_STR_KEYS:
         val = _str_field(record, key)
         payload[key] = val if val else None
     payload["delivered"] = bool(delivered)
+    if delivered_by:
+        payload["delivered_by"] = delivered_by
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=True) + "\n"
 
 
@@ -218,10 +229,50 @@ def _read_record(
     return parsed
 
 
-def _mark_delivered(state_dir: Path, safe_id: str, record: Mapping[str, Any]) -> str | None:
+def _read_recent_delivery(
+    state_dir: Path,
+    safe_id: str,
+    expected_by: str,
+) -> dict[str, Any] | None:
+    """Return `<id>.json` iff `expected_by` just delivered it within `POST_COMPACT_DEDUP_SECONDS`."""
     rec_path = state_dir / f"{safe_id}.json"
     try:
-        write_atomic(rec_path, _serialize_record(record, delivered=True))
+        st = os.lstat(rec_path)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None
+    if (time.time() - st.st_mtime) > POST_COMPACT_DEDUP_SECONDS:
+        return None
+
+    try:
+        raw_text = rec_path.read_text(encoding="utf-8", errors="replace")
+        parsed = json.loads(raw_text)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+    if not isinstance(parsed, dict):
+        return None
+    if _str_field(parsed, "session_id") != safe_id:
+        return None
+    if parsed.get("delivered") is True and parsed.get("delivered_by") == expected_by:
+        return parsed
+    return None
+
+
+def _mark_delivered(
+    state_dir: Path,
+    safe_id: str,
+    record: Mapping[str, Any],
+    *,
+    delivered_by: str = "",
+) -> str | None:
+    rec_path = state_dir / f"{safe_id}.json"
+    try:
+        write_atomic(
+            rec_path,
+            _serialize_record(record, delivered=True, delivered_by=delivered_by),
+        )
     except OSError as exc:
         return f"compaction-handoff: cannot mark {rec_path} delivered: {exc}"
     return None
@@ -363,8 +414,15 @@ def _note_text(
     else:
         s_tp_long = s_tp_short = f" The hook payload named no session transcript{db_hint}."
 
-    skill_path = ctx.home / ".claude" / "skills" / "handoff" / "SKILL.md"
-    skill_ref = f" ({skill_path})" if skill_path.is_file() else ""
+    skill_ref = ""
+    for candidate_skill in (
+        ctx.home / ".claude" / "skills" / "handoff" / "SKILL.md",
+        ctx.home / ".agents" / "skills" / "handoff" / "SKILL.md",
+        ctx.home / ".aitools" / "skills" / "handoff" / "SKILL.md",
+    ):
+        if candidate_skill.is_file():
+            skill_ref = f" ({candidate_skill})"
+            break
     s_handoff = (
         f" The /handoff skill{skill_ref}, section 'After /compact: the accepting agent', "
         "lists the steps to resume: find the handoff (the last reply before the compaction, "
@@ -463,11 +521,61 @@ def _handle_pre_compact(
 
 def _handle_post_compact(
     event: CanonicalEvent,
+    ctx: RuntimeContext,
     safe_id: str,
     harness_label: str,
     is_grok: bool,
+    env: Mapping[str, str],
     tmp_root: Path | None,
 ) -> HookVerdict:
+    if event.harness == "codex":
+        warnings: list[str] = []
+        record: dict[str, Any] | None = None
+        state_dir: Path | None = None
+        try:
+            state_dir = ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
+            recent_ss = _read_recent_delivery(state_dir, safe_id, "SessionStart")
+            if recent_ss is not None:
+                mark_err = _mark_delivered(
+                    state_dir, safe_id, recent_ss, delivered_by="SessionStart+PostCompact"
+                )
+                if mark_err is not None:
+                    warnings.append(mark_err)
+                return HookVerdict(
+                    hook_id=HOOK_ID,
+                    action="allow",
+                    mode="enforce",
+                    context="",
+                    log_lines=warnings,
+                )
+            record = _read_record(state_dir, safe_id, fresh_only=True)
+            if record is None:
+                record, prune_warns = _write_record(
+                    state_dir, safe_id, harness_label, event, "PostCompact"
+                )
+                warnings.extend(prune_warns)
+        except (PermissionError, OSError) as exc:
+            warnings.append(f"compaction-handoff: PostCompact: {exc}")
+            state_dir = None
+            record = None
+
+        note = _note_text(record, event, ctx, safe_id, harness_label, env)
+        if state_dir is not None and record is not None:
+            mark_err = _mark_delivered(
+                state_dir, safe_id, record, delivered_by="PostCompact"
+            )
+            if mark_err is not None:
+                warnings.append(mark_err)
+
+        return HookVerdict(
+            hook_id=HOOK_ID,
+            action="allow",
+            mode="enforce",
+            context=note,
+            telemetry=_telemetry("PostCompact", harness_label),
+            log_lines=warnings,
+        )
+
     if not is_grok:
         return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
 
@@ -537,6 +645,22 @@ def _handle_session_start(
                 "ignoring saved compaction state"
             )
 
+    if safe and event.harness == "codex":
+        recent_pc = _read_recent_delivery(state_dir, safe_id, "PostCompact")
+        if recent_pc is not None:
+            mark_err = _mark_delivered(
+                state_dir, safe_id, recent_pc, delivered_by="PostCompact+SessionStart"
+            )
+            if mark_err is not None:
+                warnings.append(mark_err)
+            return HookVerdict(
+                hook_id=HOOK_ID,
+                action="allow",
+                mode="enforce",
+                context="",
+                log_lines=warnings,
+            )
+
     record = _read_record(state_dir, safe_id, fresh_only=True) if safe else None
     note = _note_text(record, event, ctx, safe_id, harness_label, env)
 
@@ -550,9 +674,44 @@ def _handle_session_start(
             except OSError as exc:
                 warnings.append(f"compaction-handoff: cannot remove {pending_path}: {exc}")
         if record is not None:
-            mark_err = _mark_delivered(state_dir, safe_id, record)
+            mark_err = _mark_delivered(
+                state_dir,
+                safe_id,
+                record,
+                delivered_by="SessionStart" if event.harness == "codex" else "",
+            )
             if mark_err is not None:
                 warnings.append(mark_err)
+
+    if event.harness == "codex" and record is None:
+        can_write_marker = safe or (
+            not _lstat_exists(state_dir)
+            and (not _lstat_exists(state_dir.parent) or dir_is_safe(state_dir.parent))
+        )
+        if can_write_marker:
+            try:
+                target_dir = state_dir if safe else ensure_state_dir(STATE_SUBDIR, tmp_root=tmp_root)
+                marker_rec = {
+                    "session_id": safe_id,
+                    "harness": harness_label,
+                    "time": _utc_now(),
+                    "trigger": event.compact_trigger or event.session_source,
+                    "transcript_path": event.transcript_path,
+                    "cwd": event.cwd,
+                    "snapshot": "",
+                    "reply_saved_at": "",
+                    "written_by": "SessionStart",
+                }
+                mark_err = _mark_delivered(
+                    target_dir,
+                    safe_id,
+                    marker_rec,
+                    delivered_by="SessionStart",
+                )
+                if mark_err is not None:
+                    warnings.append(mark_err)
+            except (PermissionError, OSError) as exc:
+                warnings.append(f"compaction-handoff: SessionStart: {exc}")
 
     return HookVerdict(
         hook_id=HOOK_ID,
@@ -673,7 +832,7 @@ def evaluate(
     if event.event == "pre_compact":
         return _handle_pre_compact(event, safe_id, harness_label, tmp_root)
     if event.event == "post_compact":
-        return _handle_post_compact(event, safe_id, harness_label, grok, tmp_root)
+        return _handle_post_compact(event, ctx, safe_id, harness_label, grok, env, tmp_root)
     if event.event == "session_start":
         return _handle_session_start(event, ctx, safe_id, harness_label, env, tmp_root)
     if event.event == "post_tool_use":

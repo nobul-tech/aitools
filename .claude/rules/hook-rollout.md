@@ -56,6 +56,10 @@ through an observe-then-enforce cycle before blocking.
      on Antigravity**).
    - **Cursor**: exit `0` with `{"permission":"deny","user_message":"...","agent_message":"..."}`
      on stdout.
+   - **Codex CLI** (Tier-2 opt-in, `~/.codex/hooks.json`, `/hooks` SHA-256 trust
+     stored in `[hooks.state]`): exit `2` with reason on stderr (or exit `0` +
+     `hookSpecificOutput.permissionDecision: "deny"` when requested; `pre_emit.py`
+     enforces a `12,288 B` wire cap; `SessionEnd` timeout clamped `<= 3s`).
 
 ### Pre-deploy verification
 
@@ -108,7 +112,23 @@ matching logic fix), run all applicable checks (use `python3` on macOS/Linux,
      echo '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status && git log"}}}' | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse
      ```
 
-4. **Exemption test** (when a change adds an exemption): run the exempted form
+4. **Codex CLI `observe` & Codex-safe capability smoke test** (isolated `HOME`;
+   `standing-order-guard` runs in `observe` per `HAK-11` and auto-skips
+   dedicated file-op checks because `capabilities.file_read.codex` is `""`):
+   - Clean / Codex-safe `cat` (expected: exit `0`, empty stdout and stderr):
+
+     ```bash
+     echo '{"tool_name":"Bash","tool_input":{"command":"cat README.md"}}' | python3 shared/hooks/dispatch.py --harness codex --event PreToolUse
+     ```
+
+   - Universal violation `&&` (expected: exit `0`, `hookSpecificOutput.additionalContext`
+     JSON on stdout within `12,288 B` cap, empty stderr):
+
+     ```bash
+     echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness codex --event PreToolUse
+     ```
+
+5. **Exemption test** (when a change adds an exemption): run the exempted form
    and verify allow with no log entry, and run each near-miss write form and
    verify it is still caught (e.g. `#82`: single-line `sed -n '60,75p' file`
    allows; `sed -i s/a/b/ file`, `sed 's/a/b/w out' file`,
@@ -140,8 +160,9 @@ enforce.)
 
 ### 1+ week observe log review checklist
 
-Complete every item before flipping a harness (e.g., `antigravity` or `cursor`)
-or check from `"observe"` to `"enforce"` in `@shared/hooks/hooks-manifest.json`:
+Complete every item before flipping a harness (e.g., `antigravity`, `cursor`,
+or `codex`) or check from `"observe"` to `"enforce"` in
+`@shared/hooks/hooks-manifest.json`:
 
 1. **Soak window met**: At least 7 calendar days of active sessions on the
    target harness since the last widening change or adapter wire fix.
@@ -158,9 +179,13 @@ or check from `"observe"` to `"enforce"` in `@shared/hooks/hooks-manifest.json`:
    never trigger `subshell`/`backtick`). If any false positive is found, fix it
    and restart the 1+ week soak.
 5. **Enforce wire-contract & dedup check**: Verify the harness's native deny
-   response end-to-end (Antigravity: exit `0` + `{"decision":"deny","reason":"..."}`
-   with zero foreign keys; Cursor: `{"permission":"deny",...}` plus `dedup.py`
-   preventing double-firing with `~/.claude/settings.json`).
+   response end-to-end (Antigravity: exit `0` +
+   `{"decision":"deny","reason":"..."}` with zero foreign keys; Cursor:
+   `{"permission":"deny",...}` plus `dedup.py` preventing double-firing with
+   `~/.claude/settings.json`; Codex: `/hooks` SHA-256 trust approved in
+   `~/.codex/config.toml` `[hooks.state]`, exit `2` + stderr or
+   `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap,
+   and `SessionEnd` timeout `<= 3s`).
 6. **Promote via PR**: Flip only the verified harness key in
    `@shared/hooks/hooks-manifest.json`, update the tables in this rule and
    `@.cursor/rules/hook-rollout.mdc`, run hook unit suites and
@@ -180,22 +205,35 @@ observe safety overrides per-check modes so the hook never blocks.
 
 | Hook (`id`) | Implementation | `claude-code` | `antigravity` | `cursor` | Tier-2 (`grok-tui` / `codex` / `gemini-cli`) | `default` | Notes |
 |---|---|---|---|---|---|---|---|
-| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe (all 3) | observe | 13 checks in `DEFAULT_CHECK_MODES` (overridable via `config.check_modes`); scans `event.command` only; `#51` (`grep`/`find`) & `#82` (`sed -n`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
-| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder |
-| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 8 `/delegate` v2.0 elements via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
+| `standing-order-guard` | `@shared/hooks/ait_hooks/hooks/standing_order_guard.py` | enforce | observe | observe | observe (all 3) | observe | 15 checks: 13 defaulting to `"enforce"` (7 universal + 6 capability-gated dedicated file-op checks auto-skipped on `codex` where `capabilities.file_read` is `""`) + 2 widening universal checks defaulting to `"observe"` (`heredoc`, `package-runner`); scans `event.command` only; `#51` (`grep`/`find`), `#82` (`sed -n`), and PowerShell `;`/escape-backtick (`RFI e7bd-23`) preserved; non-Claude harnesses in 1+ week observe soak (`HAK-11`) |
+| `glossary-skill-guard` | `@shared/hooks/ait_hooks/hooks/glossary_skill_guard.py` | observe | observe | observe | observe (`grok-tui`, `gemini-cli`) | observe | Advisory-only (`evaluate()` never blocks); emits `hook_warn` (`src: "gsg"`) and `/glossary` reminder (omitted on `codex` where `file_read` is `""`) |
+| `delegation-duty-guard` | `@shared/hooks/ait_hooks/hooks/delegation_duty_guard.py` | observe | observe | observe | observe (`grok-tui`, `codex`) | observe | Scores `event.prompt` against the 10 `/delegate` elements (`spawn_agent\|Agent\|Task` on `codex`) via `@shared/hooks/ait_hooks/lib/delegation_scorer.py`; emits `delegation` (`src: "ddg"`) to `events.jsonl` and `/delegate` reminder (Claude Code/Codex `additionalContext`; Antigravity `.pending-context.jsonl` -> `PreInvocation`; Cursor `postToolUse` drain); tests: `@tests/hooks/test-ait-hooks-guards.py` and `@tests/hooks/test-delegation-duty-guard.sh` |
 | `blocked-subagent-guard` | `@shared/hooks/ait_hooks/hooks/blocked_subagent_guard.py` | enforce | n/a | n/a | n/a | observe | Blocks `claude-code-guide` (`src: "bccg"`) and `Explore` (`src: "bea"`) on Claude Code via exit `0` + `hookSpecificOutput.permissionDecision: "deny"` |
 | `workflow-delegation-guard` | `@shared/hooks/legacy/workflow-delegation-guard.sh` (`runner: "subprocess"`) | observe | n/a | n/a | observe (`grok-tui`) | observe | Matcher `Workflow\|Execute`; Perl lexer scores static `agent(` / `host.agent(` call sites against the 8 `/delegate` v2.0 elements; emits `delegation` (`src: "wdg"`) to `events.jsonl` and stdout `additionalContext` (<= 4,000 chars); tests: `@tests/hooks/test-workflow-delegation-guard.sh` |
 
 **Per-check modes inside `standing_order_guard.py` (`DEFAULT_CHECK_MODES`):**
-All 13 checks default to `"enforce"` (active on `claude-code`; downgraded to
-`"observe"` on any harness whose manifest mode is `"observe"`; individually
-overridable via `config.check_modes`): `scratch` (4+ lines / 3+ newlines),
-`and` (`&&`), `or` (`||`), `semicolon` (`;`, exempt for commands starting with
-`pwsh`, `powershell`, or `perl`), `subshell` (`$(`, `event.command` only),
-`backtick` (backtick command substitution, `event.command` only), `glob-rm`
-(`*`/`?` in `rm`), `cat`, `head`, `tail`, `sed` (outside a pipeline;
-single-line read-only `sed -n '<N[,M]>p' <file>` exempt per `#82`), `awk`
-(outside a pipeline), and `echo-redirect` (`echo`/`printf` `>` on first line).
+15 checks total (individually overridable via `config.check_modes`; downgraded
+to `"observe"` on any harness whose manifest mode is `"observe"`):
+
+- **13 checks defaulting to `"enforce"`** (active on `claude-code`):
+  - *7 universal checks* (all harnesses, including `codex`): `scratch`
+    (4+ lines / 3+ newlines), `and` (`&&`), `or` (`||`), `semicolon` (`;`,
+    exempt for `pwsh`/`powershell` inline commands and `perl`), `subshell`
+    (`$(`, `event.command` only), `backtick` (backtick command substitution,
+    `event.command` only; PowerShell escape backticks inside
+    `pwsh`/`powershell` inline commands exempt per `RFI e7bd-23`, while outer
+    POSIX double-quoted backticks and nested POSIX shells remain caught), and
+    `glob-rm` (`*`/`?` in `rm`).
+  - *6 capability-gated dedicated file-op checks* (skipped on harnesses where
+    `capabilities.file_read` is `""`, such as `codex`): `cat`, `head`,
+    `tail`, `sed` (outside a pipeline; single-line read-only
+    `sed -n '<N[,M]>p' <file>` exempt per `#82`), `awk` (outside a pipeline),
+    and `echo-redirect` (`echo`/`printf` `>` on first line).
+- **2 widening universal checks defaulting to `"observe"`** (all harnesses,
+  including `claude-code`, per observe-before-enforce above): `heredoc` (1–3
+  line unquoted inline heredocs `<<` / `<<-`; 4+ line heredocs still enforce
+  via `scratch`) and `package-runner` (`npx`, `bunx`, `npm exec`, `npm x`).
+
 `grep`, `find`, `glob`, and `ls` are explicitly allowed (`#51`).
 
 **Logs and telemetry:**
@@ -222,6 +260,11 @@ user-level `~/.gemini/config/AGENTS.md` and `~/.gemini/config/rules/*.md`
 (`trigger: always_on`, Option AGY-Direct), but does not auto-load project
 `.claude/rules/` or `.cursor/rules/`; read project rules explicitly via
 `read_file` (`paths:` does not scope loading;
-`@reference/tool-ops-antigravity.md`). Since 2026-11-06 `deploy-harness`
-deploys `shared/rules/` only, so this project rule no longer reaches
-`~/.claude/rules/`, `~/.cursor/rules/`, or `~/.gemini/config/rules/`.
+`@reference/tool-ops-antigravity.md`). OpenAI Codex CLI reads user rules
+inlined into `~/.codex/AGENTS.md` (`setup-user-codex.sh/.ps1`, `<= 65,536 B`;
+never `~/.codex/rules/`, which is Starlark execpolicy only) and does not
+auto-load project `.claude/rules/` or `.cursor/rules/`
+(`@reference/tool-ops-codex.md`). Since 2026-11-06 `deploy-harness` deploys
+`shared/rules/` only, so this project rule no longer reaches
+`~/.claude/rules/`, `~/.cursor/rules/`, `~/.gemini/config/rules/`, or
+`~/.codex/AGENTS.md`.

@@ -426,7 +426,16 @@ def _validate_codex_schema(event: str, obj: dict[str, Any]) -> str | None:
     keys = set(obj.keys())
     if not keys:
         return None
-    if event in ("pre_tool_use", "post_tool_use", "prompt_submit", "pre_model", "session_start"):
+    if event in (
+        "pre_tool_use",
+        "post_tool_use",
+        "prompt_submit",
+        "pre_model",
+        "session_start",
+        "subagent_start",
+        "pre_compact",
+        "post_compact",
+    ):
         unknown = sorted(keys - {"hookSpecificOutput"})
         if unknown:
             return f"unknown top-level key(s) for codex/{event}: {', '.join(unknown)}"

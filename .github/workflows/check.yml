@@ -431,6 +431,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-antigravity-fanout.sh
 
+      - name: setup-codex tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-codex.sh
+
+      - name: setup-codex tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/codex/test-setup-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-user-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/codex/test-setup-user-codex.sh
+
       - name: Shared skill size budget tests (bash 5)
         if: ${{ !cancelled() }}
         run: bash tests/skills/test-skill-size.sh
@@ -948,6 +964,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/antigravity/test-antigravity-fanout.sh
 
+      - name: setup-codex tests
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-user-codex.sh
+
       - name: Shared skill size budget tests
         if: ${{ !cancelled() }}
         run: bash tests/skills/test-skill-size.sh
@@ -1399,6 +1423,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/antigravity/test-antigravity-fanout.ps1
+
+      - name: setup-codex tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/codex/test-setup-codex.ps1
+
+      - name: Codex user fan-out + config.toml merge tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/codex/test-setup-user-codex.ps1
 
       - name: check-pre-push step 7 tests (check-pre-push.ps1, PowerShell, native)
         if: ${{ !cancelled() }}

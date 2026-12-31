@@ -1180,7 +1180,7 @@ deploy_configs() {
     # (setup-user-config) itself, so the writer is not in this list (once per run).
     # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
     # (setup-user-cursor runs before setup-cursor-ide-mcp so `agent` exists).
-    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
+    local deploy_scripts="deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
     for script in $deploy_scripts; do
         local script_path="$script_dir/$script" tool
         # The tool name the script records under (the tool name table,
@@ -1196,6 +1196,7 @@ deploy_configs() {
             setup-cursor-ide-mcp)   tool="cursor ide mcp" ;;
             setup-user-cursor)      tool="cursor cli" ;;
             setup-user-antigravity) tool="antigravity" ;;
+            setup-user-codex)       tool="codex" ;;
             setup-user-settings)    tool="claude settings" ;;
             setup-user-hooks)     tool="claude hooks" ;;
             *)                    tool="${script%.sh}" ;;

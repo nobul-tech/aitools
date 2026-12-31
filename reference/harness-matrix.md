@@ -63,7 +63,7 @@ python scripts/generate-harness-matrix.py --check
 | `antigravity` | Antigravity | Tier 1 | app, ide, cli | `json-config` | `~/.gemini/config/hooks.json` / `%USERPROFILE%\.gemini\config\hooks.json` | `seconds` | no | T (macOS runtime) / D (hooks) / U (Win, Linux) | `reference/tool-ops-antigravity.md` |
 | `cursor` | Cursor | Tier 1 | ide, cloud | `json-config` | `~/.cursor/hooks.json` / `%USERPROFILE%\.cursor\hooks.json` | `seconds` | yes | D | `reference/tool-ops-grok-build.md` |
 | `grok-tui` | Grok TUI (Grok Build) | Tier 2 | cli (tui) | `json-config` | `~/.grok/hooks/aitools.json` / `%USERPROFILE%\.grok\hooks\aitools.json` | `seconds` | yes | T (macOS compat) / D (native) / U (Win, Linux) | `reference/tool-ops-grok-build.md` |
-| `codex` | Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | U | — |
+| `codex` | Codex CLI | Tier 2 | cli | `json-config` | `~/.codex/hooks.json` / `%USERPROFILE%\.codex\hooks.json` | `seconds` | yes | D | `reference/tool-ops-codex.md` |
 | `gemini-cli` | Gemini CLI | Tier 2 | cli | `json-config` | `~/.gemini/settings.json` / `%USERPROFILE%\.gemini\settings.json` | `milliseconds` | yes | U | — |
 
 ## Supported Lifecycle Events
@@ -75,9 +75,9 @@ unsupported event on that harness).
 | --- | --- | --- | --- | --- | --- | --- |
 | `session_start` | `SessionStart` | `SessionStart` | `sessionStart` | `SessionStart` | `SessionStart` | `SessionStart` |
 | `session_end` | `SessionEnd` | — | `sessionEnd` | `SessionEnd` | `SessionEnd` | `SessionEnd` |
-| `subagent_start` | `SubagentStart` | — | `subagentStart` | `SubagentStart` | — | — |
-| `pre_compact` | `PreCompact` | — | — | `PreCompact` | — | — |
-| `post_compact` | `PostCompact` | — | — | `PostCompact` | — | — |
+| `subagent_start` | `SubagentStart` | — | `subagentStart` | `SubagentStart` | `SubagentStart` | — |
+| `pre_compact` | `PreCompact` | — | — | `PreCompact` | `PreCompact` | — |
+| `post_compact` | `PostCompact` | — | — | `PostCompact` | `PostCompact` | — |
 | `prompt_submit` | `UserPromptSubmit` | `PreInvocation` | `beforeSubmitPrompt` | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` |
 | `pre_model` | — | `PreInvocation` | — | — | `PreModelRequest` | `BeforeModel` |
 | `post_model` | — | `PostInvocation` | — | — | — | `AfterModel` |
@@ -94,9 +94,9 @@ native matcher declared in the manifest).
 | --- | --- | --- | --- | --- | --- | --- |
 | `shell` | `Bash\|PowerShell` | `run_command` | `Shell` | `Bash` | `Bash` | `run_shell_command` |
 | `file_read` | `Read` | `read_file` | `Read` | `read_file` | — | `read_file` |
-| `file_write` | `Write\|Edit` | `write_file\|edit_file` | `Write` | `write\|search_replace` | `Edit\|Write` | `write_file\|replace` |
+| `file_write` | `Write\|Edit` | `write_file\|edit_file` | `Write` | `write\|search_replace` | `apply_patch\|Edit\|Write` | `write_file\|replace` |
 | `file_search` | `Grep\|Glob` | — | `Grep` | `grep` | — | `grep_search\|glob` |
-| `subagent` | `Agent\|Task` | `invoke_subagent` | `Task` | `spawn_subagent` | `Agent` | — |
+| `subagent` | `Agent\|Task` | `invoke_subagent` | `Task` | `spawn_subagent` | `spawn_agent\|Agent\|Task` | — |
 | `workflow` | `Workflow\|Execute` | `run_workflow` | — | `Execute` | — | — |
 | `mcp` | `mcp__.*` | `call_mcp_tool\|mcp_.*` | `MCP:.*` | — | `mcp__.*` | `mcp_.*` |
 
@@ -110,11 +110,11 @@ Per-hook execution mode across harnesses (`enforce`, `observe`, `active`,
 | `session-start-init` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
 | `session-catchup` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
 | `dashboard-serve` | `session_start` | `session_start` | — | `active` | `active` | `active` | `active` | `active` | `active` |
-| `compaction-handoff-session-start` | `session_start` | `compaction` | — | `active` | — | — | — | — | — |
-| `compaction-handoff-compact` | `pre_compact`, `post_compact` | `compaction` | — | `active` | — | — | `active` | — | — |
+| `compaction-handoff-session-start` | `session_start` | `compaction` | — | `active` | — | — | — | `active` | — |
+| `compaction-handoff-compact` | `pre_compact`, `post_compact` | `compaction` | — | `active` | — | — | `active` | `active` | — |
 | `compaction-handoff-post-tool` | `post_tool_use` | `compaction` | — | — | — | `active` | `active` | — | — |
-| `compaction-handoff-stop` | `stop` | `stop` | — | `active` | — | — | `active` | — | — |
-| `subagent-skills-list` | `subagent_start` | `subagent_start` | — | `active` | — | — | — | — | — |
+| `compaction-handoff-stop` | `stop` | `stop` | — | `active` | — | — | `active` | `active` | — |
+| `subagent-skills-list` | `subagent_start` | `subagent_start` | — | `active` | — | — | — | `active` | — |
 | `subagent-skills-list-grok` | `post_tool_use` | `subagent_skills` | — | — | — | — | `active` | — | — |
 | `subagent-skills-list-antigravity` | `pre_model` | `pre_model` | — | — | `gated-off` | — | — | — | — |
 | `standing-order-guard` | `pre_tool_use` | `shell` | `shell` | `enforce` | `observe` | `observe` | `observe` | `observe` | `observe` |
@@ -151,8 +151,8 @@ registration state.
   Linux). Joined to `/tool-ops` key `grok-build`; macOS Claude-compat hooks
   verified, native registration pending, Windows and Linux untested; native
   adapter present.
-- **`codex`**: Empirical status: U. No `/tool-ops` entry yet; native adapter
-  present (unit-tested only).
+- **`codex`**: Empirical status: D. Joined to `/tool-ops` key `codex`; live
+  hooks canary pending; native adapter present.
 - **`gemini-cli`**: Empirical status: U. No `/tool-ops` entry yet; native
   adapter present (unit-tested only).
 
@@ -166,4 +166,5 @@ registration state.
 - Hook authoring spec template and wire contracts:
   `reference/hook-spec-template.md`
 - Per-harness operational references: `reference/tool-ops-claude-code.md`,
-  `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`
+  `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`,
+  `reference/tool-ops-codex.md`

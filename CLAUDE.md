@@ -5,8 +5,8 @@
 ### Purpose
 
 Orient every agent to aitools — Jose's central hub for managing and leveraging
-AI tooling (CLI tools, Antigravity, Claude Code, Cursor / Grok Build, MCP
-servers) consistently across all his repositories and machines.
+AI tooling (CLI tools, Antigravity, Claude Code, Cursor / Grok Build, OpenAI
+Codex CLI, MCP servers) consistently across all his repositories and machines.
 
 ### Scope
 
@@ -25,7 +25,8 @@ aitools is an open-source, cross-platform hub for AI tooling; one place to
 install, configure, and keep aligned AI tools leveraged across every repo,
 machine and environment it supports (`reference/cross-platform-detail.md`
 "Supported platforms and environments"): CLI tools, Antigravity (`agy` CLI,
-Agents UI, IDE), Claude Code, Cursor / Grok Build, MCP servers.
+Agents UI, IDE), Claude Code, Cursor / Grok Build, OpenAI Codex CLI (`codex`),
+MCP servers.
 
 aitools is also a collection of user-scope hooks, skills, rules, reference
 files and registries that together comprise the aitools harness.
@@ -44,8 +45,8 @@ artifacts, and deploys the managed configs. A parallel package path
 `plans/build-package/design.md`) will deliver it to a fleet as installable
 packages.
 
-Under the hood it is a self-learning, provenance-aware system: each session can feed
-operational learning back into the harness so the next session starts
+Under the hood it is a self-learning, provenance-aware system: each session can
+feed operational learning back into the harness so the next session starts
 sharper. Tokens are cheap; the user's time is the scarce resource. Use your
 context fully.
 
@@ -71,13 +72,16 @@ When you're uncertain, ask — and suggest an answer with the question.
   `setup-user-agents` (`~/.agents/skills/`, presence-guarded),
   `setup-user-cursor` (`~/.cursor/rules/{*.mdc,user-preferences.mdc}`,
   `~/.cursor/skills/` in `cursor-cloud` only, `~/.grok/config.toml` fleet
-  defaults), and `setup-user-antigravity` (Option AGY-Direct:
+  defaults), `setup-user-antigravity` (Option AGY-Direct:
   `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` exclude guard,
-  presence-guarded); `setup-user-skills` is the fallback when
-  `~/.aitools/skills` is absent.
+  presence-guarded), and `setup-user-codex` (inlined `~/.codex/AGENTS.md`
+  `<= 65,536 B` + `~/.codex/config.toml` via `toml_config_merge`,
+  presence-guarded; uses universal `~/.agents/skills/`); `setup-user-skills` is
+  the fallback when `~/.aitools/skills` is absent.
 - `scripts/` — the `aitools` CLI, `hh`, setup scripts (incl.
-  `setup-antigravity`, `setup-user-agents`, `setup-user-antigravity`,
-  `setup-user-mcp`), `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
+  `setup-antigravity`, `setup-codex`, `setup-user-agents`,
+  `setup-user-antigravity`, `setup-user-codex`, `setup-user-mcp`),
+  `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
 - `registries/` — governed JSON registries (tool registry, tool-ops, incidents,
   glossary, frameworks); read and write them only through their skills.
 - `tests/` — test suites, one directory per area. CI
@@ -108,9 +112,10 @@ When you're uncertain, ask — and suggest an answer with the question.
   artifacts
 
 When you delegate, load the `/delegate` skill first (user rule `delegation.md`,
-D-DEL7): eight prompt elements, including conflict priority (D-DEL6) and D-DEL1 —
-the delegate names every `*.md` file it writes with its own name as a prefix
-(`S2-report.md`). Delegates write versions (v1.0, v1.1 …), never drafts (D-DEL5).
+D-DEL7): eight prompt elements, including conflict priority (D-DEL6) and
+D-DEL1 — the delegate names every `*.md` file it writes with its own name as
+a prefix (`S2-report.md`). Delegates write versions (v1.0, v1.1 …), never
+drafts (D-DEL5).
 
 ## The process (every prompt)
 
@@ -122,8 +127,8 @@ the delegate names every `*.md` file it writes with its own name as a prefix
 6. Batch clarifications
 7. Verify your output against orders and vocabulary before sending
 
-Disciplined initiative means deviating from process to accomplish the mission — not
-appearing to know what you don't know.
+Disciplined initiative means deviating from process to accomplish the
+mission — not appearing to know what you don't know.
 
 ### Channel exception (direct to main)
 

@@ -105,6 +105,7 @@ my @expected_steps = (
     'Step 14: Shell integration',
     'Step 15: Claude Code CLI',
     'Step 16: Antigravity',
+    'Step 16b: OpenAI Codex CLI',
     'Step 17: Vercel CLI',
     'Step 18: Pandoc',
     'Step 19: Typst',
@@ -161,6 +162,7 @@ check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script o
         setup-user-agents
         setup-user-cursor
         setup-user-antigravity
+        setup-user-codex
         setup-user-mcp
         setup-cursor-ide-mcp
         setup-user-skills
@@ -196,7 +198,7 @@ check "markers: install log helpers & options extraction markers preserved in .s
 check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
     \$t =~ /^ +local deploy_scripts=\"([^\"]+)\"/m or exit 1;
-    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
+    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
     exit((\$1 eq \$want) ? 0 : 1);
 ' '$ROOT/scripts/aitools'"
 
@@ -210,6 +212,7 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
         setup-user-agents.ps1
         setup-user-cursor.ps1
         setup-user-antigravity.ps1
+        setup-user-codex.ps1
         setup-user-mcp.ps1
         setup-cursor-ide-mcp.ps1
         setup-user-skills.ps1
@@ -224,15 +227,21 @@ check "H5: all four orchestrators map setup-user-agents -> agents skills and set
     my (\$a_sh, \$a_ps, \$i_sh, \$i_ps) = map { readf(\$_) } @ARGV;
     exit 1 unless \$a_sh =~ /setup-user-agents\\)\\s+tool=\"agents skills\"/;
     exit 1 unless \$a_sh =~ /setup-user-antigravity\\)\\s+tool=\"antigravity\"/;
+    exit 1 unless \$a_sh =~ /setup-user-codex\\)\\s+tool=\"codex\"/;
     exit 1 if \$a_sh =~ /antigravity plugin/;
     exit 1 unless \$a_ps =~ /\"setup-user-agents\"\\s*\\{\\s*\"agents skills\"/;
     exit 1 unless \$a_ps =~ /\"setup-user-antigravity\"\\s*\\{\\s*\"antigravity\"/;
+    exit 1 unless \$a_ps =~ /\"setup-user-codex\"\\s*\\{\\s*\"codex\"/;
     exit 1 if \$a_ps =~ /antigravity plugin/;
+    exit 1 unless \$i_sh =~ /setup-codex\\)\\s+printf '\''codex'\''/;
     exit 1 unless \$i_sh =~ /setup-user-agents\\)\\s+printf '\''agents skills'\''/;
     exit 1 unless \$i_sh =~ /setup-user-antigravity\\)\\s+printf '\''antigravity'\''/;
+    exit 1 unless \$i_sh =~ /setup-user-codex\\)\\s+printf '\''codex'\''/;
     exit 1 if \$i_sh =~ /antigravity plugin/;
+    exit 1 unless \$i_ps =~ /\"setup-codex\"\\s*\\{\\s*return\\s+\"codex\"/;
     exit 1 unless \$i_ps =~ /\"setup-user-agents\"\\s*\\{\\s*return\\s+\"agents skills\"/;
     exit 1 unless \$i_ps =~ /\"setup-user-antigravity\"\\s*\\{\\s*return\\s+\"antigravity\"/;
+    exit 1 unless \$i_ps =~ /\"setup-user-codex\"\\s*\\{\\s*return\\s+\"codex\"/;
     exit 1 if \$i_ps =~ /antigravity plugin/;
     exit 0;
 ' '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
@@ -320,10 +329,10 @@ build_install_fixture() {
     for s in \
         setup-brew setup-uv setup-python setup-pywinpty setup-perl setup-bash \
         setup-rust setup-go setup-gh-cli setup-user-config setup-user-shell \
-        setup-antigravity setup-vercelcli setup-pandoc setup-typst setup-modal \
+        setup-antigravity setup-codex setup-vercelcli setup-pandoc setup-typst setup-modal \
         setup-datadog setup-markdownlint-cli2 setup-google-chrome deploy-harness \
         setup-user-claude setup-user-agents setup-user-cursor setup-user-antigravity \
-        setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
+        setup-user-codex setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
         setup-user-settings setup-user-hooks; do
         cat > "$r/scripts/$s.sh" <<STUB
 #!/usr/bin/env bash
@@ -373,6 +382,7 @@ setup-gh-cli
 setup-user-config
 setup-user-shell
 setup-antigravity
+setup-codex
 setup-vercelcli
 setup-pandoc
 setup-typst
@@ -385,6 +395,7 @@ setup-user-claude
 setup-user-agents
 setup-user-cursor
 setup-user-antigravity
+setup-user-codex
 setup-user-mcp
 setup-cursor-ide-mcp
 setup-user-skills

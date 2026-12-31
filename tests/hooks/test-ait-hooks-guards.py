@@ -1476,6 +1476,71 @@ class StandingOrderGuardDispatchE2ETests(unittest.TestCase):
         self.assertEqual(out_and, "")
         self.assertIn("&&", err_and)
 
+    def test_codex_real_manifest_skips_cat_sed_and_observes_and_and_spawn_agent(self) -> None:
+        """Real hooks-manifest.json keeps standing-order-guard Codex-safe while flagging && and spawn_agent."""
+        real_hooks_root = REPO_ROOT / "shared" / "hooks"
+        manifest = json.loads((real_hooks_root / "hooks-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["capabilities"]["file_read"]["codex"], "")
+        self.assertEqual(manifest["capabilities"]["file_write"]["codex"], "apply_patch|Edit|Write")
+        self.assertEqual(manifest["capabilities"]["subagent"]["codex"], "spawn_agent|Agent|Task")
+
+        # Codex cat & sed -> allowed cleanly (file_read.codex == "")
+        for cmd in ("cat README.md", "sed -i 's/a/b/' README.md"):
+            rc_ok, out_ok, err_ok = _run_dispatch(
+                harness="codex",
+                native_event="PreToolUse",
+                payload={
+                    "session_id": "cx-real-sog",
+                    "cwd": str(self.repo),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": cmd},
+                },
+                hooks_root=real_hooks_root,
+                home_dir=self.home,
+                group="shell",
+            )
+            self.assertEqual((rc_ok, out_ok, err_ok), (0, "", ""), f"cmd={cmd!r}")
+
+        # Codex && -> observe-mode advisory via PreToolUse additionalContext
+        rc_and, out_and, err_and = _run_dispatch(
+            harness="codex",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "cx-real-sog",
+                "cwd": str(self.repo),
+                "tool_name": "Bash",
+                "tool_input": {"command": "git status && git log"},
+            },
+            hooks_root=real_hooks_root,
+            home_dir=self.home,
+            group="shell",
+        )
+        self.assertEqual(rc_and, 0)
+        self.assertEqual(err_and, "")
+        parsed_and = json.loads(out_and)
+        self.assertEqual(parsed_and["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertIn("&&", parsed_and["hookSpecificOutput"]["additionalContext"])
+
+        # Codex spawn_agent -> observe-mode delegation-duty-guard reminder
+        rc_sa, out_sa, err_sa = _run_dispatch(
+            harness="codex",
+            native_event="PreToolUse",
+            payload={
+                "session_id": "cx-real-ddg",
+                "cwd": str(self.repo),
+                "tool_name": "spawn_agent",
+                "tool_input": {"prompt": "Quickly fix the bug"},
+            },
+            hooks_root=real_hooks_root,
+            home_dir=self.home,
+            group="subagent",
+        )
+        self.assertEqual(rc_sa, 0)
+        self.assertEqual(err_sa, "")
+        parsed_sa = json.loads(out_sa)
+        self.assertEqual(parsed_sa["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertIn("spawn_agent:", parsed_sa["hookSpecificOutput"]["additionalContext"])
+
     def test_concurrent_pretooluse_order_independence_dispatch_rfc0017_req_hen_016(self) -> None:
         """RFC-0017 REQ-HEN-016: standing-order-guard + sibling advisor yield same decision in both orders."""
         import types
@@ -2342,6 +2407,157 @@ class ShFileFixupTests(unittest.TestCase):
         v_loop = sh_file_fixup.evaluate(ev_loop, self._ctx(self.nogit), {})
         self.assertEqual(v_loop.action, "allow")
         self.assertEqual(v_loop.context, "")
+
+    def test_sh_file_fixup_codex_multi_file_apply_patch_and_symlink_safety(self) -> None:
+        """Me7bd-004 #455: single Codex apply_patch fixes 2+ .sh files, resolves symlinks
+        anchored to event.cwd (linkSrc/../target.sh), deduplicates targets, and fails
+        safely on loops, dangling links, and >40-hop chains without aborting siblings."""
+        scripts_dir = self.repo / "scripts"
+        scripts_dir.mkdir()
+        first_sh = scripts_dir / "first.sh"
+        second_sh = scripts_dir / "second.sh"
+        readme_md = self.repo / "README.md"
+        first_sh.write_bytes(b"#!/usr/bin/env bash\r\necho first\r\n")
+        second_sh.write_bytes(b"#!/usr/bin/env bash\r\necho second\r\n")
+        readme_md.write_bytes(b"hello\r\n")
+
+        sub_dir = self.repo / "sub"
+        deep_dir = sub_dir / "deep"
+        deep_dir.mkdir(parents=True)
+        real_target_sh = sub_dir / "target.sh"
+        decoy_target_sh = self.repo / "target.sh"
+        real_target_sh.write_bytes(b"#!/usr/bin/env bash\r\necho real-target\r\n")
+        decoy_target_sh.write_bytes(b"#!/usr/bin/env bash\r\necho decoy-target\r\n")
+
+        if os.name != "nt":
+            for p in (first_sh, second_sh, real_target_sh, decoy_target_sh):
+                os.chmod(p, 0o644)
+        subprocess.run(
+            ["git", "add", "scripts/first.sh", "scripts/second.sh", "sub/target.sh", "target.sh"],
+            cwd=str(self.repo),
+            check=True,
+        )
+        subprocess.run(
+            ["git", "update-index", "--chmod=-x", "scripts/first.sh", "scripts/second.sh", "sub/target.sh", "target.sh"],
+            cwd=str(self.repo),
+            check=True,
+        )
+
+        # Symlink setup (skip symlink-specific entries only if Windows denies symlink creation)
+        symlinks_available = True
+        chain_real_sh = self.repo / "chain_real.sh"
+        chain_real_sh.write_bytes(b"#!/usr/bin/env bash\r\necho deep-chain\r\n")
+        if os.name != "nt":
+            os.chmod(chain_real_sh, 0o644)
+        try:
+            (self.repo / "linkSrc").symlink_to(Path("sub") / "deep", target_is_directory=True)
+            (self.repo / "loop.sh").symlink_to(Path("loop.sh"))
+            (self.repo / "dangling.sh").symlink_to(Path("no-such-file.sh"))
+            # > 40 hop symlink chain: hop_00.sh -> hop_01.sh -> ... -> hop_41.sh -> chain_real.sh
+            prev = Path("chain_real.sh")
+            for idx in range(41, -1, -1):
+                hop = self.repo / f"hop_{idx:02d}.sh"
+                hop.symlink_to(prev)
+                prev = Path(hop.name)
+        except OSError:
+            if os.name == "nt":
+                symlinks_available = False
+            else:
+                raise
+
+        patch_lines = [
+            "*** Begin Patch",
+            "*** Update File: README.md",
+            "@@",
+            "+doc",
+            "*** Update File: scripts/first.sh",
+            "@@",
+            "+echo first",
+            "*** Add File: scripts/second.sh",
+            "+#!/usr/bin/env bash",
+        ]
+        if symlinks_available:
+            patch_lines.extend(
+                [
+                    "*** Update File: linkSrc/../target.sh",
+                    "@@",
+                    "+echo real-target",
+                    "*** Update File: sub/target.sh",
+                    "@@",
+                    "+echo dup-same-target",
+                    "*** Update File: loop.sh",
+                    "@@",
+                    "+x",
+                    "*** Update File: dangling.sh",
+                    "@@",
+                    "+x",
+                    "*** Update File: hop_00.sh",
+                    "@@",
+                    "+x",
+                ]
+            )
+        patch_lines.append("*** End Patch")
+        patch_cmd = "\n".join(patch_lines) + "\n"
+
+        orig_cwd = os.getcwd()
+        try:
+            os.chdir(self.nogit)
+            rc, out, err = _run_dispatch(
+                harness="codex",
+                native_event="PostToolUse",
+                payload={
+                    "session_id": "cx-multi-fixup",
+                    "cwd": str(self.repo),
+                    "tool_name": "apply_patch",
+                    "tool_input": {"command": patch_cmd},
+                },
+                hooks_root=self.hooks_root,
+                home_dir=self.home,
+            )
+        finally:
+            os.chdir(orig_cwd)
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(err, "")
+        parsed = json.loads(out)
+        self.assertEqual(parsed["hookSpecificOutput"]["hookEventName"], "PostToolUse")
+        ctx_text = parsed["hookSpecificOutput"]["additionalContext"]
+
+        # Both scripts/first.sh and scripts/second.sh fixed
+        self.assertEqual(first_sh.read_bytes(), b"#!/usr/bin/env bash\necho first\n")
+        self.assertEqual(second_sh.read_bytes(), b"#!/usr/bin/env bash\necho second\n")
+        self.assertEqual(_git_index_mode(self.repo, "scripts/first.sh"), "100755")
+        self.assertEqual(_git_index_mode(self.repo, "scripts/second.sh"), "100755")
+        self.assertIn("sh-file-fixup: first.sh", ctx_text)
+        self.assertIn("sh-file-fixup: second.sh", ctx_text)
+        # Non-.sh untouched
+        self.assertEqual(readme_md.read_bytes(), b"hello\r\n")
+
+        if symlinks_available:
+            # linkSrc/../target.sh resolved component-wise to sub/target.sh; decoy untouched
+            self.assertEqual(real_target_sh.read_bytes(), b"#!/usr/bin/env bash\necho real-target\n")
+            self.assertEqual(_git_index_mode(self.repo, "sub/target.sh"), "100755")
+            self.assertEqual(decoy_target_sh.read_bytes(), b"#!/usr/bin/env bash\r\necho decoy-target\r\n")
+            self.assertEqual(_git_index_mode(self.repo, "target.sh"), "100644")
+            # Deduplicated: target.sh reported only once despite linkSrc/../target.sh + sub/target.sh
+            self.assertEqual(ctx_text.count("sh-file-fixup: target.sh"), 1)
+            # >40-hop chain failed closed cleanly -> chain_real.sh untouched
+            self.assertEqual(chain_real_sh.read_bytes(), b"#!/usr/bin/env bash\r\necho deep-chain\r\n")
+
+        # Second identical run is completely silent (idempotent)
+        rc2, out2, err2 = _run_dispatch(
+            harness="codex",
+            native_event="PostToolUse",
+            payload={
+                "session_id": "cx-multi-fixup",
+                "cwd": str(self.repo),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": patch_cmd},
+            },
+            hooks_root=self.hooks_root,
+            home_dir=self.home,
+        )
+        self.assertEqual((rc2, out2, err2), (0, "", ""))
 
 
 _DDG_ELEMENT_SENTENCES: dict[str, str] = {

@@ -1719,7 +1719,7 @@
     "codex": {
       "displayName": "OpenAI Codex CLI",
       "source": "https://learn.chatgpt.com/docs/codex/cli",
-      "purpose": "OpenAI's open-source local coding agent CLI (codex, Apache-2.0, Rust) supporting interactive terminal sessions and non-interactive automation (`codex exec`). Evaluated across macOS, Windows 11, Linux, and cloud containers for uniform cross-platform installs and clean `aitools install` upgrades on rerun. Standalone CLI only; the ChatGPT desktop app (consolidated successor to discontinued Codex.app) is a separate desktop distribution that shares ~/.codex/ config and auth.",
+      "purpose": "OpenAI's open-source local coding agent CLI (codex, Apache-2.0, Rust) supporting interactive terminal sessions and non-interactive automation (`codex exec`). Adopted across macOS, Windows 11, Linux, and cloud containers for uniform cross-platform installs and clean `aitools install` upgrades on rerun. Standalone CLI only; the ChatGPT desktop app (consolidated successor to discontinued Codex.app) is a separate desktop distribution that shares ~/.codex/ config and auth.",
       "install": {
         "macos": [
           {
@@ -1809,13 +1809,13 @@
       },
       "versionCheck": "codex --version",
       "systemRequirements": "macOS 12+ (arm64/x64), Windows 10 1803+ / Windows 11 (64-bit x64/arm64 with built-in tar.exe and NTFS junction support), Linux (Ubuntu 20.04+/Debian 10+, x64/arm64, static musl standalone bundle). Internet connection and ChatGPT account or OpenAI API key. No Node.js or Rust toolchain required for standalone package (npm alternative requires Node >=16).",
-      "notes": "Phase 2 Hard Stop (Under Evaluation): no setup script, installer step, or Managed CLI Tools entry until Commander approves Phase 2 trial. Official source repo: https://github.com/openai/codex (Apache-2.0). `codex doctor --summary --no-color` reports read-only install/update/auth/connectivity diagnostics. Standalone CLI coexists cleanly with /Applications/ChatGPT.app (bundled alpha CLI) and legacy /Applications/Codex.app without modifying them or ~/.codex/packages/app-server-daemon/. Linux .deb/.rpm/.arch installers on learn.chatgpt.com/docs/linux/linux-app are for the ChatGPT desktop app preview only, not standalone Codex CLI. Set CODEX_CA_CERTIFICATE or SSL_CERT_FILE behind intercepting TLS proxies (e.g., claude-code-web).",
+      "notes": "Phase 2 approved by Commander on 2026-12-29 (RFI e7bd-24 = Yes: standalone installer across macOS, Windows 11, and Linux; yellow flags accepted). Adopted via /tool-adopt on 2026-12-30 (scripts/setup-codex.sh/.ps1, scripts/setup-user-codex.sh/.ps1, aitools-install Step 16b & Step 24, reference/tool-ops-codex.md). Official source repo: https://github.com/openai/codex (Apache-2.0). `codex doctor --summary --no-color` reports read-only install/update/auth/connectivity diagnostics. Standalone CLI coexists cleanly with /Applications/ChatGPT.app (bundled alpha CLI) and legacy /Applications/Codex.app without modifying them or ~/.codex/packages/app-server-daemon/. Linux .deb/.rpm/.arch installers on learn.chatgpt.com/docs/linux/linux-app are for the ChatGPT desktop app preview only, not standalone Codex CLI. Set CODEX_CA_CERTIFICATE or SSL_CERT_FILE behind intercepting TLS proxies (e.g., claude-code-web).",
       "delivery": {
         "macos": {
           "packageMaintainer": "OpenAI",
           "upstreamSource": "https://chatgpt.com/codex/install.sh -> https://releases.openai.com/codex/install.sh -> https://releases.openai.com/codex/releases/<ver>/codex-package-<arch>-apple-darwin.tar.gz (GitHub Releases fallback: https://github.com/openai/codex/releases/tag/rust-v<ver>)",
           "officialEndorsement": "learn.chatgpt.com/docs/codex/cli: primary default macOS/Linux tab (Homebrew cask codex and npm @openai/codex listed as alternatives)",
-          "provenanceVerified": "2026-12-29 (isolated-HOME install of 0.180.0 on nobul-mac: install.sh SHA-256 a1b306ce...b991d and arm64 tarball SHA-256 5f97f7d0...934b1 match GitHub Release rust-v0.180.0 and codex-package_SHA256SUMS bit-for-bit; extracted bin/codex SHA-256 80203a1d...316c, codesign --verify --strict valid Developer ID Application: OpenAI OpCo, LLC (2DC432GLL2), hardened runtime; 0 active security advisories on 0.180.0; real HOME not yet installed pending Phase 2 approval)"
+          "provenanceVerified": "2026-12-29 (isolated-HOME install of 0.180.0 on nobul-mac: install.sh SHA-256 a1b306ce...b991d and arm64 tarball SHA-256 5f97f7d0...934b1 match GitHub Release rust-v0.180.0 and codex-package_SHA256SUMS bit-for-bit; extracted bin/codex SHA-256 80203a1d...316c, codesign --verify --strict valid Developer ID Application: OpenAI OpCo, LLC (2DC432GLL2), hardened runtime; 0 active security advisories on 0.180.0; Phase 2 approved 2026-12-29 RFI e7bd-24; real-HOME propagation pending post-PR aitools install)"
         },
         "windows": {
           "packageMaintainer": "OpenAI",
@@ -1834,7 +1834,7 @@
         "macos": {
           "flag": "yellow",
           "reasons": [
-            "Under Evaluation (Phase 2 Hard Stop): 0.180.0 empirically verified in isolated temp HOME on nobul-mac (2026-12-29), awaiting Commander real-HOME Phase 2 trial and approval",
+            "Phase 2 approved 2026-12-29 (RFI e7bd-24); 0.180.0 empirically verified in isolated temp HOME on nobul-mac (2026-12-29), real-HOME propagation and live /hooks trust pending post-PR aitools install",
             "Broad local filesystem/command execution permissions (--dangerously-bypass-approvals-and-sandbox disables OS sandbox) and plaintext ~/.codex/auth.json default unless cli_auth_credentials_store is set to keyring/auto",
             "Desktop app alpha CLI copies exist off PATH on nobul-mac (/Applications/ChatGPT.app 0.180.0-alpha.5.1, ~/.codex/packages/app-server-daemon 0.178.0-alpha.5, legacy /Applications/Codex.app 0.131.0-alpha.9)"
           ]
@@ -1843,8 +1843,8 @@
           "flag": "yellow",
           "reasons": [
             "Version unverified (lastVerifiedVersion null) and install/upgrade/sandbox paths (%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin\\codex.exe) # UNVERIFIED on live Windows 11",
-            "install.ps1 throws under CODEX_NON_INTERACTIVE=1 if a pre-junction legacy flat directory exists at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin",
-            "Broad local execution permissions and plaintext auth.json default; Under Evaluation (Phase 2 Hard Stop)"
+            "install.ps1 throws under CODEX_NON_INTERACTIVE=1 if a pre-junction legacy flat directory exists at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin (setup-codex.ps1 backs up legacy flat directories automatically)",
+            "Broad local execution permissions and plaintext auth.json default unless cli_auth_credentials_store is set to keyring/auto"
           ]
         },
         "linux": {
@@ -1852,30 +1852,39 @@
           "reasons": [
             "Version unverified (lastVerifiedVersion null) on live Ubuntu 22.04/24.04 and cloud containers (claude-code-web, cursor-cloud)",
             "Container bwrap sandboxing, CODEX_CA_CERTIFICATE custom TLS proxy handling, and headless `codex login --device-auth` behavior # UNVERIFIED",
-            "Broad local execution permissions and plaintext auth.json default; Under Evaluation (Phase 2 Hard Stop)"
+            "Broad local execution permissions and plaintext auth.json default unless cli_auth_credentials_store is set to keyring/auto"
           ]
         }
       },
       "evaluation": {
         "status": "current",
         "provenance": "reference/evaluations/codex-multiplatform-2026-12-29.md",
-        "pendingChanges": "Phase 2 Hard Stop (shared/rules/tool-lifecycle.md): awaiting Commander hands-on trial and explicit approve/reject verdict before /tool-adopt (Phases 3-5). Live real-HOME macOS verification plus live Windows 11 and Linux/cloud-container trials pending. Yellow-flag 90-day review due 2027-03-29."
+        "pendingChanges": "Phase 2 approved 2026-12-29 (RFI e7bd-24 = Yes: standalone installer across macOS, Windows 11, and Linux). Setup scripts (setup-codex, setup-user-codex), installer Step 16b & Step 24, build-deploy, check-post-push TOOL_CMDS, CI suites, CodexAdapter fixes, and reference/tool-ops-codex.md shipped 2026-12-30. Pending live real-HOME propagation on macOS (including /hooks SHA-256 trust) and empirical verification on Windows 11 and Linux/cloud containers to populate versions.windows/linux. Yellow-flag 90-day review due 2027-03-29."
+      },
+      "setupScript": {
+        "scripts": "scripts/setup-codex.sh + .ps1 (aitools-install Step 16b, between Step 16 Antigravity and Step 17 Vercel CLI); user fan-out in scripts/setup-user-codex.sh + .ps1 (Step 24 / aitools deploy_configs)",
+        "platforms": {
+          "macos": "Installs/upgrades standalone CLI via official install.sh (CODEX_NON_INTERACTIVE=1) and `codex update`, enforces minVersion >= 0.39.0, migrates non-preferred Homebrew cask `codex`, global npm, and global bun install-first (never touching ChatGPT.app, Codex.app, or app-server-daemon), and runs stderr-aware `codex login status`",
+          "windows": "Backs up any pre-junction legacy flat %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin directory before running install.ps1 (CODEX_NON_INTERACTIVE=1) or `codex update`, enforces minVersion >= 0.39.0, migrates non-preferred WinGet OpenAI.Codex, global npm, and global bun install-first, verifies persistent PATH, and runs stderr-aware `codex login status` (# UNVERIFIED on live Windows 11)",
+          "linux": "Installs/upgrades standalone static musl CLI via official install.sh (CODEX_NON_INTERACTIVE=1) and `codex update` with zero sudo, enforces minVersion >= 0.39.0, migrates non-preferred global npm/bun install-first, and runs stderr-aware `codex login status` (suggesting `--device-auth` in headless/cloud environments; # UNVERIFIED on live Linux)"
+        }
       },
       "lifecycle": {
+        "setupScript": "setup-codex",
         "platformStatus": {
-          "macos": "evaluating",
-          "windows": "evaluating",
-          "linux": "evaluating"
+          "macos": "supported",
+          "windows": "supported",
+          "linux": "supported"
         },
         "environments": {
           "claude-code-web": {
-            "status": "evaluating",
-            "decision": "Pending Phase 2 approval and live container trial (standalone install.sh, CODEX_CA_CERTIFICATE, headless auth, bwrap behavior # UNVERIFIED)",
+            "status": "supported",
+            "decision": "Standalone install.sh via scripts/setup-codex.sh (Phase 2 approved 2026-12-29 RFI e7bd-24; live container trial for CODEX_CA_CERTIFICATE, headless --device-auth, and bwrap pending)",
             "reference": "reference/evaluations/codex-multiplatform-2026-12-29.md"
           },
           "cursor-cloud": {
-            "status": "evaluating",
-            "decision": "Pending Phase 2 approval and live container trial (standalone install.sh, headless auth, bwrap behavior # UNVERIFIED)",
+            "status": "supported",
+            "decision": "Standalone install.sh via scripts/setup-codex.sh (Phase 2 approved 2026-12-29 RFI e7bd-24; live container trial for headless --device-auth and bwrap pending)",
             "reference": "reference/evaluations/codex-multiplatform-2026-12-29.md"
           }
         },
@@ -1916,10 +1925,10 @@
         "blocked": [
           "<=0.38.0"
         ],
-        "notes": "macOS: 0.180.0 empirically verified 2026-12-29 in an isolated temp HOME on nobul-mac (Darwin arm64, macOS 27.0.1) across all 6 upgrade-matrix scenarios (`codex --version` -> `codex-cli 0.180.0`, `codex update`, atomic release switch + auto-prune, idempotent fast-path 0.52s/0.69s). Standalone CLI is NOT yet installed on real nobul-mac HOME (`which -a codex` exits 1) pending Phase 2 approval; three non-PATH desktop alpha copies exist on nobul-mac (ChatGPT.app 0.180.0-alpha.5.1, app-server-daemon 0.178.0-alpha.5, legacy Codex.app 0.131.0-alpha.9). Windows and Linux: null (# UNVERIFIED on live hosts). minVersion 0.39.0 and blocked <=0.38.0 reflect patched security advisories GHSA-w5fx-fh39-j5rw / CVE-2025-59532 (<=0.38.0, fixed 0.39.0) and GHSA-xrxf-jgv3-qmrm / CVE-2025-61260 (<=0.23.0)."
+        "notes": "macOS: 0.180.0 empirically verified 2026-12-29 in an isolated temp HOME on nobul-mac (Darwin arm64, macOS 27.0.1) across all 6 upgrade-matrix scenarios (`codex --version` -> `codex-cli 0.180.0`, `codex update`, atomic release switch + auto-prune, idempotent fast-path 0.52s/0.69s). Phase 2 approved 2026-12-29 (RFI e7bd-24); real-HOME propagation on nobul-mac pending post-PR aitools install; three non-PATH desktop alpha copies exist on nobul-mac (ChatGPT.app 0.180.0-alpha.5.1, app-server-daemon 0.178.0-alpha.5, legacy Codex.app 0.131.0-alpha.9). Windows and Linux: null (# UNVERIFIED on live hosts). minVersion 0.39.0 and blocked <=0.38.0 reflect patched security advisories GHSA-w5fx-fh39-j5rw / CVE-2025-59532 (<=0.38.0, fixed 0.39.0) and GHSA-xrxf-jgv3-qmrm / CVE-2025-61260 (<=0.23.0)."
       },
       "maintenance": {
-        "harness": "Under Evaluation (Phase 2 Hard Stop) -- no setup script, aitools-install step, build-deploy block, or TOOL_CMDS entry until Commander approves Phase 2.",
+        "harness": "scripts/setup-codex.sh + .ps1 (aitools-install Step 16b, build-deploy.sh); scripts/setup-user-codex.sh + .ps1 (Step 24, aitools/aitools.ps1 deploy_configs, build-deploy.sh); check-post-push TOOL_CMDS (`codex --version`); CI suites tests/codex/test-setup-{codex,user-codex}.{sh,ps1}; ops reference reference/tool-ops-codex.md",
         "lastRun": {
           "macos": null,
           "windows": null,
@@ -1954,7 +1963,7 @@
             "installMethod": "native",
             "standardPath": "~/.local/bin/codex",
             "verified": "2026-12-29 (v0.180.0, isolated HOME)",
-            "notes": "Symlink to ~/.codex/packages/standalone/current/bin/codex -> releases/0.180.0-aarch64-apple-darwin/bin/codex (companion symlink ~/.local/bin/codex-code-mode-host). Real HOME not yet installed pending Phase 2 approval."
+            "notes": "Symlink to ~/.codex/packages/standalone/current/bin/codex -> releases/0.180.0-aarch64-apple-darwin/bin/codex (companion symlink ~/.local/bin/codex-code-mode-host). Real-HOME propagation pending post-PR aitools install (Phase 2 approved 2026-12-29, RFI e7bd-24)."
           }
         ],
         "windows": [
@@ -1998,8 +2007,8 @@
           "reason": "Omitted from official Codex CLI and Windows deployment docs; portable zip omits codex-code-mode-host.exe, pulls VCRedist (elevation) and separate ripgrep, and skipped releases. Remove after verifying standalone codex: `winget uninstall --exact --id OpenAI.Codex`."
         }
       ],
-      "pathIssues": "macOS/Linux standalone installs symlinks into ~/.local/bin (appends a fenced `# >>> Codex installer >>>` block to shell profile only if ~/.local/bin is not already on PATH). Windows installs an NTFS junction at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin and adds/prepends it to User Path. Under CODEX_NON_INTERACTIVE=1, install.sh leaves conflicting npm/bun/Homebrew installs in place and warns; future setup scripts must run install-first cleanup of non-preferred channels after verifying the standalone binary.",
-      "platformGotchas": "1) Always pass CODEX_NON_INTERACTIVE=1 in automation (`install.sh` and `install.ps1` otherwise prompt /dev/tty for 'Start Codex now?' and conflict uninstall). 2) `codex login status` writes its message to stderr (stdout is empty). 3) On Windows, pre-junction legacy flat `%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin` directories cause install.ps1 to throw under CODEX_NON_INTERACTIVE=1 until manually moved/removed. 4) Never remove /Applications/ChatGPT.app, /Applications/Codex.app, or ~/.codex/packages/app-server-daemon/ during CLI cleanup. 5) On Linux containers with TLS egress proxies (e.g., claude-code-web), set CODEX_CA_CERTIFICATE or SSL_CERT_FILE."
+      "pathIssues": "macOS/Linux standalone installs symlinks into ~/.local/bin (appends a fenced `# >>> Codex installer >>>` block to shell profile only if ~/.local/bin is not already on PATH). Windows installs an NTFS junction at %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin and adds/prepends it to User Path. Under CODEX_NON_INTERACTIVE=1, install.sh leaves conflicting npm/bun/Homebrew installs in place and warns; scripts/setup-codex.sh/.ps1 run install-first cleanup of non-preferred channels after verifying the standalone binary.",
+      "platformGotchas": "1) Always pass CODEX_NON_INTERACTIVE=1 in automation (`install.sh` and `install.ps1` otherwise prompt /dev/tty for 'Start Codex now?' and conflict uninstall). 2) `codex login status` writes its message to stderr (stdout is empty). 3) On Windows, pre-junction legacy flat `%LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin` directories cause install.ps1 to throw under CODEX_NON_INTERACTIVE=1 (`scripts/setup-codex.ps1` backs up legacy flat dirs automatically). 4) Never remove /Applications/ChatGPT.app, /Applications/Codex.app, or ~/.codex/packages/app-server-daemon/ during CLI cleanup. 5) On Linux containers with TLS egress proxies (e.g., claude-code-web), set CODEX_CA_CERTIFICATE or SSL_CERT_FILE."
     },
     "opencode": {
       "displayName": "OpenCode CLI",

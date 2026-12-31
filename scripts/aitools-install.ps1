@@ -165,6 +165,7 @@ function Get-InstallTool([string]$Script) {
         "setup-gh-cli"         { return "gh cli" }
         "setup-user-shell"     { return "shell" }
         "setup-antigravity"    { return "antigravity cli" }
+        "setup-codex"          { return "codex" }
         "setup-vercelcli"      { return "vercel cli" }
         "setup-pandoc"         { return "pandoc" }
         "setup-rust"           { return "rust/cargo" }
@@ -183,6 +184,7 @@ function Get-InstallTool([string]$Script) {
         "setup-user-agents"      { return "agents skills" }
         "setup-user-cursor"      { return "cursor cli" }
         "setup-user-antigravity" { return "antigravity" }
+        "setup-user-codex"       { return "codex" }
         "setup-user-mcp"         { return "claude mcp" }
         "setup-user-skills"    { return "skills" }
         "setup-cursor-ide-mcp" { return "cursor ide mcp" }
@@ -751,6 +753,18 @@ if (Test-Path $antigravityScript) {
 }
 
 # ============================================================
+# 16b. OpenAI Codex CLI
+# ============================================================
+Log "Step 16b: OpenAI Codex CLI"
+
+$codexScript = Join-Path $PSScriptRoot "setup-codex.ps1"
+if (Test-Path $codexScript) {
+    Invoke-ValidatedScript "Step 16b" $codexScript
+} else {
+    Write-AitWarn "codex" "setup-codex.ps1 not found -- skipped (MDM deploy)"
+}
+
+# ============================================================
 # 17. Vercel CLI
 # ============================================================
 Log "Step 17: Vercel CLI"
@@ -869,6 +883,7 @@ $deployScripts = @(
     "setup-user-agents.ps1",
     "setup-user-cursor.ps1",
     "setup-user-antigravity.ps1",
+    "setup-user-codex.ps1",
     "setup-user-mcp.ps1",
     "setup-cursor-ide-mcp.ps1",
     "setup-user-skills.ps1",
