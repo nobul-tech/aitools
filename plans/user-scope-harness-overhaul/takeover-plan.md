@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v2.1 (2026-12-31): wave 5 merged (`#294`, `#295`, `#296`, `#297`, `#298`);
+wave 6 missions 016 and 017 launched; RFIs d8de-28 to d8de-30 added.
 v2.0 (2026-12-31): `#289`, `#287` and `#291` merged; the commander's
 decisions TD-10 to TD-15 recorded (every delegate on Opus 5.5 through the
 `opus` alias; merge authority; missions bundled by file ownership); every
@@ -61,8 +63,16 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
   Windows test fix), `#287` (model-policy RFCs, merge `dad2a2a6`) and `#291`
   (overhaul leftovers, merge `d5214b6a`). The hook suites, the matrix gate
   and the path-reference check pass on `main` after each.
-- Wave 5 is running: missions 009, 012, 013, 014 and 015, each in its own
-  worktree on its own files, all on Opus 5.5 (section 6).
+- Wave 5 is merged, each PR at the gate with `main` rechecked after it:
+  `#294` (harvester, mission 015, merge `336e09a9`), `#296` (harness matrix
+  and tool-ops data, 014, `d879cfaf`), `#297` (model policy D-DEL17 and its
+  guard check, 009, `39078719`), `#298` (fan-out order and prune, 013,
+  `e7c692fe`) and `#295` (re-wrap, 012, `ff21b6b5`).
+- `#295` shrank to one file: 33 of the 34 re-wrapped files fail the
+  whole-file lint gate on older findings, so re-wrapping them does not help
+  (RFI d8de-28).
+- Wave 6 is running: missions 016 (rules and vocabulary) and 017 (references
+  and the release-notes entry), on Opus 5.5.
 - Issues `#292` (run `markdownlint-cli2` in CI) and `#293` (hook log appends
   on Windows) are filed.
 - Mission states are in section 6. The commander's phone copy of this plan is
@@ -214,6 +224,9 @@ None edits `RELEASE_NOTES.md` or a shared doc: each PR body carries a
 | `Md8de-014-matrix-and-toolops-data` | Four harness-matrix follow-ups; stale tool-ops data; Antigravity skills guard recorded as tested | `scripts/generate-harness-matrix.py` and its test, `reference/harness-matrix.md`, `reference/README.md`, the Antigravity, Codex, OpenCode and Grok Build tool-ops references and registry entries, the `/tool-ops` skill | Each item fixed test first; matrix check passes; both reviews `Yes` |
 | `Md8de-015-harvester-archive-fix` | The harvester no longer leaves a git lock or archives a session twice; two incidents filed | `scripts/ait-harvest.py` and its suites, `plans/harvest-archive-resilience.md`, the incident registry | Both defects reproduced and fixed test first; both reviews `Yes` |
 
+Result: all five PRs merged on 2026-12-31 (section 1). Every mission and
+every child ran on Opus 5.5, checked in each transcript.
+
 Merge order does not matter inside the wave: the file sets are disjoint and
 no PR touches `RELEASE_NOTES.md`. The session commander merges each PR when
 it passes the gate.
@@ -249,8 +262,24 @@ results do not replace the gate.
 
 ## 8. Open RFIs
 
-None is open. The commander answered every one on 2026-12-31 (section 2,
-TD-10 to TD-15).
+Open:
+
+- **RFI d8de-28: should the Markdown lint gate fail only on findings that
+  are new relative to `main`?** The CI step and pre-commit step 22 lint each
+  changed file in full, so a PR that touches a file with older findings
+  fails; most of `plans/`, `reference/` and `rfcs/` is in that state.
+  Suggest: yes, a small code mission adds that comparison; the alternative
+  is one reflow of about 3,400 lines.
+- **RFI d8de-29: is `ANTHROPIC_DEFAULT_OPUS_MODEL` set through the
+  dotprofile settings, so every machine has it?** Without it the `opus`
+  alias runs the newest Opus and the new guard advisory fires on every
+  launch. Suggest: the commander confirms it on the next `aitools` run.
+- **RFI d8de-30: does D-DEL17 also govern agents launched by `Workflow`
+  scripts?** The new check covers the `Agent` tool only. Suggest: yes, with
+  a follow-up in the workflow guard.
+
+The commander answered every earlier one on 2026-12-31 (section 2, TD-10 to
+TD-15).
 
 Closed:
 
