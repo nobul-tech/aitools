@@ -28,6 +28,11 @@ workspaces.
 Reference notes for Cursor IDE configuration. For project instructions, see the
 root `CLAUDE.md`.
 
+v1.5 (2026-12-31, mission `Med21-002-refs-prune-logging`): the local prune
+paragraph points to `@reference/skills.md` sections 5.2 and 6.3 instead of
+restating the matching rule, and adds the PR #298 backup hygiene; the
+Antigravity user-rules row says the `aitools-bootstrap.md` plugin rule was
+retired in Wave 2A (PR `#282`).
 v1.4 (2026-12-31, mission `Me238-001-cursor-skill-prune`): documents the
 local prune of old aitools copies in `~/.cursor/skills/` (RFI `d8de-3`).
 v1.3 (2026-12-30, Batches 1-3b): documents shipped
@@ -305,7 +310,7 @@ when changing rules.
 | `shared/rules/delegation.md` | — | No project `.mdc` twin; fanned to `~/.cursor/rules/delegation.mdc` and `~/.gemini/config/rules/delegation.md` |
 | `shared/rules/subagent-first.md`, `shared/rules/tool-ops.md` | — | No project `.mdc` twin; shared user rules fanned to `~/.cursor/rules/*.mdc` and `~/.gemini/config/rules/*.md` |
 | `~/.aitools/instructions/USER.md` | `~/.cursor/rules/user-preferences.mdc` | User-scope preferences (`alwaysApply: true`, RFI `e7bd-16`), rendered from `<dotprofile>/claude/CLAUDE.md` (else `shared/claude-shared.md`) |
-| (Antigravity user rules: `~/.gemini/config/AGENTS.md`, `~/.gemini/config/rules/*.md`) | — | Native Antigravity user-scope auto-load (`trigger: always_on` added on fan-out, retiring the `aitools-bootstrap.md` plugin rule under Option AGY-Direct); kept separate from `~/.cursor/rules/*.mdc` |
+| (Antigravity user rules: `~/.gemini/config/AGENTS.md`, `~/.gemini/config/rules/*.md`) | — | Native Antigravity user-scope auto-load (`trigger: always_on` added on fan-out under Option AGY-Direct; the `aitools-bootstrap.md` plugin rule was retired in Wave 2A (PR `#282`)); kept separate from `~/.cursor/rules/*.mdc` |
 | (CLAUDE.md Code Conventions) | `.cursor/rules/general.mdc` | Python style, multi-harness hub overview, and governed-data-access alignment |
 | (none) | `.cursor/rules/cursor-rule-parity.mdc` | Cursor-only: keeps the twins in step |
 | `aitools-workspace`, `frameworks`, `glossary`, `governed-data-access`, `incident-governance` | — | No project `.mdc` twin today: reason not recorded (commander's call: add twins, or record "Claude Code skill triggers only") |
@@ -353,11 +358,15 @@ non-colliding `chrome-devtools-aitools` companion skill.
 On local machines Cursor would load the copies an older fan-out left in
 `~/.cursor/skills/` beside `~/.agents/skills/`, so `setup-user-cursor` step 5
 backs up and removes them (RFI `d8de-3`; `fanout_prune_local_skills` /
-`Invoke-LocalSkillsPrune` in `scripts/aitools-lib.sh` / `.ps1`). A directory is
-removed only when its name is a harness or retired skill and its files match
-the harness copy or its backups; the backup goes to
-`~/.cursor/skills.bak.<UTC>/` (newest 5 kept). User skills and symlinks stay;
-a copy the user changed stays with a warning and an ACTION row.
+`Invoke-LocalSkillsPrune` in `scripts/aitools-lib.sh` / `.ps1`). Which
+directories count as old aitools copies is in `@reference/skills.md` section
+5.2. Each one is backed up to `~/.cursor/skills.bak.<UTC>/` before it is
+removed: the newest 5 backups are kept and rotated only after a verified copy,
+a failed backup leaves no partial copy and no empty backup directory, and on
+Windows a copy holding a symlink or junction is kept and ReadOnly files are no
+obstacle (`@reference/skills.md` section 6.3, "Backup and removal"). User
+skills and symlinks stay; a copy the user changed stays with a warning and an
+ACTION row.
 
 | Tool | User skills location |
 |------|----------------------|
