@@ -131,7 +131,30 @@ matching logic fix), run all applicable checks (use `python3` on macOS/Linux,
      echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness codex --event PreToolUse
      ```
 
-5. **Exemption test** (when a change adds an exemption): run the exempted form
+5. **OpenCode `plugin-ts` verdict smoke test** (isolated `HOME`; this is the
+   command the generated `index.ts` spawns for a matched tool; the OpenCode
+   adapter ALWAYS exits `0` with one JSON line on stdout and empty stderr;
+   `standing-order-guard` runs in `observe` per `HAK-11`):
+   - Clean input (expected: exit `0`, stdout `{"action":"allow"}`, empty stderr):
+
+     ```bash
+     echo '{"event":"tool.execute.before","session_id":"s1","cwd":"/tmp","tool":"shell","input":{"command":"git status"}}' | python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before
+     ```
+
+   - Violation input (expected: exit `0`, empty stderr; in `observe` — current
+     manifest default — stdout `{"action":"allow","context":"[WOULD-BLOCK] ..."}`
+     and a `[WOULD-BLOCK]` entry in `~/.aitools/logs/standing-order-guard.log`;
+     in `enforce` — stdout `{"action":"deny","reason":"..."}`, which `index.ts`
+     turns into a thrown `Error`):
+
+     ```bash
+     echo '{"event":"tool.execute.before","session_id":"s1","cwd":"/tmp","tool":"shell","input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before
+     ```
+
+   After a change to the adapter's plugin template, also run
+   `python3 tests/hooks/test-ait-hooks-opencode.py`.
+
+6. **Exemption test** (when a change adds an exemption): run the exempted form
    and verify allow with no log entry, and run each near-miss write form and
    verify it is still caught (e.g. `#82`: single-line `sed -n '60,75p' file`
    allows; `sed -i s/a/b/ file`, `sed 's/a/b/w out' file`,

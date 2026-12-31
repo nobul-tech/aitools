@@ -11,16 +11,17 @@ and `shared/skills/`.
 
 ### Scope
 
-Directory index of `reference/*.md` and `reference/evaluations/`, grouped by
-harness and frameworks, scripts and deployment, and tools and agents. Excludes
-governed registries (reached through their skills: `/tool-registry`,
-`/tool-ops`, `/incident`, `/glossary`, `/frameworks`) and behavioral rules
-(`.claude/rules/`).
+Directory index of `reference/*.md`, `reference/harness-db-schema.sql`, and
+`reference/evaluations/`, grouped by harness and frameworks, scripts and
+deployment, and tools and agents. Excludes governed registries (reached
+through their skills: `/tool-registry`, `/tool-ops`, `/incident`, `/glossary`,
+`/frameworks`) and behavioral rules (`.claude/rules/`).
 
 ### Audience
 
 Agents and maintainers looking up implementation detail, operational specs,
-per-tool operations, or framework background in `aitools`.
+per-tool operations, or framework background in `aitools`, or adding a new
+reference document.
 
 ## Harness and frameworks
 
@@ -50,7 +51,7 @@ per-tool operations, or framework background in `aitools`.
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
 | `harness-matrix.md` | Generated cross-harness capability, event, transport, and empirical status matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
-| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command and planned Wave 4 OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command hooks and the shipped OpenCode V2 `plugin-ts` async plugin, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |
@@ -66,10 +67,11 @@ per-tool operations, or framework background in `aitools`.
 | `script-standards-detail.md` | Script standards: patterns, summary rows, error handling, exemptions |
 | `logging.md` | Logging standard: location, rotation, format |
 | `cross-platform-detail.md` | Cross-platform background: OS guards, Windows gotchas, PERLIO |
+| `deploy-harness-fanout.md` | Deployed ASCII-art user-scope staging (`~/.aitools/`) and 5-harness fan-out map (Claude Code, Antigravity, Cursor / Grok Build, Codex, OpenCode V2), run order, presence guards, Antigravity Option AGY-Direct budget/collision flow, forbidden global paths, and verification commands |
 | `managed-file-deployment.md` | Managed file deployment state machine, menus, return values |
 | `artifact-manifests.md` | ASCII diagrams of rules, skills, hooks manifests plus reference and registry deployment |
 | `managed-configuration.md` | User-scope JSON/TOML configuration, MCP registrations, and shell profile blocks |
-| `managed-context.md` | User-scope context files (`CLAUDE.md` and `AGENTS.md` relay mirror): sources, rendering, review, adopt-back |
+| `managed-context.md` | User-scope instruction files (`CLAUDE.md`, staged `USER.md`, Antigravity `AGENTS.md`/rules, Cursor `user-preferences.mdc`): sources, rendering, review, adopt-back |
 | `user-repo.md` | Dotprofile repo pattern, profile/config schemas, session archive |
 | `ait-shellintegration.md` | Shell integration and PATH ownership (managed login-profile block) |
 | `plan-execution-detail.md` | Sub-agent execution pattern and error-handling audit checklist |
@@ -84,10 +86,11 @@ per-tool operations, or framework background in `aitools`.
 | File | Topic |
 |------|-------|
 | `tool-registry.md` | DEPRECATED (T-Q7): use the `/tool-registry` skill |
+| `tool-dependencies-and-order.md` | Managed tool dependency matrix, ASCII dependency/execution-order graphs, and ordering hazards |
 | `tool-evaluation-criteria.md` | Tool evaluation framework and lifecycle phases |
 | `tool-evaluation-playbook.md` | Install method discovery process |
 | `tool-support-decision-tree.md` | The decision tree every tool setup script follows (design; implementation status at the top) |
-| `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), bootstrap plugin deployment, delegation, transcripts, hooks contract |
+| `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), Option AGY-Direct native delivery (bootstrap retired), delegation, transcripts, hooks contract |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
 | `tool-ops-codex.md` | OpenAI Codex CLI operations: RFC-0017 cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, Starlark .rules warning, hooks contract, dual-platform verification |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |

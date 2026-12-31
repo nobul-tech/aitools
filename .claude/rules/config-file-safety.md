@@ -36,9 +36,9 @@ Agents and maintainers writing or auditing config-writing scripts in `scripts/`.
 Scripts that write JSON config files (`~/.aitools/config.json`,
 `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`,
 `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json`,
-`~/.gemini/config/skills.json`, and Tier-2 opt-in `~/.codex/hooks.json`) must
-follow read-then-merge by default. Blind overwrites silently drop user data and
-non-managed fields.
+`~/.gemini/config/skills.json`, `~/.config/opencode/opencode.json`, and Tier-2
+opt-in `~/.codex/hooks.json`) must follow read-then-merge by default. Blind
+overwrites silently drop user data and non-managed fields.
 
 ### Default: read-then-merge
 
@@ -79,10 +79,13 @@ document: `# Overwrites: yes (sole owner of this file)`.
   `register-hooks.py`), `~/.cursor` (`setup-user-cursor` steps 4-5),
   `${GROK_HOME:-~/.grok}` (`setup-user-cursor` step 6), `${CODEX_HOME:-~/.codex}`
   (`setup-user-codex` via `codex_is_installed` / `Test-CodexInstalled`; never
-  created when absent and `codex` is not installed), and `~/.agents`
-  (`setup-user-agents` via `agents_skills_applicable` /
-  `Test-AgentsSkillsApplicable`; never creates `~/.agents/rules/` or
-  `~/.agents/AGENTS.md`).
+  created when absent and `codex` is not installed),
+  `${OPENCODE_CONFIG_DIR:-~/.config/opencode}` (`setup-user-opencode` via
+  `opencode_is_installed` / `Test-OpencodeInstalled`; never created when absent
+  and `opencode` is not on `PATH`; `setup-user-hooks` and `register-hooks.py`
+  never create it), and `~/.agents` (`setup-user-agents` via
+  `agents_skills_applicable` / `Test-AgentsSkillsApplicable`; never creates
+  `~/.agents/rules/` or `~/.agents/AGENTS.md`).
 - **Codex non-touch paths and preserved tables**:
   - **`~/.codex/AGENTS.override.md`**: **NEVER modified** (`setup-user-codex`
     emits a non-blocking `WARN` when present because Codex gives it precedence
@@ -96,6 +99,24 @@ document: `# Overwrites: yes (sole owner of this file)`.
   - **`~/.codex/config.toml` `[hooks.state]`**: **strictly preserved** by
     `toml_config_merge()` / `Invoke-TomlConfigMerge` (stores Codex's `/hooks`
     SHA-256 trust hashes; never inline `[hooks]` in `config.toml`).
+- **OpenCode non-touch paths and preserved keys**:
+  - **`~/.opencode/`**: **NEVER created** (OpenCode walks ancestor directories
+    up to the home directory, so a config there shadows `~/.config/opencode/`
+    for every repo under it). `setup-user-opencode` emits a non-blocking `WARN`
+    when `~/.opencode/opencode.json` or `opencode.jsonc` exists and never
+    deletes it.
+  - **`~/.config/opencode/skills/`**: **NEVER created** (OpenCode consumes
+    universal `~/.agents/skills/` from `setup-user-agents`).
+  - **`~/.config/opencode/opencode.json`**: `setup-user-opencode` manages only
+    `instructions` (keeps `"~/.aitools/rules/*.md"`, strips stale
+    `.claude/rules` entries) and `$schema` on a new file. Every other key and
+    every user-authored instruction is preserved; V1 keys (`plugin`,
+    `permission`, `tools`) get a non-blocking `WARN` and stay untouched.
+    `register-hooks.py` **NEVER modifies** `opencode.json` or `opencode.jsonc`.
+  - **`~/.config/opencode/plugins/aitools/`**: `register-hooks.py` is the sole
+    owner of the generated `index.ts` and `package.json`; it refuses a
+    symlinked plugin directory and backs the directory up OUTSIDE `plugins/`
+    to `~/.aitools/backups/opencode-plugin/` before an update.
 - **Retired `~/.gemini/config/plugins/aitools/`**: retired under Option
   AGY-Direct (`RFI e7bd-14`); `setup-user-antigravity` backs up recognizable
   retiring copies OUTSIDE `plugins/` to
@@ -245,7 +266,12 @@ to a sibling `.tmp.<pid>` file, `os.replace`, re-read and verify non-empty
 JSON object + required keys (`["hooks"]` for Claude Code and Codex — Codex
 populates `description` when absent during merge but does not enforce it in
 `required_keys` — `["version", "hooks"]` for Cursor, and generated `aitools-*`
-keys for Antigravity), restoring the backup on validation failure.
+keys for Antigravity), restoring the backup on validation failure. The
+OpenCode `plugin-ts` package is text, not merged JSON: `_register_plugin_ts()`
+validates each generated file before and after the write
+(`_validate_plugin_file_content()`: non-empty, `Plugin.define` present and no
+`spawnSync` in `index.ts`, `package.json` a JSON object), writes with
+`_atomic_write_text()`, and restores the backed-up files on failure.
 
 #### Markdown configs (`CLAUDE.md`, `AGENTS.md`, rules)
 
@@ -261,7 +287,9 @@ advisory aggregate warning via `antigravity_rules_check_budget` /
 `Test-AntigravityRulesBudget` for `~/.gemini/config/rules/*.md`; `---`
 frontmatter check for `~/.cursor/rules/*.mdc`; pre-write and post-write
 `1..65,536`-byte UTF-8 check with rollback on violation for
-`~/.codex/AGENTS.md` in `@scripts/setup-user-codex.sh` / `.ps1`).
+`~/.codex/AGENTS.md` in `@scripts/setup-user-codex.sh` / `.ps1`; post-write
+non-empty check with rollback for `~/.config/opencode/AGENTS.md` in
+`@scripts/setup-user-opencode.sh` / `.ps1`).
 
 #### TOML configs (`config.toml`)
 
@@ -294,7 +322,14 @@ violation-free -- always verify copied code against these rules.
 - Multi-harness hook merge (Python atomic write + validation):
   `@scripts/register-hooks.py`, invoked by `@scripts/setup-user-hooks.sh` /
   `.ps1` (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`,
-  `~/.cursor/hooks.json`, and Tier-2 opt-in `~/.codex/hooks.json`)
+  `~/.cursor/hooks.json`, Tier-2 opt-in `~/.codex/hooks.json`, and the
+  generated OpenCode `plugin-ts` package in
+  `~/.config/opencode/plugins/aitools/`)
+- OpenCode V2 config merge (presence-guarded, `node` with POSIX `python3`
+  fallback): `@scripts/setup-user-opencode.sh` / `.ps1` step 2
+  (`~/.config/opencode/opencode.json`: `backup_file` / `Backup-File`, temp
+  file + rename, post-write validation with rollback; invalid JSON is an error
+  unless `--force` / `-Force`)
 - Antigravity Option AGY-Direct (presence-guarded, no-touch `config.json`):
   `@scripts/setup-user-antigravity.sh` / `.ps1` (legacy plugin cleanup,
   `AGENTS.md`, `rules/*.md` with `trigger: always_on`, read-then-merge

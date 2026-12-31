@@ -11,16 +11,25 @@ new agent or maintainer gets oriented in one read.
 ### Scope
 
 The big picture, the repo map, the learning loop, and pointers to the detail.
-NOT component definitions (`reference/harness.md`). NOT deploy mechanics
-(`reference/managed-file-deployment.md`, `.claude/rules/deploy-paths.md`). NOT
-rule and skill anatomy (`reference/rules.md`, `reference/skills.md`). NOT
-install steps (`README.md`).
+Excludes component definitions (`reference/harness.md`), deploy mechanics and
+5-harness fan-out guardrails (`reference/deploy-harness-fanout.md`,
+`reference/managed-file-deployment.md`, `.claude/rules/deploy-paths.md`), rule
+and skill anatomy (`reference/rules.md`, `reference/skills.md`), and install
+steps (`README.md`).
 
 ### Audience
 
 Anyone new to aitools, every agent that needs the map before the detail, and
 the commander when explaining aitools.
 
+v1.5 (2026-12-31): adds OpenCode CLI V2 (`scripts/setup-opencode.*`,
+`scripts/setup-user-opencode.*`, `~/.config/opencode/AGENTS.md`,
+`opencode.json` and `plugins/aitools/` beside it, and
+`reference/tool-ops-opencode.md`) and links
+`reference/deploy-harness-fanout.md` (deployed at
+`~/.aitools/reference/deploy-harness-fanout.md`) for the full user-scope
+fan-out topology, Antigravity Option AGY-Direct budget/collision flow, and
+forbidden global paths.
 v1.4 (2026-12-30): adds OpenAI Codex CLI (`scripts/setup-codex.*`,
 `scripts/setup-user-codex.*`, `~/.codex/{AGENTS.md,config.toml,hooks.json}`,
 and `reference/tool-ops-codex.md`).
@@ -45,10 +54,11 @@ v1.0 (2026-11-04).
 ## In one sentence
 
 aitools installs and manages the lifecycle of AI tools (Antigravity, Claude
-Code, Cursor / Grok Build, OpenAI Codex CLI, MCP servers and CLI tools) on
-every machine and environment supported. It also ships the **harness**: the
-rules, skills, hooks, references and registries that make every agent session
-in every repo work the same way and start from what the last session learned.
+Code, Cursor / Grok Build, OpenAI Codex CLI, OpenCode CLI, MCP servers and CLI
+tools) on every machine and environment supported. It also ships the
+**harness**: the rules, skills, hooks, references and registries that make
+every agent session in every repo work the same way and start from what the
+last session learned.
 
 ## 1. The big picture
 
@@ -82,7 +92,7 @@ in every repo work the same way and start from what the last session learned.
   |   instructions/USER.md   config.json (from profile.json)   logs/        |
   +------------------------------------+------------------------------------+
                                        |
-      fan-out: setup-user-{claude,agents,cursor,antigravity,codex}
+      fan-out: setup-user-{claude,opencode,agents,cursor,antigravity,codex}
       + setup-user-{mcp,skills,settings,hooks,shell}, setup-cursor-ide-mcp, setup-<tool>
                                        |
      +-------------------+-------------+--------------+-------------------+
@@ -115,13 +125,23 @@ non-retired `~/.aitools/rules/*.md`, merges `~/.codex/config.toml` via
 `toml_config_merge` (`project_doc_max_bytes = 65536`, `[features] multi_agent =
 true`, preserving `[hooks.state]`), relies on universal `~/.agents/skills/`,
 and never creates `~/.codex/skills/` or writes Markdown into `~/.codex/rules/`.
+`setup-user-opencode` (presence-guarded on `~/.config/opencode` or the
+`opencode` binary) deploys `~/.config/opencode/AGENTS.md` from
+`~/.aitools/instructions/USER.md`, read-then-merges
+`~/.config/opencode/opencode.json` so `instructions` holds
+`"~/.aitools/rules/*.md"` (preserving every other key), relies on universal
+`~/.agents/skills/`, and never creates `~/.opencode/` or
+`~/.config/opencode/skills/`.
 
 The dotprofile wins for personal content (the `CLAUDE.md` template rendered once
 into `~/.aitools/instructions/USER.md`, plus `profile.json`). Under R-8 and S-7,
 deployed rules and skills come from `shared/rules/` and `shared/skills/` only.
 `setup-user-agents` fans shared skills into `~/.agents/skills/` (universal hub
 for Antigravity, Cursor, Grok Build, Codex, and OpenCode), while
-`setup-user-claude` fans them into `~/.claude/skills/`.
+`setup-user-claude` fans them into `~/.claude/skills/`. For the full 5-harness
+fan-out topology, Antigravity budget/collision flow, and forbidden global
+paths, see `reference/deploy-harness-fanout.md` (deployed to
+`~/.aitools/reference/deploy-harness-fanout.md`).
 
 ## 2. The learning loop
 
@@ -154,10 +174,12 @@ Hooks and their events live in `shared/hooks/hooks-manifest.json` (v2.0),
 dispatched through `shared/hooks/dispatch.py` and registered by
 `setup-user-hooks` (`scripts/register-hooks.py`) for Tier-1 harnesses Claude
 Code (`~/.claude/settings.json`), Antigravity (`~/.gemini/config/hooks.json`),
-and Cursor (`~/.cursor/hooks.json`), plus Tier-2 opt-in Codex CLI
-(`~/.codex/hooks.json`, requiring `/hooks` SHA-256 trust approval in Codex).
-Antigravity, Cursor, and Codex `PreToolUse` guards default to `observe` mode
-(`reference/tool-ops-antigravity.md`, `reference/tool-ops-codex.md`,
+Cursor (`~/.cursor/hooks.json`), and OpenCode V2 (a generated `plugin-ts`
+package in `~/.config/opencode/plugins/aitools/`), plus Tier-2 opt-in Codex
+CLI (`~/.codex/hooks.json`, requiring `/hooks` SHA-256 trust approval in
+Codex). Antigravity, Cursor, OpenCode, and Codex `PreToolUse` guards default
+to `observe` mode (`reference/tool-ops-antigravity.md`,
+`reference/tool-ops-opencode.md`, `reference/tool-ops-codex.md`,
 `.claude/rules/hook-rollout.md`).
 
 ## 3. The harness: five artifact kinds
@@ -196,7 +218,8 @@ tools (`/tool-registry`), tool operations (`/tool-ops`), incidents
                                                         ~/.claude/rules/*.md,
                                                         ~/.cursor/rules/*.mdc,
                                                         ~/.gemini/config/rules/*.md,
-                                                        ~/.codex/AGENTS.md inlined)
+                                                        ~/.codex/AGENTS.md inlined,
+                                                        opencode.json instructions)
   shared/skills/                any repo, any user      every repo (user scope:
                                                         ~/.claude/skills/,
                                                         ~/.agents/skills/,
@@ -207,7 +230,8 @@ tools (`/tool-registry`), tool operations (`/tool-ops`), incidents
                                                         -> ~/.claude/CLAUDE.md,
                                                            ~/.gemini/config/AGENTS.md,
                                                            ~/.cursor/rules/user-preferences.mdc,
-                                                           ~/.codex/AGENTS.md
+                                                           ~/.codex/AGENTS.md,
+                                                           ~/.config/opencode/AGENTS.md
                                                         (claude/{rules,skills} not deployed)
   .cursor/rules                 Cursor in aitools       aitools (project)
 ```
@@ -223,7 +247,8 @@ aitools/
 |
 |-- shared/                SOURCE of everything deployed to user scope
 |   |-- skills/            user-level skills, one directory each (incl. vendored Chrome DevTools)
-|   |-- rules/             user-level rules (fanned to Claude, Cursor, Antigravity, Codex ~/.codex/AGENTS.md)
+|   |-- rules/             user-level rules (fanned to Claude, Cursor, Antigravity, Codex ~/.codex/AGENTS.md;
+|   |                      OpenCode reads ~/.aitools/rules through opencode.json instructions)
 |   |-- hooks/             harness hooks (dispatch.py, ait_hooks/) + hooks-manifest.json
 |   |-- claude-shared.md   fallback template for USER.md / ~/.claude/CLAUDE.md
 |   |-- shell/             aliases.sh, aliases.ps1
@@ -238,8 +263,10 @@ aitools/
 |   |-- aitools-lib.*  check-lib.*     shared libraries
 |   |-- deploy-harness.*               fills ~/.aitools (6 dirs + instructions/USER.md + config.json)
 |   |-- setup-user-*.*                 ~/.claude, ~/.agents/skills, ~/.cursor, ~/.gemini/config,
-|   |                                  ~/.codex, mcp (Claude Code + Antigravity), settings, hooks, shell
-|   |-- setup-<tool>.*                 one .sh/.ps1 pair per managed tool (incl. setup-antigravity.*, setup-codex.*)
+|   |                                  ~/.codex, ~/.config/opencode, mcp (Claude Code + Antigravity),
+|   |                                  settings, hooks, shell
+|   |-- setup-<tool>.*                 one .sh/.ps1 pair per managed tool (incl. setup-antigravity.*,
+|   |                                  setup-codex.*, setup-opencode.*)
 |   |-- sync-vendored-skills.sh        syncs pinned upstream skills (vendored-skills.json)
 |   |-- build-deploy.sh                MDM build -> <dotprofile>/deploy/
 |   |-- build-package.sh               package build (scaffold)
@@ -277,6 +304,7 @@ Both platforms, every flag: `README.md` "Quick start".
 
 | You want | Read |
 |----------|------|
+| User-scope staging and 5-harness fan-out map (ASCII) | `reference/deploy-harness-fanout.md` |
 | The components and how they relate | `reference/harness.md` |
 | What rules and skills are, and their scopes | `reference/rules.md`, `reference/skills.md` |
 | How a file gets deployed (menus, adopt, backups) | `reference/managed-file-deployment.md` |
@@ -284,7 +312,7 @@ Both platforms, every flag: `README.md` "Quick start".
 | Dotprofile, profile.json, machine profiles | `reference/user-repo.md` |
 | Platforms and environments supported | `reference/cross-platform-detail.md` |
 | Managed tool dependencies and install/maintenance order | `reference/tool-dependencies-and-order.md` |
-| Harness operational behavior (per tool) | `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`, `reference/tool-ops-codex.md` |
+| Harness operational behavior (per tool) | `reference/tool-ops-claude-code.md`, `reference/tool-ops-antigravity.md`, `reference/tool-ops-grok-build.md`, `reference/tool-ops-codex.md`, `reference/tool-ops-opencode.md` |
 | How the harness grows (frameworks) | `reference/framework-adoption.md` |
 | Script conventions | `.claude/rules/script-standards.md` |
 | Why it exists (the origins) | `reference/do-what-feels-right.md` |

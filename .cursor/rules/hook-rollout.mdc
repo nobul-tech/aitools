@@ -33,7 +33,10 @@ Reset a check or harness to observe after adding new patterns, widening matching
 4. Codex CLI `observe` & Codex-safe capability smoke test (`capabilities.file_read.codex` is `""`, so file-op checks auto-skip):
    - Codex-safe `cat`: `echo '{"tool_name":"Bash","tool_input":{"command":"cat README.md"}}' | python3 shared/hooks/dispatch.py --harness codex --event PreToolUse` -> exit `0`, empty stdout/stderr.
    - Universal violation `&&`: `echo '{"tool_name":"Bash","tool_input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness codex --event PreToolUse` -> exit `0`, `hookSpecificOutput.additionalContext` JSON on stdout (`<= 12,288 B`), empty stderr.
-5. Exemption test: exempted form allows with no log entry; near-miss write forms remain caught (`#82` `sed -n`, `#51` `grep`/`find`).
+5. OpenCode `plugin-ts` verdict smoke test (isolated `HOME`; the command the generated `index.ts` spawns for a matched tool; ALWAYS exit `0`, one JSON line on stdout, empty stderr; `standing-order-guard` in `observe` per `HAK-11`; after a plugin template change also run `python3 tests/hooks/test-ait-hooks-opencode.py`):
+   - Clean: `echo '{"event":"tool.execute.before","session_id":"s1","cwd":"/tmp","tool":"shell","input":{"command":"git status"}}' | python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before` -> exit `0`, stdout `{"action":"allow"}`, empty stderr.
+   - Violation: `echo '{"event":"tool.execute.before","session_id":"s1","cwd":"/tmp","tool":"shell","input":{"command":"git status && git log"}}' | python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before` -> exit `0`, empty stderr; stdout `{"action":"allow","context":"[WOULD-BLOCK] ..."}` + log in observe, or stdout `{"action":"deny","reason":"..."}` in enforce (`index.ts` turns it into a thrown `Error`).
+6. Exemption test: exempted form allows with no log entry; near-miss write forms remain caught (`#82` `sed -n`, `#51` `grep`/`find`).
 
 Syntax checks alone cannot catch runtime errors or fail-open exit codes (I12). Always smoke-test through `shared/hooks/dispatch.py`.
 

@@ -62,11 +62,12 @@ For the same git ref, platform, environment and profile, the package path runs
 the same setup scripts in the same order as `aitools install` (by construction),
 so it leaves the same files under `~/.aitools`, `~/.claude`, `~/.agents/skills`,
 `~/.cursor`, `~/.grok`, `~/.gemini/config` (`AGENTS.md`, `rules/*.md`,
-`skills.json`, MCP, and global `hooks.json` when `~/.gemini/config` exists), and
+`skills.json`, MCP, and global `hooks.json` when `~/.gemini/config` exists),
 `~/.codex` (`AGENTS.md`, `config.toml`, and opt-in `hooks.json` when Codex is
-installed) and the same managed-tool states, except for these differences. Each
-is reported as a summary row, never silent (`@plans/build-package/design.md`
-section 3(d)):
+installed), and `~/.config/opencode` (`AGENTS.md`, `opencode.json`, and the
+`plugins/aitools/` hook package when OpenCode is installed) and the same
+managed-tool states, except for these differences. Each is reported as a
+summary row, never silent (`@plans/build-package/design.md` section 3(d)):
 
 1. `repoPath` in `~/.aitools/config.json` is the read-only payload, not a git
    checkout.
@@ -85,8 +86,10 @@ section 3(d)):
 `reference`, `registries`, `hooks`, `skills`, `bin`, `instructions/USER.md`,
 `config.json`), writes `.aitools-rules-manifest`, `.aitools-skills-manifest`,
 and `.aitools-hooks-manifest`, and backs up then removes retired legacy
-`~/.aitools/antigravity/`. Downstream scripts depend on it (orchestrator order:
-`deploy-harness`, `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`,
+`~/.aitools/antigravity/`. Downstream scripts depend on it (orchestrator order,
+`deploy_scripts` in `@scripts/aitools` / `$deployScripts` in
+`@scripts/aitools.ps1`: `deploy-harness`, `setup-user-claude`,
+`setup-user-opencode`, `setup-user-agents`, `setup-user-cursor`,
 `setup-user-antigravity`, `setup-user-codex`, `setup-user-mcp`,
 `setup-cursor-ide-mcp`, `setup-user-skills`, `setup-user-settings`,
 `setup-user-hooks`):
@@ -127,11 +130,27 @@ and `.aitools-hooks-manifest`, and backs up then removes retired legacy
   `toml_config_merge` / `Invoke-TomlConfigMerge` (preserving `[hooks.state]`).
   Never creates `~/.codex/skills/` (uses universal `~/.agents/skills/`) or
   writes Markdown into `~/.codex/rules/` (Starlark execpolicy only).
+- `setup-user-opencode` (presence-guarded via `opencode_is_installed` /
+  `Test-OpencodeInstalled`; never creates `~/.config/opencode` when absent and
+  `opencode` is not on `PATH`) runs before `setup-user-agents`, so a machine
+  with only the `opencode` CLI has `~/.config/opencode/` when the skills
+  fan-out looks for a consumer directory. It deploys
+  `~/.config/opencode/AGENTS.md` from `~/.aitools/instructions/USER.md` (no
+  adopt, non-empty check) and read-then-merges
+  `~/.config/opencode/opencode.json`: `"~/.aitools/rules/*.md"` is kept in
+  `instructions`, stale `.claude/rules` entries are stripped, `$schema` is
+  written on a new file, and every other key is preserved (`WARN` on V1 keys
+  `plugin`, `permission`, `tools` and on an existing
+  `~/.opencode/opencode.json*`). Never creates `~/.opencode/` or
+  `~/.config/opencode/skills/` (uses universal `~/.agents/skills/`).
 - `setup-user-hooks` enforces deterministic fail-fast order (`Q-HAK-4`): it
   requires `~/.aitools/hooks/`, `~/.aitools/hooks/hooks-manifest.json`, and
   `~/.aitools/bin/register-hooks.py`. If `deploy-harness` has not run,
   `setup-user-hooks` records `ERROR` (`claude hooks`) and exits `1` without
-  touching any harness config.
+  touching any harness config. For OpenCode (Tier-1) `register-hooks.py`
+  writes the generated `plugin-ts` package into
+  `~/.config/opencode/plugins/aitools/` only when `~/.config/opencode` exists,
+  and never edits `opencode.json`.
 
 `deploy-harness` ships with its `deploy/` directory: its config.json writer
 (`setup-user-config`, `aitools-profile`, `aitools-json`) sits beside it. As on
@@ -193,7 +212,9 @@ These pairs are **pure extract** (body/exit markers + `inline_lib_*`) — zero
 duplicated logic:
 
 - `setup-user-agents.sh/.ps1`, `setup-user-mcp.sh/.ps1`,
-  `setup-user-antigravity.sh/.ps1`, and `setup-user-hooks.sh/.ps1` (`HAK-9` /
+  `setup-user-antigravity.sh/.ps1`, `setup-user-opencode.sh/.ps1` (no profile
+  resolver: it reads only `~/.aitools/instructions/USER.md` and the existing
+  `opencode.json`), and `setup-user-hooks.sh/.ps1` (`HAK-9` /
   `Q-HAK-2`: `setup-user-hooks` invokes `~/.aitools/bin/register-hooks.py` over
   `~/.aitools/hooks/` staged by `deploy-harness`; `setup-user-mcp` no longer
   writes `settings.json`).
