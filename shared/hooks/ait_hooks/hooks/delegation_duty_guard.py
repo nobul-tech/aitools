@@ -79,6 +79,13 @@ _PROMPT_KEYS: tuple[str, ...] = ("prompt", "Prompt", "task")
 _MODEL_POLICY_LAUNCH_TOOLS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"Agent", "Task"}),
 }
+# Cursor also runs the hooks of ~/.claude/settings.json as harness claude-code and names
+# its launch tool Task; these signals (the same ones ait_hooks.dedup checks) mark it.
+_MODEL_POLICY_CURSOR_ENV_VARS: tuple[str, ...] = (
+    "CURSOR_PLUGIN_ROOT",
+    "CURSOR_VERSION",
+    "CURSOR_PROJECT_DIR",
+)
 
 _MODIFIED_RULES_RE = re.compile(
     r"^\s*(?:[-*]\s+)?modified_rules\s*:\s*(.*)$",
@@ -587,6 +594,10 @@ def check_model_policy(
     launch_tools = _MODEL_POLICY_LAUNCH_TOOLS.get(harness)
     if launch_tools is not None and event.native_tool not in launch_tools:
         return None
+    if harness == "claude-code" and any(
+        _param_text(environ.get(name, "")) for name in _MODEL_POLICY_CURSOR_ENV_VARS
+    ):
+        return None
 
     rule = _param_text(policy.get("rule")) or "model policy"
     want_model = _param_text(policy.get("model"))
@@ -608,10 +619,11 @@ def check_model_policy(
         if want_model and want_effort
         else f'launch general-purpose with model: "{want_model}".'
     )
+    # The user settings are the user's: the line asks for a report, not a change (RFC 0006 B.1).
+    wanted = f"{alias_env}={alias_model}" if alias_model else alias_env
     env_fix = (
-        f"set {alias_env}={alias_model} in the user settings env and restart the session."
-        if alias_model
-        else f"set {alias_env} in the user settings env and restart the session."
+        f"the user settings env needs {wanted} and a session restart; "
+        "report it to your delegating agent or the user, do not change it yourself."
     )
 
     codes: list[str] = []

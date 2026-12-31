@@ -3923,8 +3923,13 @@ _MP_UNSET = object()
 
 @contextlib.contextmanager
 def _alias_env(value: Any):
-    """Set (str) or remove (`_MP_UNSET`) the alias variable in os.environ for one block."""
+    """Set (str) or remove (`_MP_UNSET`) the alias variable in os.environ for one block.
+
+    Cursor compat signals are cleared too, so a run inside Cursor stays hermetic.
+    """
     with mock.patch.dict(os.environ):
+        for cursor_var in ("CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "CURSOR_PROJECT_DIR"):
+            os.environ.pop(cursor_var, None)
         if value is _MP_UNSET:
             os.environ.pop(_MP_ENV, None)
         else:
@@ -4087,6 +4092,9 @@ class DelegationDutyGuardModelPolicyTests(unittest.TestCase):
                 self.assertIn("newest Opus", lines[0])
                 self.assertIn(f"{_MP_ENV}=claude-opus-5-5", lines[0])
                 self.assertIn("restart", lines[0])
+                # The settings are the user's: the line asks for a report, not a change (RFC 0006 B.1)
+                self.assertIn("do not change it yourself", lines[0])
+                self.assertNotIn("set ANTHROPIC", lines[0])
 
         v_other = self._evaluate(self._event(_MP_COMPLIANT), alias="claude-opus-5-6")
         mp_other = v_other.telemetry[0]["d"]["model_policy"]
@@ -4123,6 +4131,38 @@ class DelegationDutyGuardModelPolicyTests(unittest.TestCase):
         v_grok = self._evaluate(self._event({}, native_tool="spawn_subagent"), alias=_MP_UNSET)
         self.assertEqual(v_grok.context, "")
         self.assertNotIn("model_policy", v_grok.telemetry[0]["d"])
+
+    def test_cursor_compat_task_launch_gets_no_check(self) -> None:
+        # Cursor runs the hooks of ~/.claude/settings.json as harness claude-code and
+        # names its launch tool Task; its CURSOR_* signals mark it (as in dedup.py).
+        for cursor_var in ("CURSOR_PLUGIN_ROOT", "CURSOR_VERSION", "CURSOR_PROJECT_DIR"):
+            with self.subTest(cursor_var=cursor_var):
+                with mock.patch.dict(os.environ, {cursor_var: "1"}):
+                    ev = self._event({"subagent_type": "general-purpose"}, native_tool="Task")
+                    ctx = build_runtime_context(
+                        ev.harness,
+                        hooks_root=self.hooks_root,
+                        cwd=self.repo,
+                        env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+                    )
+                    os.environ.pop(_MP_ENV, None)
+                    v = delegation_duty_guard.evaluate(ev, ctx, {"mode": "observe", "model_policy": _MP_POLICY})
+                self.assertEqual(v.context, "")
+                self.assertNotIn("model_policy", v.telemetry[0]["d"])
+        # An empty signal is not a Cursor launch
+        with mock.patch.dict(os.environ, {"CURSOR_VERSION": ""}):
+            os.environ.pop(_MP_ENV, None)
+            v_empty = delegation_duty_guard.evaluate(
+                self._event({"subagent_type": "general-purpose"}, native_tool="Task"),
+                build_runtime_context(
+                    "claude-code",
+                    hooks_root=self.hooks_root,
+                    cwd=self.repo,
+                    env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+                ),
+                {"mode": "observe", "model_policy": _MP_POLICY},
+            )
+        self.assertEqual(v_empty.telemetry[0]["d"]["model_policy"]["result"], "no-model,alias-unset")
 
     def test_no_or_malformed_policy_config_gives_no_finding(self) -> None:
         for policy in (None, "D-DEL17", {"rule": "D-DEL17", "harnesses": ["codex"], "model": "opus"}):

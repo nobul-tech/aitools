@@ -424,6 +424,9 @@ organized").
 
 ### A.3 Verification
 
+**Superseded by D-DEL17 (Amendment 2026-12-31, B.3):** T1 to T3 are dropped
+and T7 is replaced.
+
 The tests are T1 to T3 and T7 of RFC 0008 "Amendment 2026-12-30", A.3.5:
 
 - T1 and T2 check the source files and that they agree with the policy table.

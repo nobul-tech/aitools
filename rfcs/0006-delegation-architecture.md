@@ -725,6 +725,9 @@ name would win over the user one (D1).
 
 #### A.2.3 Launching a delegate, at any nesting level
 
+**Superseded by D-DEL17 (B.2):** launch `general-purpose` with
+`model: "opus"` and `effort: "high"` instead.
+
 ```text
 Agent(
   subagent_type: "<pinned agent type of the row>",
@@ -755,6 +758,9 @@ Agent(
 
 #### A.2.4 When a pinned type is not loaded
 
+**Superseded by D-DEL17 (B.2):** no pinned type is used, so there is no
+fallback.
+
 A launch through a type the session has not loaded fails with `Agent type
 '<name>' not found` and the list of available types; nothing starts (E4). The
 delegating agent then uses the first row that applies:
@@ -782,6 +788,9 @@ on Opus 5.5.
 
 #### A.2.5 Work type `other`
 
+**Superseded by D-DEL17 (B.1):** there are no work types; every delegate
+runs on Opus 5.5.
+
 D-DEL16 sets no model for `other`. The delegating agent launches
 `general-purpose` and states the model and effort it chose in the mission
 brief. When that choice is one of the two pinned models at `high` effort, it
@@ -805,6 +814,10 @@ not" is answered in B.1 and B.4.
 
 #### A.2.7 Other harnesses
 
+**Partly superseded by D-DEL17 (B.2):** no subagent definition is written,
+so the part about `~/.claude/agents/` and the Cursor / Grok Build editor no
+longer applies. The scope, Claude Code only, stands.
+
 The harness changes nothing for another harness. The definitions are written
 under `~/.claude/agents/` only; nothing is written under `~/.agents/`,
 `~/.cursor/`, `~/.grok/` or `~/.gemini/`. The launch check of A.3 runs for the
@@ -823,6 +836,8 @@ e2e0-1). The implementing mission observes what the editor does before the
 definitions are deployed.
 
 #### A.2.8 State on 2026-12-30
+
+**Superseded by D-DEL17:** the state on 2026-12-31 is in B.2.
 
 | Piece | State |
 | --- | --- |
@@ -863,7 +878,7 @@ RFC 0008 "Amendment 2026-12-30" defines the checks; in short:
 
 ### A.4 Open points
 
-**Updated 2026-12-31 (D-DEL17):** every point below is closed. 1: the
+**Updated 2026-12-31 (D-DEL17):** every point below except 5 is closed. 1: the
 commander answered "opus" (TD-11). 2: the commander set the variable ("i set
 it already", RFI d8de-15) and D-DEL17 relies on it. 3: withdrawn, no
 definition is deployed to `~/.claude/agents/`. 4: no `other` row; every
@@ -903,7 +918,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 changes no text of sections 1 to 13. Its parts are numbered B.1 to B.4 so they
 do not collide with A.1 to A.4.
 
-Sources: D1 to D7, E1 to E5 and F1 to F3 refer to
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort"
 (items #39 to #44).
 
@@ -946,14 +961,17 @@ variable pins the version of the `opus` alias (D2, item #44). Observed on
 read.
 
 Where the variable is not set (another machine or profile without it, or a
-cloud session, which the hooks page says does not read the local
-`~/.claude/settings.json`), `model: "opus"` runs the newest Opus: on
-2026-12-30 that was Opus 5.6 (E1, D2). The launch then breaks D-DEL17 with no
-error. It is detected twice: the launch check (B.3, item 1) reads the
-variable from the hook's own environment and adds an `alias-unset` or
-`alias-other` advisory to every Claude Code launch; the transcript check
-(B.3, item 2) finds a model other than `claude-opus-5-5`. The agent never
-sets the variable itself: the settings are the commander's.
+cloud session, which does not read the local `~/.claude/settings.json`: D7),
+`model: "opus"` from a launcher that is not on Opus runs the newest Opus: on
+2026-12-30 that was Opus 5.6 (E1, D2). A launcher on another Opus version
+keeps its own version (D1, item #39). Either way the launch breaks D-DEL17
+with no error. It is detected in two ways: where the harness hooks run, the
+launch check (B.3, item 1) reads the variable from the hook's own environment
+and adds an `alias-unset` or `alias-other` advisory to the launch; in every
+session, the transcript check (B.3, item 2) finds a model other than
+`claude-opus-5-5`. A session that does not load the local settings has no
+harness hooks either, so there only the transcript check detects it. The
+agent never sets the variable itself: the settings are the commander's.
 
 ### B.2 Implementation
 
@@ -1006,7 +1024,7 @@ amendments, and what became of each item:
 
 ### B.4 Open points
 
-1. **Workflow `agent()` calls.** The workflows page says a model the script
+1. **Workflow `agent()` calls.** The workflows page (D8) says a model the script
    names for a stage counts as the per-invocation model, in the same order as
    for subagents. Whether D-DEL17 covers workflow agents is not decided, and
    `workflow-delegation-guard` does not check their model. Raised as an RFI

@@ -340,6 +340,10 @@ behaviour is recorded and how it is re-verified.
 
 ### A.2 Implementation
 
+**Partly superseded by D-DEL17 (Amendment 2026-12-31, B.2):** item 2's
+verification case (a `wrong-model` advisory) and item 4's definitions are
+replaced there.
+
 1. **The per-tool ops reference holds the facts.**
    `reference/tool-ops-claude-code.md` records them as version-dependency
    items #39 (which source sets a subagent's model, and what the aliases
@@ -368,6 +372,9 @@ behaviour is recorded and how it is re-verified.
 
 ### A.3 Verification
 
+**Partly superseded by D-DEL17 (Amendment 2026-12-31, B.3):** steps 2 to 4
+are replaced there; no pinned agent type is probed.
+
 The facts are re-verified with the model probe:
 
 1. Read the documentation pages D1 to D5 in a real browser and compare them
@@ -395,7 +402,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 adds to "Amendment 2026-12-30", whose A.2 item 2 and A.3 steps 2 and 4 it
 replaces (marked here, not edited there).
 
-Sources: D1 to D7, E1 to E5 and F1 to F3 refer to
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort"
 (items #39 to #44).
 
@@ -413,9 +420,10 @@ more Claude Code fact than D-DEL16: the `opus` alias runs the version that
 1. **The per-tool ops reference holds the facts.**
    `reference/tool-ops-claude-code.md` adds item #44 (the alias, the
    variable, and that the settings `env` reaches every subprocess, hooks
-   included), updates #39 (the alias pinned) and #43 (the launch check now
-   reads those inputs), and records docs D6 and D7 and observations F1 to F3
-   in "Subagent Model and Effort".
+   included, per the docs; no hook environment was captured), updates #39
+   (the alias pinned) and #43 (the launch check now reads those inputs), and
+   records docs D6 to D8 and observations F1 to F3 in "Subagent Model and
+   Effort".
 2. **The registry holds the facts and a verification case**, written through
    the `/tool-ops` skill, in the `claude-code` entry only:
    - `versionDeps` with `verifiedVersion`, `verifiedOn`, `recheckWhen` and
@@ -425,7 +433,10 @@ more Claude Code fact than D-DEL16: the `opus` alias runs the version that
      (#43).
    - In the `delegation-duty-guard` verification: the first case (a 10/10
      launch) now passes `subagent_type: "general-purpose"`, `model: "opus"`
-     and `effort: "high"`, so it stays silent under D-DEL17; a new second case
+     and `effort: "high"`, so it stays silent under D-DEL17 where the
+     audit's environment has `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`
+     (on a machine without it the case reports the missing variable, which is
+     the drift it should show); a new second case
      passes
      `model: "fable"` and expects exit 0, `additionalContext` on stdout and
      `model policy (D-DEL17): this launch passes model "fable", not "opus"`

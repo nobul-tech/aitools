@@ -521,6 +521,9 @@ Until then the transcript check is the only check of the actual model.
 
 #### A.3.3 The AAR field
 
+**Partly superseded by D-DEL17 (B.1):** `work_type` is dropped; the other
+fields stand.
+
 In Claude Code, each entry of `transcript_spot_checks` in an AAR (one entry
 per delegate the author launched) also carries:
 
@@ -535,6 +538,12 @@ An author that launched no delegate writes `none`. An author does not report
 its own model: its delegating agent checks it (A.3.4).
 
 #### A.3.4 What the delegating agent does on a mismatch
+
+**Partly superseded by D-DEL17 (B.1):** step 4 relaunches with
+`general-purpose`, `model: "opus"` and `effort: "high"` (RFC 0006 B.2), not
+through A.2.3 and A.2.4; in step 5 the usual cure is that the commander sets
+`ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5` and restarts the session, not
+that definitions load. Steps 1 to 3, 6 and 7 stand.
 
 Every delegating agent runs the transcript check on a delegate when its AAR
 arrives, and on one of that delegate's own delegates as a spot check. The
@@ -591,7 +600,7 @@ Version 1.0 (a version, not a draft: D-DEL5). Written by mission
 2.1.358 (macOS, Claude Desktop). It changes no text of sections 1 to 14; the
 superseded parts of "Amendment 2026-12-30" are marked in place.
 
-Sources: D1 to D7, E1 to E5 and F1 to F3 refer to
+Sources: D1 to D8, E1 to E5 and F1 to F3 refer to
 `reference/tool-ops-claude-code.md` "Subagent Model and Effort"
 (items #39 to #44).
 
@@ -618,8 +627,11 @@ The four layers of A.2 stand, with layer 1 built to D-DEL17:
 The launch check:
 
 - **Where it runs**: harness `claude-code`, native tools `Agent` and `Task`.
-  It skips other harnesses and a Grok Build `spawn_subagent` that arrives
-  through the Claude Code compatibility path (not a Claude Code launch).
+  It skips other harnesses, a Grok Build `spawn_subagent` that arrives
+  through the Claude Code compatibility path, and a Cursor `Task` launch on
+  that path (marked by a non-empty `CURSOR_PLUGIN_ROOT`, `CURSOR_VERSION` or
+  `CURSOR_PROJECT_DIR`, the signals `ait_hooks.dedup` uses): neither is a
+  Claude Code launch.
 - **Inputs**: `tool_input.model`, `tool_input.subagent_type` (else the event's
   agent type), `tool_input.effort` where the input carries it (item #43: not
   established that it does), and `ANTHROPIC_DEFAULT_OPUS_MODEL` read with
@@ -632,7 +644,8 @@ The launch check:
   `superseded_types` `["code-delegate", "rfc-delegate"]`. With no
   `model_policy`, the check does nothing.
 - **Findings**, one advisory line each, starting `model policy (D-DEL17):`,
-  with no file path, saying what to do:
+  with no file path, saying what to do (for the two `alias-` codes: report
+  it, do not change the user settings):
 
   | Code | Finding |
   | --- | --- |
@@ -669,10 +682,12 @@ Tests, written first and seen failing (mission AAR of `M93d4-001`):
   advisory each; `code-delegate` and `rfc-delegate` with and without `model`;
   `effort: "medium"` gives `other-effort` and an absent `effort` gives none;
   the variable unset, empty and `claude-opus-5-6`; all findings at once carry
-  no file path; Antigravity, Codex and the Grok compatibility path get no
-  line and no telemetry; no or malformed policy data gives no finding;
-  `enforce` mode never blocks on a model finding; the no-prompt path still
-  reports it; end to end through `dispatch.py` with the telemetry shape.
+  no file path; Antigravity, Codex, the Grok compatibility path and a Cursor
+  `Task` on the Claude Code compatibility path get no line and no telemetry;
+  the `alias-unset` line asks for a report, not a settings change; no or
+  malformed policy data gives no finding; `enforce` mode never blocks on a
+  model finding; the no-prompt path still reports it; end to end through
+  `dispatch.py` with the telemetry shape.
 - `tests/hooks/test-delegation-duty-guard.sh`, `test-hooks-smoke.sh` and
   `test-ait-hooks-lifecycle.py`: their Claude Code `Agent` payloads and probe
   environment follow D-DEL17, so they test the rest of the guard unchanged.
