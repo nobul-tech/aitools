@@ -331,7 +331,16 @@
       "timeout_sec": 15,
       "fail_mode": "open",
       "config": {
-        "brief_read_in_full_warn_bytes": 81920
+        "brief_read_in_full_warn_bytes": 81920,
+        "model_policy": {
+          "rule": "D-DEL17",
+          "harnesses": ["claude-code"],
+          "model": "opus",
+          "effort": "high",
+          "alias_env": "ANTHROPIC_DEFAULT_OPUS_MODEL",
+          "alias_model": "claude-opus-5-5",
+          "superseded_types": ["code-delegate", "rfc-delegate"]
+        }
       }
     },
     {

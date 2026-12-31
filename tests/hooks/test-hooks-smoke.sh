@@ -221,7 +221,8 @@ echo "== tool-ops-session-audit =="
 mkdir -p "$TEST_HOME/.aitools/registries"
 cp "$REPO/registries/tool-ops.json" "$TEST_HOME/.aitools/registries/tool-ops.json"
 printf '{"session_id":"%s","hook_event_name":"SessionEnd"}' "$SID" > "$P"
-run_dispatch claude-code SessionEnd "$P" "$NOGIT" --hook tool-ops-session-audit
+# D-DEL17: the delegation-duty-guard probes expect the alias pin the model policy checks
+run_dispatch claude-code SessionEnd "$P" "$NOGIT" --hook tool-ops-session-audit ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5
 check "exit 0, no output" quiet0
 AUDIT_LOG="$TEST_HOME/.aitools/logs/tool-ops-audit.jsonl"
 check "audit log file written" [ -f "$AUDIT_LOG" ]
