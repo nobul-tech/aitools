@@ -7,7 +7,7 @@
       "scope": "Incident entries only. NOT the filing process (incident-governance.md rule). NOT the framework documentation (framework-incident-governance.md). NOT incident reference files (reference/incident-*.md)",
       "audience": "/incident skill, /audit skill, check scripts, hooks, agents checking whether a deficiency has already been filed"
     },
-    "lastUpdated": "2026-12-29"
+    "lastUpdated": "2026-12-31"
   },
   "incidents": [
     {
@@ -4092,6 +4092,56 @@
       "preventionLayer": "Prevention (tool-lifecycle.md, /tool-eval, /tool-adopt) + Detection/Audit (check-script-compliance + committed tests/)",
       "created": "2026-12-12",
       "updated": "2026-12-29"
+    },
+    {
+      "id": 188,
+      "title": "ait-harvest.py kills git on its deadline, so a timed-out git add of a large archive backlog leaves .git/index.lock and blocks every later git command in the dotprofile",
+      "status": "planned",
+      "severity": "high",
+      "affected": [
+        "scripts/ait-harvest.py",
+        "tests/harvest/test-ait-harvest.py"
+      ],
+      "linked": "PR #294 (https://github.com/nobul-tech/aitools/pull/294), mission Md8de-015-harvester-archive-fix",
+      "referenceFile": null,
+      "prOrIssue": "https://github.com/nobul-tech/aitools/pull/294",
+      "observation": "On origin/main dad2a2a6, commit_pending_archives() in scripts/ait-harvest.py listed pending files with `git status --porcelain --untracked-files=all -- sessions` and staged all of them with one `git add -- sessions` through commit_and_push(repo, [\"sessions\"], ...). _git() ran every git command with subprocess.run(..., timeout=remaining), and remaining comes from catchup()'s deadline, which shared/hooks/ait_hooks/hooks/session_catchup.py sets with `catchup --deadline 10`. On a timeout subprocess.run kills the child (SIGKILL on POSIX, TerminateProcess on Windows); git removes .git/index.lock only when it exits normally or on a signal it can catch, so the killed add left the lock. Reproduced by tests/harvest/test-ait-harvest.py test_timed_out_add_leaves_no_lock_and_repo_usable run against the pre-fix copy (AIT_HARVEST_PY_OVERRIDE): real git, made slow by a clean filter that sleeps, as a large backlog makes it; result 'True is not false : a timed-out git add must not leave index.lock'. In live use (mission Md8de-005, 2026-12-30) a dotprofile with a large backlog of uncommitted archives had the lock re-created at every session start until the pending files were hidden from git in that repo's local exclude file; nothing was deleted.",
+      "expected": "plans/harvest-archive-resilience.md section 4 'Synchronous + graceful deadline': a bounded catch-up where 'offline fails fast and the sweep still completes locally'; section 16: 'Keep git add <specific-file> (never -A)'. .claude/rules/aitools-workspace.md 'Cross-machine carry-forward principle': archived sessions must reach git. No spec said how to stop a git that runs past its budget: the plan's own mechanism, subprocess.run(..., timeout=remaining), kills it.",
+      "impact": "Once index.lock is left, every git command that writes the index in the dotprofile fails ('Unable to create .../index.lock: File exists'): archive commits from SessionEnd and catch-up, aitools adopt write-backs to the dotprofile (committed and pushed per N-Q2), and the person's own commits, until someone deletes the lock by hand. Catch-up reports a lock only once it is 10 minutes old, and the next session start re-creates it while the backlog lasts, so session archives stop reaching the person's other machines.",
+      "discoveryContext": "Found live by mission Md8de-005-dotprofile-sync (session ee20674a, 2026-12-30) and raised as RFI d8de-10; the commander ordered a fix mission on 2026-12-31 ('in a new mission, one of many'). Reproduced and fixed by mission Md8de-015-harvester-archive-fix (2026-12-31). Audited: scripts/ait-harvest.py (_git, commit_and_push, commit_pending_archives, catchup, HarvestLock, _report_stale_index_lock), shared/hooks/ait_hooks/hooks/session_catchup.py (--deadline 10, 20 s timeout) and session_archive.py (detached archive), plans/harvest-archive-resilience.md sections 4, 16 and 20.1, reference/artifact-harvesting.md, tests/harvest/test-ait-harvest.py. registries/incidents.json parsed in full (186 entries, highest id 187, no duplicate ids); a grep for index.lock and ait-harvest found no incident of this class (first occurrence).",
+      "discipline": null,
+      "frameworks": null,
+      "suggestedResolution": "Implemented in PR #294: never kill git (SIGTERM on POSIX, on which git removes its own lock files; on Windows leave git running to finish), and stage pending archives in bounded batches with a minimum budget per batch, resuming at the next session start. Options not taken: deleting a lock the tool did not prove it created (unsafe: a live git may own it); staging through a temporary GIT_INDEX_FILE (larger change, still bounded by the same deadline). If a Windows hook runner ever kills the whole process tree, a left-running git would be killed too: revisit with a Windows console-control signal if that is observed.",
+      "rootCause": "The deadline was enforced by killing the child (subprocess.run timeout: SIGKILL or TerminateProcess), and the pending-archive step staged an unbounded directory in one git add. git cleans its lock files only on normal exit or on a catchable signal (SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE through its tempfile handlers), so a kill skips the cleanup; a large enough backlog made the add outlast the 10 s budget at every session start.",
+      "correctiveAction": "PR #294 (scripts/ait-harvest.py): _git() runs git with Popen and temp-file output, and on a timeout calls _stop_timed_out_git(), which sends SIGTERM and waits up to GIT_TERM_GRACE_SECONDS (5 s) on POSIX and otherwise leaves git running (tracked for wait_for_abandoned_git()); commit_pending_archives() lists pending files with `git --no-optional-locks status --porcelain -z`, commits them in batches of at most ARCHIVE_BATCH_MAX_FILES (100) files and ARCHIVE_BATCH_MAX_BYTES (64 MiB), starts no batch with less than GIT_MIN_BATCH_SECONDS (2 s) left or while an index.lock exists, warns with the count still pending, and pushes once after the last batch. Verified by tests/harvest/test-ait-harvest.py IndexLockSafety (6 tests; 4 failed on the pre-fix helper, all pass after).",
+      "preventionLayer": "Audit: tests/harvest/test-ait-harvest.py IndexLockSafety, run in CI on macOS, Linux and Windows (a timed-out add with real git leaves no lock on both the SIGTERM and the left-running path; a killed or interrupted harvester leaves no lock; batches are bounded; a spent budget starts no add). Prevention: the never-kill rule is stated in the GIT_TERM_GRACE_SECONDS comment and the _git() and _stop_timed_out_git() docstrings.",
+      "created": "2026-12-31",
+      "updated": "2026-12-31"
+    },
+    {
+      "id": 189,
+      "title": "ait-harvest.py names a session archive by the transcript's mtime date, so a session resumed on a later day is archived again under each new date",
+      "status": "planned",
+      "severity": "high",
+      "affected": [
+        "scripts/ait-harvest.py",
+        "tests/harvest/test-ait-harvest.py"
+      ],
+      "linked": "PR #294 (https://github.com/nobul-tech/aitools/pull/294), mission Md8de-015-harvester-archive-fix; cleanup of existing duplicates: mission Md8de-018-dotprofile-archives",
+      "referenceFile": null,
+      "prOrIssue": "https://github.com/nobul-tech/aitools/pull/294",
+      "observation": "On origin/main dad2a2a6, archive_claude_session(), archive_antigravity_sessions() and archive_cursor_session() in scripts/ait-harvest.py named the archive `<date>_<first 8 characters of the session id><ext>`, with date = transcript_date(), the transcript file's mtime as a UTC date. The only idempotency check compared sizes against that one name (`dest_size >= src_size`). When a session is resumed or continued on a later UTC day, its mtime moves to that day, the name is new, and a second full copy (with its subagent copies) is written and committed; the first stays. Reproduced by tests/harvest/test-ait-harvest.py OneArchivePerSession run against the pre-fix copy (AIT_HARVEST_PY_OVERRIDE): an unchanged session on a later date was archived again; a grown session ended with two copies; a grown session that already had copies under two dates was written to a third name and neither earlier copy was updated; and an archive of a different session that shares the 8-character prefix, on the same date, was overwritten because the new transcript was larger.",
+      "expected": "plans/harvest-archive-resilience.md section 4: archives are 'Idempotent via dest-exists'; section 20.3 picks the 8-character prefix 'to avoid cross-machine <date>_<prefix>.jsonl collisions on forked/resumed sessions'. reference/artifact-harvesting.md section 5.4: 'dest exists and is not smaller than the transcript -> skip \"already archived\"'. The intent is one archive per session; no spec said which date names the archive of a session that spans days.",
+      "impact": "The dotprofile grows by a full transcript copy (and subagent copies) for each later day a session is resumed or touched, so git status, add and push in the dotprofile slow down and the uncommitted backlog grows; that backlog is what pushed the single `git add -- sessions` past its deadline in incident #188. `aitools sessions list` shows the same session several times. A session whose id shares its first 8 characters with another archived on the same date could overwrite that archive.",
+      "discoveryContext": "Found live by mission Md8de-005-dotprofile-sync (session ee20674a, 2026-12-30) while it inspected the dotprofile's archive backlog, and raised with #188 as RFI d8de-10 (commander, 2026-12-31: 'in a new mission, one of many'). Reproduced and fixed by mission Md8de-015-harvester-archive-fix (2026-12-31). Audited: scripts/ait-harvest.py (transcript_date, archive_claude_session, _archive_subagents, archive_antigravity_sessions, archive_cursor_session, _catchup_archive), plans/harvest-archive-resilience.md sections 4 and 20.3, reference/artifact-harvesting.md section 5.4, tests/harvest/test-ait-harvest.py. registries/incidents.json parsed in full (highest id 187 before #188); a grep for duplicate archive and transcript_date found no incident of this class (first occurrence).",
+      "discipline": null,
+      "frameworks": null,
+      "suggestedResolution": "Implemented in PR #294 for new archives: one archive per session, keyed by the 8-character id prefix in the name plus the first 4 KiB of content. Existing duplicates are not removed by the harvester. Cleanup for mission Md8de-018 (in the dotprofile, on a branch, after a dry-run list): group sessions/<project>/ files by the name pattern `<YYYY-MM-DD>_<id8>(_<subagent stem>)?<ext>` with the date removed; within a group keep the largest copy; drop a copy only when it is a byte-for-byte prefix of the kept copy (an earlier snapshot of the same append-only transcript; this includes exact repeats, which match by sha256); keep every copy that is not a prefix (two sessions that share an id prefix, or a rewritten transcript); git rm the dropped files and commit in batches small enough for the dotprofile, never with one unbounded command.",
+      "rootCause": "The archive name carried a date that is not stable for a session (the transcript mtime), and idempotency was checked only against the name for the current mtime date; nothing identified an existing archive as the same session across dates, and nothing checked that a same-named archive was the same session before it was overwritten.",
+      "correctiveAction": "PR #294 (scripts/ait-harvest.py): _resolve_archive_dest() is used by all three archivers. It reuses <date>_<id8><ext> when that file is the same session (_same_session(): the first SAME_SESSION_PROBE_BYTES, 4096, match, since an earlier copy of a transcript is a byte prefix of it); returns None (logged, nothing written) when that file holds another session; otherwise reuses the newest-dated archive of the same session under any date, keeping its date for the transcript and its subagent copies; else creates <date>_<id8><ext>. Verified by tests/harvest/test-ait-harvest.py OneArchivePerSession (4 tests, all failed on the pre-fix helper, all pass after).",
+      "preventionLayer": "Audit: tests/harvest/test-ait-harvest.py OneArchivePerSession, run in CI on macOS, Linux and Windows (same session on two dates ends with one copy holding the newest content; another session with the same prefix is never overwritten; existing duplicates are left and the newest copy is updated; Cursor sessions too).",
+      "created": "2026-12-31",
+      "updated": "2026-12-31"
     }
   ],
   "closed": [
