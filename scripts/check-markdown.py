@@ -419,8 +419,8 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
     fence, a thematic break, a list item (empty or not), an HTML block or
     comment, a line indented four or more characters past the header (a tab
     counts as one), or a change of blockquote depth. Each stop ends the table
-    early rather than late. This matches markdownlint on every tracked file
-    and on the MD013 parity cases; it does not track list or HTML-block
+    early rather than late. This matches markdownlint on every file in lint
+    scope and on the MD013 parity cases; it does not track list or HTML-block
     context, so a header with a pipe inside an HTML block, or a row with a pipe
     dedented out of a list item, can still be taken for a table. The header
     itself may be indented: a table indented inside a list item is a table,
