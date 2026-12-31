@@ -190,9 +190,8 @@ Complete every item before flipping a harness (e.g., `antigravity`, `cursor`,
    `new Error(reason)` in `tool.execute.before` or setting
    `event.effect = "deny"` in `permission.evaluate`; Codex: `/hooks` SHA-256
    trust approved in `~/.codex/config.toml` `[hooks.state]`, exit `2` +
-   stderr or
-   `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B` wire cap,
-   and `SessionEnd` timeout `<= 3s`).
+   stderr or `permissionDecision: "deny"` within `pre_emit.py`'s `12,288 B`
+   wire cap, and `SessionEnd` timeout `<= 3s`).
 6. **Promote via PR**: Flip only the verified harness key in
    `@shared/hooks/hooks-manifest.json`, update the tables in this rule and
    `@.cursor/rules/hook-rollout.mdc`, run hook unit suites and

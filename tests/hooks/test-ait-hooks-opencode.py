@@ -1188,6 +1188,21 @@ class TestOpenCodeManifestAndDispatchE2E(unittest.TestCase):
         # The Codex-only SessionStart/PostCompact dedup marker is never written for OpenCode
         self.assertNotIn("delivered_by", rec_data)
 
+        # 3. post_compact WITHOUT prior pre_compact creates fresh record and still delivers note
+        p_post_only = _run_dispatch(
+            self.hooks_root,
+            self.home,
+            "session.compaction.ended",
+            {"session_id": "oc-comp-no-pre", "cwd": str(self.repo), "trigger": "manual"},
+            group="compaction",
+            extra_env=env_extra,
+        )
+        self.assertEqual(p_post_only.returncode, 0, p_post_only.stderr)
+        d_post_only = json.loads(p_post_only.stdout)
+        self.assertEqual(d_post_only["action"], "allow")
+        self.assertIn("[compaction-handoff]", d_post_only.get("context", ""))
+        self.assertIn("manual compaction", d_post_only.get("context", ""))
+
     def test_dispatch_post_compact_opencode_ignores_codex_sessionstart_marker(self) -> None:
         """A fresh record marked delivered by a Codex SessionStart must not suppress OpenCode's note."""
         tmp_state = self.root / "tmp-comp-marker"
@@ -1223,21 +1238,6 @@ class TestOpenCodeManifestAndDispatchE2E(unittest.TestCase):
         d_post = json.loads(p_post.stdout)
         self.assertEqual(d_post["action"], "allow")
         self.assertIn("[compaction-handoff]", d_post.get("context", ""))
-
-        # 3. post_compact WITHOUT prior pre_compact creates fresh record and still delivers note
-        p_post_only = _run_dispatch(
-            self.hooks_root,
-            self.home,
-            "session.compaction.ended",
-            {"session_id": "oc-comp-no-pre", "cwd": str(self.repo), "trigger": "manual"},
-            group="compaction",
-            extra_env=env_extra,
-        )
-        self.assertEqual(p_post_only.returncode, 0, p_post_only.stderr)
-        d_post_only = json.loads(p_post_only.stdout)
-        self.assertEqual(d_post_only["action"], "allow")
-        self.assertIn("[compaction-handoff]", d_post_only.get("context", ""))
-        self.assertIn("manual compaction", d_post_only.get("context", ""))
 
     def test_dispatch_subagent_created_injects_skills_list(self) -> None:
         skill_md = self.home / ".aitools" / "skills" / "demo-sub-skill" / "SKILL.md"
