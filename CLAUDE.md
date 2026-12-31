@@ -6,7 +6,8 @@
 
 Orient every agent to aitools — Jose's central hub for managing and leveraging
 AI tooling (CLI tools, Antigravity, Claude Code, Cursor / Grok Build, OpenAI
-Codex CLI, MCP servers) consistently across all his repositories and machines.
+Codex CLI, OpenCode CLI, MCP servers) consistently across all his repositories
+and machines.
 
 ### Scope
 
@@ -26,7 +27,7 @@ install, configure, and keep aligned AI tools leveraged across every repo,
 machine and environment it supports (`reference/cross-platform-detail.md`
 "Supported platforms and environments"): CLI tools, Antigravity (`agy` CLI,
 Agents UI, IDE), Claude Code, Cursor / Grok Build, OpenAI Codex CLI (`codex`),
-MCP servers.
+OpenCode CLI V2 (`opencode`), MCP servers.
 
 aitools is also a collection of user-scope hooks, skills, rules, reference
 files and registries that together comprise the aitools harness.
@@ -74,14 +75,17 @@ When you're uncertain, ask — and suggest an answer with the question.
   `~/.cursor/skills/` in `cursor-cloud` only, `~/.grok/config.toml` fleet
   defaults), `setup-user-antigravity` (Option AGY-Direct:
   `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}` exclude guard,
-  presence-guarded), and `setup-user-codex` (inlined `~/.codex/AGENTS.md`
+  presence-guarded), `setup-user-codex` (inlined `~/.codex/AGENTS.md`
   `<= 65,536 B` + `~/.codex/config.toml` via `toml_config_merge`,
-  presence-guarded; uses universal `~/.agents/skills/`); `setup-user-skills` is
+  presence-guarded; uses universal `~/.agents/skills/`), and
+  `setup-user-opencode` (`~/.config/opencode/AGENTS.md` + the
+  `opencode.json` `instructions` merge, presence-guarded; uses universal
+  `~/.agents/skills/`; never creates `~/.opencode/`); `setup-user-skills` is
   the fallback when `~/.aitools/skills` is absent.
 - `scripts/` — the `aitools` CLI, `hh`, setup scripts (incl.
-  `setup-antigravity`, `setup-codex`, `setup-user-agents`,
-  `setup-user-antigravity`, `setup-user-codex`, `setup-user-mcp`),
-  `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
+  `setup-antigravity`, `setup-codex`, `setup-opencode`, `setup-user-agents`,
+  `setup-user-antigravity`, `setup-user-codex`, `setup-user-opencode`,
+  `setup-user-mcp`), `sync-vendored-skills.sh`, checks, `build-deploy.sh`.
 - `registries/` — governed JSON registries (tool registry, tool-ops, incidents,
   glossary, frameworks); read and write them only through their skills.
 - `tests/` — test suites, one directory per area. CI
