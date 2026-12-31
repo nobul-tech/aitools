@@ -178,6 +178,10 @@ def _parse_modified_rules(
         resolved = resolve_brief_path(item, home=home, bases=bases, must_exist=True)
         if resolved is not None:
             resolved_paths.add(resolved)
+            try:
+                resolved_paths.add(resolved.resolve())
+            except OSError:
+                pass
     return norm_keys, resolved_paths
 
 
@@ -252,6 +256,20 @@ def _read_frontmatter_lines(path: Path) -> list[str]:
     return fm_lines
 
 
+def _safe_relative_posix(resolved: Path, base: Path | None) -> str | None:
+    """Return `resolved` relative to `base` in POSIX form, normalizing 8.3/symlink aliases."""
+    if base is None:
+        return None
+    try:
+        return resolved.relative_to(base).as_posix()
+    except ValueError:
+        pass
+    try:
+        return resolved.resolve().relative_to(base.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
 def _is_modified_rule(
     resolved: Path,
     *,
@@ -261,13 +279,14 @@ def _is_modified_rule(
 ) -> bool:
     if resolved in mod_paths:
         return True
-    if project_root is not None:
-        try:
-            rel = resolved.relative_to(project_root).as_posix().lower()
-            if rel in mod_keys:
-                return True
-        except ValueError:
-            pass
+    try:
+        if resolved.resolve() in mod_paths:
+            return True
+    except OSError:
+        pass
+    rel = _safe_relative_posix(resolved, project_root)
+    if rel is not None and rel.lower() in mod_keys:
+        return True
     if resolved.name.lower() in mod_keys:
         return True
     return False
@@ -286,25 +305,26 @@ def _duplicate_auto_loaded_label(
     if not h:
         return None
 
-    rel_project: str | None = None
-    if project_root is not None:
-        try:
-            rel_project = resolved.relative_to(project_root).as_posix()
-        except ValueError:
-            rel_project = None
+    rel_project = _safe_relative_posix(resolved, project_root)
     rel_project_lower = rel_project.lower() if rel_project is not None else ""
 
-    rel_home: str | None = None
-    if home is not None:
-        try:
-            rel_home = resolved.relative_to(home).as_posix()
-        except ValueError:
-            rel_home = None
+    rel_home = _safe_relative_posix(resolved, home)
     rel_home_lower = rel_home.lower() if rel_home is not None else ""
 
     if h == "antigravity":
-        if resolved.name.lower() == "aitools-bootstrap.md":
-            return "aitools-bootstrap.md"
+        if rel_home_lower == ".gemini/gemini.md":
+            return "~/.gemini/GEMINI.md"
+        if rel_home_lower == ".gemini/config/agents.md":
+            return "~/.gemini/config/AGENTS.md"
+        if rel_home_lower == ".gemini/config/gemini.md":
+            return "~/.gemini/config/GEMINI.md"
+        if rel_home_lower == ".gemini/config/rules/agents.md":
+            return "~/.gemini/config/rules/AGENTS.md"
+        if rel_home_lower.startswith(".gemini/config/rules/") and rel_home_lower.endswith(".md"):
+            fm = _read_frontmatter_lines(resolved)
+            if any(_TRIGGER_ALWAYS_ON_RE.match(line) for line in fm):
+                return f"~/{rel_home}" if rel_home else resolved.name
+            return None
         if rel_project_lower in ("agents.md", "gemini.md"):
             return resolved.name
         if rel_project_lower.startswith(".agents/rules/") and rel_project_lower.endswith(".md"):
@@ -401,7 +421,7 @@ def audit_mission_brief(
 
     mod_keys, mod_paths = _parse_modified_rules(
         brief_text,
-        home=effective_home,
+        home=resolved_home,
         project_root=resolved_project,
         cwd=cwd,
     )
@@ -437,7 +457,7 @@ def audit_mission_brief(
         targets = _resolve_rc_targets(
             refs,
             is_user_scope_line=is_user_scope_item(item_part),
-            home=effective_home,
+            home=resolved_home,
             project_root=resolved_project,
             cwd=cwd,
             max_remaining=remaining,

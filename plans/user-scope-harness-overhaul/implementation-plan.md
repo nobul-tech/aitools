@@ -71,14 +71,14 @@ Commander Jose's 2026-12-29 rulings.
 *Updated automatically by Session Commander `7fa57ea1-3` on every mission
 launch, PR creation, blocker, review verdict, and wave transition.*
 
-- **Plan Version:** `v1.22` | **Last Updated:** `2026-12-30T14:50:00Z`
-- **Active Phase:** **10 OF 10 COMPLETED PRs MERGED ONTO `main` (`c01ec34a`:
-  `#272`, `#273`, `#274`, `#276`, `#277`, `#278`, `#279`, `#280`, `#281`,
-  `#282`) — FINAL 4 MISSIONS LAUNCHED IN PARALLEL!** Running now off
-  `c01ec34a`: **Wave 2C (`Me7bd-015` deployed ASCII fan-out reference)**,
-  **Wave 3B (`Me7bd-017` generated harness matrix + `FIG-0017-04` template)**,
-  **Wave 4A (`Me7bd-018` `/tool-adopt codex`)**, and **Wave 4B (`Me7bd-019`
-  `/tool-adopt opencode`)**!
+- **Plan Version:** `v1.25` | **Last Updated:** `2026-12-30T22:15:00Z`
+- **Active Phase:** **TAKEN OVER by Claude Code session `ee20674a` (sid4
+  `d8de`).** 11 of 14 PRs are merged on `main` (`9a1cf7b7`; `#283` merged
+  2026-12-30T22:03Z). `#284`, `#285` and `#286` are open and reviewed. Current
+  status, landing order, missions and decisions live in
+  `plans/user-scope-harness-overhaul/takeover-plan.md`; this dashboard is
+  frozen at the takeover and the Wave 0-4 specifications below stay as the
+  record.
 - **Mirror Path (Git Carry-Forward):**
   `plans/user-scope-harness-overhaul/implementation-plan.md` (committed direct
   to `main` per `CLAUDE.md` Channel exception once `md-lint` + `doc-reviewer`
@@ -95,11 +95,11 @@ launch, PR creation, blocker, review verdict, and wave transition.*
 | **W1** | `Me7bd-012` | Parallel `/tool-eval` (Phase 1–2) for `codex`, `opencode`, `markdownlint-cli2` | `[x]` Merged | `docs/Me7bd-012-eval-codex-opencode-mdlint` (PR `#274`) | **8/8 GREEN** | Merged (`3b9dbabf`); Phase 2 RFIs `24`–`26` APPROVED |
 | **W2** | `Me7bd-013` | Retire Agent Relay + `aitools-bootstrap.md` + 5-harness user fan-out + P-2 `cursor-cloud` | `[x]` Merged | `feature/Me7bd-013-retire-relay-bootstrap-fanout` (PR `#282`) | **8/8 GREEN** | Merged (`2dd2ac23` -> `c01ec34a`); `99/99` FO-0; 1st-try rebase CI |
 | **W2** | `Me7bd-014` | Update `/delegate`, `/planning`, `#270`/`#269`/`#268`/`#259` + relocate `aitools-repo.md` + wide path audit | `[x]` Merged | `docs/Me7bd-014-delegate-planning-270-259` (PR `#279`) | **8/8 GREEN** | Merged (`02857f27`); `18.5 KB`/`18.7 KB`; `.claude/skills/delegate-dev/` |
-| **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[/]` Running | `docs/Me7bd-015-deploy-harness-fanout-ref` | running | Launched off `c01ec34a`; 3 ASCII diagrams + `writing-skills` TDD |
+| **W2** | `Me7bd-015` | Author deployed ASCII-art `reference/deploy-harness-fanout.md` | `[/]` PR `#284` open, reviewed | `docs/Me7bd-015-deploy-harness-fanout-ref` (PR `#284`) | **8/8 GREEN** | Lands last; see `takeover-plan.md` mission `Md8de-003` |
 | **W3** | `Me7bd-016` | RFC-0017 `FIG-0017-11` 5-step pre-emission validation + PII-stripped logging (`durationMs`) | `[x]` Merged | `feature/Me7bd-016-rfc17-pre-emission-logging` (PR `#281`) | **8/8 GREEN** | Merged (`4464183d`); R5 review PASS; `0.048 ms` p50 (~42x under cap) |
-| **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[/]` Running | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` | running | Launched off `c01ec34a` + `delegation_duty_guard` AGY-Direct update |
-| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[/]` Running | `feature/Me7bd-018-adopt-codex` | running | Launched off `c01ec34a`; standalone installer + `codex update` |
-| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[/]` Running | `feature/Me7bd-019-adopt-opencode` | running | Launched off `c01ec34a`; `@opencode/plugin` V2, ZERO `spawnSync` |
+| **W3** | `Me7bd-017` | RFC-0017 generated `reference/harness-matrix.md` + `FIG-0017-04` template + CI hygiene | `[x]` Merged | `feature/Me7bd-017-rfc17-matrix-ci-hygiene` (PR `#283`) | **8/8 GREEN** | Merged (`16084ebb` -> `9a1cf7b7`) by session `ee20674a` on commander order |
+| **W4** | `Me7bd-018` | `/tool-adopt codex` + `setup-user-codex` + 4 `CodexAdapter` fixes + `tool-ops-codex.md` | `[/]` PR `#285` open, reviewed | `feature/Me7bd-018-adopt-codex` (PR `#285`) | 7/8 (macOS never ran) | Needs `main` merged in and one test fix; see `takeover-plan.md` mission `Md8de-001` |
+| **W4** | `Me7bd-019` | `/tool-adopt opencode` + `setup-user-opencode` + OpenCode V2 async `plugin-ts` bridge | `[/]` PR `#286` open, reviewed | `feature/Me7bd-019-adopt-opencode` (PR `#286`) | **8/8 GREEN** | 22 conflicts with `#285` to resolve; see `takeover-plan.md` mission `Md8de-002` |
 | **W4** | `Me7bd-020` | `/tool-adopt markdownlint-cli2` + `.markdownlint-cli2.jsonc` (`--engine auto`) | `[x]` Merged | `feature/Me7bd-020-adopt-markdownlint-cli2` (PR `#280`) | **8/8 GREEN** | Merged (`d68976d3` -> `0d8b254b`); `125` sh + Win ps1 + `64` py tests |
 
 ---

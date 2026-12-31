@@ -15,7 +15,8 @@
 # Invoke-GrokConfigMerge, Get-McpProfileChromeDevtoolsArgs,
 # Test-AgentsSkillsApplicable,
 # Get-RenderedUserInstructions, Get-AntigravityConfigDir,
-# Test-AntigravityInstalled, Get-OpencodeConfigDir, Test-OpencodeInstalled,
+# Test-AntigravityInstalled, Get-CodexConfigDir, Test-CodexInstalled,
+# Get-OpencodeConfigDir, Test-OpencodeInstalled,
 # ConvertTo-AntigravityRule,
 # Test-AntigravityFanoutRule, Test-AntigravityRuleBytes,
 # Test-AntigravityRulesBudget, Get-AntigravityEnabledPluginInfo,
@@ -1906,7 +1907,9 @@ function Write-ManagedFiles {
             $ok = $false
             break
         }
-        if ((Get-Item -LiteralPath $e.Path).Length -eq 0) {
+        # FileInfo.Length (Get-Item) returns 0 for NTFS symbolic links on Windows;
+        # measure target bytes via ReadAllBytes so live symlinks validate accurately.
+        if (([IO.File]::ReadAllBytes($e.Path)).Length -eq 0) {
             $script:ManagedWriteError = "validation failed: $($e.Path) is empty after the write"
             $ok = $false
             break
@@ -6764,6 +6767,38 @@ function Test-AntigravityInstalled {
     # Get-Command exempt: command-existence check with explicit fallback
     if (Get-Command agy -ErrorAction SilentlyContinue) {
         return $true
+    }
+    return $false
+}
+
+function Get-CodexConfigDir {
+    # Global OpenAI Codex config directory ($env:CODEX_HOME or %USERPROFILE%\.codex).
+    if (-not [string]::IsNullOrEmpty($env:CODEX_HOME)) {
+        $trimmed = $env:CODEX_HOME.TrimEnd('\', '/')
+        if ($trimmed) { return $trimmed }
+        return $env:CODEX_HOME
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    return (Join-Path $homeDir ".codex")
+}
+
+function Test-CodexInstalled {
+    # Returns $true if Codex config directory exists or codex CLI binary is present
+    # (on PATH or standalone %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe).
+    $cfgDir = Get-CodexConfigDir
+    if ($cfgDir -and (Test-Path -LiteralPath $cfgDir -PathType Container)) {
+        return $true
+    }
+    # Get-Command exempt: command-existence check with explicit fallback
+    if (Get-Command codex -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    if (-not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
+        # UNVERIFIED on live Windows 11: %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe
+        $standaloneExe = Join-Path $env:LOCALAPPDATA "Programs\OpenAI\Codex\bin\codex.exe"
+        if (Test-Path -LiteralPath $standaloneExe -PathType Leaf) {
+            return $true
+        }
     }
     return $false
 }

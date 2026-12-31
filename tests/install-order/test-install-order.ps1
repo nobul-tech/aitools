@@ -1,6 +1,8 @@
 # test-install-order.ps1 -- Windows TDD tests for Issue #236:
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified Deploy-Configs / deploy_configs order in scripts/aitools.ps1 and scripts/aitools
+#   - Codex + OpenCode in one install order: setup-user-opencode before setup-user-agents and
+#     setup-user-codex once in all four orchestrators
 #   - H7 Get-HarnessPython lookup (finds bare python on Windows)
 #   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
 #   - Preservation of extraction markers and no UTF-8 BOM on modified .ps1 files
@@ -69,7 +71,8 @@ $expectedSteps = @(
     'Step 14: Shell integration',
     'Step 15: Claude Code CLI',
     'Step 16: Antigravity',
-    'Step 16b: OpenCode CLI',
+    'Step 16b: OpenAI Codex CLI',
+    'Step 16c: OpenCode CLI',
     'Step 17: Vercel CLI',
     'Step 18: Pandoc',
     'Step 19: Typst',
@@ -115,6 +118,7 @@ try {
         "setup-user-agents",
         "setup-user-cursor",
         "setup-user-antigravity",
+        "setup-user-codex",
         "setup-user-mcp",
         "setup-cursor-ide-mcp",
         "setup-user-skills",
@@ -159,24 +163,53 @@ try {
     $mapOk = (
         ($aitoolsBash -cmatch 'setup-user-agents\)\s+tool="agents skills"') -and
         ($aitoolsBash -cmatch 'setup-user-antigravity\)\s+tool="antigravity"') -and
+        ($aitoolsBash -cmatch 'setup-user-codex\)\s+tool="codex"') -and
         ($aitoolsBash -cmatch 'setup-user-opencode\)\s+tool="opencode"') -and
         (-not $aitoolsBash.Contains('antigravity plugin')) -and
         ($aitoolsPs1 -cmatch '"setup-user-agents"\s*\{\s*"agents skills"') -and
         ($aitoolsPs1 -cmatch '"setup-user-antigravity"\s*\{\s*"antigravity"') -and
+        ($aitoolsPs1 -cmatch '"setup-user-codex"\s*\{\s*"codex"') -and
         ($aitoolsPs1 -cmatch '"setup-user-opencode"\s*\{\s*"opencode"') -and
         (-not $aitoolsPs1.Contains('antigravity plugin')) -and
+        ($instSh -cmatch "setup-codex\)\s+printf 'codex'") -and
         ($instSh -cmatch "setup-opencode\)\s+printf 'opencode'") -and
         ($instSh -cmatch "setup-user-agents\)\s+printf 'agents skills'") -and
         ($instSh -cmatch "setup-user-antigravity\)\s+printf 'antigravity'") -and
+        ($instSh -cmatch "setup-user-codex\)\s+printf 'codex'") -and
         ($instSh -cmatch "setup-user-opencode\)\s+printf 'opencode'") -and
         (-not $instSh.Contains('antigravity plugin')) -and
+        ($instPs1 -cmatch '"setup-codex"\s*\{\s*return\s+"codex"') -and
         ($instPs1 -cmatch '"setup-opencode"\s*\{\s*return\s+"opencode"') -and
         ($instPs1 -cmatch '"setup-user-agents"\s*\{\s*return\s+"agents skills"') -and
         ($instPs1 -cmatch '"setup-user-antigravity"\s*\{\s*return\s+"antigravity"') -and
+        ($instPs1 -cmatch '"setup-user-codex"\s*\{\s*return\s+"codex"') -and
         ($instPs1 -cmatch '"setup-user-opencode"\s*\{\s*return\s+"opencode"') -and
         (-not $instPs1.Contains('antigravity plugin'))
     )
-    Check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-user-antigravity -> antigravity, and setup-user-opencode/setup-opencode -> opencode" $mapOk
+    Check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-user-antigravity -> antigravity, setup-user-codex/setup-codex -> codex, and setup-user-opencode/setup-opencode -> opencode" $mapOk
+
+    # --- 2b. Codex + OpenCode in one install order ---------------------------
+    # setup-user-opencode before setup-user-agents (so .config\opencode exists
+    # when .agents\skills\ is filled) and setup-user-codex exactly once, in all
+    # four orchestrators (twin of the .sh "combined" check).
+    $combinedLists = [ordered]@{
+        "scripts/aitools"             = $gotSyncSh
+        "scripts/aitools.ps1"         = $gotSyncPs
+        "scripts/aitools-install.sh"  = $shDeploy
+        "scripts/aitools-install.ps1" = $psDeploy
+    }
+    $combinedProblems = @()
+    foreach ($name in $combinedLists.Keys) {
+        $l = @($combinedLists[$name])
+        foreach ($need in @("setup-user-opencode", "setup-user-agents", "setup-user-codex")) {
+            $n = @($l | Where-Object { $_ -ceq $need }).Count
+            if ($n -ne 1) { $combinedProblems += "${name}: $need appears $n time(s), expected exactly 1" }
+        }
+        $iOc = [Array]::IndexOf([string[]]$l, "setup-user-opencode")
+        $iAg = [Array]::IndexOf([string[]]$l, "setup-user-agents")
+        if ($iOc -ge 0 -and $iAg -ge 0 -and $iOc -gt $iAg) { $combinedProblems += "${name}: setup-user-opencode runs after setup-user-agents" }
+    }
+    Check "combined: all four orchestrators run setup-user-opencode before setup-user-agents and setup-user-codex exactly once" ($combinedProblems.Count -eq 0) ($combinedProblems -join "; ")
 
     # --- 3. Agent Relay Channel retirement & H7 Get-HarnessPython ------------
     $retiredFiles = @(
@@ -248,7 +281,7 @@ try {
     Check "usage: scripts/aitools.ps1 -Help has no retired relay or Step 25 text" (-not ($usageOut -match 'Step 25|Step 22|relay|AGENTS\.md')) "out=$usageOut"
 
     # --- 5. No UTF-8 BOM on modified .ps1 files ------------------------------
-    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "scripts\setup-opencode.ps1", "scripts\setup-user-opencode.ps1", "scripts\check-post-push.ps1", "tests\install-order\test-install-order.ps1", "tests\opencode\test-setup-opencode.ps1", "tests\opencode\test-setup-user-opencode.ps1")) {
+    foreach ($rel in @("scripts\aitools-install.ps1", "scripts\aitools.ps1", "scripts\setup-pywinpty.ps1", "scripts\setup-brew.ps1", "scripts\setup-markdownlint-cli2.ps1", "scripts\setup-codex.ps1", "scripts\setup-user-codex.ps1", "scripts\aitools-lib.ps1", "scripts\setup-user-agents.ps1", "scripts\setup-user-cursor.ps1", "scripts\setup-user-claude.ps1", "scripts\setup-user-skills.ps1", "scripts\setup-opencode.ps1", "scripts\setup-user-opencode.ps1", "scripts\check-post-push.ps1", "tests\install-order\test-install-order.ps1", "tests\opencode\test-setup-opencode.ps1", "tests\opencode\test-setup-user-opencode.ps1")) {
         $bytes = [IO.File]::ReadAllBytes((Join-Path $root $rel))
         $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
         Check "nobom: $rel has no leading UTF-8 BOM" (-not $hasBom)

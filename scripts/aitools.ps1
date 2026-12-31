@@ -208,7 +208,7 @@ function Deploy-Configs {
     # Unified Phase E order (Issue #236 H5): matches aitools-install Step 24
     # (setup-user-opencode runs before setup-user-agents so .config\opencode
     # exists for .agents\skills\; setup-user-cursor before setup-cursor-ide-mcp).
-    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-opencode.ps1", "setup-user-agents.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
+    $deployScripts = @("deploy-harness.ps1", "setup-user-claude.ps1", "setup-user-opencode.ps1", "setup-user-agents.ps1", "setup-user-cursor.ps1", "setup-user-antigravity.ps1", "setup-user-codex.ps1", "setup-user-mcp.ps1", "setup-cursor-ide-mcp.ps1", "setup-user-skills.ps1", "setup-user-settings.ps1", "setup-user-hooks.ps1")
     $errors = 0
     $script:deployAborted = $false   # the caller reads it (Invoke-DeployAbort sets it)
     $env:AITOOLS_DEPLOY = "1"
@@ -229,6 +229,7 @@ function Deploy-Configs {
             "setup-cursor-ide-mcp"   { "cursor ide mcp"; break }
             "setup-user-cursor"      { "cursor cli"; break }
             "setup-user-antigravity" { "antigravity"; break }
+            "setup-user-codex"       { "codex"; break }
             "setup-user-opencode"    { "opencode"; break }
             "setup-user-settings"    { "claude settings"; break }
             "setup-user-hooks"     { "claude hooks"; break }

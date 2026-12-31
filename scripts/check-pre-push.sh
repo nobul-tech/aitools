@@ -37,7 +37,7 @@ fi
 
 if [ "$COMMIT_COUNT" -eq 0 ]; then
     echo "No unpushed commits found."
-    step_skip "1-11" "All steps" "nothing to push"
+    step_skip "1-12" "All steps" "nothing to push"
     print_summary
     exit 0
 fi
@@ -182,12 +182,15 @@ fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2) + "\n");
         # counted error such as this machine having no profile); 2+ is a crash or a
         # syntax error. "resolver missing" in the output or the run summary is the
         # B8a failure. The claude script must also report its profile source.
+        # Seed a temporary .codex dir in the isolated fake home so setup-user-codex
+        # passes its presence guard and exercises Step 2's embedded profile resolver.
+        mkdir -p "$d7_tmp/home/.codex"
         d7_smoke=""
-        for d7_s in setup-user-claude.sh setup-user-settings.sh setup-user-cursor.sh setup-user-hooks.sh; do
+        for d7_s in setup-user-claude.sh setup-user-settings.sh setup-user-cursor.sh setup-user-codex.sh setup-user-hooks.sh; do
             d7_sum="$d7_tmp/smoke-summary"
             : > "$d7_sum"
             d7_s_rc=0
-            d7_s_out=$(env -u AITOOLS_PROFILE_FILE -u AITOOLS_MACHINE_ALIAS -u AITOOLS_PROFILE_SH -u AITOOLS_PROFILE_PS1 \
+            d7_s_out=$(env -u AITOOLS_PROFILE_FILE -u AITOOLS_MACHINE_ALIAS -u AITOOLS_PROFILE_SH -u AITOOLS_PROFILE_PS1 -u CODEX_HOME \
                 HOME="$d7_tmp/home" AITOOLS_LOG_DIR="$d7_tmp/logs" AITOOLS_USER_REPO_PATH="$d7_tmp/dot" \
                 AITOOLS_SUMMARY_FILE="$d7_sum" \
                 bash "$d7_tmp/dot/deploy/$d7_s" --dry-run < /dev/null 2>&1) || d7_s_rc=$?
@@ -201,6 +204,9 @@ fs.writeFileSync(process.argv[2], JSON.stringify(c, null, 2) + "\n");
             elif [ "$d7_s" = "setup-user-claude.sh" ] && [ -f "$d7_tmp/dot/profile.json" ] \
                 && ! printf '%s\n' "$d7_s_out" | grep 'Profile source: live' >/dev/null; then
                 d7_smoke="$d7_smoke $d7_s(live profile not used)"
+            elif [ "$d7_s" = "setup-user-codex.sh" ] \
+                && ! printf '%s\n' "$d7_s_out" | grep 'Step 2: Codex config.toml' >/dev/null; then
+                d7_smoke="$d7_smoke $d7_s(presence guard skipped Step 2)"
             fi
         done
         # The endpoint path (review m2): the same claude script on a machine without
@@ -292,6 +298,32 @@ else
     else
         echo "$rmeta_out"
         step_fail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmeta_rc)"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# 12. Harness matrix freshness (reference/harness-matrix.md)
+# ---------------------------------------------------------------------------
+PYTHON12=""
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON12="python3"
+elif command -v python >/dev/null 2>&1; then
+    PYTHON12="python"
+fi
+if [ -z "$PYTHON12" ]; then
+    step_fail "12" "Harness matrix freshness" "python3 not found (required to run scripts/generate-harness-matrix.py)"
+else
+    # The helper exits 0 when up to date, 1 on missing/drifted matrix, 2 on usage/env/input errors.
+    hmat_rc=0
+    hmat_out=$("$PYTHON12" "$REPO_ROOT/scripts/generate-harness-matrix.py" --root "$REPO_ROOT" --check 2>&1) || hmat_rc=$?
+    if [ "$hmat_rc" -eq 0 ]; then
+        step_pass "12" "Harness matrix freshness" "reference/harness-matrix.md matches generator output"
+    elif [ "$hmat_rc" -eq 1 ]; then
+        echo "$hmat_out"
+        step_fail "12" "Harness matrix freshness" "reference/harness-matrix.md is out of date -- run: python3 scripts/generate-harness-matrix.py --write"
+    else
+        echo "$hmat_out"
+        step_fail "12" "Harness matrix freshness" "generate-harness-matrix.py error (exit $hmat_rc)"
     fi
 fi
 

@@ -687,6 +687,7 @@ if (-not (Test-Path $versionsJson)) {
         'brew'             = @('brew', '--version')
         'vercel-cli'       = @('vercel', '--version')
         'antigravity-cli'  = @('agy', '--version')
+        'codex'            = @('codex', '--version')
         'opencode'         = @('opencode', '--version')
         'grok-build'       = @('agent', '--version')
         'node'             = @('node', '--version')

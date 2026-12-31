@@ -390,6 +390,62 @@ class TestStep3WireContractValidation(unittest.TestCase):
         self.assertEqual(res_cdx_bad.outcome, "fallback")
         self.assertEqual((res_cdx_bad.exit_code, res_cdx_bad.stdout, res_cdx_bad.stderr), (0, "", ""))
 
+        # Codex SubagentStart, PreCompact, PostCompact schema validation + 12,288 B wire cap
+        self.assertEqual(HARNESS_BYTE_CAPS["codex"], 12_288)
+        for ev_name, native_name in (
+            ("subagent_start", "SubagentStart"),
+            ("pre_compact", "PreCompact"),
+            ("post_compact", "PostCompact"),
+        ):
+            ok_payload = (
+                json.dumps(
+                    {
+                        "hookSpecificOutput": {
+                            "hookEventName": native_name,
+                            "additionalContext": f"Codex {native_name} context",
+                        }
+                    },
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+            res_ok = validate_and_sanitize("codex", ev_name, 0, ok_payload, "")
+            self.assertEqual(res_ok.outcome, "ok", f"event={ev_name} err={res_ok.error_reason!r}")
+            self.assertEqual(res_ok.stdout, ok_payload)
+            self.assertEqual(res_ok.stderr, "")
+
+            # Empty stdout allowed (silent no-op)
+            res_empty = validate_and_sanitize("codex", ev_name, 0, "", "")
+            self.assertEqual(res_empty.outcome, "ok")
+            self.assertEqual((res_empty.exit_code, res_empty.stdout, res_empty.stderr), (0, "", ""))
+
+            # Foreign key rejected -> fail-open (0, "", "")
+            res_bad = validate_and_sanitize("codex", ev_name, 0, '{"injectSteps":[]}\n', "")
+            self.assertEqual(res_bad.outcome, "fallback")
+            self.assertEqual((res_bad.exit_code, res_bad.stdout, res_bad.stderr), (0, "", ""))
+
+            # Oversized (> 12,288 B) multi-byte payload truncated deterministically <= 12,288 B
+            big_payload = (
+                json.dumps(
+                    {
+                        "hookSpecificOutput": {
+                            "hookEventName": native_name,
+                            "additionalContext": "\u4e2d" * 6000,
+                        }
+                    },
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            self.assertGreater(len(big_payload.encode("utf-8")), 12_288)
+            res_trunc = validate_and_sanitize("codex", ev_name, 0, big_payload, "")
+            self.assertEqual(res_trunc.outcome, "truncated", f"event={ev_name} err={res_trunc.error_reason!r}")
+            self.assertLessEqual(len(res_trunc.stdout.encode("utf-8")), 12_288)
+            parsed_trunc = json.loads(res_trunc.stdout)
+            self.assertEqual(parsed_trunc["hookSpecificOutput"]["hookEventName"], native_name)
+            self.assertTrue(parsed_trunc["hookSpecificOutput"]["additionalContext"].endswith(TRUNCATION_MARKER))
+
         res_grok_ok = validate_and_sanitize("grok-tui", "pre_tool_use", 0, '{"decision":"deny","reason":"no"}\n', "")
         self.assertEqual(res_grok_ok.outcome, "ok")
 

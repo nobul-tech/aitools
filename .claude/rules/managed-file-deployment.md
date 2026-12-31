@@ -35,9 +35,9 @@ only in merge strategy.
 
 | Type | Merge strategy | Files |
 |------|---------------|-------|
-| Markdown | Interactive diff review via `deploy_managed_file` (SOURCE is the source of truth; one menu: overwrite / accept & adopt / merge & adopt / skip / abort); rendered `~/.aitools/instructions/USER.md` uses `MANAGED_NO_REVIEW=true` / `-NoReview` (read-only copy, backup kept) | `CLAUDE.md`, `~/.aitools/instructions/USER.md`, `~/.claude/rules/*.md`, `~/.cursor/rules/*.mdc` (converted, no adopt) + `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, no adopt), `~/.gemini/config/AGENTS.md` (no YAML frontmatter, `< 24,000 B`, no adopt), `~/.gemini/config/rules/*.md` (`trigger: always_on`, `< 24,000 B`/file, no adopt), every file of a skill directory (`~/.claude/skills/<name>/**`, `~/.agents/skills/<name>/**`, and `~/.cursor/skills/<name>/**` in `cursor-cloud` only) |
-| JSON config | Read-then-merge on managed fields. Profile-sourced fields (`settings.json`) use granular field-level review (`sync_managed_json` / `Sync-ManagedJson`: auto-adopt when profile silent, per-leaf overwrite/adopt/skip/abort on divergence); harness-managed keys (`hooks` in `~/.claude/settings.json`, `aitools-*` in `~/.gemini/config/hooks.json`, `version` + `hooks` in `~/.cursor/hooks.json`), Antigravity MCP (`~/.gemini/config/mcp_config.json`, 3-state read-only `config.json.plugins` guard), and Antigravity skills collision guard (`~/.gemini/config/skills.json` `"exclude"` with anchored `"/.agents/skills/<name>"` entries, omitting `"entries"` per RFI `e7bd-15`, preserving user keys & custom excludes, POSIX `python3` fallback when `node` is absent) reconcile silently. Repo-owned internal manifest `~/.aitools/hooks/hooks-manifest.json` deploys with `MANAGED_NO_REVIEW=true` / `-NoReview` (whole-file overwrite with backup, zero review). Other JSON deployed through `deploy_managed_file` is reviewed field by field with SOURCE owning every field (`review_json_fields` / `Review-JsonFields`: `[o]verwrite` removes `local-only` keys interactively or under `--force`; safe EOF `s`, non-interactive `keep`; no merge). `~/.gemini/config/config.json` is read-only / never modified | `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json` (single global target, RFI `1d6c-19`), `~/.gemini/config/skills.json`, `~/.aitools/hooks/hooks-manifest.json`, deployed JSON |
-| TOML config | Read-then-merge of managed fleet defaults (`[compat.cursor]` `{rules,agents,skills,hooks,mcps}` = `false`) + every leaf of `profile.json` `grok.config` (profile overrides defaults) via `toml_config_merge` / `Invoke-TomlConfigMerge` (backwards-compatible aliases `grok_config_merge` / `Invoke-GrokConfigMerge`). Presence-guarded on `${GROK_HOME:-~/.grok}` (never creates it). No review menu. Backup, write, validate by re-rendering. A file that does not parse is left unchanged. Preserved: every other byte. Script: `setup-user-cursor.sh/.ps1` step 6. Summary tool name: `grok config` | `~/.grok/config.toml`, or `$GROK_HOME/config.toml` when `GROK_HOME` is set and non-empty |
+| Markdown | Interactive diff review via `deploy_managed_file` (SOURCE is the source of truth; one menu: overwrite / accept & adopt / merge & adopt / skip / abort); rendered `~/.aitools/instructions/USER.md` uses `MANAGED_NO_REVIEW=true` / `-NoReview` (read-only copy, backup kept) | `CLAUDE.md`, `~/.aitools/instructions/USER.md`, `~/.claude/rules/*.md`, `~/.cursor/rules/*.mdc` (converted, no adopt) + `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, no adopt), `~/.gemini/config/AGENTS.md` (no YAML frontmatter, `< 24,000 B`, no adopt), `~/.gemini/config/rules/*.md` (`trigger: always_on`, `< 24,000 B`/file, no adopt), `~/.codex/AGENTS.md` (inlined `USER.md` + non-retired rules, `<= 65,536 B`, no adopt; `AGENTS.override.md` emits `WARN`), every file of a skill directory (`~/.claude/skills/<name>/**`, `~/.agents/skills/<name>/**`, and `~/.cursor/skills/<name>/**` in `cursor-cloud` only) |
+| JSON config | Read-then-merge on managed fields. Profile-sourced fields (`settings.json`) use granular field-level review (`sync_managed_json` / `Sync-ManagedJson`: auto-adopt when profile silent, per-leaf overwrite/adopt/skip/abort on divergence); harness-managed keys (`hooks` in `~/.claude/settings.json`, `aitools-*` in `~/.gemini/config/hooks.json`, `version` + `hooks` in `~/.cursor/hooks.json`, Tier-2 opt-in `description` + `hooks` in `~/.codex/hooks.json` with dual `command`/`commandWindows`), Antigravity MCP (`~/.gemini/config/mcp_config.json`, 3-state read-only `config.json.plugins` guard), and Antigravity skills collision guard (`~/.gemini/config/skills.json` `"exclude"` with anchored `"/.agents/skills/<name>"` entries, omitting `"entries"` per RFI `e7bd-15`, preserving user keys & custom excludes, POSIX `python3` fallback when `node` is absent) reconcile silently. Repo-owned internal manifest `~/.aitools/hooks/hooks-manifest.json` deploys with `MANAGED_NO_REVIEW=true` / `-NoReview` (whole-file overwrite with backup, zero review). Other JSON deployed through `deploy_managed_file` is reviewed field by field with SOURCE owning every field (`review_json_fields` / `Review-JsonFields`: `[o]verwrite` removes `local-only` keys interactively or under `--force`; safe EOF `s`, non-interactive `keep`; no merge). `~/.gemini/config/config.json` is read-only / never modified | `~/.claude/settings.json`, `~/.cursor/mcp.json`, `~/.cursor/hooks.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/config/hooks.json` (single global target, RFI `1d6c-19`), `~/.gemini/config/skills.json`, `~/.codex/hooks.json` (Tier-2 opt-in), `~/.aitools/hooks/hooks-manifest.json`, deployed JSON |
+| TOML config | Read-then-merge of managed fleet defaults + profile leaves via `toml_config_merge` / `Invoke-TomlConfigMerge` (backwards-compatible aliases `grok_config_merge` / `Invoke-GrokConfigMerge`). Grok (`setup-user-cursor.sh/.ps1` step 6, summary `grok config`, presence-guarded on `${GROK_HOME:-~/.grok}`): `[compat.cursor]` `{rules,agents,skills,hooks,mcps}` = `false` + `profile.json` `grok.config`. Codex (`setup-user-codex.sh/.ps1` step 2, summary `codex config`, presence-guarded via `codex_is_installed` / `Test-CodexInstalled`): `project_doc_max_bytes = 65536` + `[features] multi_agent = true` + `profile.json` `codex.config`, strictly preserving `[hooks.state]`. No review menu. Backup, write, validate by re-rendering. Unparseable files stay unchanged. Preserved: every other byte | `~/.grok/config.toml` (`$GROK_HOME/config.toml`), `~/.codex/config.toml` (`$CODEX_HOME/config.toml`) |
 | Hook engine & scripts | Two-stage: `deploy-harness` deploys `shared/hooks/**` (`tree`) into `~/.aitools/hooks/` via `deploy_managed_file` (diff review + adopt on hook code files; `MANAGED_NO_REVIEW=true` / `-NoReview` on internal `hooks-manifest.json`) + `.aitools-hooks-manifest` and `scripts/register-hooks.py` into `~/.aitools/bin/`; `setup-user-hooks` -> `register-hooks.py` registers `dispatch.py` into native harness configs and cleans manifest `retired[]` / `migrated_legacy[]` from `~/.claude/hooks/` (preserving user-created `*.sh` with reverse discovery) | `~/.aitools/hooks/**` (`dispatch.py`, `hooks-manifest.json`, `ait_hooks/**`, `legacy/workflow-delegation-guard.sh`), `~/.aitools/bin/*.py` |
 
 `deploy_managed_file()` / `Deploy-ManagedFile` is defined in
@@ -67,7 +67,7 @@ Deployed content originates from two repos:
 |--------|----------|-----------------|
 | Dotprofile repo (`aitools-<username>`) | Primary (wins if present) | CLAUDE.md template, profile.json (preferences, identity, machine profiles, optional `mcp.chromeDevtoolsArgs`). Its `claude/rules/` and `claude/skills/` are not harness sources (commander, 2026-11-06) |
 | aitools repo (`shared/`) | Fallback | `claude-shared.md` template, hook engine (`shared/hooks/`), skills, rules, shell aliases |
-| aitools repo -> `~/.aitools/` (`deploy-harness`) | Rules, skills, and hooks from `shared/` only (commander, 2026-11-06; PR `#222`/`#227`; Option AGY-Direct RFI `e7bd-14`) | reference (read-only), registries (read-only), hooks (`tree` from `shared/hooks/` + `.aitools-hooks-manifest`), skills (`units` + `.aitools-skills-manifest`), rules (`flat-md` + `.aitools-rules-manifest`), `instructions/USER.md` (rendered once via `render_user_instructions` / `Get-RenderedUserInstructions` with `MANAGED_NO_REVIEW=true` / `-NoReview`), bin (5 Python CLIs: `harness-db.py`, `read-session.py`, `read-session-full.py`, `ait-harvest.py`, `register-hooks.py`), and `config.json` generated from `profile.json`; backs up and removes retired legacy `~/.aitools/antigravity/`. Rules, instructions, and skills reach harnesses via `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`, and `setup-user-antigravity`; hooks are registered by `setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`. Detail: `@reference/harness.md` "Deployed harness (`~/.aitools`)", `@reference/artifact-manifests.md`, `@reference/rules.md`, `@reference/skills.md` |
+| aitools repo -> `~/.aitools/` (`deploy-harness`) | Rules, skills, and hooks from `shared/` only (commander, 2026-11-06; PR `#222`/`#227`; Option AGY-Direct RFI `e7bd-14`) | reference (read-only), registries (read-only), hooks (`tree` from `shared/hooks/` + `.aitools-hooks-manifest`), skills (`units` + `.aitools-skills-manifest`), rules (`flat-md` + `.aitools-rules-manifest`), `instructions/USER.md` (rendered once via `render_user_instructions` / `Get-RenderedUserInstructions` with `MANAGED_NO_REVIEW=true` / `-NoReview`), bin (5 Python CLIs: `harness-db.py`, `read-session.py`, `read-session-full.py`, `ait-harvest.py`, `register-hooks.py`), and `config.json` generated from `profile.json`; backs up and removes retired legacy `~/.aitools/antigravity/`. Rules, instructions, and skills reach harnesses via `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`, `setup-user-antigravity`, and `setup-user-codex`; hooks are registered by `setup-user-hooks` -> `~/.aitools/bin/register-hooks.py`. Detail: `@reference/harness.md` "Deployed harness (`~/.aitools`)", `@reference/artifact-manifests.md`, `@reference/rules.md`, `@reference/skills.md` |
 
 - **Template interpolation**: `{{PLACEHOLDER}}` tokens in `CLAUDE.md` are
   replaced with this machine's profile values when the setup script runs on
@@ -93,14 +93,18 @@ Deployed content originates from two repos:
   (converted to `.mdc`, no adopt) plus `~/.cursor/rules/user-preferences.mdc`
   (`alwaysApply: true`, from `~/.aitools/instructions/USER.md`, RFI `e7bd-16`,
   and stripping zombie `## Agent relay channel` from `~/.cursor/AGENTS.md`),
-  and `setup-user-antigravity` (presence-guarded on `~/.gemini/config`) into
+  `setup-user-antigravity` (presence-guarded on `~/.gemini/config`) into
   `~/.gemini/config/rules/*.md` via `antigravity_rule_from_md` /
   `ConvertTo-AntigravityRule` (`trigger: always_on` added on fan-out only, no
   adopt, `< 24,000 B`/file, `60,000 B` advisory aggregate warning, retired rule
-  backups outside `rules/` in `~/.aitools/backups/antigravity-rules/`). All
-  three update managed files, preserve unmanaged files, and prune retired
-  fan-out copies. Detail: `@reference/harness.md` "Rules manifest and retired
-  rules", `@reference/rules.md`.
+  backups outside `rules/` in `~/.aitools/backups/antigravity-rules/`), and
+  `setup-user-codex` (presence-guarded via `codex_is_installed` /
+  `Test-CodexInstalled`) inlining non-retired rules alongside `USER.md` into
+  `~/.codex/AGENTS.md` (`<= 65,536 B`, no adopt; never writes Markdown into
+  `~/.codex/rules/`, which is Codex's Starlark execpolicy engine). All four
+  update managed files, preserve unmanaged files, and honor retired rules in
+  `.aitools-rules-manifest`. Detail: `@reference/harness.md` "Rules manifest
+  and retired rules", `@reference/rules.md`.
 - **Antigravity Option AGY-Direct (`RFI e7bd-14`, `e7bd-15`, `e7bd-28`)**: the
   legacy bootstrap plugin is 100% retired; `deploy-harness` safely backs up and
   removes `~/.aitools/antigravity/` to `~/.aitools/antigravity.bak.<UTC>/`.
@@ -148,8 +152,11 @@ Deployed content originates from two repos:
   `legacy/workflow-delegation-guard.sh`), deployed recursively (`tree`) by
   `deploy-harness` to `~/.aitools/hooks/` + `.aitools-hooks-manifest`, then
   registered into `~/.claude/settings.json`, `~/.gemini/config/hooks.json`
-  (single global target, RFI `1d6c-19`), and `~/.cursor/hooks.json` by
-  `setup-user-hooks` -> `~/.aitools/bin/register-hooks.py` (`Q-HAK-2`,
+  (single global target, RFI `1d6c-19`), `~/.cursor/hooks.json`, and Tier-2
+  opt-in `~/.codex/hooks.json` (`setup-user-hooks.sh --harnesses codex` /
+  `setup-user-hooks.ps1 -Harness codex`; requiring `/hooks` SHA-256 trust
+  approval in Codex CLI) by `setup-user-hooks` ->
+  `~/.aitools/bin/register-hooks.py` (`Q-HAK-2`,
   `Q-HAK-4` fail-fast exit 1 if `deploy-harness` has not run; writes
   `.deployed-harnesses.json`; cleans manifest `retired[]` /
   `migrated_legacy[]` from `~/.claude/hooks/` while preserving user-created
@@ -192,7 +199,9 @@ These apply equally regardless of file type:
    `_agy_rule_has_always_on` / `Test-AgyRuleHasAlwaysOn`, `< 24,000`-byte
    per-file cap, and `60,000`-byte advisory aggregate warning via
    `antigravity_rules_check_budget` / `Test-AntigravityRulesBudget`;
-   `~/.cursor/rules/*.mdc` checks `---` frontmatter). Shell/Python scripts:
+   `~/.cursor/rules/*.mdc` checks `---` frontmatter; `~/.codex/AGENTS.md`
+   enforces `1..65,536`-byte UTF-8 pre-write and post-write checks with
+   rollback on violation). Shell/Python scripts:
    non-empty + executable bit preserved where source is executable.
 4. **Outcome tracking**: every deployment must resolve to a governed
    outcome and report it through the `aitools-lib` helpers
@@ -224,6 +233,7 @@ Examples:
 | `~/.claude/settings.json` | hook command (`dispatch.py`) | `<py> "C:/Users/.../.aitools/hooks/dispatch.py" --harness claude-code ...` (forward slashes; Git Bash) | `<py> "/Users/.../.aitools/hooks/dispatch.py" --harness claude-code ...` | `<py> "/home/.../.aitools/hooks/dispatch.py" --harness claude-code ...` (`/root/...` as root) |
 | `~/.gemini/config/hooks.json` (Windows `# UNVERIFIED`) | hook command (`dispatch.py`) | `call "<py_win>" "C:\Users\...\.aitools\hooks\dispatch.py" --harness antigravity ...` (`cmd /c`; `call` when `<py_win>` has spaces) | `<py> "/Users/.../.aitools/hooks/dispatch.py" --harness antigravity ...` | `<py> "/home/.../.aitools/hooks/dispatch.py" --harness antigravity ...` |
 | `~/.cursor/hooks.json` | hook command (`dispatch.py`) | `& "<py_posix>" "C:/Users/.../.aitools/hooks/dispatch.py" --harness cursor ...` (PowerShell `&`) | `<py> "/Users/.../.aitools/hooks/dispatch.py" --harness cursor ...` | `<py> "/home/.../.aitools/hooks/dispatch.py" --harness cursor ...` |
+| `~/.codex/hooks.json` (Tier-2 opt-in; Windows `# UNVERIFIED`) | hook `command` + `commandWindows` (`dispatch.py`) | `commandWindows`: `<py_win> "C:\Users\...\.aitools\hooks\dispatch.py" --harness codex ...` (emitted alongside POSIX `command`) | `command`: `<py> "/Users/.../.aitools/hooks/dispatch.py" --harness codex ...` (emitted alongside `commandWindows`) | `command`: `<py> "/home/.../.aitools/hooks/dispatch.py" --harness codex ...` (emitted alongside `commandWindows`) |
 
 Scripts must NEVER write cross-platform values (e.g., macOS paths on
 Windows) or another environment's values. The OS guard + platform

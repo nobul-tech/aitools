@@ -707,6 +707,234 @@
       "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
       "verificationMethod": "echo camelCase JSON | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --hook <id> (expect exit 0 + strict protojson {\"decision\":\"allow\"} in observe mode or {\"decision\":\"deny\",\"reason\":\"...\"} in enforce mode; see tests/hooks/test-ait-hooks-adapters.py); launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; Task 14 live real-HOME hooks.json canary pending commander run"
     },
+    "codex": {
+      "displayName": "OpenAI Codex CLI",
+      "synonyms": ["codex", "Codex CLI", "OpenAI Codex", "codex-cli"],
+      "formerKeys": [],
+      "reference": "reference/tool-ops-codex.md",
+      "scope": "OpenAI Codex CLI (standalone codex binary) operational behavior for running the aitools harness: RFC-0017 per-surface cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, universal ~/.agents/skills/ hub, Starlark execpolicy .rules boundary, hooks contract (~/.codex/hooks.json + /hooks SHA-256 trust), and verification probes. Desktop ChatGPT.app is a separate surface inheriting zero CLI qualification credit. Install/upgrade methods belong in /tool-registry",
+      "governanceModes": {
+        "hooks": "audit",
+        "contextInjection": "audit",
+        "kpis": "audit",
+        "versionDeps": "audit",
+        "verifications": "audit"
+      },
+      "hooksStatus": "OpenAI Codex CLI hooks run via shared/hooks/dispatch.py --harness codex (shared/hooks/hooks-manifest.json v2.0, Tier-2 opt-in, shared/hooks/ait_hooks/adapters/codex.py) registered in $CODEX_HOME/hooks.json (default ~/.codex/hooks.json; Windows %USERPROFILE%\\.codex\\hooks.json # UNVERIFIED) by scripts/register-hooks.py (invoked via setup-user-hooks.sh --harnesses codex or setup-user-hooks.ps1 -Harness codex). CodexAdapter emits both POSIX command and Windows commandWindows on every handler, clamps SessionEnd timeout <= 3s, and never inlines [hooks] in config.toml. Codex requires explicit user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop), stored in config.toml [hooks.state] (preserved by setup-user-codex). pre_emit.py enforces strict _validate_codex_schema within a 12,288 B wire cap. All PreToolUse hooks default to observe mode (HAK-11), and standing-order-guard runs Codex-safe (skipping file-op checks because capabilities.file_read.codex is empty). Isolated-HOME dispatch probes (11/11) and 254/254 Python hook unit tests pass on macOS; live real-HOME Codex CLI /hooks canary is PENDING commander run",
+      "hooks": [
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Initialize session scratch directory, count stale scratch dirs, announce newest handoff, and register session in Harness SQLite DB once without touching .scratch/.current-session"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvest orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py on SessionStart"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensure local harness dashboard service is running on SessionStart"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "compact",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Deliver compaction handoff note on SessionStart(source=compact), symmetrically deduplicated with PostCompact within 60s so each compaction delivers once regardless of event order"
+        },
+        {
+          "event": "SubagentStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SubagentStart --group subagent_start (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Inject child-scoped dynamic [skills-list] (<= 9,000 chars) discovering universal ~/.agents/skills/ plus project and harness skill roots"
+        },
+        {
+          "event": "PreCompact",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreCompact --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Snapshot last assistant reply and transcript path before Codex context compaction"
+        },
+        {
+          "event": "PostCompact",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event PostCompact --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Deliver post-compaction handoff note via hookSpecificOutput.additionalContext, symmetrically deduplicated with SessionStart(source=compact) within 60s so each compaction delivers once regardless of event order"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Bash",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreToolUse --group shell (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Check Bash commands against the 9 universal shell and package-runner standing orders in observe mode (HAK-11); automatically skips the 6 dedicated file-op checks (cat/head/tail/sed/awk/echo-redirect) because capabilities.file_read.codex is empty"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "spawn_agent|Agent|Task",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreToolUse --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Score spawn_agent/Agent/Task prompt (prompt/message/task) against the ten /delegate elements in observe mode (HAK-11), emitting hookSpecificOutput.additionalContext on gaps"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "apply_patch|Edit|Write",
+          "script": "shared/hooks/dispatch.py --harness codex --event PostToolUse --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Extract all unique patched file paths from multi-file apply_patch payloads into CanonicalEvent.file_paths, resolve each via event.cwd-anchored symlink walker resolve_safe_path(), strip CRLF, ensure POSIX +x, and promote tracked git index mode to 100755"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event Stop --group stop (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Save last assistant reply at turn stop so /handoff survives Codex context compaction"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event Stop --group stop (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Deliver unacknowledged commander directives/feedback from session DB via {\"decision\":\"block\",\"reason\":\"...\"} when stop_hook_active is false"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/session_archive.py)",
+          "purpose": "Archive session transcript on SessionEnd (timeout clamped <= 3s by CodexAdapter.generate_config)"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/harvest_session.py)",
+          "purpose": "Harvest session scratch artifacts via installed ~/.aitools/bin/ait-harvest.py on SessionEnd (timeout clamped <= 3s)"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Finalize session record in Harness SQLite DB on SessionEnd (timeout clamped <= 3s)"
+        }
+      ],
+      "contextInjection": {
+        "docBaseUrl": "https://learn.chatgpt.com/docs/",
+        "keyPages": [
+          "codex/cli",
+          "developer-commands?surface=cli",
+          "auth?surface=cli",
+          "agent-approvals-security",
+          "enterprise/windows-deployment"
+        ],
+        "instructionsFile": "~/.codex/AGENTS.md (or $CODEX_HOME/AGENTS.md; Windows %USERPROFILE%\\.codex\\AGENTS.md # UNVERIFIED), compiled from ~/.aitools/instructions/USER.md + non-retired ~/.aitools/rules/*.md by scripts/setup-user-codex.{sh,ps1}; <= 65,536 UTF-8 bytes enforced pre- and post-write with rollback; AGENTS.override.md takes precedence and emits a non-blocking WARN",
+        "configFile": "~/.codex/config.toml (or $CODEX_HOME/config.toml), merged via toml_config_merge / Invoke-TomlConfigMerge setting project_doc_max_bytes = 65536, [features] multi_agent = true, and optional profile.json codex.config leaves while preserving [hooks.state] and all user keys/comments",
+        "skills": "Universal ~/.agents/skills/ fanned out by scripts/setup-user-agents.{sh,ps1}. NEVER create or deploy to ~/.codex/skills/ (path-only dedup bug and .system/ collision). Subagents receive dynamic [skills-list] via SubagentStart (subagent_skills_list.py)",
+        "rulesDirectoryWarning": "~/.codex/rules/*.rules is Codex's Starlark execpolicy engine (prefix_rule(...)), NOT a Markdown rules directory. NEVER write Markdown rules into ~/.codex/rules/",
+        "hooksConfig": "$CODEX_HOME/hooks.json (default ~/.codex/hooks.json; dual command and commandWindows; never inline [hooks] in config.toml); requires user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop) stored in config.toml [hooks.state]; pre_emit.py wire cap 12,288 B; SessionEnd timeout clamped <= 3s",
+        "surfaceQualification": "RFC-0017 per-surface qualification: cli (macOS arm64) = implemented (generation = verified via isolated-HOME 0.180.0 6-row install/upgrade matrix, 254/254 Python hook unit tests, 11/11 synthetic dispatch.py probes, 106 test-setup-codex.sh, 35 test-setup-user-codex.sh, and check-pre-push Step 7 MDM dry-run; live-session stages discovery/loading/receipt/behaviour/transitions/negative = implemented pending real Codex CLI session + /hooks SHA-256 trust), cli (Windows 11) = implemented (# UNVERIFIED), cli (Linux / cloud) = implemented (# UNVERIFIED), desktop (ChatGPT.app macOS) = pending (inherits zero credit from cli)",
+        "quickRef": "Codex reads ~/.codex/AGENTS.md (<= 65,536 B; AGENTS.override.md shadows it), ~/.codex/config.toml (project_doc_max_bytes = 65536, [features] multi_agent = true, preserve [hooks.state]), and universal ~/.agents/skills/. NEVER create ~/.codex/skills/ or write Markdown into ~/.codex/rules/ (Starlark execpolicy only). Hooks live in ~/.codex/hooks.json (Tier-2 opt-in, /hooks SHA-256 trust required, observe mode HAK-11, file_read empty so standing-order-guard skips file-op checks, SessionEnd <= 3s, pre_emit 12,288 B cap). Full ops reference: reference/tool-ops-codex.md"
+      },
+      "kpis": [
+        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per spawn_agent/Agent/Task call) in session events.jsonl", "unit": "elements present / 10" },
+        { "name": "shFixupCount", "source": "sh_file_fixup.py events (src fixup, multi-file apply_patch/Edit/Write .sh repairs) in session events.jsonl", "unit": "repairs/session" }
+      ],
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard",
+          "harness": "codex",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"git status"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"cat README.md"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"git status && git log"}},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*WOULD-BLOCK",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
+          "harness": "codex",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"spawn_agent","tool_input":{"prompt":"Check status"}},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*spawn_agent",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "sh-file-fixup",
+          "harness": "codex",
+          "event": "PostToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\n*** Update File: notes.txt\n@@\n+ok\n*** End Patch\n"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "subagent-skills-list",
+          "harness": "codex",
+          "event": "SubagentStart",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","agent_type":"worker"},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*\\[skills-list\\]",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "Live real-HOME Codex CLI /hooks SHA-256 trust and Desktop ChatGPT.app surface qualification (PENDING commander run)",
+          "cases": [
+            {
+              "input": "Register ~/.codex/hooks.json via setup-user-hooks.sh --harnesses codex (POSIX) or setup-user-hooks.ps1 -Harness codex (Windows), approve SHA-256 trust via /hooks in Codex CLI (persisted under [hooks.state] in config.toml), and trigger Bash, apply_patch, spawn_agent, SubagentStart, and compaction in a live session",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "PENDING commander real-HOME verification; cli (macOS arm64) stays implemented (generation verified only; live-session stages discovery/loading/receipt/behaviour/transitions/negative remain implemented, not verified/operational) until a real Codex CLI session passes /hooks SHA-256 trust and all 7 RFC-0017 stages; desktop (ChatGPT.app) stays pending with zero credit inherited from cli"
+            }
+          ]
+        }
+      ],
+      "versionDeps": {
+        "verifiedVersion": "codex-cli 0.180.0 (isolated HOME)",
+        "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/2026-12-30 (isolated HOME install/upgrade matrix + hook unit/dispatch suites); live real-HOME, Windows 11, Linux, and desktop ChatGPT.app untested",
+        "recheckWhen": "Codex CLI changes standalone install layout, AGENTS.md project_doc_max_bytes limit, Starlark .rules execpolicy engine, hooks.json schema / SHA-256 trust model, or when live real-HOME / Windows 11 / Linux / desktop canaries run",
+        "items": [
+          { "id": "standalone-layout", "fact": "Standalone installer places releases under ~/.codex/packages/standalone/releases/<ver>-<target>/ and links ~/.local/bin/codex + ~/.local/bin/codex-code-mode-host (Windows: NTFS junction %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin # UNVERIFIED); CODEX_NON_INTERACTIVE=1 is mandatory to suppress /dev/tty prompts", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md (2026-12-29)" },
+          { "id": "min-version-security-floor", "fact": "minVersion 0.39.0 and blocked <=0.38.0 enforced by scripts/setup-codex.{sh,ps1} for CVE-2025-59532 (GHSA-w5fx-fh39-j5rw sandbox bypass <=0.38.0) and CVE-2025-61260 (GHSA-xrxf-jgv3-qmrm untrusted repo config exec <=0.23.0)", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md; scripts/setup-codex.{sh,ps1}" },
+          { "id": "login-status-stderr", "fact": "codex login status writes its human status text strictly to stderr with empty stdout (exit 0 + stderr 'Logged in using ChatGPT' when authenticated; exit 1 + stderr 'Not logged in' when signed out)", "source": "isolated-HOME empirical verification on nobul-mac (2026-12-29)" },
+          { "id": "agents-md-byte-cap", "fact": "setup-user-codex compiles ~/.aitools/instructions/USER.md + non-retired ~/.aitools/rules/*.md into ~/.codex/AGENTS.md with pre- and post-write 65,536-byte enforcement (matching project_doc_max_bytes = 65536); AGENTS.override.md takes precedence and triggers a non-blocking WARN", "source": "scripts/setup-user-codex.{sh,ps1}; tests/codex/test-setup-user-codex.sh" },
+          { "id": "skills-dedup-and-starlark-rules", "fact": "Codex reads universal ~/.agents/skills/ and deduplicates skills by resolved path only (NEVER deploy to ~/.codex/skills/ or touch .system/); ~/.codex/rules/*.rules is the Starlark prefix_rule(...) execpolicy engine (NEVER write Markdown there)", "source": "scripts/setup-user-codex.{sh,ps1}; reference/tool-ops-codex.md" },
+          { "id": "hooks-trust-and-caps", "fact": "Hooks live in $CODEX_HOME/hooks.json (never inline [hooks] in config.toml), emit both command and commandWindows, clamp SessionEnd <= 3s, enforce a 12,288 B pre_emit wire cap, and require /hooks (or Desktop Settings > Hooks) SHA-256 trust persisted under config.toml [hooks.state]", "source": "shared/hooks/ait_hooks/adapters/codex.py; shared/hooks/ait_hooks/lib/pre_emit.py; scripts/register-hooks.py" },
+          { "id": "desktop-coexistence", "fact": "ChatGPT.app (0.180.0-alpha.5.1), ~/.codex/packages/app-server-daemon/ (0.178.0-alpha.5), and discontinued Codex.app (0.131.0-alpha.9) ship internal alpha binaries off PATH; setup-codex protects all three and CLI qualification grants zero credit to desktop", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md; scripts/setup-codex.{sh,ps1}" }
+        ]
+      },
+      "docAccess": "chrome-devtools skill (or Antigravity browser subagent) navigates to learn.chatgpt.com/docs/codex/cli, developer-commands?surface=cli, auth?surface=cli, agent-approvals-security, enterprise/windows-deployment, and github.com/openai/codex (docs/install.md, releases)",
+      "verificationMethod": "echo snake_case JSON | env HOME=/tmp/ait-codex-probe python3 shared/hooks/dispatch.py --harness codex --event <Event> --hook <id> (verify exit code, stdout JSON within 12,288 B pre_emit cap, and empty stderr in observe mode); check codex --version (>= 0.39.0), codex login status (exit code + stderr), and codex doctor --summary --no-color; live real-HOME /hooks SHA-256 trust canary pending commander run"
+    },
     "opencode": {
       "displayName": "OpenCode CLI",
       "synonyms": ["opencode", "OpenCode", "OpenCode V2", "opencode-v2", "@opencode/cli"],

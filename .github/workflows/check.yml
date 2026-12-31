@@ -164,6 +164,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tests/rules-fanout/test-check-rule-metadata.py
 
+      - name: Harness capability & hook matrix generator tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-generate-harness-matrix.py
+
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
 
@@ -446,6 +450,22 @@ jobs:
       - name: Antigravity native fan-out + skills.json exclude tests (macOS /bin/bash 3.2)
         if: ${{ !cancelled() }}
         run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/antigravity/test-antigravity-fanout.sh
+
+      - name: setup-codex tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-codex.sh
+
+      - name: setup-codex tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/codex/test-setup-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests (bash 5)
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-user-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests (macOS /bin/bash 3.2)
+        if: ${{ !cancelled() }}
+        run: AITOOLS_TEST_BASH=/bin/bash /bin/bash tests/codex/test-setup-user-codex.sh
 
       - name: Shared skill size budget tests (bash 5)
         if: ${{ !cancelled() }}
@@ -761,6 +781,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/check-rule-metadata.py
 
+      - name: Harness matrix freshness audit (generate-harness-matrix.py --check)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/generate-harness-matrix.py --check
+
       - name: Markdown lint on changed files (check-markdown.py)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
@@ -822,6 +846,10 @@ jobs:
       - name: Rule delivery metadata checker tests (Python)
         if: ${{ !cancelled() }}
         run: python3 tests/rules-fanout/test-check-rule-metadata.py
+
+      - name: Harness capability & hook matrix generator tests (Python)
+        if: ${{ !cancelled() }}
+        run: python3 tests/hooks/test-generate-harness-matrix.py
 
       - name: Logging unit tests (bash)
         run: bash tests/logging/test-logging.sh
@@ -967,6 +995,14 @@ jobs:
       - name: Antigravity native fan-out + skills.json exclude tests
         if: ${{ !cancelled() }}
         run: bash tests/antigravity/test-antigravity-fanout.sh
+
+      - name: setup-codex tests
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-codex.sh
+
+      - name: Codex user fan-out + config.toml merge tests
+        if: ${{ !cancelled() }}
+        run: bash tests/codex/test-setup-user-codex.sh
 
       - name: Shared skill size budget tests
         if: ${{ !cancelled() }}
@@ -1279,6 +1315,11 @@ jobs:
         shell: pwsh
         run: python tests/rules-fanout/test-check-rule-metadata.py
 
+      - name: Harness capability & hook matrix generator tests (Python, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: python tests/hooks/test-generate-harness-matrix.py
+
       - name: Logging unit tests (PowerShell, native)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1429,6 +1470,16 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: pwsh -NoProfile -File tests/antigravity/test-antigravity-fanout.ps1
+
+      - name: setup-codex tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/codex/test-setup-codex.ps1
+
+      - name: Codex user fan-out + config.toml merge tests (PowerShell, native)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/codex/test-setup-user-codex.ps1
 
       - name: check-pre-push step 7 tests (check-pre-push.ps1, PowerShell, native)
         if: ${{ !cancelled() }}

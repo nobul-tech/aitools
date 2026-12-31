@@ -2,10 +2,11 @@
 
 Intent:
     Purpose: Give every subagent the runtime list of available skills (name,
-    description, SKILL.md directory) across project, Claude, aitools harness,
-    Cursor, Grok, and Antigravity `~/.gemini/` roots (including 3-state enabled
-    Antigravity plugins and builtins), firing EXCLUSIVELY on child-scoped events
-    (NEVER parent-scoped `pre_tool_use(subagent)`): Claude Code `subagent_start`,
+    description, SKILL.md directory) across project, Claude, shared
+    `~/.agents/skills/`, aitools harness, Cursor, Grok, and Antigravity
+    `~/.gemini/` roots (including 3-state enabled Antigravity plugins and
+    builtins), firing EXCLUSIVELY on child-scoped events (NEVER parent-scoped
+    `pre_tool_use(subagent)`): Claude Code and Codex CLI `subagent_start`,
     Grok Build first child `post_tool_use` (once-only `O_EXCL` marker + 7-day
     non-symlink pruning + `B-2` symlink/0700 safety via `ait_hooks.state`), and
     canary-gated Antigravity `session_start`/`pre_model` (`invocation_num == 0`).
@@ -15,9 +16,10 @@ Intent:
     precedence drop, emits `hook_fire` telemetry (`src: "ssl"`), and always
     allows (exit 0).
     Scope: Child-event gating, once-only Grok child state marker management,
-    root discovery (including `~/.gemini/`), YAML frontmatter parsing, budget
-    formatting, fallback messaging, and telemetry. NOT harness wire adapters
-    (`adapters/`) or manifest registration (`register-hooks.py`).
+    root discovery (including `~/.agents/skills/` and `~/.gemini/`), YAML
+    frontmatter parsing, budget formatting, fallback messaging, and telemetry.
+    NOT harness wire adapters (`adapters/`) or manifest registration
+    (`register-hooks.py`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and lifecycle tests.
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
@@ -236,9 +238,10 @@ def _discover_roots(
         _add("project", False, project_root / ".cursor" / "skills")
         _add("project", False, project_root / ".agents" / "skills")
 
-    # 2. Claude user, aitools harness, Cursor user
+    # 2. Claude user, shared agents user (~/.agents/skills), aitools harness, Cursor user
     if home is not None:
         _add("claude user", True, home / ".claude" / "skills")
+        _add("agents user", True, home / ".agents" / "skills")
         _add("aitools harness", True, home / ".aitools" / "skills")
         _add("cursor user", True, home / ".cursor" / "skills")
 
