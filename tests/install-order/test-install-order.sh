@@ -2,8 +2,12 @@
 # test-install-order.sh -- TDD tests for Issue #236:
 #   - Phases A-E exact topological ordering & .sh/.ps1 parity in aitools-install.{sh,ps1}
 #   - H5 unified deploy_configs / Deploy-Configs order in scripts/aitools and scripts/aitools.ps1
-#   - Codex + OpenCode in one install order: setup-user-opencode before setup-user-agents and
-#     setup-user-codex once in all four orchestrators; live: setup-codex (16b) then setup-opencode (16c)
+#   - Codex + OpenCode in one install order: setup-user-opencode and setup-user-codex before
+#     setup-user-agents, each once, in all four orchestrators; live: setup-codex (16b) then
+#     setup-opencode (16c)
+#   - Real run in the orchestrator's own order (RFI d8de-19): setup-user-opencode,
+#     setup-user-codex and setup-user-agents as deploy_scripts lists them, under an isolated
+#     HOME: a machine with only the codex CLI gets ~/.agents/skills/ on the first run
 #   - H6 POSIX in-session PATH hygiene ($HOME/.local/bin ahead of brew; $HOME/.cargo/bin on PATH)
 #   - H7 harness_python / Get-HarnessPython lookup (uv shim first)
 #   - Agent Relay Channel retirement (no Step 25, no relay callers or artifacts)
@@ -163,10 +167,10 @@ check "order: aitools-install.sh and .ps1 have identical Step 24 deploy script o
     my @want = qw(
         setup-user-claude
         setup-user-opencode
+        setup-user-codex
         setup-user-agents
         setup-user-cursor
         setup-user-antigravity
-        setup-user-codex
         setup-user-mcp
         setup-cursor-ide-mcp
         setup-user-skills
@@ -199,14 +203,14 @@ check "markers: install log helpers & options extraction markers preserved in .s
 # ---------------------------------------------------------------------------
 # 2. H5: Unified deploy_configs / Deploy-Configs order
 # ---------------------------------------------------------------------------
-check "H5: scripts/aitools deploy_configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
+check "H5: scripts/aitools deploy_configs matches unified Phase E order (opencode and codex before agents; cursor before cursor-ide-mcp)" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
     \$t =~ /^ +local deploy_scripts=\"([^\"]+)\"/m or exit 1;
-    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
+    my \$want = \"deploy-harness.sh setup-user-claude.sh setup-user-opencode.sh setup-user-codex.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh\";
     exit((\$1 eq \$want) ? 0 : 1);
 ' '$ROOT/scripts/aitools'"
 
-check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cursor before cursor-ide-mcp)" "perl -e '
+check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (opencode and codex before agents; cursor before cursor-ide-mcp)" "perl -e '
     local \$/; open my \$f, \"<\", \$ARGV[0] or exit 1; my \$t = <\$f>; \$t =~ s/\\r//g;
     \$t =~ /^ +\\\$deployScripts = \@\\(([^\\n]+)\\)/m or exit 1;
     my @got = (\$1 =~ /\"([^\"]+)\"/g);
@@ -214,10 +218,10 @@ check "H5: scripts/aitools.ps1 Deploy-Configs matches unified Phase E order (cur
         deploy-harness.ps1
         setup-user-claude.ps1
         setup-user-opencode.ps1
+        setup-user-codex.ps1
         setup-user-agents.ps1
         setup-user-cursor.ps1
         setup-user-antigravity.ps1
-        setup-user-codex.ps1
         setup-user-mcp.ps1
         setup-cursor-ide-mcp.ps1
         setup-user-skills.ps1
@@ -258,10 +262,11 @@ check "H5: all four orchestrators map setup-user-agents -> agents skills, setup-
 ' '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
 
 # ---------------------------------------------------------------------------
-# 2b. Codex + OpenCode in one install order: setup-user-opencode before
-#     setup-user-agents (so ~/.config/opencode exists when ~/.agents/skills/ is
-#     filled) and setup-user-codex present once, in all four orchestrators;
-#     the live run (section 4) also runs setup-codex (16b) then setup-opencode (16c)
+# 2b. Codex + OpenCode in one install order: setup-user-opencode and
+#     setup-user-codex before setup-user-agents (so ~/.config/opencode and
+#     ~/.codex exist when ~/.agents/skills/ is filled; RFI d8de-19), each
+#     present once, in all four orchestrators; the live run (section 4) also
+#     runs setup-codex (16b) then setup-opencode (16c)
 # ---------------------------------------------------------------------------
 COMBINED_PL="$TMP_ROOT/check-codex-opencode.pl"
 cat > "$COMBINED_PL" <<'PERL'
@@ -315,9 +320,11 @@ for my $name (sort keys %lists) {
             $ok = 0;
         }
     }
-    if ($ok && $idx{'setup-user-opencode'} > $idx{'setup-user-agents'}) {
-        print STDERR "$name: setup-user-opencode runs after setup-user-agents\n";
-        $ok = 0;
+    for my $before (qw(setup-user-opencode setup-user-codex)) {
+        if ($ok && $idx{$before} > $idx{'setup-user-agents'}) {
+            print STDERR "$name: $before runs after setup-user-agents\n";
+            $ok = 0;
+        }
     }
     if ($ok && $mode eq 'trace'
         && !($idx{'setup-codex'} < $idx{'setup-opencode'} && $idx{'setup-opencode'} < $idx{'setup-user-opencode'})) {
@@ -329,8 +336,97 @@ for my $name (sort keys %lists) {
 exit($bad ? 1 : 0);
 PERL
 
-check "combined: all four orchestrators run setup-user-opencode before setup-user-agents and setup-user-codex exactly once" \
+check "combined: all four orchestrators run setup-user-opencode and setup-user-codex before setup-user-agents, each exactly once" \
     "perl '$COMBINED_PL' static '$ROOT/scripts/aitools' '$ROOT/scripts/aitools.ps1' '$ROOT/scripts/aitools-install.sh' '$ROOT/scripts/aitools-install.ps1'"
+
+# ---------------------------------------------------------------------------
+# 2c. Real run in the orchestrator's own order (RFI d8de-19): the
+#     setup-user-opencode, setup-user-codex and setup-user-agents entries of
+#     deploy_scripts in scripts/aitools, in that list's order, run for real
+#     (this checkout's scripts) under an isolated HOME with a staged
+#     ~/.aitools. PATH is a stub bin directory plus links to the few system
+#     tools the scripts need, so a real codex or opencode on this machine is
+#     never found. A machine with only the codex CLI must get ~/.agents/skills/
+#     on the first run (setup-user-codex creates ~/.codex, the consumer
+#     directory setup-user-agents looks for).
+# ---------------------------------------------------------------------------
+FO_SYSBIN="$TMP_ROOT/fo-sysbin"
+mkdir -p "$FO_SYSBIN"
+for util in bash sh env uname date dirname basename mkdir rmdir rm cat tr grep sed awk perl readlink stat chmod mktemp cp mv ln wc cut tee head tail sort find hostname od ls diff cmp touch id python3 node; do
+    util_path=$(command -v "$util" 2>/dev/null || true)
+    if [ -n "$util_path" ] && [ -x "$util_path" ]; then
+        ln -sf "$util_path" "$FO_SYSBIN/$util"
+    fi
+done
+
+FO_ORDER=$(perl -ne '
+    next unless /^ +local deploy_scripts="([^"]+)"/;
+    for my $s (split /\s+/, $1) {
+        $s =~ s/\.sh\z//;
+        print "$s\n" if $s =~ /\A(?:setup-user-opencode|setup-user-codex|setup-user-agents)\z/;
+    }
+' "$ROOT/scripts/aitools")
+check "fanout run: deploy_scripts in scripts/aitools lists setup-user-opencode, setup-user-codex and setup-user-agents once each" \
+    "[ \"\$(printf '%s\n' \"\$FO_ORDER\" | sort | tr '\n' ' ')\" = 'setup-user-agents setup-user-codex setup-user-opencode ' ]"
+
+# fo_run NAME [CLI...]: a fresh isolated HOME with a staged ~/.aitools (one
+# skill, USER.md, one rule), a stub bin directory holding a fake for each CLI
+# named, then ONE pass of the three scripts in FO_ORDER; each script's exit
+# code goes to $C/rcs
+fo_run() {
+    C="$TMP_ROOT/$1"; shift
+    local h="$C/home" b="$C/bin" s t
+    mkdir -p "$h/.aitools/skills/demo" "$h/.aitools/instructions" "$h/.aitools/rules" "$b" "$C/logs"
+    printf '# demo skill\n' > "$h/.aitools/skills/demo/SKILL.md"
+    printf '# aitools skills manifest v1\ndemo\tshared\n' > "$h/.aitools/skills/.aitools-skills-manifest"
+    printf '# Shared AI Harness Preferences\n\nPrefer simple, minimal solutions.\n' > "$h/.aitools/instructions/USER.md"
+    printf '## Scratch\n\nUse session scratch.\n' > "$h/.aitools/rules/scratch.md"
+    printf '# aitools rules manifest v1\nscratch.md\tshared\n' > "$h/.aitools/rules/.aitools-rules-manifest"
+    for t in "$@"; do
+        printf '#!/bin/sh\necho "%s 0.0.0-stub"\n' "$t" > "$b/$t"
+        chmod +x "$b/$t"
+    done
+    : > "$C/rcs"
+    : > "$C/summary"
+    : > "$C/out"
+    for s in $FO_ORDER; do
+        env -u AITOOLS_FORCE -u AITOOLS_DRY_RUN -u AITOOLS_RUN_ID -u AITOOLS_USER_REPO_PATH \
+            -u AITOOLS_PROFILE_FILE -u AITOOLS_PROFILE_SH -u AITOOLS_ANTIGRAVITY_CONFIG_DIR \
+            -u CODEX_HOME -u OPENCODE_CONFIG_DIR -u GROK_HOME -u XDG_CONFIG_HOME \
+            HOME="$h" PATH="$b:$FO_SYSBIN" \
+            AITOOLS_LOG_DIR="$C/logs" AITOOLS_SUMMARY_FILE="$C/summary" \
+            "$TB" "$ROOT/scripts/$s.sh" < /dev/null >> "$C/out" 2>&1
+        printf '%s %s\n' "$s" "$?" >> "$C/rcs"
+    done
+}
+fo_all_ok() { [ "$(grep -c ' 0$' "$C/rcs")" = 3 ] && ! grep '^ERROR|' "$C/summary" >/dev/null; }
+
+# (a) only the codex CLI (on PATH), no ~/.codex yet
+fo_run fanout-codex-only codex
+check "fanout run (codex CLI only): every script exits 0, no ERROR record" "fo_all_ok"
+check "fanout run (codex CLI only): ~/.agents/skills/demo/SKILL.md after ONE pass" \
+    "[ -f '$C/home/.agents/skills/demo/SKILL.md' ]"
+check "fanout run (codex CLI only): ~/.codex created, ~/.codex/skills never" \
+    "[ -d '$C/home/.codex' ] && [ ! -e '$C/home/.codex/skills' ]"
+check "fanout run (codex CLI only): no ~/.agents/rules, ~/.agents/AGENTS.md, ~/.opencode or ~/.config/opencode" \
+    "[ ! -e '$C/home/.agents/rules' ] && [ ! -e '$C/home/.agents/AGENTS.md' ] && [ ! -e '$C/home/.opencode' ] && [ ! -e '$C/home/.config/opencode' ]"
+
+# (b) no codex, no opencode, no consumer directory
+fo_run fanout-none
+check "fanout run (no consumer): codex and opencode are not on the test PATH" \
+    "! env PATH='$C/bin:$FO_SYSBIN' '$TB' -c 'command -v codex' >/dev/null 2>&1 && ! env PATH='$C/bin:$FO_SYSBIN' '$TB' -c 'command -v opencode' >/dev/null 2>&1"
+check "fanout run (no consumer): every script exits 0, no ERROR record" "fo_all_ok"
+check "fanout run (no consumer): no ~/.codex, ~/.agents, ~/.config/opencode or ~/.opencode" \
+    "[ ! -e '$C/home/.codex' ] && [ ! -e '$C/home/.agents' ] && [ ! -e '$C/home/.config/opencode' ] && [ ! -e '$C/home/.opencode' ]"
+
+# (c) only the opencode CLI (on PATH): still works
+fo_run fanout-opencode-only opencode
+check "fanout run (opencode CLI only): every script exits 0, no ERROR record" "fo_all_ok"
+check "fanout run (opencode CLI only): ~/.agents/skills/demo/SKILL.md after ONE pass, ~/.config/opencode created" \
+    "[ -f '$C/home/.agents/skills/demo/SKILL.md' ] && [ -d '$C/home/.config/opencode' ]"
+check "fanout run (opencode CLI only): no ~/.codex, ~/.opencode or ~/.config/opencode/skills" \
+    "[ ! -e '$C/home/.codex' ] && [ ! -e '$C/home/.opencode' ] && [ ! -e '$C/home/.config/opencode/skills' ]"
+C=""
 
 # ---------------------------------------------------------------------------
 # 3. Agent Relay Channel retirement checks (Commander 2026-12-29)
@@ -417,8 +513,8 @@ build_install_fixture() {
         setup-rust setup-go setup-gh-cli setup-user-config setup-user-shell \
         setup-antigravity setup-codex setup-opencode setup-vercelcli setup-pandoc setup-typst setup-modal \
         setup-datadog setup-markdownlint-cli2 setup-google-chrome deploy-harness \
-        setup-user-claude setup-user-opencode setup-user-agents setup-user-cursor setup-user-antigravity \
-        setup-user-codex setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
+        setup-user-claude setup-user-opencode setup-user-codex setup-user-agents setup-user-cursor \
+        setup-user-antigravity setup-user-mcp setup-cursor-ide-mcp setup-user-skills \
         setup-user-settings setup-user-hooks; do
         cat > "$r/scripts/$s.sh" <<STUB
 #!/usr/bin/env bash
@@ -480,10 +576,10 @@ setup-google-chrome
 deploy-harness
 setup-user-claude
 setup-user-opencode
+setup-user-codex
 setup-user-agents
 setup-user-cursor
 setup-user-antigravity
-setup-user-codex
 setup-user-mcp
 setup-cursor-ide-mcp
 setup-user-skills
@@ -497,7 +593,7 @@ check "H6 live: setup-python sees \$HOME/.local/bin FIRST on PATH (ahead of brew
     "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-python first '$C/home/.local/bin'"
 check "H6 live: setup-datadog sees \$HOME/.cargo/bin on PATH" \
     "perl '$PERL_H6_CHECK' '$C/home/trace-path' setup-datadog has '$C/home/.cargo/bin'"
-check "combined live: one install runs setup-codex then setup-opencode, setup-user-opencode before setup-user-agents, and setup-user-codex once" \
+check "combined live: one install runs setup-codex then setup-opencode, and setup-user-opencode and setup-user-codex before setup-user-agents, each once" \
     "perl '$COMBINED_PL' trace '$C/home/trace-order'"
 
 # H7 behavioral: uv shim at $HOME/.local/bin/python3 wins in harness_python

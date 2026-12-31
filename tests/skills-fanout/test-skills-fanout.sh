@@ -187,9 +187,15 @@ script_cmd() {
 }
 
 # run_one [FLAG]: run setup-user-claude non-interactively under $C/$L
+# (RUN_PATH_PRE, when set: a stub directory put first on PATH, fault injection)
+RUN_PATH_PRE=""
 run_one() {
     local flag="${1:-}"
-    run_env "$C/$L" "$C/$L.summary"
+    if [ -n "$RUN_PATH_PRE" ]; then
+        run_env "$C/$L" "$C/$L.summary" PATH="$RUN_PATH_PRE:$PATH"
+    else
+        run_env "$C/$L" "$C/$L.summary"
+    fi
     script_cmd "$REPO/scripts" setup-user-claude
     : > "$C/$L.summary"
     "${E[@]}" "${X[@]}" ${flag:+"$flag"} < /dev/null > "$C/$L.out" 2>&1
@@ -457,6 +463,69 @@ case_run retired-mod seed_retired_mod
 check "retired, user-modified: kept, OK status, one WARN record, ACTION row" "[ \"\$(rc)\" = 0 ] && [ \"\$(status)\" = 'OK|claude skills|1 added' ] && row 'WARN|claude skills|Kept gone: the skills manifest retires gone, but this directory matches no harness copy (it may be your own) -- Claude Code still loads it; delete it if it is an old fan-out copy' && [ \"\$(nrows WARN)\" = 1 ] && grep -qx 'gone, edited by me' '$(S)/gone/SKILL.md' && row 'ACTION||Claude Code still loads retired skills in ~/.claude/skills: gone -- delete them unless you wrote them'"
 check "retired, user-modified: not counted again as preserved" "! grep -q 'Preserved unmanaged skill: gone' '$C/$L.out' && grep -q 'Skills (claude skills): 1 added, 0 preserved' '$C/$L.out'"
 parity retired-mod
+
+# A retired copy holding a directory symlink (a junction in the .ps1 harness),
+# its files otherwise the harness copy's (PR #291 review N1 for this prune; RFI
+# d8de-24): not the fan-out's copy -- kept, one WARN, ACTION, no ERROR, no
+# backup dir, the link never followed. The .sh needs no code for it (cp -R
+# copies a link as a link and fanout_dir_matches rejects it); golden record
+# shared with the .ps1 harness (symlinks are not listed).
+seed_retired_link() {
+    manifest 'a|shared' 'old|retired'
+    hskill a SKILL.md 'skill a'
+    hskill old.bak.2026-10-25T000000Z SKILL.md 'old'; hskill old.bak.2026-10-25T000000Z refs/r.md 'ref'
+    dskill old SKILL.md 'old'
+    mkdir -p "$H/elsewhere/refs"; printf 'ref\n' > "$H/elsewhere/refs/r.md"
+    ln -s ../../../elsewhere/refs "$H/.claude/skills/old/refs"
+}
+case_run retired-link seed_retired_link
+KEPT_OLD='WARN|claude skills|Kept old: the skills manifest retires old, but this directory matches no harness copy (it may be your own) -- Claude Code still loads it; delete it if it is an old fan-out copy'
+check "retired, copy holding a symlink: kept, OK status 1 added, one WARN record, ACTION, no ERROR, no backup dir" "[ \"\$(rc)\" = 0 ] && [ \"\$(status)\" = 'OK|claude skills|1 added' ] && row '$KEPT_OLD' && [ \"\$(nrows WARN)\" = 1 ] && [ \"\$(nrows ERROR)\" = 0 ] && row 'ACTION||Claude Code still loads retired skills in ~/.claude/skills: old -- delete them unless you wrote them' && [ \"\$(bakdirs)\" = 0 ]"
+check "retired, copy holding a symlink: the link kept and never followed, its target untouched" "[ -L '$(S)/old/refs' ] && grep -qx ref '$C/$L/elsewhere/refs/r.md' && [ \"\$(ls '$C/$L/elsewhere/refs')\" = r.md ] && grep -qx old '$(S)/old/SKILL.md'"
+parity retired-link
+
+# A retired copy holding a read-only file (chmod 444 here; the ReadOnly
+# attribute in the .ps1 harness, PR #291 review N9; RFI d8de-24): removed after
+# its verified backup, and an old backup holding a read-only file is rotated
+# out; no WARN, no ERROR. The .sh needs no code for it: rm -rf removes a
+# read-only file in a writable directory.
+seed_retired_readonly() {
+    manifest 'a|shared' 'gone|retired'
+    hskill a SKILL.md 'skill a'
+    hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'; hskill gone.bak.2026-10-25T000000Z ro.md 'read-only'
+    dskill gone SKILL.md 'gone'; dskill gone ro.md 'read-only'
+    chmod 444 "$H/.claude/skills/gone/ro.md"
+    local i
+    for i in 1 2 3 4 5; do dskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+    chmod 444 "$H/.claude/skills.bak.2026-01-01T000000Z/old1/SKILL.md"
+}
+case_run retired-readonly seed_retired_readonly
+check "retired, copy holding a read-only file: removed, OK status 1 added, 1 removed, no WARN, no ERROR" "[ \"\$(rc)\" = 0 ] && [ \"\$(status)\" = 'OK|claude skills|1 added, 1 removed' ] && [ \"\$(nrows WARN)\" = 0 ] && [ \"\$(nrows ERROR)\" = 0 ] && [ ! -e '$(S)/gone' ] && row 'DETAIL|claude skills|removed: gone'"
+check "retired, copy holding a read-only file: the backup holds it; the old backup holding one rotated out (newest 5 kept)" "b=\$(ls -d '$C/$L/.claude/'skills.bak.* | LC_ALL=C sort | tail -n 1) && grep -qx 'read-only' \"\$b/gone/ro.md\" && [ \"\$(bakdirs)\" = 5 ] && [ ! -e '$C/$L/.claude/skills.bak.2026-01-01T000000Z' ] && [ -d '$C/$L/.claude/skills.bak.2026-01-02T000000Z' ] && grep -q 'Pruned old backup' '$C/$L.out' && ! grep -q 'Could not prune' '$C/$L.out'"
+parity retired-readonly
+
+# The backup of a retired copy fails (a cp stub fails every copy into
+# skills.bak.*; PR #291 review N3 for this prune; RFI d8de-24): the copy stays,
+# one ERROR, no old backup rotated out and no new backup dir left
+RBAKFAIL_STUB="$TMP_ROOT/cp-rbakfail-stub"
+mkdir -p "$RBAKFAIL_STUB"
+printf '%s\n' '#!/usr/bin/env bash' \
+    'for a in "$@"; do case "$a" in *skills.bak.*) printf "cp: %s: injected failure\n" "$a" >&2; exit 1 ;; esac; done' \
+    'exec /bin/cp "$@"' > "$RBAKFAIL_STUB/cp"
+chmod +x "$RBAKFAIL_STUB/cp"
+seed_retired_bakfail() {
+    manifest 'a|shared' 'gone|retired'
+    hskill a SKILL.md 'skill a'
+    hskill gone.bak.2026-10-25T000000Z SKILL.md 'gone'
+    dskill gone SKILL.md 'gone'
+    local i
+    for i in 1 2 3 4 5; do dskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+}
+RUN_PATH_PRE="$RBAKFAIL_STUB"
+case_run retired-bakfail seed_retired_bakfail
+RUN_PATH_PRE=""
+check "retired, backup fails: exit 1, copy kept, one ERROR, OK status 1 added, 1 failed" "[ \"\$(rc)\" = 1 ] && grep -qx gone '$(S)/gone/SKILL.md' && [ \"\$(nrows ERROR)\" = 1 ] && grep -qF 'ERROR|claude skills|Not removed: gone (retired skill)|' '$C/$L.summary' && row 'DETAIL|claude skills|failed: gone' && [ \"\$(status)\" = 'OK|claude skills|1 added, 1 failed' ]"
+check "retired, backup fails: no old backup rotated out, no new backup dir left" "[ \"\$(bakdirs)\" = 5 ] && [ -d '$C/$L/.claude/skills.bak.2026-01-01T000000Z' ] && [ -z \"\$(ls '$C/$L/.claude' | grep '^skills\\.bak\\.' | grep -v '^skills\\.bak\\.2026-01-0[1-5]T000000Z\$')\" ] && ! grep -q 'Pruned old backup' '$C/$L.out'"
 
 # A retired copy that cannot be fully removed (a read-only subdirectory): failed,
 # the error names the backup, not counted as preserved; backup modes as in sh
@@ -916,6 +985,27 @@ cursor_case cursor-local-prune-retired-link seed_cursor_prune_retired_link
 check "cursor local prune, retired copy holding a symlink: kept, one WARN, ACTION, no ERROR, no backup dir" \
     "[ \"\$(rc)\" = 0 ] && grep -qxF '$CKEPT_OLD' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && [ \"\$(nrows ERROR 'cursor skills')\" = 0 ] && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them' '$C/$L.summary' && [ \"\$(cbakdirs)\" = 0 ] && [ -L '$(CS)/old/refs' ] && grep -qx ref '$C/$L/elsewhere/refs/r.md'"
 cparity cursor-local-prune-retired-link
+
+# A copy holding a read-only file (chmod 444 here; the ReadOnly attribute in the
+# .ps1 harness, PR #291 review N9; RFI d8de-24): removed after its verified
+# backup, and an old backup holding a read-only file is rotated out; no WARN,
+# no ERROR. Golden record shared with the .ps1 harness.
+seed_cursor_prune_readonly() {
+    mkdir -p "$H/.cursor"
+    manifest 'cur|shared'
+    hskill cur SKILL.md 'cur v2'; hskill cur ro.md 'read-only'
+    cskill cur SKILL.md 'cur v2'; cskill cur ro.md 'read-only'
+    chmod 444 "$H/.cursor/skills/cur/ro.md"
+    local i
+    for i in 1 2 3 4 5; do cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+    chmod 444 "$H/.cursor/skills.bak.2026-01-01T000000Z/old1/SKILL.md"
+}
+cursor_case cursor-local-prune-readonly seed_cursor_prune_readonly
+check "cursor local prune, a copy holding a read-only file: removed, no WARN, no ERROR" \
+    "[ \"\$(rc)\" = 0 ] && [ ! -e '$(CS)/cur' ] && grep -qxF 'DETAIL|cursor skills|removed: cur' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 0 ] && [ \"\$(nrows ERROR 'cursor skills')\" = 0 ]"
+check "cursor local prune, a copy holding a read-only file: the backup holds it; the old backup holding one rotated out (newest 5 kept)" \
+    "b=\$(cnewestbak) && grep -qx 'read-only' \"\$b/cur/ro.md\" && [ \"\$(cbakdirs)\" = 5 ] && [ ! -e '$C/$L/.cursor/skills.bak.2026-01-01T000000Z' ] && [ -d '$C/$L/.cursor/skills.bak.2026-01-02T000000Z' ] && ! grep -q 'Could not prune' '$C/$L.out'"
+cparity cursor-local-prune-readonly
 
 # PR #291 review N4(b): a name retired only in the manifest (no harness dir, no
 # backup dir): nothing can prove the copy, so it is kept with WARN and ACTION
