@@ -218,8 +218,11 @@ def _expected_status_from_tool_ops(entry: dict[str, Any] | None) -> str | None:
     - U: no /tool-ops entry joins the harness, so no verification record exists.
     - D: the entry has verification records but its live real-home hooks
       canary is still pending (documented and unit-tested, not live-tested).
-    - None: the data claims more than that (a completed live canary, or
-      per-platform results); such a harness needs a hand-written expectation.
+    - None: neither rule applies (an entry with no verification records, or
+      records without a pending live canary); such a harness needs a
+      hand-written expectation.
+    A manifest `empiricalStatus` override is not read here: a harness that
+    declares one also needs a hand-written expectation.
     """
     if entry is None:
         return "U"
@@ -566,10 +569,16 @@ class TestRealRepoMatrix(unittest.TestCase):
                 expected = _expected_status_from_tool_ops(_join_tool_ops_entry(tools, hid))
                 self.assertIsNotNone(
                     expected,
-                    f"{hid}: /tool-ops data claims more than D or U; "
+                    f"{hid}: its /tool-ops data fits neither the U rule (no entry) "
+                    "nor the D rule (verification records, live canary pending); "
                     "add a hand-written Empirical Status expectation for it",
                 )
-                self.assertEqual(rows[hid][status_idx], expected, f"{hid} Empirical Status")
+                self.assertEqual(
+                    rows[hid][status_idx],
+                    expected,
+                    f"{hid} Empirical Status; if the manifest declares an "
+                    "empiricalStatus override, add a hand-written expectation",
+                )
 
     def test_zero_governed_json_paths_line_numbers_timestamps_or_host_paths(self) -> None:
         with tempfile.TemporaryDirectory() as td:
