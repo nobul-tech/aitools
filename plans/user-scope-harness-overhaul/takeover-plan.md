@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.7 (2026-12-31): mission 010 done (`#289` passes the gate, waits for a
+merge order); mission 004 launched; RFI d8de-20 added.
 v1.6 (2026-12-31): `#284` merged, so all 14 overhaul PRs are on `main`;
 mission 003 done; mission 010 (flaky Windows test, PR `#289`) listed; RFIs
 d8de-18 and d8de-19 added.
@@ -163,13 +165,13 @@ Missions:
 | `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Done, verified; `#285` merged at `2644a5fb` (merge `37bac436`) |
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Done, verified; `#286` merged at `90709ccd` (merge `d17643ca`) |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Done, verified; `#284` merged at `9ff631e0` (merge `95394094`) |
-| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting for 010 |
+| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Running since 2026-12-31T06:55Z on Opus 5.5 |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
 | `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Done 2026-12-30T23:55Z, verified: PR `#287` at `93928ae8`, 8/8 green, RFC review `PASS`; waits for a merge order (RFI d8de-14) |
 | `Md8de-009-model-policy-enforcement` | Code, Opus 5.5 | `#287` merged | Pinned agent types deployed and a guard check shipped, as 008 specifies | Waiting |
-| `Md8de-010-fix-opencode-windows-race` | Code, Opus 5.5 | Now (launched on the session commander's initiative) | Cause shown, 50 local passes, 3 Windows CI passes in a row, PR green and reviewed | Running on Opus 5.5; PR `#289` |
+| `Md8de-010-fix-opencode-windows-race` | Code, Opus 5.5 | Now (launched on the session commander's initiative) | Cause shown, 50 local passes, 3 Windows CI passes in a row, PR green and reviewed | Done, verified: a test fault (two recorders appending to one file; Windows append is not atomic), fixed in the test only; PR `#289` at `b34b2176`, 8/8 green, 3 Windows passes in a row, code review `Yes`; waits for a merge order (RFI d8de-18) |
 
 ## 7. Gate for every merge
 
@@ -189,8 +191,14 @@ results do not replace the gate.
 ## 8. Open RFIs
 
 - **RFI d8de-18: may the session commander merge `#289` when it passes the
-  gate?** It fixes the flaky Windows test on `main`. TD-4 names `#285`,
-  `#286` and `#284` only. Suggest: yes, same gate.
+  gate?** It fixes the flaky Windows test on `main` and passes the gate at
+  `b34b2176`. TD-4 names `#285`, `#286` and `#284` only. Suggest: yes.
+- **RFI d8de-20: file an issue for concurrent appends to shared hook logs on
+  Windows?** When several sessions end at once, `session_end` hooks append to
+  the same log files at the same time; on Windows a line can be lost or
+  corrupted. Logs and telemetry only; no hook stops running; older than
+  `#289`. Suggest: yes, one GitHub issue against
+  `shared/hooks/ait_hooks/runtime.py` and `tool_ops_session_audit.py`.
 - **RFI d8de-19: should `setup-user-codex` run before `setup-user-agents`, as
   `setup-user-opencode` does?** On a machine with only the `codex` CLI and no
   `~/.codex`, the skills hub is skipped on the first run and arrives on the
