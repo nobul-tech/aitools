@@ -69,10 +69,11 @@ overrides that default across all managed harnesses:
   `chrome-devtools-mcp` (not `chrome-devtools`) to match Antigravity's native
   registration without spawning duplicate servers.
 - **Antigravity plugin coexistence**: When the Antigravity Marketplace
-  `chrome-devtools-plugin` is enabled, `aitools` skips fanning out the 7
-  colliding upstream skill names into
-  `~/.gemini/config/plugins/aitools/skills/` while still deploying
-  `chrome-devtools-aitools`.
+  `chrome-devtools-plugin` is enabled, `setup-user-antigravity` adds an
+  anchored `"/.agents/skills/<name>"` entry to `~/.gemini/config/skills.json`
+  `"exclude"` for each of the 7 colliding upstream skill names, so
+  Antigravity loads the plugin's copies, while `chrome-devtools-aitools`
+  stays loaded from `~/.agents/skills/`.
 
 ### Inspecting CLI flags
 
