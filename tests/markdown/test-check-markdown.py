@@ -588,6 +588,30 @@ MD013_PARITY_CASES: list[tuple[str, list[str], int, bool]] = [
         4,
         False,
     ),
+    (
+        "line after a thematic break *** that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "***", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line after a thematic break - - - that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "- - -", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line in an HTML block that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "<div>", _md013_line(84, 80), "</div>"],
+        4,
+        True,
+    ),
+    (
+        "list item directly after a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", _md013_line(84, 80, "- ")],
+        3,
+        True,
+    ),
     ("pipe line that is not a table", ["| " + _md013_line(90, 85) + " | b |"], 0, True),
     (
         "header and delimiter cell counts differ, so not a table",

@@ -63,6 +63,8 @@ LINE_LENGTH_LIMIT = 80
 MD013_LAST_RUN_RE = re.compile(r"[^ \t\n\r\f]*$")
 GFM_DELIM_CELL_RE = re.compile(r"^:?-+:?$")
 UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+# Start of an HTML block (CommonMark allows up to three leading spaces).
+HTML_BLOCK_START_RE = re.compile(r"^[ \t]{0,3}<")
 
 IGNORED_DIRS: frozenset[str] = frozenset(
     {
@@ -411,8 +413,8 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
 
     A table is a header row with an unescaped pipe, followed by a delimiter row
     with the same number of cells at the same blockquote depth, plus the rows
-    after it up to a blank line, a heading, a fence, an HTML comment or a change
-    of blockquote depth. Indentation is not checked: a table indented inside a
+    after it up to a blank line, a heading, a fence, a thematic break, a list
+    item, an HTML block or comment, or a change of blockquote depth. Indentation is not checked: a table indented inside a
     list item is a table, and an indented code block is exempt from MD013 too
     (code_blocks: false). Stricter than doc.table_lines, which also counts any
     line that starts with a pipe.
@@ -444,6 +446,10 @@ def _md013_table_lines(doc: ParsedDoc) -> set[int]:
                 or row.strip() == ""
                 or ATX_HEADING_RE.match(row)
                 or FENCE_OPEN_RE.match(row)
+                or THEMATIC_BREAK_RE.match(row)
+                or UL_ITEM_RE.match(row)
+                or OL_ITEM_RE.match(row)
+                or HTML_BLOCK_START_RE.match(row)
             ):
                 break
             found.add(j)
