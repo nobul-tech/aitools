@@ -1262,5 +1262,95 @@ class TestTask13SetupAndParity(unittest.TestCase):
         self.assertFalse(index_ts.exists())
 
 
+_LOG_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+class TestSetupUserHooksHarnessesAlias(unittest.TestCase):
+    """-Harnesses is an alias of -Harness in setup-user-hooks.ps1, as --harnesses is in the .sh."""
+
+    PS1_PATH = REPO_ROOT / "scripts" / "setup-user-hooks.ps1"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="ait-harnesses-alias-")
+        self.root = Path(self._tmp.name).resolve()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    @unittest.skipUnless(shutil.which("pwsh"), "pwsh not on PATH: setup-user-hooks.ps1 parameter check skipped")
+    def test_ps1_harness_parameter_declares_harnesses_alias(self) -> None:
+        """Read the parameter metadata of the .ps1 without running it (works on every OS)."""
+        probe = (
+            "$cmd = Get-Command -Name $env:AIT_TEST_PS1 -ErrorAction Stop; "
+            "$p = $cmd.Parameters['Harness']; "
+            "[Console]::WriteLine((ConvertTo-Json -Compress @{ "
+            "type = $p.ParameterType.FullName; aliases = @($p.Aliases); "
+            "names = @($cmd.Parameters.Keys | Sort-Object) }))"
+        )
+        env = dict(os.environ)
+        env["AIT_TEST_PS1"] = str(self.PS1_PATH)
+        proc = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", probe],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        meta = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(meta["type"], "System.String")
+        self.assertIn("Harnesses", meta["aliases"], f"-Harness aliases: {meta['aliases']}")
+        self.assertIn("Harness", meta["names"])
+        self.assertNotIn("Harnesses", meta["names"], "the parameter name must stay -Harness")
+
+    def test_harnesses_spelling_behaves_like_harness_on_native_wrapper(self) -> None:
+        """Dry-run the platform-native wrapper with both spellings for codex: same exit and summary."""
+        home = self.root / "home"
+        _stage_hooks_root(home / ".aitools" / "hooks")
+        (home / ".aitools" / "bin").mkdir(parents=True)
+        shutil.copy2(SCRIPT_PATH, home / ".aitools" / "bin" / "register-hooks.py")
+        (home / ".codex").mkdir(parents=True)
+
+        if os.name == "nt":
+            spellings = (["-DryRun", "-Harness", "codex"], ["-DryRun", "-Harnesses", "codex"])
+            base = ["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(self.PS1_PATH)]
+        else:
+            spellings = (["--dry-run", "--harness", "codex"], ["--dry-run", "--harnesses", "codex"])
+            base = ["bash", str(REPO_ROOT / "scripts" / "setup-user-hooks.sh")]
+
+        results = []
+        for idx, args in enumerate(spellings):
+            summary_file = self.root / f"sum{idx}.txt"
+            env = _setup_wrapper_env(home, summary_file=summary_file, log_dir=self.root / f"logs{idx}")
+            proc = subprocess.run(
+                [*base, *args],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+                check=False,
+            )
+            summary = summary_file.read_text(encoding="utf-8") if summary_file.is_file() else ""
+            results.append((args, proc, summary))
+
+        (args_a, proc_a, sum_a), (args_b, proc_b, sum_b) = results
+        detail = (
+            f"{args_a}: rc={proc_a.returncode}\nstdout={proc_a.stdout}\nstderr={proc_a.stderr}\nsummary={sum_a}\n"
+            f"{args_b}: rc={proc_b.returncode}\nstdout={proc_b.stdout}\nstderr={proc_b.stderr}\nsummary={sum_b}"
+        )
+        self.assertEqual(proc_a.returncode, 0, detail)
+        self.assertEqual(proc_b.returncode, 0, detail)
+        self.assertIn("codex hooks", sum_a, detail)
+        self.assertEqual(sum_a, sum_b, detail)
+        self.assertEqual(
+            _LOG_TIMESTAMP_RE.sub("<ts>", proc_a.stdout + proc_a.stderr),
+            _LOG_TIMESTAMP_RE.sub("<ts>", proc_b.stdout + proc_b.stderr),
+            detail,
+        )
+        self.assertFalse((home / ".codex" / "hooks.json").exists(), "dry run must not write codex hooks.json")
+
+
 if __name__ == "__main__":
     unittest.main()

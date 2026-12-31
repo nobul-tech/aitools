@@ -802,6 +802,104 @@ try {
     }
     Cursor-Case cursor-local $seedCursorLocal
     Check "cursor local: exit 0, OK n/a (uses ~/.agents/skills), ~/.cursor/skills not created" ((Rc) -eq "0" -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)' -and -not (Exists (CS)))
+
+    # Local prune (RFI d8de-3): step 5 backs up and removes the old aitools copies
+    # in ~/.cursor/skills (the same cases as the .sh harness; golden records shared)
+    function CBakDirs { @(BakNames ".cursor").Count }
+    $seedCursorPrune = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'cur|shared' 'edited|shared' 'gone|retired' 'stale|shared'
+        hskill cur SKILL.md 'cur v2'; hskill cur refs/a.md 'ref a'
+        hskill stale SKILL.md 'stale v2'; hskill stale SKILL.md.bak.2026-12-11T230208Z 'stale v1'
+        hskill stale refs/b.md 'ref b'
+        hskill edited SKILL.md 'edited v1'
+        hskill gone.bak.2026-12-30T173012Z SKILL.md 'gone'
+        hskill aitool-continue.bak.2026-12-30T173012Z SKILL.md 'ac'
+        hskill aitool-continue.bak.2026-12-30T173012Z refs/x.md 'ax'
+        hskill tool-adopt.bak.2026-12-30T173012Z SKILL.md 'ta'
+        cskill cur SKILL.md 'cur v2'; cskill cur refs/a.md 'ref a'
+        cskill cur .DS_Store 'finder junk'
+        cskill Stale SKILL.md 'stale v1'; cskill Stale refs/b.md 'ref b'
+        cskill aitool-continue SKILL.md 'ac'; cskill aitool-continue refs/x.md 'ax'
+        cskill tool-adopt SKILL.md 'ta'
+        cskill gone SKILL.md 'gone'
+        cskill edited SKILL.md 'edited by me'
+        cskill mine SKILL.md 'my own'
+        foreach ($i in 1..5) { cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i" }
+    }
+    Cursor-Case cursor-local-prune $seedCursorPrune
+    $ckeptEdited = 'WARN|cursor skills|Kept edited: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+    Check "cursor local prune: exit 0, OK n/a (uses ~/.agents/skills), one WARN record" ((Rc) -eq "0" -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)' -and (Row $ckeptEdited) -and (NRows WARN "cursor skills") -eq 1 -and (NRows ERROR "cursor skills") -eq 0 -and (OutHas 'Pruning old aitools skill copies'))
+    Check "cursor local prune: identical, stale, retired and manifest-retired copies removed" (-not (Exists (PJ (CS) cur)) -and -not (Exists (PJ (CS) Stale)) -and -not (Exists (PJ (CS) aitool-continue)) -and -not (Exists (PJ (CS) tool-adopt)) -and -not (Exists (PJ (CS) gone)))
+    Check "cursor local prune: one DETAIL row per removed copy" (@('cur', 'Stale', 'aitool-continue', 'tool-adopt', 'gone' | Where-Object { -not (Row "DETAIL|cursor skills|removed: $_") }).Count -eq 0)
+    $b = NewestBak ".cursor"
+    Check "cursor local prune: backups beside ~/.cursor/skills hold the removed copies (junk kept)" ($b -and (HasLine (PJ $b cur SKILL.md) 'cur v2') -and (IsFile (PJ $b cur .DS_Store)) -and (HasLine (PJ $b Stale SKILL.md) 'stale v1') -and (HasLine (PJ $b aitool-continue refs x.md) ax) -and (HasLine (PJ $b tool-adopt SKILL.md) ta) -and (HasLine (PJ $b gone SKILL.md) gone))
+    Check "cursor local prune: backups beside ~/.cursor/skills pruned to the newest 5" ((CBakDirs) -eq 5 -and -not (Exists (PJ $script:C $L .cursor skills.bak.2026-01-01T000000Z)) -and (IsDir (PJ $script:C $L .cursor skills.bak.2026-01-02T000000Z)))
+    Check "cursor local prune: the user's skill and the changed copy kept, ACTION row" ((HasLine (PJ (CS) mine SKILL.md) 'my own') -and (HasLine (PJ (CS) edited SKILL.md) 'edited by me') -and (OutHas 'Preserved user skill: mine') -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: edited -- delete them unless you wrote them'))
+    Check "cursor local prune: ~/.aitools/skills untouched" ((HasLine (PJ $script:C $L .aitools skills stale SKILL.md.bak.2026-12-11T230208Z) 'stale v1') -and (HasLine (PJ $script:C $L .aitools skills aitool-continue.bak.2026-12-30T173012Z SKILL.md) ac))
+    CParity cursor-local-prune
+    Run-Cursor
+    Check "cursor local prune rerun: nothing removed, the changed copy one WARN record again" ((Rc) -eq "0" -and -not (SummaryHas 'DETAIL|cursor skills|removed:') -and (Row $ckeptEdited) -and (NRows WARN "cursor skills") -eq 1 -and (CBakDirs) -eq 5)
+    CParity cursor-local-prune-rerun
+
+    Cursor-Case cursor-local-prune-dry $seedCursorPrune "-DryRun"
+    Check "cursor local prune dry run: nothing removed or backed up, removal previewed" ((Rc) -eq "0" -and (IsDir (PJ (CS) cur)) -and (IsDir (PJ (CS) aitool-continue)) -and (CBakDirs) -eq 5 -and (IsDir (PJ $script:C $L .cursor skills.bak.2026-01-01T000000Z)) -and (OutHas '[DRY RUN] Would back up and remove cur') -and (Row $ckeptEdited))
+    CParity cursor-local-prune-dry
+
+    # No ~/.aitools/skills (deploy-harness has not run): nothing removed
+    $seedCursorPruneNoHarness = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        cskill cur SKILL.md 'cur v2'
+        cskill aitool-continue SKILL.md 'ac'
+    }
+    Cursor-Case cursor-local-prune-noharness $seedCursorPruneNoHarness
+    Check "cursor local prune, no harness skills: nothing removed, logged, no WARN" ((Rc) -eq "0" -and (IsDir (PJ (CS) cur)) -and (IsDir (PJ (CS) aitool-continue)) -and (CBakDirs) -eq 0 -and (OutMatch 'old aitools copies in .* cannot be recognised; none removed') -and (NRows WARN "cursor skills") -eq 0 -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)')
+    CParity cursor-local-prune-noharness
+    if ($canSymlink) { throw "symlink cases are not built on Windows" } else { Skip "cursor local prune, symlinks: kept, never followed (no symlinks on Windows)" }
+
+    # PR #291 review N1: a copy at a retired name holding a directory link (a
+    # junction here: no symlink privilege needed; the .sh uses a symlink) is not
+    # an aitools copy: WARN and ACTION, no ERROR, no backup dir
+    $ckeptOld = 'WARN|cursor skills|Kept old: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+    $seedCursorPruneRetiredLink = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'old|retired'
+        hskill old.bak.2026-12-30T173012Z SKILL.md 'old'; hskill old.bak.2026-12-30T173012Z refs/r.md 'ref'
+        cskill old SKILL.md 'old'
+        WriteText (PJ $script:H elsewhere refs r.md) "ref`n"
+        New-Item -ItemType Junction -Path (PJ $script:H .cursor skills old refs) -Target (PJ $script:H elsewhere refs) | Out-Null
+    }
+    Cursor-Case cursor-local-prune-retired-link $seedCursorPruneRetiredLink
+    Check "cursor local prune, retired copy holding a junction: kept, one WARN, ACTION, no ERROR, no backup dir" ((Rc) -eq "0" -and (Row $ckeptOld) -and (NRows WARN "cursor skills") -eq 1 -and (NRows ERROR "cursor skills") -eq 0 -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them') -and (CBakDirs) -eq 0 -and (HasLine (PJ $script:C $L elsewhere refs r.md) ref))
+    CParity cursor-local-prune-retired-link
+
+    # PR #291 review N4(b): a name retired only in the manifest (no harness dir,
+    # no backup dir; Read-HarnessManifest path): kept with WARN and ACTION
+    $seedCursorPruneManifestOnly = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'gone2|retired'
+        cskill gone2 SKILL.md 'gone2'
+    }
+    Cursor-Case cursor-local-prune-manifest-only $seedCursorPruneManifestOnly
+    Check "cursor local prune, retired only in the manifest: kept, one WARN, ACTION, no backup dir" ((Rc) -eq "0" -and (HasLine (PJ (CS) gone2 SKILL.md) gone2) -and (SummaryHas 'WARN|cursor skills|Kept gone2:') -and (NRows WARN "cursor skills") -eq 1 -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: gone2 -- delete them unless you wrote them') -and (CBakDirs) -eq 0)
+    CParity cursor-local-prune-manifest-only
+
+    # PR #291 review N4(a): ~/.cursor/skills itself a link (a junction here):
+    # never followed, nothing pruned, nothing backed up
+    $seedCursorPruneDestLink = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'cur|shared'
+        hskill cur SKILL.md 'cur v2'
+        WriteText (PJ $script:H elsewhere-skills cur SKILL.md) "cur v2`n"
+        New-Item -ItemType Junction -Path (PJ $script:H .cursor skills) -Target (PJ $script:H elsewhere-skills) | Out-Null
+    }
+    Cursor-Case cursor-local-prune-dest-link $seedCursorPruneDestLink
+    Check "cursor local prune, ~/.cursor/skills a junction: nothing pruned, logged, no backup dir" ((Rc) -eq "0" -and (HasLine (PJ $script:C $L elsewhere-skills cur SKILL.md) 'cur v2') -and (OutHas 'is a symlink -- never followed; nothing pruned') -and (CBakDirs) -eq 0 -and -not (SummaryHas 'DETAIL|cursor skills|') -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)')
+    # N3 (a failed backup rotates nothing out) needs a failing copy inside the
+    # child pwsh; the .sh harness injects it with a cp stub. The .ps1 path is
+    # checked by running Invoke-LocalSkillsPrune with a Copy-DirectoryTree that
+    # fails (PR #291 AAR), not here.
+    Skip "cursor local prune, backup fails: no fault injection into the child pwsh (covered by the .sh harness)"
     Skip "cursor-cloud fan-out cases (Linux only; Windows is always local)"
 } catch {
     # An unexpected error is a failed suite, never a silent pass

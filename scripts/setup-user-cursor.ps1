@@ -10,8 +10,9 @@
 #      relay sections (verified backup first), fans harness rules (%USERPROFILE%\.aitools\rules)
 #      out to %USERPROFILE%\.cursor\rules\*.mdc, and deploys %USERPROFILE%\.aitools\instructions\USER.md
 #      to %USERPROFILE%\.cursor\rules\user-preferences.mdc (alwaysApply: true)
-#   5. When %USERPROFILE%\.cursor exists: skips %USERPROFILE%\.cursor\skills on Windows local
-#      (Cursor reads %USERPROFILE%\.agents\skills via setup-user-agents.ps1)
+#   5. When %USERPROFILE%\.cursor exists: no skills fan-out on Windows local (Cursor
+#      reads %USERPROFILE%\.agents\skills via setup-user-agents.ps1); the old aitools
+#      copies in %USERPROFILE%\.cursor\skills are backed up and removed
 #   6. When %USERPROFILE%\.grok ($env:GROK_HOME) exists: merges managed fleet defaults
 #      ([compat.cursor] = false) + profile.json grok.config into config.toml
 #
@@ -43,6 +44,15 @@
 #   2026-10-21_10cf255a-c-missions/S3-H-Cursor/)
 # %USERPROFILE%\.cursor\skills\ (step 5): plans/skills-and-rules-fanout.md section 3.4;
 #   a skill directory this fan-out did not create is never overwritten or removed
+#   Local (RFI d8de-3, Invoke-LocalSkillsPrune in aitools-lib.ps1):
+#   Removed (backup in .cursor\skills.bak.<UTC>\, newest 5 kept): a directory
+#            whose name (any case) is a skill in .aitools\skills or a retired
+#            one, when every file in it equals the harness file or one of its
+#            *.bak.* backups, or the whole directory equals a
+#            .aitools\skills\<name>.bak.* directory
+#   Kept with a warning and an ACTION row: any other directory of such a name
+#   Preserved: other directories, symlinks (never followed), .cursor\skills itself;
+#            no .aitools\skills: nothing removed
 
 # --- BEGIN cursor body (extracted by build-deploy) ---
 param(
@@ -883,7 +893,10 @@ if ($rulesGo) {
 # --- 5. User skills fan-out: .aitools\skills -> .cursor\skills ---
 # Presence-guarded on %USERPROFILE%\.cursor and gated strictly to cursor-cloud
 # (RFI e7bd-17): Windows is always local (Test-CursorCloud is $false), where
-# Cursor reads ~/.agents/skills/ (managed by setup-user-agents.ps1).
+# Cursor reads ~/.agents/skills/ (managed by setup-user-agents.ps1). The old
+# aitools copies an earlier fan-out left in .cursor\skills are duplicates: they
+# are backed up beside .cursor\skills and removed (Invoke-LocalSkillsPrune, RFI
+# d8de-3); user skills, symlinks and copies the user changed stay.
 # Parity: step 5 in setup-user-cursor.sh.
 
 Log "Step 5: Cursor user skills"
@@ -892,6 +905,7 @@ if (-not $cursorInstalled) {
     Write-Summary "OK" "cursor skills" "n/a (not installed)"
 } else {
     Log "Cursor skills fan-out skipped on local (Cursor uses ~/.agents/skills)"
+    Invoke-LocalSkillsPrune -ToolName "cursor skills" -DestDir (Join-Path $cursorDir "skills")
     Write-Summary "OK" "cursor skills" "n/a (uses ~/.agents/skills)"
 }
 

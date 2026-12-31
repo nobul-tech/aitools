@@ -4566,6 +4566,326 @@ fanout_harness_skills() {
     return 0
 }
 
+# _fanout_files_match_harness TARGET HDIR: exit 0 when TARGET is a real
+# directory (not a symlink), every regular file under it (recursive; base names
+# *.bak.* and the OS junk files .DS_Store, Thumbs.db and desktop.ini ignored,
+# compared case-insensitively) is equal, as fanout_text_equal compares, to the
+# regular file at the same relative path under HDIR or to one of that file's
+# *.bak.* siblings there (the backups deploy_managed_file leaves when it
+# updates a harness file), and it holds at least one such file. Exit 1
+# otherwise: TARGET or HDIR empty; TARGET missing, a file or a symlink; any
+# non-regular entry under TARGET (a symlink, never followed; a FIFO, a socket,
+# a device); a file equal to no harness file or backup; no file at all. Exit 2
+# when an entry cannot be read, or perl failed (one detail log line per
+# reason, "_fanout_files_match_harness: cannot ..."); 2 wins over 1. Used by
+# fanout_prune_local_skills. Parity: Test-FanoutFilesMatchHarness in
+# aitools-lib.ps1.
+_fanout_files_match_harness() {
+    local rc=0 why=""
+    if [ -z "${1:-}" ] || [ -z "${2:-}" ]; then
+        return 1
+    fi
+    # perl writes only failure reasons (stderr, captured), one line each
+    why=$(perl -e '
+        my ($t, $h) = @ARGV;
+        exit 1 if -l $t || ! -d $t;
+        my ($n, $bad, $err) = (0, 0, 0);
+        my $read = sub {   # (text, undef) or (undef, reason); trailing CR/LF dropped
+            my $f = shift;
+            return (undef, "is a directory") if -d $f;
+            open my $fh, "<:raw", $f or return (undef, "$!");
+            local $/; my $x = <$fh>; close $fh;
+            $x = "" unless defined $x; $x =~ s/[\r\n]+\z//;
+            return ($x, undef);
+        };
+        my @stack = ("");
+        while (@stack) {
+            my $rel = pop @stack;
+            my $dir = $rel eq "" ? $t : "$t/$rel";
+            my $dh;
+            unless (opendir $dh, $dir) { print STDERR "cannot list $dir: $!\n"; $err = 1; next }
+            my @names = grep { $_ ne "." && $_ ne ".." } readdir $dh;
+            closedir $dh;
+            for my $e (@names) {
+                my $r = $rel eq "" ? $e : "$rel/$e";
+                my $p = "$t/$r";
+                unless (lstat $p) { print STDERR "cannot read $p: $!\n"; $err = 1; next }
+                if (-l _) { $bad = 1; next }
+                if (-d _) { push @stack, $r; next }
+                if (! -f _) { $bad = 1; next }   # FIFO, socket, device
+                my $lc = lc $e;
+                next if $lc =~ /\.bak\./ || $lc =~ /\A(?:\.ds_store|thumbs\.db|desktop\.ini)\z/;
+                $n++;
+                my ($x, $xwhy) = $read->($p);
+                if (defined $xwhy) { print STDERR "cannot read $p: $xwhy\n"; $err = 1; next }
+                # The harness file and its *.bak.* siblings, byte order
+                my $hd = $rel eq "" ? $h : "$h/$rel";
+                my @cands = ("$hd/$e");
+                if (opendir my $hh, $hd) {
+                    push @cands, map { "$hd/$_" } sort grep { index($_, "$e.bak.") == 0 } readdir $hh;
+                    closedir $hh;
+                }
+                my $ok = 0;
+                for my $cp (@cands) {
+                    next unless -f $cp;
+                    my ($y, $ywhy) = $read->($cp);
+                    if (defined $ywhy) { print STDERR "cannot read $cp: $ywhy\n"; $err = 1; next }
+                    if ($x eq $y) { $ok = 1; last }
+                }
+                $bad = 1 unless $ok;
+            }
+        }
+        exit 2 if $err;
+        exit(($bad || $n == 0) ? 1 : 0);
+    ' "$1" "$2" 2>&1) || rc=$?
+    if [ "$rc" -gt 2 ]; then
+        why="perl failed (exit $rc)${why:+: $why}"
+        rc=2
+    fi
+    if [ -n "$why" ]; then
+        _fanout_log_detail_lines "_fanout_files_match_harness" "$why"
+    fi
+    return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# fanout_prune_local_skills TOOL DEST
+# Local prune of old aitools skill copies (RFI d8de-3): on a local machine the
+# tool loads ~/.agents/skills (setup-user-agents), so the copies an older
+# fan-out left in DEST are duplicates. Caller: setup-user-cursor step 5 on
+# local ("cursor skills", ~/.cursor/skills); cursor-cloud runs
+# fanout_harness_skills instead. A directory DEST/<name> is an aitools copy
+# only when (config-file-safety "Directory deployment"):
+#   - its name, compared case-insensitively, is a skill directory in
+#     ~/.aitools/skills or a retired name (a retired line in the skills
+#     manifest, or a <name>.bak.* directory in ~/.aitools/skills), and
+#   - every file in it matches (_fanout_files_match_harness against
+#     ~/.aitools/skills/<name>: the harness file or one of its *.bak.*
+#     backups; *.bak.* and OS junk files ignored), or the whole directory
+#     matches a ~/.aitools/skills/<name>.bak.* directory
+#     (_fanout_matches_ignoring_junk).
+# An aitools copy is copied to DEST.bak.<UTC>/<name>/ beside DEST (one
+# directory per run, verified with fanout_dir_matches) and removed: a
+# "removed" tracker item (a DETAIL row). The newest 5 DEST.bak.<UTC>
+# directories are kept, rotated only after this run's first verified copy; a
+# failed backup leaves neither its partial copy nor an empty backup directory. A copy with an aitools name
+# that does not match stays: one write_warn TOOL, and one ACTION row for all of
+# them. A symlink at DEST/<name> or inside a copy is never followed or removed
+# (a copy holding one is not an aitools copy); a directory with any other name
+# is the user's (info log); hidden and *.bak.* entries and the names synced and
+# anthropic-skills* are left alone. No ~/.aitools/skills: nothing can be
+# proven, nothing removed (info log). DEST missing or a symlink: nothing to do;
+# DEST itself is never created or removed. DRY_RUN=true writes nothing and logs
+# what it would do. Writes no OK row: the caller writes the tool's status.
+# Failures: each one write_error TOOL with its reason and a failed tracker item.
+# Returns 0. Parity: Invoke-LocalSkillsPrune in aitools-lib.ps1.
+# ---------------------------------------------------------------------------
+fanout_prune_local_skills() {
+    local _lp_tool="${1:-}" _lp_dest="${2:-}"
+    local _lp_src="$HOME/.aitools/skills" _lp_manifest _lp_who _lp_shown _lp_tab
+    _lp_tab=$(printf '\t')
+    if [ -z "$_lp_tool" ] || [ -z "$_lp_dest" ]; then
+        write_error "${_lp_tool:-skills}" "prune not run" "fanout_prune_local_skills: TOOL and DEST are required (caller bug)"
+        return 0
+    fi
+    _lp_dest="${_lp_dest%/}"
+    _lp_manifest="$_lp_src/.aitools-skills-manifest"
+    case "$_lp_tool" in
+        "cursor skills") _lp_who="Cursor" ;;
+        *)               _lp_who="$_lp_tool" ;;
+    esac
+    # DEST as the rows show it: ~/... under HOME, forward slashes
+    _lp_shown="$_lp_dest"
+    case "$_lp_dest" in "$HOME"/*) _lp_shown="~/${_lp_dest#"$HOME"/}" ;; esac
+
+    if [ -L "$_lp_dest" ]; then
+        log "$(display_path "$_lp_dest") is a symlink -- never followed; nothing pruned"
+        return 0
+    fi
+    if [ ! -d "$_lp_dest" ]; then
+        log "No $(display_path "$_lp_dest") -- no old aitools skill copies to prune"
+        return 0
+    fi
+    log "Pruning old aitools skill copies in $(display_path "$_lp_dest") (local: $_lp_who loads ~/.agents/skills)"
+    if [ ! -d "$_lp_src" ]; then
+        log "No harness skills at $(display_path "$_lp_src") (deploy-harness has not run) -- old aitools copies in $(display_path "$_lp_dest") cannot be recognised; none removed"
+        return 0
+    fi
+    local _lp_entries=""
+    if ! _lp_entries=$(_fanout_list_dir "$_lp_src" 2>&1); then
+        write_warn "$_lp_tool" "Cannot list $(display_path "$_lp_src") -- $_lp_entries -- old aitools copies in $_lp_shown not pruned"
+        return 0
+    fi
+
+    # The aitools names: harness skill directories, backup directories
+    # (<name>.bak.*) and the manifest's retired names, lower-cased
+    local _lp_ent _lp_lc _lp_base _lp_names_lc="" _lp_harness="" _lp_baks=""
+    while IFS= read -r _lp_ent; do
+        [ -n "$_lp_ent" ] || continue
+        [ -d "$_lp_src/$_lp_ent" ] || continue
+        case "$(skill_name_kind "$_lp_ent")" in
+            skill)
+                _lp_harness="${_lp_harness}${_lp_ent}
+"
+                _lp_names_lc="${_lp_names_lc}$(lower_name "$_lp_ent")
+" ;;
+            backup)
+                _lp_base="${_lp_ent%%.[bB][aA][kK].*}"
+                [ -n "$_lp_base" ] || continue
+                _lp_baks="${_lp_baks}${_lp_ent}
+"
+                _lp_names_lc="${_lp_names_lc}$(lower_name "$_lp_base")
+" ;;
+        esac
+    done <<< "$_lp_entries"
+    if [ -e "$_lp_manifest" ] || [ -L "$_lp_manifest" ]; then
+        local _lp_m_out="" _lp_m_line _lp_m_rest
+        if ! _lp_m_out=$(read_harness_manifest "$_lp_manifest" skills 2>&1); then
+            log "Cannot read the skills manifest ($_lp_m_out) -- retired names taken from the backups in $(display_path "$_lp_src") only"
+        elif [ "$_lp_m_out" = "header-bad" ]; then
+            log "Skills manifest $(display_path "$_lp_manifest") has a bad header -- retired names taken from the backups in $(display_path "$_lp_src") only"
+        else
+            while IFS= read -r _lp_m_line; do
+                case "$_lp_m_line" in
+                    "rule$_lp_tab"*"$_lp_tab"retired)
+                        _lp_m_rest="${_lp_m_line#rule"$_lp_tab"}"
+                        _lp_names_lc="${_lp_names_lc}$(lower_name "${_lp_m_rest%%"$_lp_tab"*}")
+" ;;
+                esac
+            done <<< "$_lp_m_out"
+        fi
+    fi
+
+    local _lp_dlist=""
+    if ! _lp_dlist=$(_fanout_list_dir "$_lp_dest" 2>&1); then
+        write_warn "$_lp_tool" "Cannot list $(display_path "$_lp_dest") -- $_lp_dlist -- old aitools copies not pruned; check its permissions"
+        return 0
+    fi
+
+    deploy_tracker_init
+    local _lp_path _lp_why _lp_rc _lp_h _lp_b _lp_kept="" _lp_bak_root="" _lp_ts _lp_n _lp_err
+    local _lp_made _lp_backed=0
+    while IFS= read -r _lp_ent; do
+        [ -n "$_lp_ent" ] || continue
+        # Hidden entries and *.bak.* directories are not skills
+        case "$(skill_name_kind "$_lp_ent")" in skill) ;; *) continue ;; esac
+        _lp_path="$_lp_dest/$_lp_ent"
+        if [ -L "$_lp_path" ]; then
+            log "Preserved $_lp_ent: a symlink (never followed)"
+            continue
+        fi
+        [ -d "$_lp_path" ] || continue
+        # Names Claude Code owns are never removed
+        if _fanout_skill_reserved "$_lp_ent"; then continue; fi
+        _lp_lc=$(lower_name "$_lp_ent")
+        if ! in_list "$_lp_lc" "$_lp_names_lc"; then
+            log "Preserved user skill: $_lp_ent"
+            continue
+        fi
+        _lp_why=""
+        # Every file equal to the harness copy's file or one of its backups
+        while IFS= read -r _lp_h; do
+            [ -n "$_lp_h" ] || continue
+            [ "$(lower_name "$_lp_h")" = "$_lp_lc" ] || continue
+            _lp_rc=0
+            _fanout_files_match_harness "$_lp_path" "$_lp_src/$_lp_h" || _lp_rc=$?
+            if [ "$_lp_rc" -eq 0 ]; then
+                _lp_why="its files match $_lp_h in ~/.aitools/skills or their backups"
+                break
+            fi
+            if [ "$_lp_rc" -ne 1 ]; then
+                write_warn "$_lp_tool" "Cannot compare $(display_path "$_lp_path") with $(display_path "$_lp_src/$_lp_h")"
+            fi
+        done <<< "$_lp_harness"
+        # Or the whole directory equal to a backup directory of that name
+        if [ -z "$_lp_why" ]; then
+            while IFS= read -r _lp_b; do
+                [ -n "$_lp_b" ] || continue
+                case "$(lower_name "$_lp_b")" in "$_lp_lc".bak.*) ;; *) continue ;; esac
+                _lp_rc=0
+                # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not count
+                _fanout_matches_ignoring_junk "$_lp_path" "$_lp_src/$_lp_b" || _lp_rc=$?
+                if [ "$_lp_rc" -eq 0 ]; then
+                    _lp_why="same files as $_lp_b"
+                    break
+                fi
+                if [ "$_lp_rc" -ne 1 ]; then
+                    write_warn "$_lp_tool" "Cannot compare $(display_path "$_lp_path") with $(display_path "$_lp_src/$_lp_b")"
+                fi
+            done <<< "$_lp_baks"
+        fi
+        if [ -z "$_lp_why" ]; then
+            write_warn "$_lp_tool" "Kept $_lp_ent: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- $_lp_who still loads it beside ~/.agents/skills; delete it if it is an old aitools copy"
+            _lp_kept="${_lp_kept:+$_lp_kept, }$_lp_ent"
+            continue
+        fi
+        if [ "${DRY_RUN:-}" = "true" ]; then
+            log "[DRY RUN] Would back up and remove $_lp_ent (an old aitools copy; $_lp_why)"
+            continue
+        fi
+        # Backup beside DEST (DEST.bak.<UTC>/<name>), one directory per run
+        if [ -z "$_lp_bak_root" ]; then
+            _lp_ts=$(date -u +%Y-%m-%dT%H%M%SZ)
+            _lp_bak_root="${_lp_dest}.bak.${_lp_ts}"
+            _lp_n=0
+            while [ -e "$_lp_bak_root" ] || [ -L "$_lp_bak_root" ]; do
+                _lp_n=$((_lp_n + 1))
+                _lp_bak_root="${_lp_dest}.bak.${_lp_ts}-$_lp_n"
+            done
+            if ! _lp_err=$(mkdir -p "$_lp_bak_root" 2>&1); then
+                write_warn "$_lp_tool" "Cannot create the backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-mkdir failed}"
+            fi
+        fi
+        _lp_rc=1
+        _lp_err="no backup directory"
+        _lp_made=false
+        if [ -d "$_lp_bak_root" ] && [ ! -e "$_lp_bak_root/$_lp_ent" ]; then
+            _lp_made=true
+            if _lp_err=$(cp -R "$_lp_path" "$_lp_bak_root/$_lp_ent" 2>&1); then
+                _lp_rc=0
+                _lp_err="the copy differs"
+                fanout_dir_matches "$_lp_path" "$_lp_bak_root/$_lp_ent" || _lp_rc=$?
+            fi
+        fi
+        if [ "$_lp_rc" -ne 0 ]; then
+            write_error "$_lp_tool" "Not removed: $_lp_ent (old aitools copy)" "backup to $(display_path "$_lp_bak_root") failed: ${_lp_err:-cp failed}"
+            deploy_tracker_record "failed" "$_lp_tool" "$_lp_ent"
+            # Leave no partial copy, and no backup directory that holds nothing
+            # (PR #291 review N3); a failure is a detail log line
+            if [ "$_lp_made" = "true" ] && { [ -e "$_lp_bak_root/$_lp_ent" ] || [ -L "$_lp_bak_root/$_lp_ent" ]; }; then
+                _fanout_rm_tmp "$_lp_bak_root/$_lp_ent"
+            fi
+            if [ "$_lp_backed" -eq 0 ] && [ -d "$_lp_bak_root" ]; then
+                if _lp_err=$(rmdir "$_lp_bak_root" 2>&1); then
+                    _lp_bak_root=""
+                else
+                    log_detail "fanout: cannot remove the empty backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-rmdir failed}"
+                fi
+            fi
+            continue
+        fi
+        _lp_backed=$((_lp_backed + 1))
+        if [ "$_lp_backed" -eq 1 ]; then
+            # Keep the newest 5 DEST.bak.<UTC> directories (this one included),
+            # rotated only once this run's backup holds a verified copy
+            # (PR #291 review N3)
+            _fanout_prune_dest_backups "$_lp_dest" 5
+        fi
+        _lp_err=""
+        if ! _lp_err=$(rm -rf "$_lp_path" 2>&1) || [ -e "$_lp_path" ] || [ -L "$_lp_path" ]; then
+            write_error "$_lp_tool" "Cannot remove $(display_path "$_lp_path") (old aitools copy; it may be partly removed; backup in $(display_path "$_lp_bak_root/$_lp_ent"))" "$(printf '%s' "${_lp_err:-still present}" | perl -0777 -pe 's/\s*\n\s*/; /g')"
+            deploy_tracker_record "failed" "$_lp_tool" "$_lp_ent"
+            continue
+        fi
+        log "Removed $_lp_ent (an old aitools copy; $_lp_why; backup in $(display_path "$_lp_bak_root"))"
+        deploy_tracker_record "removed" "$_lp_tool" "$_lp_ent"
+    done <<< "$_lp_dlist"
+    if [ -n "$_lp_kept" ]; then
+        _aitlib_action_once "$_lp_who still loads old skill copies in $_lp_shown beside ~/.agents/skills: $_lp_kept -- delete them unless you wrote them"
+    fi
+    return 0
+}
+
 # ---------------------------------------------------------------------------
 # _json_field_detail WHAT DETAIL LOCAL_LABEL SOURCE_LABEL: the element lines of
 # an array field under its review header (DETAIL: lines joined by \x1f), one

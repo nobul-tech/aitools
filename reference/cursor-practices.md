@@ -28,6 +28,8 @@ workspaces.
 Reference notes for Cursor IDE configuration. For project instructions, see the
 root `CLAUDE.md`.
 
+v1.4 (2026-12-31, mission `Me238-001-cursor-skill-prune`): documents the
+local prune of old aitools copies in `~/.cursor/skills/` (RFI `d8de-3`).
 v1.3 (2026-12-30, Batches 1-3b): documents shipped
 `~/.cursor/rules/user-preferences.mdc` (`alwaysApply: true`, RFI `e7bd-16`),
 zombie `~/.cursor/AGENTS.md` relay cleanup, the `cursor-cloud` skill gate
@@ -348,10 +350,19 @@ RFI `e7bd-17`; local machines emit `OK "cursor skills" "n/a (uses
 `shared/skills/` via `scripts/sync-vendored-skills.sh` alongside the
 non-colliding `chrome-devtools-aitools` companion skill.
 
+On local machines Cursor would load the copies an older fan-out left in
+`~/.cursor/skills/` beside `~/.agents/skills/`, so `setup-user-cursor` step 5
+backs up and removes them (RFI `d8de-3`; `fanout_prune_local_skills` /
+`Invoke-LocalSkillsPrune` in `scripts/aitools-lib.sh` / `.ps1`). A directory is
+removed only when its name is a harness or retired skill and its files match
+the harness copy or its backups; the backup goes to
+`~/.cursor/skills.bak.<UTC>/` (newest 5 kept). User skills and symlinks stay;
+a copy the user changed stays with a warning and an ACTION row.
+
 | Tool | User skills location |
 |------|----------------------|
 | Claude Code | `~/.claude/skills/` (`setup-user-claude`; refuses `~/.agents/skills/`) |
-| Cursor IDE (`3.36.4`, local) | `~/.agents/skills/` (`setup-user-agents`; always-on native, `thirdParty: false`); `~/.cursor/skills/` is skipped on local machines (`n/a (uses ~/.agents/skills)`); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
+| Cursor IDE (`3.36.4`, local) | `~/.agents/skills/` (`setup-user-agents`; always-on native, `thirdParty: false`); `~/.cursor/skills/` gets no fan-out on local machines (`n/a (uses ~/.agents/skills)`; old aitools copies there are backed up and removed); third-party imports also read `~/.claude/skills/`, `~/.codex/skills/`, and `~/.grok/skills/` |
 | Cursor Cloud Agents (`cursor-cloud`) | `~/.cursor/skills/` (`setup-user-cursor` step 5; Hosted Cloud Agent sync root) and `~/.agents/skills/` |
 | Grok Build (`2.0.31`) | `~/.agents/skills/` (`setup-user-agents`; always-on native, no compat switch), plus `~/.claude/skills/` via compat (fleet default `[compat.cursor].skills = false` avoids double-scanning `~/.cursor/skills/`) |
 | Antigravity (App `v2.36+` / `agy` `v1.5.16+`) | `~/.agents/skills/` (`setup-user-agents`; native rank 4 below `~/.gemini/config/skills/`), with `~/.gemini/config/skills.json` `"exclude"` (`"/.agents/skills/<skill-name>"`) guarding enabled non-aitools plugin collisions (`setup-user-antigravity` step 5, RFI `e7bd-28`; replaces retired plugin skills under Option AGY-Direct; `@reference/tool-ops-antigravity.md`) |

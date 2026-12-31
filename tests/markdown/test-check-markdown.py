@@ -542,6 +542,223 @@ class TestCoreMarkdownRules(unittest.TestCase):
         self.assertIn("MD047", _combined(bom))
 
 
+def _md013_line(total: int, last_space_col: int, prefix: str = "") -> str:
+    """Return a line `total` columns long whose last space is at 1-based column `last_space_col`."""
+    head = prefix + "x" * (last_space_col - 1 - len(prefix))
+    return head + " " + "w" * (total - last_space_col)
+
+
+# (label, block lines, index of the probed line in the block, expected MD013 failure).
+# Expected verdicts follow the repo .markdownlint-cli2.jsonc MD013 settings
+# (line_length 80, tables false, code_blocks false, strict false, stern false,
+# headings default true) as markdownlint v0.42 applies them: a line fails when
+# it is still longer than 80 after its last run of non-whitespace is cut to
+# one character, i.e. when that last run starts past column 80. Lengths count
+# UTF-16 code units, and only ASCII space, tab, CR, LF and FF are whitespace.
+MD013_PARITY_CASES: list[tuple[str, list[str], int, bool]] = [
+    ("80 columns", [_md013_line(80, 75)], 0, False),
+    ("81 columns, last word starts at column 81", [_md013_line(81, 80)], 0, True),
+    ("84 columns, last word starts at column 81", [_md013_line(84, 80)], 0, True),
+    ("84 columns, space at column 82", [_md013_line(84, 82)], 0, True),
+    ("84 columns, last word starts at column 80", [_md013_line(84, 79)], 0, False),
+    ("90 columns, no whitespace", ["x" * 90], 0, False),
+    ("heading, last word starts at column 81", [_md013_line(84, 80, "## ")], 0, True),
+    ("list item, last word starts at column 81", [_md013_line(84, 80, "- ")], 0, True),
+    (
+        "table row, 100 columns with spaces",
+        ["| A | B |", "| --- | --- |", "| " + _md013_line(90, 85) + " | b |"],
+        2,
+        False,
+    ),
+    (
+        "table row without outer pipes, 96 columns with spaces",
+        ["A | B", "--- | ---", _md013_line(90, 85) + " | b"],
+        2,
+        False,
+    ),
+    (
+        "table row inside a blockquote, 102 columns with spaces",
+        ["> | A | B |", "> | --- | --- |", "> | " + _md013_line(90, 85) + " | b |"],
+        2,
+        False,
+    ),
+    (
+        "table row indented 4 columns inside a list item, 104 columns with spaces",
+        ["- item:", "", "    | A | B |", "    | --- | --- |", "    | " + _md013_line(90, 85) + " | b |"],
+        4,
+        False,
+    ),
+    (
+        "line after a thematic break *** that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "***", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line after a thematic break - - - that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "- - -", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line in an HTML block that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "<div>", _md013_line(84, 80), "</div>"],
+        4,
+        True,
+    ),
+    (
+        "list item directly after a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", _md013_line(84, 80, "- ")],
+        3,
+        True,
+    ),
+    *[
+        (
+            f"line after an empty list item {marker} that ends a table",
+            ["| A | B |", "| --- | --- |", "| a | b |", marker, _md013_line(84, 80)],
+            4,
+            True,
+        )
+        for marker in ("-", "*", "+", "1.", "1)")
+    ],
+    (
+        "line after an indented code line that ends a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "    code", _md013_line(84, 80)],
+        4,
+        True,
+    ),
+    (
+        "line inside an HTML comment block after a table",
+        ["| A | B |", "| --- | --- |", "| a | b |", "<!--", _md013_line(84, 80), "-->"],
+        4,
+        True,
+    ),
+    ("HTML comment on one line, 90 columns", ["<!-- " + _md013_line(86, 80) + " -->"], 0, True),
+    ("pipe line that is not a table", ["| " + _md013_line(90, 85) + " | b |"], 0, True),
+    (
+        "header and delimiter cell counts differ, so not a table",
+        ["| A | B |", "| --- |", "| " + _md013_line(90, 85) + " | b |"],
+        2,
+        True,
+    ),
+    ("fenced code, 100 columns with spaces", ["```text", _md013_line(100, 95), "```"], 1, False),
+    ("emoji counts as two columns", ["x" * 77 + "\U0001F600" + " w"], 0, True),
+    ("no-break space is not whitespace", ["x" * 70 + " " + "y" * 10 + "\u00a0zz"], 0, False),
+    # A line with no pipe after table-like rows that markdownlint never reads
+    # as a table (or whose table it has already ended) is checked.
+    (
+        "line dedented to column 0 after a table in a list item",
+        ["- item", "", "  | A | B |", "  | --- | --- |", "  | a | b |", _md013_line(85, 81)],
+        5,
+        True,
+    ),
+    (
+        "line dedented to column 1 after a table in a list item",
+        ["- item", "", "  | A | B |", "  | --- | --- |", "  | a | b |", " " + _md013_line(84, 80)],
+        5,
+        True,
+    ),
+    (
+        "line dedented to column 0 after a table in an ordered list item",
+        ["1. item", "", "   | A | B |", "   | --- | --- |", "   | a | b |", _md013_line(85, 81)],
+        5,
+        True,
+    ),
+    (
+        "line under a nested list after a table in the inner item",
+        ["- a", "  - b", "", "    | A | B |", "    | --- | --- |", "  " + _md013_line(83, 79)],
+        5,
+        True,
+    ),
+    (
+        "paragraph after an indented code block that looks like a table",
+        ["    | A | B |", "    | --- | --- |", "    | a | b |", _md013_line(85, 81)],
+        3,
+        True,
+    ),
+    (
+        "line after table rows inside a <div> HTML block",
+        ["<div>", "| A | B |", "| --- | --- |", "| a | b |", _md013_line(85, 81), "</div>"],
+        4,
+        True,
+    ),
+    (
+        "line after table rows inside a custom-tag HTML block",
+        ["<x-foo>", "| A | B |", "| --- | --- |", "| a | b |", _md013_line(85, 81)],
+        4,
+        True,
+    ),
+    (
+        "line after a lazy table header in a list item",
+        ["- item", "| A | B |", "| --- | --- |", _md013_line(85, 81)],
+        3,
+        True,
+    ),
+    (
+        "line after a delimiter row indented 4 columns",
+        ["| A | B |", "    | --- | --- |", _md013_line(85, 81)],
+        2,
+        True,
+    ),
+]
+
+
+def _md013_parity_doc() -> tuple[str, dict[int, str], set[int]]:
+    """Build the MD013 parity fixture: (text, line number -> label, expected failing lines).
+
+    Each case follows a short separator paragraph and a blank line, so a list,
+    HTML block or table of one case cannot continue into the next case.
+    """
+    long_front = _md013_line(100, 95, "description: ")
+    lines = ["---", "name: md013-parity", long_front, "---", "", "# MD013 parity", ""]
+    labels: dict[int, str] = {3: "front matter, 100 columns with spaces"}
+    expected: set[int] = set()
+    for label, block, probe_idx, should_fail in MD013_PARITY_CASES:
+        lines.extend(["Case.", ""])
+        start = len(lines) + 1
+        lines.extend(block)
+        lines.append("")
+        labels[start + probe_idx] = label
+        if should_fail:
+            expected.add(start + probe_idx)
+    return "\n".join(lines).rstrip("\n") + "\n", labels, expected
+
+
+class TestMd013EngineParity(unittest.TestCase):
+    """Both MD013 engines give the same verdict at 80, 81 and 84 columns and on cli2's exemptions."""
+
+    def _md013_lines(self, engine: str) -> tuple[set[int], dict[int, str], set[int]]:
+        text, labels, expected = _md013_parity_doc()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copy(REPO_ROOT / ".markdownlint-cli2.jsonc", root / ".markdownlint-cli2.jsonc")
+            doc = _write_lf(root / "md013-parity.md", text)
+            proc = _run_checker(["--root", tmp, "--engine", engine, str(doc)])
+        self.assertIn(proc.returncode, (0, 1), _combined(proc))
+        hits = {int(m) for m in re.findall(r"md013-parity\.md:(\d+) MD013\b", _combined(proc))}
+        return hits, labels, expected
+
+    def _assert_verdicts(self, engine: str) -> None:
+        hits, labels, expected = self._md013_lines(engine)
+        wrong = [
+            f"line {num} ({labels.get(num, 'unlabelled')}): "
+            f"expected {'FAIL' if num in expected else 'pass'}, got {'FAIL' if num in hits else 'pass'}"
+            for num in sorted(set(labels) | hits)
+            if (num in hits) != (num in expected)
+        ]
+        self.assertEqual(wrong, [], f"--engine {engine} MD013 verdicts differ:\n" + "\n".join(wrong))
+
+    def test_python_engine_md013_verdicts(self) -> None:
+        self._assert_verdicts("python")
+
+    @unittest.skipUnless(
+        shutil.which("markdownlint-cli2"),
+        "markdownlint-cli2 not on PATH: cli2 half of the MD013 parity test skipped",
+    )
+    def test_cli2_engine_md013_verdicts(self) -> None:
+        self._assert_verdicts("cli2")
+
+
 class TestLinksAndAnchors(unittest.TestCase):
     """Verify relative Markdown link existence and GitHub-slug #anchor checks."""
 
