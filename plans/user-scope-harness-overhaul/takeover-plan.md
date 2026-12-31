@@ -22,6 +22,10 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v2.0 (2026-12-31): `#289`, `#287` and `#291` merged; the commander's
+decisions TD-10 to TD-15 recorded (every delegate on Opus 5.5 through the
+`opus` alias; merge authority; missions bundled by file ownership); every
+open RFI closed; waves 5 and 6 planned; wave 5 launched.
 v1.8 (2026-12-31): mission 004 done (`#291` passes the gate, waits for a
 merge order); RFIs d8de-21 to d8de-26 added.
 v1.7 (2026-12-31): mission 010 done (`#289` passes the gate, waits for a
@@ -53,13 +57,14 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
   `#286` 2026-12-31T02:47Z (`d17643ca`) and `#284` 2026-12-31T05:14Z
   (`95394094`); the hook suites and the matrix gate pass on `main` after
   each.
-- Three PRs are open, pass the merge gate, and each waits for a merge order:
-  `#287` (model-policy RFCs, RFI d8de-14), `#289` (the fix for a flaky
-  Windows test that `#286` brought to `main`, RFI d8de-18) and `#291` (the
-  overhaul leftovers, RFI d8de-26).
-- `CI / windows` on `main` fails now and then on
-  `test_live_node_async_round_trip` until `#289` lands; a rerun of the failed
-  job passes.
+- Three follow-up PRs merged on 2026-12-31 at the gate: `#289` (flaky
+  Windows test fix), `#287` (model-policy RFCs, merge `dad2a2a6`) and `#291`
+  (overhaul leftovers, merge `d5214b6a`). The hook suites, the matrix gate
+  and the path-reference check pass on `main` after each.
+- Wave 5 is running: missions 009, 012, 013, 014 and 015, each in its own
+  worktree on its own files, all on Opus 5.5 (section 6).
+- Issues `#292` (run `markdownlint-cli2` in CI) and `#293` (hook log appends
+  on Windows) are filed.
 - Mission states are in section 6. The commander's phone copy of this plan is
   a Claude Doc, updated at every merge, launch and hand-back.
 
@@ -77,7 +82,25 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
 | TD-8 | RFI d8de-6, the 17:29Z `aitools install --force` was the commander's: "yes" | No incident; finding 1 closed |
 | TD-9 | "i want the plan as an artifact that is regularly updated and i can read easily on my phone." | Task S2 |
 
+Decisions of 2026-12-31:
+
+| ID | Commander's words | Effect |
+| --- | --- | --- |
+| TD-10 | "also for any missions/subagents you launch from now on make sure they are opus" | Every mission and child launched after it runs on Opus; supersedes the Fable rows of TD-1 |
+| TD-11 | RFI d8de-27 (does that mean Opus 5.5, and for good?): "yes but i already made sure they are opus 55 when using the alias "opus". you dont need to worry about that, just use the alias opus." RFI d8de-7 (documents that are not RFCs): "opus". RFI d8de-15 (set `ANTHROPIC_DEFAULT_OPUS_MODEL`): "i set it already" | Delegates are launched with `model: "opus"`; pinned agent types are superseded; mission 009 v2.0 records this as D-DEL17 |
+| TD-12 | "you can merge anything you want to merge." | The session commander merges every PR that passes the gate (section 7) |
+| TD-13 | RFI d8de-23: "yes as suggested, try to bundle all things together into missions that touch the same files. take your time and tokens printing and revising the plan/briefs/scopes and move things around to optimize for concurrency and file overlaps" | Waves 5 and 6 (section 6): missions grouped by the files they own, run at the same time |
+| TD-14 | RFI d8de-25: "removed and retired as synonyms for this, yes to the process" | Mission 016 records it through `/glossary` |
+| TD-15 | RFI d8de-24, d8de-21, d8de-20, d8de-19: "yes". RFI d8de-22: "yes as suggested". RFI d8de-17: "one of the many follow up missions". RFI d8de-10: "in a new mission, one of many, optimize per earlier guidance". RFI d8de-9: "keep" | Missions 013, 012, 014, 015; issues `#292` (lint in CI) and `#293` (log appends) filed |
+
 ## 3. Subagent model policy (TD-1, Claude Code)
+
+**Superseded on 2026-12-31 by TD-10 and TD-11 (section 2):** every delegate,
+whatever its work, now runs on Opus 5.5 at high effort and is launched with
+`model: "opus"`; the commander set `ANTHROPIC_DEFAULT_OPUS_MODEL` so the
+alias means Opus 5.5. The delegating agent still checks `message.model` in
+each delegate's transcript. The text below is the policy as it stood for
+missions 001 to 011.
 
 | Work | Model | Effort |
 | --- | --- | --- |
@@ -168,13 +191,46 @@ Missions:
 | `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Done, verified; `#285` merged at `2644a5fb` (merge `37bac436`) |
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Done, verified; `#286` merged at `90709ccd` (merge `d17643ca`) |
 | `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Done, verified; `#284` merged at `9ff631e0` (merge `95394094`) |
-| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Done, verified: PR `#291` at `4708ae27`, 8/8 green (Windows on its second attempt; the first hit the flaky test `#289` fixes), code review `Yes` after three fix rounds on the MD013 table logic, doc review `PASS`; waits for a merge order (RFI d8de-26) |
+| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Done, verified; `#291` merged at `30ca3484` (merge `d5214b6a`) after `main` was merged in and that merge was reviewed |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
-| `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Done 2026-12-30T23:55Z, verified: PR `#287` at `93928ae8`, 8/8 green, RFC review `PASS`; waits for a merge order (RFI d8de-14) |
+| `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Done 2026-12-30T23:55Z, verified: PR `#287` at `93928ae8`, 8/8 green, RFC review `PASS`; merged at `93928ae8` (merge `dad2a2a6`) |
 | `Md8de-009-model-policy-enforcement` | Code, Opus 5.5 | `#287` merged | Pinned agent types deployed and a guard check shipped, as 008 specifies | Waiting |
-| `Md8de-010-fix-opencode-windows-race` | Code, Opus 5.5 | Now (launched on the session commander's initiative) | Cause shown, 50 local passes, 3 Windows CI passes in a row, PR green and reviewed | Done, verified: a test fault (two recorders appending to one file; Windows append is not atomic), fixed in the test only; PR `#289` at `b34b2176`, 8/8 green, 3 Windows passes in a row, code review `Yes`; waits for a merge order (RFI d8de-18) |
+| `Md8de-010-fix-opencode-windows-race` | Code, Opus 5.5 | Now (launched on the session commander's initiative) | Cause shown, 50 local passes, 3 Windows CI passes in a row, PR green and reviewed | Done, verified: a test fault (two recorders appending to one file; Windows append is not atomic), fixed in the test only; PR `#289` at `b34b2176`, 8/8 green, 3 Windows passes in a row, code review `Yes`; merged at `b34b2176` |
+
+### Wave 5: five missions at the same time (TD-13)
+
+Each mission has its own worktree and owns a set of files no other mission
+in the wave touches, so all five run together. All run on Opus 5.5 (TD-11).
+None edits `RELEASE_NOTES.md` or a shared doc: each PR body carries a
+"Release note" and a "Docs to follow" list, and wave 6 writes them once.
+
+| Mission | Work | Files it owns | Done when (summary) |
+| --- | --- | --- | --- |
+| `Md8de-009-model-policy-enforcement` (v2.0) | RFC amendment D-DEL17 (every delegate on Opus 5.5 through the `opus` alias) and an `observe` check in `delegation-duty-guard` | RFCs 0004 v3, 0006, 0008, 0009, `rfcs/README.md`, `reference/delegation-reference.md`, `reference/tool-ops-claude-code.md`, the `/delegate` Claude Code reference, `delegation_duty_guard.py`, its scorer and tests, the hook manifest, the `hook-rollout` rule and twin, the Claude Code tool-ops entry | Amendment quotes TD-10 and TD-11; pinned types marked superseded; check tested and never blocks; both reviews `Yes` |
+| `Md8de-012-rewrap-long-lines` | Re-wrap the long lines the stricter lint engine newly flags | 36 files under `plans/`, `reference/` and `rfcs/` that no other mission touches | No newly flagged line left; no word changed; review `Yes` |
+| `Md8de-013-fanout-order-and-prune` | `setup-user-codex` runs before `setup-user-agents`; the PowerShell prunes refuse links and remove read-only files | `scripts/aitools`, `scripts/aitools.ps1`, both installers, `scripts/aitools-lib.*`, `setup-user-codex.*`, `setup-user-agents.*`, the install-order and fan-out suites | One run gives a Codex-only machine its skills; prune tests on Windows CI; both reviews `Yes` |
+| `Md8de-014-matrix-and-toolops-data` | Four harness-matrix follow-ups; stale tool-ops data; Antigravity skills guard recorded as tested | `scripts/generate-harness-matrix.py` and its test, `reference/harness-matrix.md`, `reference/README.md`, the Antigravity, Codex, OpenCode and Grok Build tool-ops references and registry entries, the `/tool-ops` skill | Each item fixed test first; matrix check passes; both reviews `Yes` |
+| `Md8de-015-harvester-archive-fix` | The harvester no longer leaves a git lock or archives a session twice; two incidents filed | `scripts/ait-harvest.py` and its suites, `plans/harvest-archive-resilience.md`, the incident registry | Both defects reproduced and fixed test first; both reviews `Yes` |
+
+Merge order does not matter inside the wave: the file sets are disjoint and
+no PR touches `RELEASE_NOTES.md`. The session commander merges each PR when
+it passes the gate.
+
+### Wave 6: after wave 5 is merged
+
+| Mission | Work | Files it owns | Starts when |
+| --- | --- | --- | --- |
+| `Md8de-016-rules-and-vocabulary` | Rule text for the local Cursor prune and the new run order; `removed` and `retired` recorded as synonyms through `/glossary` (TD-14); the prompt-element count (10) in `CLAUDE.md` and `/delegate`; `-Harnesses` in the hook-lifecycle rule; each "Docs to follow" item that names a rule | `.claude/rules/*.md` except `hook-rollout`, their `.cursor/rules` twins, `CLAUDE.md`, the `/delegate` skill, the glossary | Wave 5 merged |
+| `Md8de-017-references-and-release-notes` | Each "Docs to follow" item that names a reference; the open review advisories from `#284` and `#291` (adapter count, prune rows in `skills.md`, `logging.md`, `user-repo.md`, `scripts/README.md`, the fan-out reference, the hook spec template, the `aitools.md` diagram); one `RELEASE_NOTES.md` entry for waves 5 and 6 | `reference/*.md` not owned above, `scripts/README.md`, `RELEASE_NOTES.md` | Wave 5 merged; runs beside 016 |
+| `Md8de-018-dotprofile-archives` | In the commander's private dotprofile: drop exact repeat archives, commit the rest in batches | The dotprofile repo only | 015 merged and the commander has run `aitools` |
+| `Md8de-006-live-canaries` | Live evidence for Codex, OpenCode and Antigravity | Tool-ops evidence fields | The commander has run `aitools install` |
+| `Md8de-007-retire-worktrees` | Remove the finished worktrees after proof and copy-out | `.scratch/worktrees/` | Everything above merged |
+
+Not planned, recorded only: moving detail out of the rule files that are
+over 150 lines (an advisory from the `#284` review). It is a large rewrite
+and waits for the commander's word.
 
 ## 7. Gate for every merge
 
@@ -193,80 +249,30 @@ results do not replace the gate.
 
 ## 8. Open RFIs
 
-- **RFI d8de-18: may the session commander merge `#289` when it passes the
-  gate?** It fixes the flaky Windows test on `main` and passes the gate at
-  `b34b2176`. TD-4 names `#285`, `#286` and `#284` only. Suggest: yes.
-- **RFI d8de-26: may the session commander merge `#291`?** It passes the gate
-  at `4708ae27`. TD-4 names `#285`, `#286` and `#284` only. Suggest: yes,
-  after `#289`.
-- **RFI d8de-21: run `markdownlint-cli2` in CI?** CI runs only the Python
-  engine, which lacks 12 rules that `cli2` checks and still differs from it
-  on a few table edge cases. Suggest: an issue to install `cli2` in the CI
-  markdown step (global npm install).
-- **RFI d8de-22: who re-wraps the lines the stricter Python engine flags?**
-  After `#291`, 128 lines outside the PR fail `MD013`. Suggest: one follow-up
-  docs mission.
-- **RFI d8de-23: a follow-up docs and data pass after `#291`?** Stale
-  `/tool-ops` entries, a rule clause on the local Cursor prune, and the
-  review advisories `#291` left out. Suggest: yes, one mission, with the
-  d8de-17 items.
-- **RFI d8de-24: a follow-up PR for Windows prune robustness?** The Claude
-  skills retired-prune in `.ps1` follows links, and deleting ReadOnly files
-  fails; nothing is lost. Suggest: yes, one small code mission.
-- **RFI d8de-25: is `removed` the right outcome word for the local Cursor
-  prune?** The governed term means "the source retired it"; the prune also
-  records it for copies that are not retired. Suggest: `/glossary`, in the
-  follow-up docs mission.
-- **RFI d8de-20: file an issue for concurrent appends to shared hook logs on
-  Windows?** When several sessions end at once, `session_end` hooks append to
-  the same log files at the same time; on Windows a line can be lost or
-  corrupted. Logs and telemetry only; no hook stops running; older than
-  `#289`. Suggest: yes, one GitHub issue against
-  `shared/hooks/ait_hooks/runtime.py` and `tool_ops_session_audit.py`.
-- **RFI d8de-19: should `setup-user-codex` run before `setup-user-agents`, as
-  `setup-user-opencode` does?** On a machine with only the `codex` CLI and no
-  `~/.codex`, the skills hub is skipped on the first run and arrives on the
-  second. Suggest: yes, in mission 004 (run order, tests and docs together).
-- **RFI d8de-7: which model for documents that are not RFCs?** TD-1 names code
-  and RFCs. Rules, skills, references and plans are neither. Suggest: Fable
-  5.2 high, the same as RFCs; that is what the missions use until answered.
-- **RFI d8de-17: who carries the follow-ups the landing missions found?**
-  Four matrix items from the `#285` reviews (per-platform status labels, an
-  alias table the test oracle does not reuse, a display-name mismatch, a
-  missing index row); the "planned OpenCode" wording in
-  `reference/hook-spec-template.md`; canonical instead of native OpenCode
-  event names in the matrix. The OpenCode doc items went to mission 003 and
-  are done. Open: the four matrix items, and eight advisories from the `#284`
-  doc review (listed in its `PASS` comment). Suggest: mission 004 takes both.
-- **RFI d8de-14: merge `#287` (the model-policy RFC amendments)?** It records
-  the decision as D-DEL16 and amends RFCs 0004 v3, 0006, 0008 and 0009. It
-  also adds an amendment convention to `rfcs/README.md`, reads "a mission that
-  changes any code is code work", and normalizes the Markdown of the files it
-  touches. Suggest: the commander reads RFC 0006 "Amendment 2026-12-30"
-  first, then orders the merge.
-- **RFI d8de-15: also set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`?** It
-  would make the `opus` alias mean Opus 5.5 everywhere on the machine,
-  including the commander's own sessions. Suggest: leave it unset; the pinned
-  agent types meet the decision without it.
-- **RFI d8de-16: may the pinned agent types also appear in the Cursor / Grok
-  Build editor?** Its documentation lists `~/.claude/agents/` as a subagent
-  location, so deploying there reaches beyond Claude Code. Suggest: accept if
-  mission 009 observes that they stay idle there unless named; otherwise hold
-  the user-scope deployment.
-- **RFI d8de-9: keep the personal text in the trimmed template?** Mission 005
-  kept `Writing & Email Style`, the identity paragraph and list, and the two
-  closing paragraphs of the old `What aitools IS` section (1,836 B; the
-  rendered file is 15,589 B, down from 18,933 B). Suggest: keep.
-- **RFI d8de-10: fix the session-archive harvester?** At session start its
-  `git add -- sessions` in the dotprofile runs under a 10 second deadline; on
-  a large backlog it is killed and leaves `.git/index.lock` behind, and one
-  session is archived again under each new date. Suggest: a new code mission
-  fixes both defects in `scripts/ait-harvest.py` and files the incidents.
-- RFIs d8de-11 to d8de-13 concern the commander's private dotprofile and
-  settings. They are tracked in the commander's Claude Doc and the session
-  scratch, not in this public file.
+None is open. The commander answered every one on 2026-12-31 (section 2,
+TD-10 to TD-15).
 
-Closed: d8de-1 to d8de-6 (section 2).
+Closed:
+
+- d8de-1 to d8de-6: section 2, TD-3 to TD-8.
+- d8de-7, d8de-15, d8de-27 (subagent model): TD-11.
+- d8de-8: the pinned agent types loaded and were verified; superseded by
+  TD-11.
+- d8de-9 (personal text in the trimmed template): "keep".
+- d8de-10 (harvester): mission 015, then mission 018.
+- d8de-11 to d8de-13 (the commander's private dotprofile and settings):
+  answered; tracked in the commander's Claude Doc, not in this public file.
+- d8de-14, d8de-18, d8de-26 (merge `#287`, `#289`, `#291`): TD-12.
+- d8de-16 (pinned agent types in another editor): withdrawn; no pinned types
+  are shipped (TD-11).
+- d8de-17 (leftover follow-ups): missions 014, 016 and 017.
+- d8de-19 (Codex before the skills hub) and d8de-24 (Windows prune):
+  mission 013.
+- d8de-20 (log appends on Windows): issue `#293`.
+- d8de-21 (`markdownlint-cli2` in CI): issue `#292`.
+- d8de-22 (re-wrap): mission 012.
+- d8de-23 (follow-up docs and data): missions 014, 016 and 017.
+- d8de-25 (`removed` and `retired`): TD-14, mission 016.
 
 ## 9. After this plan
 
