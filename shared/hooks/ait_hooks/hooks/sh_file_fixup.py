@@ -1,16 +1,20 @@
 """ait_hooks.hooks.sh_file_fixup -- universal PostToolUse .sh auto-fixup hook.
 
 Intent:
-    Purpose: Automatically repair `.sh` scripts after any harness writes or
-    edits them: strip CRLF bytes to LF in pure Python, set the POSIX executable
-    bit (`os.chmod` when `os.name != "nt"`), and promote tracked git index
-    entries from `100644` to `100755` via `git update-index --chmod=+x` without
-    relying on Perl or `cygpath`, handling Windows backslash paths, spaces, and
-    relative paths cleanly across macOS, Linux, and Windows.
-    Scope: Component-wise symlink-aware target path resolution via
-    `ait_hooks.lib.path_walk.resolve_safe_path`, pure-Python CRLF strip, POSIX
-    chmod, git index check/update with shell-quoted remediation on failure, and
-    `hook_fire` telemetry (`src: "fixup"`). NOT harness wire formatting (`adapters/`).
+    Purpose: Automatically repair all `.sh` scripts touched by any harness
+    write, edit, or multi-file patch (`event.file_paths`, `event.file_path`,
+    or raw `tool_input`): strip CRLF bytes to LF in pure Python, set the POSIX
+    executable bit (`os.chmod` when `os.name != "nt"`), and promote tracked git
+    index entries from `100644` to `100755` via `git update-index --chmod=+x`
+    without relying on Perl or `cygpath`, handling Windows backslash paths,
+    spaces, symlinks, and relative paths cleanly across macOS, Linux, and
+    Windows.
+    Scope: Multi-file target collection and resolved-target deduplication,
+    component-wise symlink-aware target path resolution anchored to `event.cwd`
+    via `ait_hooks.lib.path_walk.resolve_safe_path`, pure-Python CRLF strip,
+    POSIX chmod, git index check/update with shell-quoted remediation on
+    failure, and `hook_fire` telemetry (`src: "fixup"`). NOT harness wire
+    formatting (`adapters/`).
     Audience: `ait_hooks.registry`, `dispatch.py`, and guard tests.
 
 Platform: macOS, Linux, Windows (Python 3.10+ stdlib only).
@@ -65,6 +69,28 @@ def _extract_raw_path(event: CanonicalEvent) -> str:
     return ""
 
 
+def _extract_raw_paths(event: CanonicalEvent) -> list[str]:
+    """Collect unique raw target paths from `event.file_paths`, `event.file_path`, or raw fallback."""
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    for raw in event.file_paths:
+        if isinstance(raw, str) and raw and raw not in seen:
+            seen.add(raw)
+            candidates.append(raw)
+
+    if event.file_path and event.file_path not in seen:
+        seen.add(event.file_path)
+        candidates.append(event.file_path)
+
+    if not candidates:
+        fallback = _extract_raw_path(event)
+        if fallback:
+            candidates.append(fallback)
+
+    return candidates
+
+
 def _resolve_target_path(raw_path: str, raw_cwd: str) -> Path | None:
     """Resolve `raw_path` via component-wise symlink-aware walker anchored to `raw_cwd`."""
     resolved = resolve_safe_path(raw_path, raw_cwd, must_exist=True)
@@ -95,22 +121,8 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | N
         return None
 
 
-def evaluate(
-    event: CanonicalEvent,
-    ctx: RuntimeContext,
-    config: dict[str, Any],
-) -> HookVerdict:
-    """Fix CRLF line endings, POSIX +x mode, and git index mode for `.sh` files."""
-    del ctx, config  # PostToolUse auto-fixup never blocks; telemetry emitted by registry.py.
-
-    raw_path = _extract_raw_path(event)
-    if not raw_path:
-        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
-
-    target = _resolve_target_path(raw_path, event.cwd)
-    if target is None or not target.name.endswith(".sh"):
-        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
-
+def _fixup_single_target(target: Path) -> tuple[str, dict[str, Any]] | None:
+    """Repair CRLF, POSIX +x, and git index mode for one resolved `.sh` file."""
     fixed: list[str] = []
     failed: list[str] = []
     fail_details: list[str] = []
@@ -190,7 +202,7 @@ def evaluate(
                 )
 
     if not fixed and not failed:
-        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
+        return None
 
     fixed_str = " ".join(fixed)
     failed_str = " ".join(failed)
@@ -201,18 +213,54 @@ def evaluate(
         detail_suffix = "".join(f"; {item}" for item in fail_details)
         msg += f" \u2014 fix failed: {failed_str}{detail_suffix}"
 
+    telemetry_item: dict[str, Any] = {
+        "type": "hook_fire",
+        "src": "fixup",
+        "d": {"file": base, "action": fixed_str, "failed": failed_str},
+    }
+    return msg, telemetry_item
+
+
+def evaluate(
+    event: CanonicalEvent,
+    ctx: RuntimeContext,
+    config: dict[str, Any],
+) -> HookVerdict:
+    """Fix CRLF line endings, POSIX +x mode, and git index mode for all patched `.sh` files."""
+    del ctx, config  # PostToolUse auto-fixup never blocks; telemetry emitted by registry.py.
+
+    raw_paths = _extract_raw_paths(event)
+    if not raw_paths:
+        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
+
+    messages: list[str] = []
+    telemetry_items: list[dict[str, Any]] = []
+    seen_targets: set[str] = set()
+
+    for raw_path in raw_paths:
+        target = _resolve_target_path(raw_path, event.cwd)
+        if target is None or not target.name.endswith(".sh"):
+            continue
+        target_key = os.path.normcase(str(target))
+        if target_key in seen_targets:
+            continue
+        seen_targets.add(target_key)
+
+        result = _fixup_single_target(target)
+        if result is not None:
+            msg, tel = result
+            messages.append(msg)
+            telemetry_items.append(tel)
+
+    if not messages:
+        return HookVerdict(hook_id=HOOK_ID, action="allow", mode="enforce")
+
     return HookVerdict(
         hook_id=HOOK_ID,
         action="allow",
         mode="enforce",
-        context=msg,
-        telemetry=[
-            {
-                "type": "hook_fire",
-                "src": "fixup",
-                "d": {"file": base, "action": fixed_str, "failed": failed_str},
-            }
-        ],
+        context="\n".join(messages),
+        telemetry=telemetry_items,
     )
 
 

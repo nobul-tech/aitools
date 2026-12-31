@@ -95,7 +95,14 @@ below an OS guard. Branch on capability, not identity (`IS_MACOS`,
 
 ### Cross-language script calls require explicit approval
 
-Every script gets a native variant for each platform. Crossing languages (e.g., PowerShell calling bash or Python) is an exception -- ask the user first. Approved exceptions include `build-deploy.sh`, shared check helpers, and `scripts/register-hooks.py` invoked by `scripts/setup-user-hooks.sh/.ps1` (`Q-HAK-2`, validating absolute non-shim Python 3.10+). Full table: `.claude/rules/cross-platform.md`.
+Every script gets a native variant for each platform. Crossing languages (e.g.,
+PowerShell calling bash or Python) is an exception -- ask the user first.
+Approved exceptions include `build-deploy.sh`, shared check helpers (including
+`scripts/check-markdown.py`, `scripts/check-rule-metadata.py`, and
+`scripts/generate-harness-matrix.py` under RFI `fa81-16`), and
+`scripts/register-hooks.py` invoked by `scripts/setup-user-hooks.sh/.ps1`
+(`Q-HAK-2`, validating absolute non-shim Python 3.10+). Full table:
+`.claude/rules/cross-platform.md`.
 
 ### Hook portability
 

@@ -34,7 +34,7 @@ $commitCount = $commits.Count
 
 if ($commitCount -eq 0) {
     Write-Host "No unpushed commits found."
-    StepSkip "1-11" "All steps" "nothing to push"
+    StepSkip "1-12" "All steps" "nothing to push"
     PrintSummary
     exit 0
 }
@@ -140,7 +140,7 @@ if (-not $script:UserRepoPath -or -not (Test-Path (Join-Path $script:UserRepoPat
     $d7Tar = Join-Path $d7Tmp "dot.tar"
     $prevEap = $ErrorActionPreference
     # Environment the build and the smoke run override; restored in finally
-    $d7EnvNames = @("HOME", "USERPROFILE", "AITOOLS_USER_REPO_PATH", "AITOOLS_PROFILE_FILE", "AITOOLS_MACHINE_ALIAS",
+    $d7EnvNames = @("HOME", "USERPROFILE", "CODEX_HOME", "AITOOLS_USER_REPO_PATH", "AITOOLS_PROFILE_FILE", "AITOOLS_MACHINE_ALIAS",
         "AITOOLS_SUMMARY_FILE", "AITOOLS_PROFILE_SH", "AITOOLS_PROFILE_PS1", "AITOOLS_LOG_DIR")
     $d7EnvPrev = @{}
     foreach ($n in $d7EnvNames) { $d7EnvPrev[$n] = [Environment]::GetEnvironmentVariable($n) }
@@ -188,13 +188,16 @@ if (-not $script:UserRepoPath -or -not (Test-Path (Join-Path $script:UserRepoPat
             # profile); 2+ is a crash or a parse error. "resolver missing" in the output
             # or the run summary is the B8a failure. The claude script must also report
             # its profile source.
+            # Seed a temporary .codex dir in the isolated fake home so setup-user-codex
+            # passes its presence guard and exercises Step 2's embedded profile resolver.
+            New-Item -ItemType Directory -Path (Join-Path $d7Home ".codex") -Force | Out-Null
             $d7Sum = Join-Path $d7Tmp "smoke-summary"
-            foreach ($n in @("AITOOLS_PROFILE_SH", "AITOOLS_PROFILE_PS1")) { [Environment]::SetEnvironmentVariable($n, $null) }
+            foreach ($n in @("AITOOLS_PROFILE_SH", "AITOOLS_PROFILE_PS1", "CODEX_HOME")) { [Environment]::SetEnvironmentVariable($n, [NullString]::Value) }
             $env:USERPROFILE = $d7Home
             $env:AITOOLS_LOG_DIR = Join-Path $d7Tmp "logs"
             $env:AITOOLS_USER_REPO_PATH = $d7Dot
             $env:AITOOLS_SUMMARY_FILE = $d7Sum
-            foreach ($s in @("setup-user-claude.ps1", "setup-user-settings.ps1", "setup-user-cursor.ps1", "setup-user-hooks.ps1")) {
+            foreach ($s in @("setup-user-claude.ps1", "setup-user-settings.ps1", "setup-user-cursor.ps1", "setup-user-codex.ps1", "setup-user-hooks.ps1")) {
                 [IO.File]::WriteAllText($d7Sum, "", (New-Object System.Text.UTF8Encoding($false)))
                 $sOut = & pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path (Join-Path $d7Dot "deploy") $s) -DryRun 2>&1 | Out-String
                 $sRc = $LASTEXITCODE
@@ -206,6 +209,8 @@ if (-not $script:UserRepoPath -or -not (Test-Path (Join-Path $script:UserRepoPat
                     $d7Smoke += "$s(resolver missing)"
                 } elseif ($s -eq "setup-user-claude.ps1" -and (Test-Path (Join-Path $d7Dot "profile.json")) -and $sOut -notmatch 'Profile source: live') {
                     $d7Smoke += "$s(live profile not used)"
+                } elseif ($s -eq "setup-user-codex.ps1" -and $sOut -notmatch 'Step 2: Codex config\.toml') {
+                    $d7Smoke += "$s(presence guard skipped Step 2)"
                 }
             }
             # The endpoint path (review m2): the same claude script on a machine without
@@ -234,7 +239,13 @@ if (-not $script:UserRepoPath -or -not (Test-Path (Join-Path $script:UserRepoPat
         $d7Log += "$_"
         $d7Rc = 1
     } finally {
-        foreach ($n in $d7EnvNames) { [Environment]::SetEnvironmentVariable($n, $d7EnvPrev[$n]) }
+        foreach ($n in $d7EnvNames) {
+            if ($null -eq $d7EnvPrev[$n]) {
+                [Environment]::SetEnvironmentVariable($n, [NullString]::Value)
+            } else {
+                [Environment]::SetEnvironmentVariable($n, [string]$d7EnvPrev[$n])
+            }
+        }
         $ErrorActionPreference = $prevEap
     }
     if ($d7Rc -ne 0) {
@@ -349,6 +360,43 @@ if (-not $python11) {
     } else {
         $rmetaOut | ForEach-Object { Write-Host "  $_" }
         StepFail "11" "Rule delivery metadata" "check-rule-metadata.py error (exit $rmetaRc)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 12. Harness matrix freshness (reference/harness-matrix.md)
+# ---------------------------------------------------------------------------
+$python12 = $null
+foreach ($candidate in @("python", "python3")) {
+    foreach ($cmd in @(Get-Command $candidate -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notmatch '(?i)[\\/](WindowsApps|System32|Sysnative)[\\/]')) {
+            $python12 = $cmd.Source
+            break
+        }
+    }
+    if ($python12) { break }
+}
+if (-not $python12) {
+    StepFail "12" "Harness matrix freshness" "python not found (required to run scripts/generate-harness-matrix.py)"
+} else {
+    $hmatScript = Join-Path $script:RepoRoot "scripts/generate-harness-matrix.py"
+    # The helper exits 0 when up to date, 1 on missing/drifted matrix, 2 on usage/env/input errors; native stderr must not throw.
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $hmatOut = @(& $python12 $hmatScript --root $script:RepoRoot --check 2>&1)
+        $hmatRc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($hmatRc -eq 0) {
+        StepPass "12" "Harness matrix freshness" "reference/harness-matrix.md matches generator output"
+    } elseif ($hmatRc -eq 1) {
+        $hmatOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "12" "Harness matrix freshness" "reference/harness-matrix.md is out of date -- run: python scripts/generate-harness-matrix.py --write"
+    } else {
+        $hmatOut | ForEach-Object { Write-Host "  $_" }
+        StepFail "12" "Harness matrix freshness" "generate-harness-matrix.py error (exit $hmatRc)"
     }
 }
 

@@ -1419,6 +1419,25 @@ log "Copying deploy/setup-antigravity.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
+# deploy/setup-opencode.sh and .ps1 (copy as-is)
+# ============================================================
+log "Copying deploy/setup-opencode.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    tail -n +2 "$SCRIPTS_DIR/setup-opencode.sh" | inline_lib_bash
+} > "$DEPLOY_DIR/setup-opencode.sh"
+chmod +x "$DEPLOY_DIR/setup-opencode.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Copying deploy/setup-opencode.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    cat "$SCRIPTS_DIR/setup-opencode.ps1" | inline_lib_ps1
+} > "$DEPLOY_DIR/setup-opencode.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
 # deploy/setup-brew.sh and .ps1 (copy as-is)
 # ============================================================
 log "Copying deploy/setup-brew.sh"
@@ -1454,6 +1473,25 @@ log "Copying deploy/setup-markdownlint-cli2.ps1"
     echo "$HEADER_COMMENT_PS1"
     cat "$SCRIPTS_DIR/setup-markdownlint-cli2.ps1" | inline_lib_ps1
 } > "$DEPLOY_DIR/setup-markdownlint-cli2.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-codex.sh and .ps1 (copy as-is)
+# ============================================================
+log "Copying deploy/setup-codex.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    tail -n +2 "$SCRIPTS_DIR/setup-codex.sh" | inline_lib_bash
+} > "$DEPLOY_DIR/setup-codex.sh"
+chmod +x "$DEPLOY_DIR/setup-codex.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Copying deploy/setup-codex.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    cat "$SCRIPTS_DIR/setup-codex.ps1" | inline_lib_ps1
+} > "$DEPLOY_DIR/setup-codex.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
@@ -1557,6 +1595,66 @@ log "Generating deploy/setup-user-antigravity.ps1"
     extract_between "$SCRIPTS_DIR/setup-user-antigravity.ps1" \
         '^# --- BEGIN exit' '^# --- END exit' --crlf
 } | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-antigravity.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-user-codex.sh and .ps1 (pure extract; ~/.codex/AGENTS.md + config.toml merge)
+# ============================================================
+log "Generating deploy/setup-user-codex.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-codex.sh -- Deploy ~/.codex/AGENTS.md and merge ~/.codex/config.toml (macOS/Linux)'
+    echo '# Usage: setup-user-codex.sh [--dry-run] [--force] [--help]'
+    extract_between "$SCRIPTS_DIR/setup-user-codex.sh" \
+        '^# --- BEGIN codex body' '^# --- END codex body'
+    extract_between "$SCRIPTS_DIR/setup-user-codex.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash "$BUILD_TMP/resolver.sh.blk" > "$DEPLOY_DIR/setup-user-codex.sh"
+chmod +x "$DEPLOY_DIR/setup-user-codex.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-codex.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-codex.ps1 -- Deploy %USERPROFILE%\.codex\AGENTS.md and merge config.toml (Windows)'
+    echo '# Usage: setup-user-codex.ps1 [-DryRun] [-Force] [-Help]'
+    extract_between "$SCRIPTS_DIR/setup-user-codex.ps1" \
+        '^# --- BEGIN codex body' '^# --- END codex body' --crlf
+    printf '%s\r\n' "$EMBED_CLEANUP_PS1"
+    extract_between "$SCRIPTS_DIR/setup-user-codex.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+    printf '%s\r\n' "$EMBED_FINALLY_PS1"
+} | inline_lib_ps1 "$BUILD_TMP/resolver.ps1.blk" > "$DEPLOY_DIR/setup-user-codex.ps1"
+GENERATED=$((GENERATED + 1))
+
+# ============================================================
+# deploy/setup-user-opencode.sh and .ps1 (pure extract; OpenCode V2 AGENTS.md + opencode.json)
+# ============================================================
+log "Generating deploy/setup-user-opencode.sh"
+{
+    echo '#!/usr/bin/env bash'
+    echo "$HEADER_COMMENT_BASH"
+    echo '# setup-user-opencode.sh -- Deploy OpenCode V2 AGENTS.md and opencode.json (macOS/Linux)'
+    echo '# Usage: setup-user-opencode.sh [--dry-run] [--force] [--help]'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.sh" \
+        '^# --- BEGIN opencode body' '^# --- END opencode body'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.sh" \
+        '^# --- BEGIN exit' '^# --- END exit'
+} | inline_lib_bash > "$DEPLOY_DIR/setup-user-opencode.sh"
+chmod +x "$DEPLOY_DIR/setup-user-opencode.sh"
+GENERATED=$((GENERATED + 1))
+
+log "Generating deploy/setup-user-opencode.ps1"
+{
+    echo "$HEADER_COMMENT_PS1"
+    echo '# setup-user-opencode.ps1 -- Deploy OpenCode V2 AGENTS.md and opencode.json (Windows)'
+    echo '# Usage: setup-user-opencode.ps1 [-DryRun] [-Force] [-Help]'
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.ps1" \
+        '^# --- BEGIN opencode body' '^# --- END opencode body' --crlf
+    extract_between "$SCRIPTS_DIR/setup-user-opencode.ps1" \
+        '^# --- BEGIN exit' '^# --- END exit' --crlf
+} | inline_lib_ps1 > "$DEPLOY_DIR/setup-user-opencode.ps1"
 GENERATED=$((GENERATED + 1))
 
 # ============================================================
@@ -2611,7 +2709,7 @@ GENERATED=$((GENERATED + 1))
 # A generation invariant, not a run: the generated scripts are smoke-run by
 # check-pre-push step 7 (keeps this script a pure generator).
 for _emb in setup-user-claude.sh setup-user-claude.ps1 setup-user-settings.sh setup-user-settings.ps1 \
-    setup-user-cursor.sh setup-user-cursor.ps1; do
+    setup-user-cursor.sh setup-user-cursor.ps1 setup-user-codex.sh setup-user-codex.ps1; do
     _emb_count=$(EMB_MARK="$EMBED_MARKER" perl -ne '$n++ if /^\Q$ENV{EMB_MARK}\E\r?$/; END { print $n + 0 }' "$DEPLOY_DIR/$_emb")
     if [ "$_emb_count" != "1" ]; then
         log_error "deploy/$_emb holds the embedded profile resolver $_emb_count time(s), expected 1 (the line naming aitools-lib must appear exactly once in its source)"

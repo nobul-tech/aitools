@@ -233,6 +233,8 @@ install_tool() {
         setup-gh-cli)          printf 'gh cli' ;;
         setup-user-shell)      printf 'shell' ;;
         setup-antigravity)     printf 'antigravity cli' ;;
+        setup-codex)           printf 'codex' ;;
+        setup-opencode)        printf 'opencode' ;;
         setup-vercelcli)       printf 'vercel cli' ;;
         setup-pandoc)          printf 'pandoc' ;;
         setup-rust)            printf 'rust/cargo' ;;
@@ -251,6 +253,8 @@ install_tool() {
         setup-user-agents)      printf 'agents skills' ;;
         setup-user-cursor)      printf 'cursor cli' ;;
         setup-user-antigravity) printf 'antigravity' ;;
+        setup-user-codex)       printf 'codex' ;;
+        setup-user-opencode)    printf 'opencode' ;;
         setup-user-mcp)         printf 'claude mcp' ;;
         setup-user-skills)     printf 'skills' ;;
         setup-cursor-ide-mcp)  printf 'cursor ide mcp' ;;
@@ -901,6 +905,30 @@ else
 fi
 
 # ============================================================
+# 16b. OpenAI Codex CLI
+# ============================================================
+log "Step 16b: OpenAI Codex CLI"
+
+codex_script="$SCRIPT_DIR/setup-codex.sh"
+if [ -f "$codex_script" ]; then
+    validate_and_run "Step 16b" "$codex_script"
+else
+    write_warn "codex" "setup-codex.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
+# 16c. OpenCode CLI
+# ============================================================
+log "Step 16c: OpenCode CLI"
+
+opencode_script="$SCRIPT_DIR/setup-opencode.sh"
+if [ -f "$opencode_script" ]; then
+    validate_and_run "Step 16c" "$opencode_script"
+else
+    write_warn "opencode" "setup-opencode.sh not found -- skipped (MDM deploy)"
+fi
+
+# ============================================================
 # 17. Vercel CLI
 # ============================================================
 log "Step 17: Vercel CLI"
@@ -1020,7 +1048,7 @@ fi
 # ============================================================
 log "Step 24: Deploy configurations"
 
-DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
+DEPLOY_SCRIPTS="setup-user-claude.sh setup-user-opencode.sh setup-user-agents.sh setup-user-cursor.sh setup-user-antigravity.sh setup-user-codex.sh setup-user-mcp.sh setup-cursor-ide-mcp.sh setup-user-skills.sh setup-user-settings.sh setup-user-hooks.sh"
 
 for script in $DEPLOY_SCRIPTS; do
     script_path="$SCRIPT_DIR/$script"

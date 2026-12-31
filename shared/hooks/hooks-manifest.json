@@ -3,7 +3,7 @@
     "schemaVersion": "2.0",
     "purpose": "Single source of truth for cross-harness aitools hook registration, capability mapping, per-harness rollout modes, and legacy retirement. Consumed by shared/hooks/dispatch.py (ait_hooks/registry.py), scripts/register-hooks.py, scripts/setup-user-hooks.{sh,ps1}, and scripts/check-hook-parity.py.",
     "reference": "plans/harness-agnostic-hooks/design.md §4 (HAK-8)",
-    "lastUpdated": "2026-12-29"
+    "lastUpdated": "2026-12-30"
   },
   "harnesses": {
     "claude-code": {
@@ -43,6 +43,20 @@
         "windows": "%USERPROFILE%\\.cursor"
       },
       "timeoutUnit": "seconds",
+      "supportsSessionEnd": true
+    },
+    "opencode": {
+      "tier": 1,
+      "registrationMode": "plugin-ts",
+      "configPath": {
+        "posix": "~/.config/opencode/plugins/aitools/index.ts",
+        "windows": "%USERPROFILE%\\.config\\opencode\\plugins\\aitools\\index.ts"
+      },
+      "detectPath": {
+        "posix": "~/.config/opencode",
+        "windows": "%USERPROFILE%\\.config\\opencode"
+      },
+      "timeoutUnit": "milliseconds",
       "supportsSessionEnd": true
     },
     "grok-tui": {
@@ -90,6 +104,7 @@
       "claude-code": "Bash|PowerShell",
       "antigravity": "run_command",
       "cursor": "Shell",
+      "opencode": "shell",
       "grok-tui": "Bash",
       "codex": "Bash",
       "gemini-cli": "run_shell_command"
@@ -98,6 +113,7 @@
       "claude-code": "Read",
       "antigravity": "read_file",
       "cursor": "Read",
+      "opencode": "read",
       "grok-tui": "read_file",
       "codex": "",
       "gemini-cli": "read_file"
@@ -106,14 +122,16 @@
       "claude-code": "Write|Edit",
       "antigravity": "write_file|edit_file",
       "cursor": "Write",
+      "opencode": "edit|write|patch",
       "grok-tui": "write|search_replace",
-      "codex": "Edit|Write",
+      "codex": "apply_patch|Edit|Write",
       "gemini-cli": "write_file|replace"
     },
     "file_search": {
       "claude-code": "Grep|Glob",
       "antigravity": "",
       "cursor": "Grep",
+      "opencode": "glob|grep",
       "grok-tui": "grep",
       "codex": "",
       "gemini-cli": "grep_search|glob"
@@ -122,14 +140,16 @@
       "claude-code": "Agent|Task",
       "antigravity": "invoke_subagent",
       "cursor": "Task",
+      "opencode": "subagent",
       "grok-tui": "spawn_subagent",
-      "codex": "Agent",
+      "codex": "spawn_agent|Agent|Task",
       "gemini-cli": ""
     },
     "workflow": {
       "claude-code": "Workflow|Execute",
       "antigravity": "run_workflow",
       "cursor": "",
+      "opencode": "execute",
       "grok-tui": "Execute",
       "codex": "",
       "gemini-cli": ""
@@ -138,6 +158,7 @@
       "claude-code": "mcp__.*",
       "antigravity": "call_mcp_tool|mcp_.*",
       "cursor": "MCP:.*",
+      "opencode": "[^_]+_.*",
       "grok-tui": "",
       "codex": "mcp__.*",
       "gemini-cli": "mcp_.*"
@@ -150,7 +171,7 @@
       "event": "session_start",
       "group": "session_start",
       "capabilities": [],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -160,7 +181,7 @@
       "event": "session_start",
       "group": "session_start",
       "capabilities": [],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -170,7 +191,7 @@
       "event": "session_start",
       "group": "session_start",
       "capabilities": [],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -181,7 +202,7 @@
       "session_source": "compact",
       "group": "compaction",
       "capabilities": [],
-      "harnesses": ["claude-code"],
+      "harnesses": ["claude-code", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -191,7 +212,7 @@
       "event": ["pre_compact", "post_compact"],
       "group": "compaction",
       "capabilities": [],
-      "harnesses": ["claude-code", "grok-tui"],
+      "harnesses": ["claude-code", "opencode", "grok-tui", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -211,7 +232,7 @@
       "event": "stop",
       "group": "stop",
       "capabilities": [],
-      "harnesses": ["claude-code", "grok-tui"],
+      "harnesses": ["claude-code", "grok-tui", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -221,7 +242,7 @@
       "event": "subagent_start",
       "group": "subagent_start",
       "capabilities": [],
-      "harnesses": ["claude-code"],
+      "harnesses": ["claude-code", "opencode", "codex"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -254,11 +275,12 @@
       "event": "pre_tool_use",
       "group": "shell",
       "capabilities": ["shell"],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "mode": {
         "claude-code": "enforce",
         "antigravity": "observe",
         "cursor": "observe",
+        "opencode": "observe",
         "grok-tui": "observe",
         "codex": "observe",
         "gemini-cli": "observe",
@@ -277,11 +299,12 @@
       "event": "pre_tool_use",
       "group": "files",
       "capabilities": ["file_read", "file_search"],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "gemini-cli"],
       "mode": {
         "claude-code": "observe",
         "antigravity": "observe",
         "cursor": "observe",
+        "opencode": "observe",
         "grok-tui": "observe",
         "gemini-cli": "observe",
         "default": "observe"
@@ -295,11 +318,12 @@
       "event": "pre_tool_use",
       "group": "subagent",
       "capabilities": ["subagent"],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex"],
       "mode": {
         "claude-code": "observe",
         "antigravity": "observe",
         "cursor": "observe",
+        "opencode": "observe",
         "grok-tui": "observe",
         "codex": "observe",
         "default": "observe"
@@ -350,7 +374,7 @@
       "event": "post_tool_use",
       "group": "file_write",
       "capabilities": ["file_write"],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -360,10 +384,11 @@
       "event": "post_tool_use",
       "group": "file_read",
       "capabilities": ["file_read"],
-      "harnesses": ["antigravity", "cursor", "grok-tui", "gemini-cli"],
+      "harnesses": ["antigravity", "cursor", "opencode", "grok-tui", "gemini-cli"],
       "mode": {
         "antigravity": "observe",
         "cursor": "observe",
+        "opencode": "observe",
         "grok-tui": "observe",
         "gemini-cli": "observe",
         "default": "observe"
@@ -377,7 +402,7 @@
       "event": "session_end",
       "group": "session_end",
       "capabilities": [],
-      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -387,7 +412,7 @@
       "event": "session_end",
       "group": "session_end",
       "capabilities": [],
-      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -397,7 +422,7 @@
       "event": "session_end",
       "group": "session_end",
       "capabilities": [],
-      "harnesses": ["claude-code", "cursor", "grok-tui"],
+      "harnesses": ["claude-code", "cursor", "opencode", "grok-tui"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -407,7 +432,7 @@
       "event": "session_end",
       "group": "session_end",
       "capabilities": [],
-      "harnesses": ["claude-code", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 30,
       "fail_mode": "open"
     },
@@ -417,7 +442,7 @@
       "event": "stop",
       "group": "stop",
       "capabilities": [],
-      "harnesses": ["antigravity"],
+      "harnesses": ["antigravity", "opencode"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -427,7 +452,7 @@
       "event": "stop",
       "group": "stop",
       "capabilities": [],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui", "codex", "gemini-cli"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui", "codex", "gemini-cli"],
       "timeout_sec": 15,
       "fail_mode": "open"
     },
@@ -437,7 +462,7 @@
       "event": "stop",
       "group": "stop",
       "capabilities": [],
-      "harnesses": ["claude-code", "antigravity", "cursor", "grok-tui"],
+      "harnesses": ["claude-code", "antigravity", "cursor", "opencode", "grok-tui"],
       "timeout_sec": 15,
       "fail_mode": "open"
     }

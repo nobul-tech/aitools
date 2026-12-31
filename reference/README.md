@@ -4,25 +4,24 @@
 
 ### Purpose
 
-Index every reference document under `reference/` by domain so agents and
-maintainers locate authoritative specs and operational detail quickly without
-guessing filenames.
+Index every reference specification, framework background doc, deployment
+spec, operational guide, checklist, and per-tool operational reference under
+`reference/` so agents and maintainers locate detail behind `.claude/rules/`
+and `shared/skills/`.
 
 ### Scope
 
 Directory index of `reference/*.md`, `reference/harness-db-schema.sql`, and
-`reference/evaluations/` grouped into harness/frameworks, scripts/deployment,
-and tools/agents. Excludes governed registries (accessed exclusively via
-`/tool-registry`, `/tool-ops`, `/incident`, `/glossary`, and `/frameworks`).
+`reference/evaluations/`, grouped by harness and frameworks, scripts and
+deployment, and tools and agents. Excludes governed registries (reached
+through their skills: `/tool-registry`, `/tool-ops`, `/incident`, `/glossary`,
+`/frameworks`) and behavioral rules (`.claude/rules/`).
 
 ### Audience
 
-Every agent and maintainer searching `reference/` or adding a new reference
-document.
-
-Implementation detail, specs, and knowledge base behind the rules in
-`.claude/rules/`. Governed registries (tools, incidents, frameworks, glossary,
-tool-ops) are reached through their skills, not listed here.
+Agents and maintainers looking up implementation detail, operational specs,
+per-tool operations, or framework background in `aitools`, or adding a new
+reference document.
 
 ## Harness and frameworks
 
@@ -51,6 +50,8 @@ tool-ops) are reached through their skills, not listed here.
 | `framework-tool-lifecycle.md` | Tool lifecycle: phases, gates, health flags |
 | `framework-tool-ops.md` | Tool operations: SRE-grounded per-tool ops metadata |
 | `harness-db-schema.sql` | SQLite schema for the session and harness databases (generated from `scripts/harness-db.py`; do not edit) |
+| `harness-matrix.md` | Generated cross-harness capability, event, transport, and empirical status matrix (regenerated via `scripts/generate-harness-matrix.py --write`) |
+| `hook-spec-template.md` | Authoring template and wire-contract spec for new `aitools` hooks (shipped `json-config` command and planned Wave 4 OpenCode V2 `plugin-ts` daemon hooks, fail modes, observe-to-enforce graduation, privacy logging, and negative controls) |
 | `incident-020-process-discipline.md` | Incident #20 discovery context (process discipline) |
 | `prompt-turn-checklist.md` | The checklist every agent runs at each prompt turn: full spec of the shared rule `shared/rules/prompt-turn.md` (the condensed form agents load) and of the prompt-turn hook |
 | `delegation-reference.md` | Delegation artifacts (rules, skills, hooks) and the hook mechanics moved out of `shared/rules/delegation.md` |
@@ -91,7 +92,9 @@ tool-ops) are reached through their skills, not listed here.
 | `tool-support-decision-tree.md` | The decision tree every tool setup script follows (design; implementation status at the top) |
 | `tool-ops-antigravity.md` | Antigravity operations: quick tool mapping, global rule auto-load (7/9), Option AGY-Direct native delivery (bootstrap retired), delegation, transcripts, hooks contract |
 | `tool-ops-claude-code.md` | Claude Code operations: version dependencies, session behavior, workarounds |
+| `tool-ops-codex.md` | OpenAI Codex CLI operations: RFC-0017 cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, Starlark .rules warning, hooks contract, dual-platform verification |
 | `tool-ops-grok-build.md` | Grok Build (the agent CLI; formerly the Cursor CLI) operations, plus the Cursor IDE sections kept from its earlier name: user rule files, loader behaviour, ignore files, verification |
+| `tool-ops-opencode.md` | OpenCode CLI V2 operations: RFC-0017 per-surface qualification, V2 shared daemon, `~/.opencode/` guard, Option C `plugin-ts` hook bridge, Code Mode `execute` canary |
 | `tool-ops-google-chrome.md` | Google Chrome for chrome-devtools-mcp, Claude Code web args (D-CHR1-3) |
 | `evaluations/` | Dated install-method evaluation records (`/tool-eval`) |
 | `cursor-practices.md` | Cursor rules system, MCP config, CLI, skills |

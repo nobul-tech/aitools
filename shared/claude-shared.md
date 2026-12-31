@@ -33,6 +33,13 @@ ops references (`%USERPROFILE%\.aitools\reference\...` on Windows):
 - **Claude Code**: `~/.aitools/reference/tool-ops-claude-code.md`
   (`Read`/`Edit`/`Write`/`Grep`/`Glob`, `Bash`, `Agent`/`Workflow`, hooks via
   `~/.claude/settings.json`).
+- **OpenAI Codex CLI**: `~/.aitools/reference/tool-ops-codex.md` (`Bash`,
+  `apply_patch`, `spawn_agent`, `~/.codex/AGENTS.md` `<= 65,536 B`, universal
+  `~/.agents/skills/`, hooks via `~/.codex/hooks.json` + `/hooks` trust).
+- **OpenCode CLI (V2)**: `~/.aitools/reference/tool-ops-opencode.md`
+  (`shell`/`read`/`write`/`edit`/`patch`/`glob`/`grep`/`subagent`/`execute`,
+  shared daemon, `~/.config/opencode/` + `~/.agents/skills/`, Option C
+  `plugin-ts` hooks; never create `~/.opencode/`).
 
 In harnesses that do not auto-load `<repo>/CLAUDE.md` (e.g., Antigravity), read
 `<repo>/CLAUDE.md` once if present and no workspace `AGENTS.md` was already
@@ -101,7 +108,7 @@ pwsh -NoProfile -Command 'Get-Command <tool> -ErrorAction SilentlyContinue | Sel
 **aitools** (installed globally; clone path in `~/.aitools/config.json` /
 `%USERPROFILE%\.aitools\config.json`) is the central CLI for managing tool
 installs, configs, and MCP servers across Claude Code, Antigravity, Grok Build
-(agent CLI), and Cursor.
+(agent CLI), Cursor, OpenAI Codex CLI, and OpenCode CLI.
 
 ### Managed CLI Tools
 
@@ -113,6 +120,8 @@ use `npx`, `bunx`, or other package runners.
 | Claude Code | `claude` |
 | Antigravity CLI | `agy` |
 | Grok Build (agent CLI) | `agent`, `grok` |
+| OpenAI Codex CLI | `codex` |
+| OpenCode CLI | `opencode` |
 | GitHub CLI | `gh` |
 | Vercel CLI | `vercel` |
 | Pandoc | `pandoc` |
@@ -134,9 +143,11 @@ use `npx`, `bunx`, or other package runners.
 ### Per-Platform Tools
 
 - **macOS**: Terminal.app, zsh, bash, Claude Code, Antigravity, Grok Build
-  (agent CLI), Cursor, pwsh (when PowerShell needed)
+  (agent CLI), Cursor, OpenAI Codex CLI, OpenCode CLI, pwsh (when PowerShell
+  needed)
 - **Windows**: pwsh, Claude Code, Antigravity, Grok Build (agent CLI), Cursor,
-  Command Prompt, WSL/bash (when Linux/Unix environment needed)
+  OpenAI Codex CLI, OpenCode CLI, Command Prompt, WSL/bash (when Linux/Unix
+  environment needed)
 - **Note (Claude Code on Windows)**: Always uses Git Bash (`CLAUDE_CODE_SHELL`
   is broken on Windows,
   [#25558](https://github.com/anthropics/claude-code/issues/25558)). Use Unix

@@ -769,8 +769,20 @@ class TestCodexAdapter(unittest.TestCase):
         self.assertIn("hooks", cfg)
 
         hooks = cfg["hooks"]
-        for ev_name in ("SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "Stop"):
+        for ev_name in (
+            "SessionStart",
+            "SessionEnd",
+            "SubagentStart",
+            "PreCompact",
+            "PostCompact",
+            "PreToolUse",
+            "PostToolUse",
+            "Stop",
+        ):
             self.assertIn(ev_name, hooks, f"Missing Codex event {ev_name}")
+
+        self.assertIn("apply_patch|Edit|Write", [g["matcher"] for g in hooks["PostToolUse"]])
+        self.assertIn("spawn_agent|Agent|Task", [g["matcher"] for g in hooks["PreToolUse"]])
 
         # Verify every handler has both POSIX `command` and Windows `commandWindows` (properly quoted)
         for ev_name, groups in hooks.items():
@@ -795,7 +807,8 @@ class TestCodexAdapter(unittest.TestCase):
                             f"Codex SessionEnd timeout must be clamped <= 3s, got {handler['timeout']}",
                         )
                     elif ev_name == "SessionStart":
-                        self.assertEqual(handler["timeout"], 30)
+                        expected_timeout = 15 if grp.get("matcher") == "compact" else 30
+                        self.assertEqual(handler["timeout"], expected_timeout)
 
     def test_generate_config_rejects_bool_timeout(self) -> None:
         manifest: dict[str, Any] = {

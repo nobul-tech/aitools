@@ -5,7 +5,7 @@ Intent:
     that isolates each AI coding harness's native JSON schema, tool naming,
     blocking exit semantics, and hook configuration format from the canonical
     hook engine, together with shared ingress helpers (`extract_tool_response`,
-    `extract_read_range`) so all six harness adapters normalize `tool_response`
+    `extract_read_range`) so all seven harness adapters normalize `tool_response`
     (preserving head + tail up to `TOOL_RESPONSE_MAX_CHARS`) and `read_range`
     without duplicating logic.
     Scope: `HarnessAdapter(ABC)` interface definition and shared ingress
@@ -151,6 +151,7 @@ class HarnessAdapter(ABC):
     """Abstract base contract for every harness ingress/egress adapter."""
 
     harness_id: str = ""
+    registration_mode: str = "json-config"
 
     @abstractmethod
     def parse_input(
@@ -183,6 +184,17 @@ class HarnessAdapter(ABC):
         platform: str,
     ) -> dict[str, Any]:
         """Generate the native hook registration payload for this harness."""
+
+    def generate_files(
+        self,
+        manifest: dict[str, Any],
+        hooks_root: Path,
+        python_exe: str,
+        platform: str,
+    ) -> dict[str, str]:
+        """Generate relative file paths -> UTF-8 contents for file-based registration modes."""
+        del manifest, hooks_root, python_exe, platform
+        return {}
 
 
 __all__ = [

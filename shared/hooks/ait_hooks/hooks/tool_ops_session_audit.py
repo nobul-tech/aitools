@@ -63,6 +63,8 @@ _STRIPPED_PROBE_ENV_KEYS: tuple[str, ...] = (
     "CURSOR_VERSION",
     "GROK_HOOK_EVENT",
     "GROK_SESSION_ID",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_CONFIG_DIR",
 )
 
 

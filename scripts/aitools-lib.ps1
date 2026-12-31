@@ -15,7 +15,9 @@
 # Invoke-GrokConfigMerge, Get-McpProfileChromeDevtoolsArgs,
 # Test-AgentsSkillsApplicable,
 # Get-RenderedUserInstructions, Get-AntigravityConfigDir,
-# Test-AntigravityInstalled, ConvertTo-AntigravityRule,
+# Test-AntigravityInstalled, Get-CodexConfigDir, Test-CodexInstalled,
+# Get-OpencodeConfigDir, Test-OpencodeInstalled,
+# ConvertTo-AntigravityRule,
 # Test-AntigravityFanoutRule, Test-AntigravityRuleBytes,
 # Test-AntigravityRulesBudget, Get-AntigravityEnabledPluginInfo,
 # Test-AntigravityPluginVersionLag, Invoke-AntigravityMcpReconcile.
@@ -1905,7 +1907,9 @@ function Write-ManagedFiles {
             $ok = $false
             break
         }
-        if ((Get-Item -LiteralPath $e.Path).Length -eq 0) {
+        # FileInfo.Length (Get-Item) returns 0 for NTFS symbolic links on Windows;
+        # measure target bytes via ReadAllBytes so live symlinks validate accurately.
+        if (([IO.File]::ReadAllBytes($e.Path)).Length -eq 0) {
             $script:ManagedWriteError = "validation failed: $($e.Path) is empty after the write"
             $ok = $false
             break
@@ -6767,6 +6771,63 @@ function Test-AntigravityInstalled {
     return $false
 }
 
+function Get-CodexConfigDir {
+    # Global OpenAI Codex config directory ($env:CODEX_HOME or %USERPROFILE%\.codex).
+    if (-not [string]::IsNullOrEmpty($env:CODEX_HOME)) {
+        $trimmed = $env:CODEX_HOME.TrimEnd('\', '/')
+        if ($trimmed) { return $trimmed }
+        return $env:CODEX_HOME
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    return (Join-Path $homeDir ".codex")
+}
+
+function Test-CodexInstalled {
+    # Returns $true if Codex config directory exists or codex CLI binary is present
+    # (on PATH or standalone %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe).
+    $cfgDir = Get-CodexConfigDir
+    if ($cfgDir -and (Test-Path -LiteralPath $cfgDir -PathType Container)) {
+        return $true
+    }
+    # Get-Command exempt: command-existence check with explicit fallback
+    if (Get-Command codex -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    if (-not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
+        # UNVERIFIED on live Windows 11: %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe
+        $standaloneExe = Join-Path $env:LOCALAPPDATA "Programs\OpenAI\Codex\bin\codex.exe"
+        if (Test-Path -LiteralPath $standaloneExe -PathType Leaf) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-OpencodeConfigDir {
+    # Global OpenCode config directory (%USERPROFILE%\.config\opencode).
+    # Windows path %USERPROFILE%\.config\opencode is # UNVERIFIED (pending Windows 11 workstation check).
+    # Honors OPENCODE_CONFIG_DIR override.
+    if ($env:OPENCODE_CONFIG_DIR) {
+        return $env:OPENCODE_CONFIG_DIR
+    }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+    # UNVERIFIED on Windows 11
+    return (Join-Path (Join-Path $homeDir ".config") "opencode")
+}
+
+function Test-OpencodeInstalled {
+    # Returns $true if OpenCode config directory exists or opencode CLI is on PATH.
+    $cfgDir = Get-OpencodeConfigDir
+    if (Test-Path -LiteralPath $cfgDir -PathType Container) {
+        return $true
+    }
+    # Get-Command exempt: command-existence check with explicit fallback
+    if (Get-Command opencode -ErrorAction SilentlyContinue) {
+        return $true
+    }
+    return $false
+}
+
 function Get-McpProfileChromeDevtoolsArgs {
     # Reads optional mcp.chromeDevtoolsArgs (array of non-empty strings) from profile.json.
     # Returns [string[]] (empty array if absent). Never fails on missing profile.json.
@@ -7361,7 +7422,7 @@ function Test-AgentsSkillsApplicable {
     $agyDir = Get-AntigravityConfigDir
     $grokDir = if ($env:GROK_HOME) { $env:GROK_HOME } else { Join-Path $homeDir ".grok" }
     $codexDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $homeDir ".codex" }
-    $opencodeDir = if ($env:OPENCODE_CONFIG_DIR) { $env:OPENCODE_CONFIG_DIR } else { Join-Path (Join-Path $homeDir ".config") "opencode" }
+    $opencodeDir = Get-OpencodeConfigDir
     $dirs = @(
         $agyDir,
         (Join-Path $homeDir ".cursor"),

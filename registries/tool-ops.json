@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool_ops_session_audit.py hook (via shared/hooks/dispatch.py), setup scripts"
     },
-    "lastUpdated": "2026-12-29"
+    "lastUpdated": "2026-12-30"
   },
   "tools": {
     "claude-code": {
@@ -706,6 +706,486 @@
       },
       "docAccess": "read_file on ~/.gemini/antigravity/builtin/skills/agy-customizations/{SKILL.md,docs/*.md}; chrome-devtools-mcp (or browser subagent) for external web docs",
       "verificationMethod": "echo camelCase JSON | python3 shared/hooks/dispatch.py --harness antigravity --event PreToolUse --hook <id> (expect exit 0 + strict protojson {\"decision\":\"allow\"} in observe mode or {\"decision\":\"deny\",\"reason\":\"...\"} in enforce mode; see tests/hooks/test-ait-hooks-adapters.py); launch read-only self probe subagent to verify <user_rules>, skills, tools, Conversation ID, and transcript.jsonl; Task 14 live real-HOME hooks.json canary pending commander run"
+    },
+    "codex": {
+      "displayName": "OpenAI Codex CLI",
+      "synonyms": ["codex", "Codex CLI", "OpenAI Codex", "codex-cli"],
+      "formerKeys": [],
+      "reference": "reference/tool-ops-codex.md",
+      "scope": "OpenAI Codex CLI (standalone codex binary) operational behavior for running the aitools harness: RFC-0017 per-surface cli vs desktop qualification, ~/.codex/{AGENTS.md,config.toml} fan-out, universal ~/.agents/skills/ hub, Starlark execpolicy .rules boundary, hooks contract (~/.codex/hooks.json + /hooks SHA-256 trust), and verification probes. Desktop ChatGPT.app is a separate surface inheriting zero CLI qualification credit. Install/upgrade methods belong in /tool-registry",
+      "governanceModes": {
+        "hooks": "audit",
+        "contextInjection": "audit",
+        "kpis": "audit",
+        "versionDeps": "audit",
+        "verifications": "audit"
+      },
+      "hooksStatus": "OpenAI Codex CLI hooks run via shared/hooks/dispatch.py --harness codex (shared/hooks/hooks-manifest.json v2.0, Tier-2 opt-in, shared/hooks/ait_hooks/adapters/codex.py) registered in $CODEX_HOME/hooks.json (default ~/.codex/hooks.json; Windows %USERPROFILE%\\.codex\\hooks.json # UNVERIFIED) by scripts/register-hooks.py (invoked via setup-user-hooks.sh --harnesses codex or setup-user-hooks.ps1 -Harness codex). CodexAdapter emits both POSIX command and Windows commandWindows on every handler, clamps SessionEnd timeout <= 3s, and never inlines [hooks] in config.toml. Codex requires explicit user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop), stored in config.toml [hooks.state] (preserved by setup-user-codex). pre_emit.py enforces strict _validate_codex_schema within a 12,288 B wire cap. All PreToolUse hooks default to observe mode (HAK-11), and standing-order-guard runs Codex-safe (skipping file-op checks because capabilities.file_read.codex is empty). Isolated-HOME dispatch probes (11/11) and 254/254 Python hook unit tests pass on macOS; live real-HOME Codex CLI /hooks canary is PENDING commander run",
+      "hooks": [
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Initialize session scratch directory, count stale scratch dirs, announce newest handoff, and register session in Harness SQLite DB once without touching .scratch/.current-session"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvest orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py on SessionStart"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group session_start (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensure local harness dashboard service is running on SessionStart"
+        },
+        {
+          "event": "SessionStart",
+          "matcher": "compact",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionStart --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Deliver compaction handoff note on SessionStart(source=compact), symmetrically deduplicated with PostCompact within 60s so each compaction delivers once regardless of event order"
+        },
+        {
+          "event": "SubagentStart",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SubagentStart --group subagent_start (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Inject child-scoped dynamic [skills-list] (<= 9,000 chars) discovering universal ~/.agents/skills/ plus project and harness skill roots"
+        },
+        {
+          "event": "PreCompact",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreCompact --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Snapshot last assistant reply and transcript path before Codex context compaction"
+        },
+        {
+          "event": "PostCompact",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event PostCompact --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Deliver post-compaction handoff note via hookSpecificOutput.additionalContext, symmetrically deduplicated with SessionStart(source=compact) within 60s so each compaction delivers once regardless of event order"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "Bash",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreToolUse --group shell (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Check Bash commands against the 9 universal shell and package-runner standing orders in observe mode (HAK-11); automatically skips the 6 dedicated file-op checks (cat/head/tail/sed/awk/echo-redirect) because capabilities.file_read.codex is empty"
+        },
+        {
+          "event": "PreToolUse",
+          "matcher": "spawn_agent|Agent|Task",
+          "script": "shared/hooks/dispatch.py --harness codex --event PreToolUse --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Score spawn_agent/Agent/Task prompt (prompt/message/task) against the ten /delegate elements in observe mode (HAK-11), emitting hookSpecificOutput.additionalContext on gaps"
+        },
+        {
+          "event": "PostToolUse",
+          "matcher": "apply_patch|Edit|Write",
+          "script": "shared/hooks/dispatch.py --harness codex --event PostToolUse --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Extract all unique patched file paths from multi-file apply_patch payloads into CanonicalEvent.file_paths, resolve each via event.cwd-anchored symlink walker resolve_safe_path(), strip CRLF, ensure POSIX +x, and promote tracked git index mode to 100755"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event Stop --group stop (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Save last assistant reply at turn stop so /handoff survives Codex context compaction"
+        },
+        {
+          "event": "Stop",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event Stop --group stop (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Deliver unacknowledged commander directives/feedback from session DB via {\"decision\":\"block\",\"reason\":\"...\"} when stop_hook_active is false"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/session_archive.py)",
+          "purpose": "Archive session transcript on SessionEnd (timeout clamped <= 3s by CodexAdapter.generate_config)"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/harvest_session.py)",
+          "purpose": "Harvest session scratch artifacts via installed ~/.aitools/bin/ait-harvest.py on SessionEnd (timeout clamped <= 3s)"
+        },
+        {
+          "event": "SessionEnd",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness codex --event SessionEnd --group session_end (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Finalize session record in Harness SQLite DB on SessionEnd (timeout clamped <= 3s)"
+        }
+      ],
+      "contextInjection": {
+        "docBaseUrl": "https://learn.chatgpt.com/docs/",
+        "keyPages": [
+          "codex/cli",
+          "developer-commands?surface=cli",
+          "auth?surface=cli",
+          "agent-approvals-security",
+          "enterprise/windows-deployment"
+        ],
+        "instructionsFile": "~/.codex/AGENTS.md (or $CODEX_HOME/AGENTS.md; Windows %USERPROFILE%\\.codex\\AGENTS.md # UNVERIFIED), compiled from ~/.aitools/instructions/USER.md + non-retired ~/.aitools/rules/*.md by scripts/setup-user-codex.{sh,ps1}; <= 65,536 UTF-8 bytes enforced pre- and post-write with rollback; AGENTS.override.md takes precedence and emits a non-blocking WARN",
+        "configFile": "~/.codex/config.toml (or $CODEX_HOME/config.toml), merged via toml_config_merge / Invoke-TomlConfigMerge setting project_doc_max_bytes = 65536, [features] multi_agent = true, and optional profile.json codex.config leaves while preserving [hooks.state] and all user keys/comments",
+        "skills": "Universal ~/.agents/skills/ fanned out by scripts/setup-user-agents.{sh,ps1}. NEVER create or deploy to ~/.codex/skills/ (path-only dedup bug and .system/ collision). Subagents receive dynamic [skills-list] via SubagentStart (subagent_skills_list.py)",
+        "rulesDirectoryWarning": "~/.codex/rules/*.rules is Codex's Starlark execpolicy engine (prefix_rule(...)), NOT a Markdown rules directory. NEVER write Markdown rules into ~/.codex/rules/",
+        "hooksConfig": "$CODEX_HOME/hooks.json (default ~/.codex/hooks.json; dual command and commandWindows; never inline [hooks] in config.toml); requires user SHA-256 trust approval via /hooks (CLI) or Settings > Hooks (Desktop) stored in config.toml [hooks.state]; pre_emit.py wire cap 12,288 B; SessionEnd timeout clamped <= 3s",
+        "surfaceQualification": "RFC-0017 per-surface qualification: cli (macOS arm64) = implemented (generation = verified via isolated-HOME 0.180.0 6-row install/upgrade matrix, 254/254 Python hook unit tests, 11/11 synthetic dispatch.py probes, 106 test-setup-codex.sh, 35 test-setup-user-codex.sh, and check-pre-push Step 7 MDM dry-run; live-session stages discovery/loading/receipt/behaviour/transitions/negative = implemented pending real Codex CLI session + /hooks SHA-256 trust), cli (Windows 11) = implemented (# UNVERIFIED), cli (Linux / cloud) = implemented (# UNVERIFIED), desktop (ChatGPT.app macOS) = pending (inherits zero credit from cli)",
+        "quickRef": "Codex reads ~/.codex/AGENTS.md (<= 65,536 B; AGENTS.override.md shadows it), ~/.codex/config.toml (project_doc_max_bytes = 65536, [features] multi_agent = true, preserve [hooks.state]), and universal ~/.agents/skills/. NEVER create ~/.codex/skills/ or write Markdown into ~/.codex/rules/ (Starlark execpolicy only). Hooks live in ~/.codex/hooks.json (Tier-2 opt-in, /hooks SHA-256 trust required, observe mode HAK-11, file_read empty so standing-order-guard skips file-op checks, SessionEnd <= 3s, pre_emit 12,288 B cap). Full ops reference: reference/tool-ops-codex.md"
+      },
+      "kpis": [
+        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per spawn_agent/Agent/Task call) in session events.jsonl", "unit": "elements present / 10" },
+        { "name": "shFixupCount", "source": "sh_file_fixup.py events (src fixup, multi-file apply_patch/Edit/Write .sh repairs) in session events.jsonl", "unit": "repairs/session" }
+      ],
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard",
+          "harness": "codex",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"git status"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"cat README.md"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"Bash","tool_input":{"command":"git status && git log"}},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*WOULD-BLOCK",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
+          "harness": "codex",
+          "event": "PreToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"spawn_agent","tool_input":{"prompt":"Check status"}},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*spawn_agent",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "sh-file-fixup",
+          "harness": "codex",
+          "event": "PostToolUse",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch\n*** Update File: notes.txt\n@@\n+ok\n*** End Patch\n"}},
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "subagent-skills-list",
+          "harness": "codex",
+          "event": "SubagentStart",
+          "cases": [
+            {
+              "input": {"session_id":"cx-audit-1","agent_type":"worker"},
+              "expectExit": 0,
+              "expectStdout": "hookSpecificOutput.*additionalContext.*\\[skills-list\\]",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "Live real-HOME Codex CLI /hooks SHA-256 trust and Desktop ChatGPT.app surface qualification (PENDING commander run)",
+          "cases": [
+            {
+              "input": "Register ~/.codex/hooks.json via setup-user-hooks.sh --harnesses codex (POSIX) or setup-user-hooks.ps1 -Harness codex (Windows), approve SHA-256 trust via /hooks in Codex CLI (persisted under [hooks.state] in config.toml), and trigger Bash, apply_patch, spawn_agent, SubagentStart, and compaction in a live session",
+              "expectExit": 0,
+              "expectStdout": null,
+              "expectContext": "PENDING commander real-HOME verification; cli (macOS arm64) stays implemented (generation verified only; live-session stages discovery/loading/receipt/behaviour/transitions/negative remain implemented, not verified/operational) until a real Codex CLI session passes /hooks SHA-256 trust and all 7 RFC-0017 stages; desktop (ChatGPT.app) stays pending with zero credit inherited from cli"
+            }
+          ]
+        }
+      ],
+      "versionDeps": {
+        "verifiedVersion": "codex-cli 0.180.0 (isolated HOME)",
+        "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/2026-12-30 (isolated HOME install/upgrade matrix + hook unit/dispatch suites); live real-HOME, Windows 11, Linux, and desktop ChatGPT.app untested",
+        "recheckWhen": "Codex CLI changes standalone install layout, AGENTS.md project_doc_max_bytes limit, Starlark .rules execpolicy engine, hooks.json schema / SHA-256 trust model, or when live real-HOME / Windows 11 / Linux / desktop canaries run",
+        "items": [
+          { "id": "standalone-layout", "fact": "Standalone installer places releases under ~/.codex/packages/standalone/releases/<ver>-<target>/ and links ~/.local/bin/codex + ~/.local/bin/codex-code-mode-host (Windows: NTFS junction %LOCALAPPDATA%\\Programs\\OpenAI\\Codex\\bin # UNVERIFIED); CODEX_NON_INTERACTIVE=1 is mandatory to suppress /dev/tty prompts", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md (2026-12-29)" },
+          { "id": "min-version-security-floor", "fact": "minVersion 0.39.0 and blocked <=0.38.0 enforced by scripts/setup-codex.{sh,ps1} for CVE-2025-59532 (GHSA-w5fx-fh39-j5rw sandbox bypass <=0.38.0) and CVE-2025-61260 (GHSA-xrxf-jgv3-qmrm untrusted repo config exec <=0.23.0)", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md; scripts/setup-codex.{sh,ps1}" },
+          { "id": "login-status-stderr", "fact": "codex login status writes its human status text strictly to stderr with empty stdout (exit 0 + stderr 'Logged in using ChatGPT' when authenticated; exit 1 + stderr 'Not logged in' when signed out)", "source": "isolated-HOME empirical verification on nobul-mac (2026-12-29)" },
+          { "id": "agents-md-byte-cap", "fact": "setup-user-codex compiles ~/.aitools/instructions/USER.md + non-retired ~/.aitools/rules/*.md into ~/.codex/AGENTS.md with pre- and post-write 65,536-byte enforcement (matching project_doc_max_bytes = 65536); AGENTS.override.md takes precedence and triggers a non-blocking WARN", "source": "scripts/setup-user-codex.{sh,ps1}; tests/codex/test-setup-user-codex.sh" },
+          { "id": "skills-dedup-and-starlark-rules", "fact": "Codex reads universal ~/.agents/skills/ and deduplicates skills by resolved path only (NEVER deploy to ~/.codex/skills/ or touch .system/); ~/.codex/rules/*.rules is the Starlark prefix_rule(...) execpolicy engine (NEVER write Markdown there)", "source": "scripts/setup-user-codex.{sh,ps1}; reference/tool-ops-codex.md" },
+          { "id": "hooks-trust-and-caps", "fact": "Hooks live in $CODEX_HOME/hooks.json (never inline [hooks] in config.toml), emit both command and commandWindows, clamp SessionEnd <= 3s, enforce a 12,288 B pre_emit wire cap, and require /hooks (or Desktop Settings > Hooks) SHA-256 trust persisted under config.toml [hooks.state]", "source": "shared/hooks/ait_hooks/adapters/codex.py; shared/hooks/ait_hooks/lib/pre_emit.py; scripts/register-hooks.py" },
+          { "id": "desktop-coexistence", "fact": "ChatGPT.app (0.180.0-alpha.5.1), ~/.codex/packages/app-server-daemon/ (0.178.0-alpha.5), and discontinued Codex.app (0.131.0-alpha.9) ship internal alpha binaries off PATH; setup-codex protects all three and CLI qualification grants zero credit to desktop", "source": "reference/evaluations/codex-multiplatform-2026-12-29.md; scripts/setup-codex.{sh,ps1}" }
+        ]
+      },
+      "docAccess": "chrome-devtools skill (or Antigravity browser subagent) navigates to learn.chatgpt.com/docs/codex/cli, developer-commands?surface=cli, auth?surface=cli, agent-approvals-security, enterprise/windows-deployment, and github.com/openai/codex (docs/install.md, releases)",
+      "verificationMethod": "echo snake_case JSON | env HOME=/tmp/ait-codex-probe python3 shared/hooks/dispatch.py --harness codex --event <Event> --hook <id> (verify exit code, stdout JSON within 12,288 B pre_emit cap, and empty stderr in observe mode); check codex --version (>= 0.39.0), codex login status (exit code + stderr), and codex doctor --summary --no-color; live real-HOME /hooks SHA-256 trust canary pending commander run"
+    },
+    "opencode": {
+      "displayName": "OpenCode CLI",
+      "synonyms": ["opencode", "OpenCode", "OpenCode V2", "opencode-v2", "@opencode/cli"],
+      "formerKeys": [],
+      "reference": "reference/tool-ops-opencode.md",
+      "scope": "OpenCode CLI V2 (opencode, opencode mini, opencode run; anomalyco/opencode >= 2.2.6) operational behavior for running the aitools harness: RFC-0017 per-surface qualification, quick tool mapping, shared background daemon coexistence, user config/instructions/skills (~/.config/opencode/ + ~/.agents/skills/), ~/.opencode/ ancestor-walk guard, Option C plugin-ts hook bridge, and Code Mode execute canary. OpenCode Desktop (OpenCode.app) is a separate GUI distribution out of scope except for shared-daemon coexistence. Install/upgrade methods belong in /tool-registry",
+      "governanceModes": {
+        "hooks": "audit",
+        "contextInjection": "audit",
+        "kpis": "audit",
+        "versionDeps": "audit",
+        "verifications": "audit"
+      },
+      "hooksStatus": "OpenCode V2 hooks run via Option C plugin-ts: scripts/register-hooks.py (registrationMode: plugin-ts, invoked by scripts/setup-user-hooks.{sh,ps1}) generates ~/.config/opencode/plugins/aitools/{index.ts,package.json} from shared/hooks/ait_hooks/adapters/opencode.py + shared/hooks/hooks-manifest.json (v2.0, tier: 1; all 17 opencode manifest hooks wired in index.ts). Auto-discovered by OpenCode V2 without editing opencode.json; presence-guarded (never creates ~/.config/opencode or ~/.opencode); update backups stored outside plugins/ in ~/.aitools/backups/opencode-plugin/ (keep 5); strictly async child_process.spawn with zero spawnSync; in-TS manifest pre-filter avoids Python spawns on unmatched tools; pre_emit.py enforces 16,384-byte strict wire cap. All PreToolUse guards and partial-read-guard start in observe mode (HAK-11), and all governanceModes stay audit until 1+ week of zero-drift live telemetry. Phase 2 --stdio-worker escalation trigger: > 150 ms 30-day median hook latency (measured via durationMs in ~/.aitools/logs/hook-compliance.jsonl and session events.jsonl). Live OpenCode V2 daemon plugin auto-load and Code Mode execute/permission.evaluate canaries remain PENDING real-HOME execution",
+      "hooks": [
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/session_start_init.py)",
+          "purpose": "Initialize session scratch directory, count stale scratch dirs, announce newest handoff, and register session in Harness SQLite DB once on turn 1 (awaited via initializedSessions Promise inside ctx.session.hook('context'))"
+        },
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/session_catchup.py)",
+          "purpose": "Harvest orphaned session scratch directories via installed ~/.aitools/bin/ait-harvest.py on session start"
+        },
+        {
+          "event": "session.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.created --group session_start (shared/hooks/ait_hooks/hooks/dashboard_serve.py)",
+          "purpose": "Ensure local harness dashboard service is running on session start"
+        },
+        {
+          "event": "session.compaction|session.compaction.ended",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.compaction --group compaction (shared/hooks/ait_hooks/hooks/compaction_handoff.py)",
+          "purpose": "Inject compaction handoff context directly into event.system during session.compaction (pre_compact) and queue post-compaction note on session.compaction.ended (post_compact)"
+        },
+        {
+          "event": "subagent.created",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event subagent.created --group subagent_start (shared/hooks/ait_hooks/hooks/subagent_skills_list.py)",
+          "purpose": "Compute available skills list dynamically for OpenCode subagents on subagent.created (LIFECYCLE_GROUPS['subagent_start']) and enqueue [skills-list] into child pendingContext for delivery on the child's first ctx.session.hook('context')"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate",
+          "matcher": "shell|bash",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group shell (shared/hooks/ait_hooks/hooks/standing_order_guard.py)",
+          "purpose": "Check shell commands against all 13 shell standing orders (#82 read-only sed -n exempt; file-op checks active because OpenCode has native read/write/edit/patch); active plugin-ts triggers are tool.execute.before and permission.evaluate (shell.create.before is adapter-supported for direct dispatch.py ingress only, not subscribed in index.ts); observe mode on OpenCode (HAK-11), returning {\"action\":\"allow\",\"context\":\"...\"} queued in pendingContext"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate",
+          "matcher": "read|glob|grep",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group files (shared/hooks/ait_hooks/hooks/glossary_skill_guard.py)",
+          "purpose": "Check read, glob, and grep paths for governed glossary access and queue /glossary reminder in pendingContext; observe mode (HAK-11)"
+        },
+        {
+          "event": "tool.execute.before|permission.evaluate",
+          "matcher": "subagent",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group subagent (shared/hooks/ait_hooks/hooks/delegation_duty_guard.py)",
+          "purpose": "Score subagent prompt for the ten /delegate v3.8 elements plus #269/#270 advisories and observe-mode brief audit (recognizes ~/.config/opencode/AGENTS.md); quiet-on-pass (#271), observe mode (HAK-11)"
+        },
+        {
+          "event": "tool.execute.after",
+          "matcher": "edit|write|patch",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.after --group file_write (shared/hooks/ait_hooks/hooks/sh_file_fixup.py)",
+          "purpose": "Normalize LF line endings, ensure executable bit (+x), and update git index mode on .sh writes via edit, write, or patch (extracts target path from patch headers prioritizing .sh)"
+        },
+        {
+          "event": "tool.execute.after",
+          "matcher": "read",
+          "script": "shared/hooks/dispatch.py --harness opencode --event tool.execute.after --group file_read (shared/hooks/ait_hooks/hooks/partial_read_guard.py)",
+          "purpose": "Detect truncated read calls on mandatory full-read governance and mission-brief files via Tier-1 (event.result envelope text and promoted result.metadata truncation booleans) plus OpenCode's Tier-2 disk fallback default (2,000 lines / 50 KiB when unconfigured); emit observe-only offset/limit continuation hints queued in pendingContext (never blocks)"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/session_archive.py)",
+          "purpose": "Archive OpenCode session transcript metadata on session end"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/harvest_session.py)",
+          "purpose": "Harvest session scratch artifacts via installed ~/.aitools/bin/ait-harvest.py on session end"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py)",
+          "purpose": "Run deployed ~/.aitools/registries/tool-ops.json mock-json-pipe probes for opencode from a clean non-git CWD and append UTC Z JSONL audit records to ~/.aitools/logs/tool-ops-audit.jsonl"
+        },
+        {
+          "event": "session.archived|session.deleted|location.shutdown",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.archived --group session_end (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Finalize OpenCode session record in the Harness SQLite DB on session end"
+        },
+        {
+          "event": "session.idle|session.execution.succeeded",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/harness_db_sessionend.py)",
+          "purpose": "Checkpoint OpenCode session record in Harness SQLite DB on idle/succeeded Stop when fully_idle is true"
+        },
+        {
+          "event": "session.idle|session.execution.*",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/command_channel_stop.py)",
+          "purpose": "Deliver unacknowledged commander directives/feedback from session DB on Stop (verdict.context and non-empty verdict.reason captured into pendingContext so directives reach the next ctx.session.hook('context'))"
+        },
+        {
+          "event": "session.idle|session.execution.*",
+          "matcher": "",
+          "script": "shared/hooks/dispatch.py --harness opencode --event session.idle --group stop (shared/hooks/ait_hooks/hooks/intelligence_stop.py)",
+          "purpose": "Check session DB for unacknowledged intelligence on Stop (verdict.context and non-empty verdict.reason captured into pendingContext so intelligence reaches the next ctx.session.hook('context'))"
+        }
+      ],
+      "contextInjection": {
+        "docBaseUrl": "https://opencode.ai/docs/",
+        "keyPages": ["", "cli/", "config/", "cli/config/", "cli/providers/", "migrate-v1/", "troubleshooting/"],
+        "configAndInstructions": {
+          "configDir": "~/.config/opencode/ (%USERPROFILE%\\.config\\opencode\\ # UNVERIFIED on Windows; honors OPENCODE_CONFIG_DIR)",
+          "instructionsFile": "~/.config/opencode/AGENTS.md (deployed from ~/.aitools/instructions/USER.md by scripts/setup-user-opencode.{sh,ps1}; suppresses ambient ~/.claude/CLAUDE.md fallback)",
+          "configFile": "~/.config/opencode/opencode.json (V2 keys: $schema, instructions: ['~/.aitools/rules/*.md'], plugins, permissions, policies; strips stale .claude/rules* overlap; never writes V1 plugin/permission/tools)",
+          "skillsDir": "Universal ~/.agents/skills/ only (deployed by scripts/setup-user-agents.{sh,ps1}, ordered immediately after setup-user-opencode in Phase E so fresh OpenCode machines receive ~/.agents/skills/ on the first aitools install; never creates ~/.config/opencode/skills/)",
+          "ancestorWalkHazard": "OpenCode walks ancestors from CWD up to $HOME; NEVER create ~/.opencode/opencode.json(c), ~/AGENTS.md, or ~/CLAUDE.md (would shadow global config or duplicate instructions in every ~/repos/* repo)"
+        },
+        "hookChannels": {
+          "note": "OpenCode V2 Option C plugin-ts hook channels implemented in shared/hooks/ait_hooks/adapters/opencode.py (all 17 manifest hooks wired in index.ts); live daemon verification PENDING real-HOME canary",
+          "toolExecuteBefore": "Receives tool, input, callID, agent; fail-open try/catch around non-deny logic; deny throws new Error(reason) in enforce mode; updated_input merges via Object.assign; observe-mode context queues into in-memory bounded pendingContext Map (32/session, 256 sessions)",
+          "toolExecuteAfter": "Receives tool, input, status, result, error; forwards event.result and promoted result.metadata truncation flags to partial-read-guard (Tier-1, with 2,000-line / 50 KiB Tier-2 disk fallback default); queues context into pendingContext",
+          "permissionEvaluate": "Nested/sandboxed tool fallback; forwards event.tool and event.input alongside action/resources/metadata; returns immediately when event.effect === 'deny'; sets event.effect and event.message on deny/ask",
+          "sessionContext": "Awaits initializedSessions Promise (turn-1 scratch init) then drains pendingContext atomically into event.system.push({ type: 'text', text })",
+          "sessionCompaction": "Pre-compaction (ctx.session.hook('compaction')) injects compaction handoff context directly into event.system; post-compaction (session.compaction.ended) dispatches post_compact and queues the resume note into pendingContext",
+          "subagentStopAndEnd": "subagent.created dispatches subagent_start and queues subagent-skills-list into child pendingContext; session.idle/session.execution.* capture verdict.context and non-empty verdict.reason into pendingContext so directives/intelligence are never dropped; session.archived/session.deleted/location.shutdown dispatch session_end hooks (draining all tracked sessions in initializedSessions when location.shutdown omits sessionID)"
+        },
+        "hooksContract": {
+          "claudeHooksActive": false,
+          "registrationMode": "plugin-ts",
+          "pluginPath": "~/.config/opencode/plugins/aitools/{index.ts,package.json} (%USERPROFILE%\\.config\\opencode\\plugins\\aitools\\... # UNVERIFIED on Windows); auto-discovered without editing opencode.json",
+          "backupPath": "~/.aitools/backups/opencode-plugin/ (strictly outside plugins/ so backups never auto-load; keep 5)",
+          "ioContract": "Strict single-line compact JSON {\"action\":\"allow\"|\"deny\"|\"ask\"|\"continue\", \"reason\"?, \"context\"?, \"updated_input\"?} on stdout with exit 0 and empty stderr; pre_emit.py 16,384-byte wire cap; fail-open fallback {\"action\":\"allow\"}",
+          "asyncInvariant": "Strictly async node:child_process spawn with 15,000 ms default timeout (manifest per-route timeouts: 10,000 ms shell/files/file_read, 15,000 ms subagent/file_write/compaction/subagent_start/stop, 30,000 ms session_start/session_end), pre-spawn JSON.stringify guard, and windowsHide: true; ZERO spawnSync permitted (enforced by register-hooks.py post-write check and tests/hooks/test-ait-hooks-opencode.py)",
+          "phase2Trigger": "Escalate to persistent JSON-lines --stdio-worker if 30-day median hook latency exceeds 150 ms (measured via durationMs in ~/.aitools/logs/hook-compliance.jsonl and session events.jsonl)",
+          "verifiedOn": "Unit tests, isolated-HOME register-hooks.py tests, and real Node.js async index.ts -> dispatch.py round-trip in tests/hooks/test-ait-hooks-opencode.py on macOS (Darwin arm64), 2026-12-30; live OpenCode V2 daemon canary PENDING"
+        },
+        "codeModeAndPermissions": {
+          "executeTool": "Adapter-ready: OpenCodeAdapter.parse_input() normalizes Code Mode JS sandbox tool 'execute' to capability workflow (extracting code/script/source and scriptPath), while zero manifest pre_tool_use hooks currently bind to workflow (or mcp / file_write) for opencode — so the compiled JS pre-filter skips top-level execute today (PRE_TOOL_ROUTES = shell, bash, read, glob, grep, subagent) until a workflow hook is enabled for opencode; live daemon payload canary PENDING",
+          "permissionFallback": "Active Code Mode protection relies on nested ctx.permission.hook('evaluate') calls (forwarding event.tool and event.input alongside action/resources/metadata) matched to shell/read/glob/grep/subagent pre_tool_use groups while respecting already-denied rules (event.effect === 'deny' short-circuit)"
+        },
+        "quickRef": "OpenCode V2 uses ~/.config/opencode/{AGENTS.md,opencode.json} + universal ~/.agents/skills/ (setup-user-opencode ordered before setup-user-agents in Phase E; NEVER create ~/.opencode/ config or ~/AGENTS.md); shared background daemon requires manual `opencode service restart` after CLI upgrade; hooks deploy as auto-discovered strictly-async TS plugin at ~/.config/opencode/plugins/aitools/ (all 17 manifest hooks wired, backups in ~/.aitools/backups/opencode-plugin/, zero spawnSync, observe mode on initial rollout, 16 KB pre_emit cap, > 150 ms 30-day median Phase 2 --stdio-worker trigger via hook-compliance.jsonl). Full ops reference: reference/tool-ops-opencode.md"
+      },
+      "kpis": [
+        { "name": "hookFireRate", "source": "~/.aitools/logs/hook-compliance.jsonl and session events.jsonl", "unit": "fires/session" },
+        { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/gsg/prg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
+        { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per subagent call) in session events.jsonl", "unit": "elements present / 10" },
+        { "name": "hookMedianLatencyMs", "source": "~/.aitools/logs/hook-compliance.jsonl and session events.jsonl durationMs (Phase 2 --stdio-worker trigger: > 150 ms 30-day median)", "unit": "ms" }
+      ],
+      "verifications": [
+        {
+          "type": "mock-json-pipe",
+          "target": "standing-order-guard",
+          "harness": "opencode",
+          "event": "tool.execute.before",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"shell","input":{"command":"git status"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            },
+            {
+              "input": {"session_id":"oc-audit-1","tool":"shell","input":{"command":"git status && git log"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\".*\"context\":",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "delegation-duty-guard",
+          "harness": "opencode",
+          "event": "tool.execute.before",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"subagent","input":{"prompt":"You are S2-Audit."}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\".*\"context\":",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "sh-file-fixup",
+          "harness": "opencode",
+          "event": "tool.execute.after",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"write","input":{"filePath":"/tmp/example.py"}},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "mock-json-pipe",
+          "target": "partial-read-guard",
+          "harness": "opencode",
+          "event": "tool.execute.after",
+          "cases": [
+            {
+              "input": {"session_id":"oc-audit-1","tool":"read","input":{"filePath":"/tmp/example.py"},"result":"1: print(1)"},
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectStderr": null
+            }
+          ]
+        },
+        {
+          "type": "isolated-canary-turn",
+          "target": "OpenCode V2 live daemon plugin auto-load & Code Mode execute / permission.evaluate canary (PENDING real-HOME run)",
+          "cases": [
+            {
+              "input": "Real Node.js async round-trip (tests/hooks/test-ait-hooks-opencode.py): unmodified generated index.ts invoking dispatch.py --harness opencode on shell, read, subagent, execute, permission.evaluate, and session.context",
+              "expectExit": 0,
+              "expectStdout": "\"action\":\"allow\"",
+              "expectContext": "Verified in Node.js mock harness; live OpenCode V2 2.7.0+ daemon plugin auto-load, Code Mode execute nested permission.evaluate metadata, and live event.system model visibility remain PENDING commander real-HOME canary"
+            }
+          ]
+        }
+      ],
+      "versionDeps": {
+        "verifiedVersion": "opencode v2.7.0 (archive + isolated trials); bundled OpenCode.app opencode-cli v2.6.7 (read-only audit)",
+        "verifiedOn": "macOS Darwin arm64 (nobul-mac), 2026-12-29/30; Windows 11 and Ubuntu Linux # UNVERIFIED",
+        "recheckWhen": "OpenCode V2 changes @opencode/plugin hook API, tool names, read cap, Code Mode execute behavior, or config schema, or when live macOS/Windows/Linux trials execute",
+        "items": [
+          { "id": "min-safe-version", "fact": "Enforce minVersion >= 2.2.6 across setup-opencode.{sh,ps1} (patches High RCE CVE-2026-154438 / GHSA-6rrh-crf8-pfvx)", "source": "reference/evaluations/opencode-multiplatform-2026-12-29.md §4.2" },
+          { "id": "shared-background-daemon", "fact": "CLI, TUI, Web, and Desktop OpenCode.app share one per-user opencode serve --service daemon (~/.local/state/opencode/service.json, ~/.local/share/opencode/opencode.db); CLI upgrades do not restart a running server, so setup scripts emit a non-destructive opencode service restart notice instead of killing the daemon", "source": "opencode.ai/docs/config/ & local nobul-mac audit (2026-12-29)" },
+          { "id": "ancestor-walk-shadowing", "fact": "OpenCode walks ancestor dirs up to $HOME; ~/.opencode/opencode.json(c), ~/AGENTS.md, or ~/CLAUDE.md shadow global ~/.config/opencode/ across ~/repos/*; setup-user-opencode warns non-destructively and never creates ~/.opencode/", "source": "scripts/setup-user-opencode.{sh,ps1}; reference/tool-ops-opencode.md" },
+          { "id": "v2-config-schema", "fact": "OpenCode V2 uses ~/.config/opencode/opencode.json keys plugins, permissions, policies, and instructions (deprecating V1 plugin, permission, tools); global ~/.config/opencode/AGENTS.md suppresses ambient ~/.claude/CLAUDE.md fallback", "source": "opencode.ai/docs/migrate-v1/ (2026-12-29); scripts/setup-user-opencode.{sh,ps1}" },
+          { "id": "read-tool-cap", "fact": "Native read tool defaults to 2,000 lines / 50 KiB with offset and limit params; tool.execute.after exposes event.result and result.metadata truncation flags forwarded to partial-read-guard (Tier-1), with a matching 2,000-line / 50 KiB Tier-2 disk fallback default when unconfigured", "source": "shared/hooks/ait_hooks/adapters/opencode.py; shared/hooks/ait_hooks/hooks/partial_read_guard.py; tests/hooks/test-ait-hooks-opencode.py" },
+          { "id": "plugin-ts-async-contract", "fact": "Local plugins under ~/.config/opencode/plugins/aitools/{index.ts,package.json} auto-load without editing opencode.json; must use strictly async child_process.spawn (zero spawnSync) to avoid blocking the shared V2 daemon; backups live outside plugins/ in ~/.aitools/backups/opencode-plugin/", "source": "shared/hooks/ait_hooks/adapters/opencode.py; scripts/register-hooks.py" },
+          { "id": "code-mode-execute-canary", "fact": "Code Mode execute -> workflow normalization is adapter-ready in OpenCodeAdapter.parse_input(), while zero manifest pre_tool_use hooks currently bind to workflow for opencode so the JS pre-filter skips top-level execute today and active Code Mode protection relies on nested ctx.permission.hook('evaluate') calls (forwarding tool and input alongside action/resources and short-circuiting when event.effect === 'deny'); exact live daemon payloads remain PENDING live canary", "source": "shared/hooks/ait_hooks/adapters/opencode.py; reference/tool-ops-opencode.md" }
+        ]
+      },
+      "docAccess": "chrome-devtools skill navigates to https://opencode.ai/docs/ (and subpages cli/, config/, cli/config/, cli/providers/, migrate-v1/, troubleshooting/) or GitHub anomalyco/opencode; never use bare WebFetch/search_web per web-sources.md",
+      "verificationMethod": "printf JSON | env HOME=/tmp/ait-oc-probe python3 shared/hooks/dispatch.py --harness opencode --event tool.execute.before --group shell (expect exit 0, empty stderr, strict JSON {\"action\":\"allow\",...} in observe mode); python3 tests/hooks/test-ait-hooks-opencode.py (unit + register-hooks.py + Node.js async round-trip); read-only opencode --version, opencode debug paths, opencode service status, and opencode auth list --format json (never opencode auth export)"
     }
   }
 }

@@ -2,10 +2,11 @@
 
 Intent:
     Purpose: Define the harness-neutral `CanonicalEvent` (11 lifecycle events,
-    8 capabilities, PR #205 compaction/subagent/stop fields, and
-    `tool_response`/`read_range` file-read context fields), `HookVerdict`,
-    and deterministic `merge_verdicts()` combiner so every hook evaluator can be
-    authored once independently of any harness's native wire protocol.
+    8 capabilities, multi-file write targets via `file_paths`, PR #205
+    compaction/subagent/stop fields, and `tool_response`/`read_range`
+    file-read context fields), `HookVerdict`, and deterministic
+    `merge_verdicts()` combiner so every hook evaluator can be authored once
+    independently of any harness's native wire protocol.
     Scope: Type aliases (`EventType`, `Capability`, `Action`, `Mode`), frozen
     dataclasses (`CanonicalEvent`, `HookVerdict`), and `merge_verdicts()`.
     NOT harness I/O adapters (`adapters/`), runtime I/O (`runtime.py`), or
@@ -74,6 +75,7 @@ class CanonicalEvent:
     native_tool: str = ""
     command: str = ""
     file_path: str = ""
+    file_paths: tuple[str, ...] = ()
     prompt: str = ""
     subagent_type: str = ""
     workflow_script: str = ""

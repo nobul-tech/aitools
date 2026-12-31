@@ -304,6 +304,9 @@ that tool.
 | `cursor skills` | setup-user-cursor (the skills fan-out, `fanout_harness_skills`); setup-user-skills writes it only as the fallback (no `~/.aitools/skills`) |
 | `cursor hooks` | setup-user-hooks (`cursor` registration in `~/.cursor/hooks.json`) |
 | `<harness> hooks` | setup-user-hooks (Tier-2 harnesses when explicitly targeted via `--harness`: `grok-tui hooks`, `codex hooks`, `gemini-cli hooks`) |
+| `codex` | setup-codex, setup-user-codex (not-installed `n/a` skip, bad-argument, and config/work-dir errors) |
+| `codex agents` | setup-user-codex (`~/.codex/AGENTS.md` compilation, `<= 65,536 B` validation, and `AGENTS.override.md` warning) |
+| `codex config` | setup-user-codex (`~/.codex/config.toml` merge via `toml_config_merge` / `Invoke-TomlConfigMerge`, preserving `[hooks.state]`) |
 | `skills` | setup-user-skills (fanned-out mode: `n/a (fanned out)`, reverse-discovery errors) |
 | `cursor ide mcp` | setup-cursor-ide-mcp |
 | `python` | setup-python |
