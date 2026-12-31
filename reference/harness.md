@@ -23,6 +23,9 @@ specific component (see implementing artifacts).
 
 Any agent working within the harness and framework adoption work.
 
+v1.4 (2026-12-31, mission `Med21-001-refs-order-harvest`): the orchestrator
+order list names all twelve scripts in the order of PR #298
+(`setup-user-opencode` and `setup-user-codex` before `setup-user-agents`).
 v1.3 (2026-12-30, Batches 1-3b): adopts Option AGY-Direct (RFIs `e7bd-14`,
 `e7bd-15`, `e7bd-28`), retiring the former Antigravity bootstrap plugin
 directory; adds staged `~/.aitools/instructions/USER.md` (`deploy-harness`),
@@ -94,11 +97,15 @@ across machines and users. This includes:
 - Sourcing harness context from `shared/` (templates, hooks, rules, skills,
   shell aliases) and dotprofile repos (`@reference/user-repo.md`)
 - Fanning out user-scope artifacts in orchestrator order
-  (`scripts/aitools`, `scripts/aitools.ps1`): `deploy-harness`,
-  `setup-user-claude`, `setup-user-agents`, `setup-user-cursor`,
-  `setup-user-antigravity`, `setup-user-mcp`, `setup-cursor-ide-mcp`,
-  `setup-user-skills`, `setup-user-settings`, and `setup-user-hooks`,
-  alongside tool installers such as `scripts/setup-antigravity.sh/.ps1`
+  (`deploy_scripts` in `scripts/aitools`, `$deployScripts` in
+  `scripts/aitools.ps1`): `deploy-harness`, `setup-user-claude`,
+  `setup-user-opencode`, `setup-user-codex`, `setup-user-agents`,
+  `setup-user-cursor`, `setup-user-antigravity`, `setup-user-mcp`,
+  `setup-cursor-ide-mcp`, `setup-user-skills`, `setup-user-settings`, and
+  `setup-user-hooks` (`setup-user-opencode` and `setup-user-codex` run before
+  `setup-user-agents`, so a machine with only the `opencode` or `codex` CLI has
+  its config directory when the skills fan-out looks for a consumer), alongside
+  tool installers such as `scripts/setup-antigravity.sh/.ps1`
 - Resolving priority between shared templates and user customizations
   (dotprofile wins; shared is fallback and MDM source)
 - Interactive deployment review with adoption/merge logic
