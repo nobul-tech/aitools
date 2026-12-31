@@ -58,6 +58,11 @@ from typing import Iterable
 
 MIN_DUPE_WORDS = 12
 LINE_LENGTH_LIMIT = 80
+# Last run of non-whitespace on a line. markdownlint (re2js) treats only ASCII
+# space, tab, CR, LF and FF as whitespace, so a no-break space is not one here.
+MD013_LAST_RUN_RE = re.compile(r"[^ \t\n\r\f]*$")
+GFM_DELIM_CELL_RE = re.compile(r"^:?-+:?$")
+UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 
 IGNORED_DIRS: frozenset[str] = frozenset(
     {
@@ -375,6 +380,78 @@ def _is_table_sep(line: str) -> bool:
     return bool(TABLE_SEP_RE.match(line) or TABLE_SINGLE_SEP_RE.match(line))
 
 
+def _gfm_row_cells(text: str) -> list[str]:
+    """Split a GFM table row into cells on unescaped pipes, dropping the outer pipes."""
+    s = text.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [cell.strip() for cell in UNESCAPED_PIPE_RE.split(s)]
+
+
+def _is_gfm_delim_row(text: str) -> bool:
+    """True for a GFM delimiter row: pipe-separated cells of :?-+:? only."""
+    if not UNESCAPED_PIPE_RE.search(text):
+        return False
+    cells = _gfm_row_cells(text)
+    return bool(cells) and all(GFM_DELIM_CELL_RE.match(cell) for cell in cells)
+
+
+def _split_blockquote(raw: str) -> tuple[int, str]:
+    """Return (blockquote depth, text after the blockquote markers)."""
+    m = BLOCKQUOTE_PREFIX_RE.match(raw)
+    if m is None:
+        return 0, raw
+    return m.group(0).count(">"), raw[m.end():]
+
+
+def _md013_table_lines(doc: ParsedDoc) -> set[int]:
+    """Line indices of GFM tables as markdownlint sees them (MD013 tables: false).
+
+    A table is a header row with an unescaped pipe, followed by a delimiter row
+    with the same number of cells at the same blockquote depth, plus the rows
+    after it up to a blank line, a heading, a fence, an HTML comment or a change
+    of blockquote depth. Indentation is not checked: a table indented inside a
+    list item is a table, and an indented code block is exempt from MD013 too
+    (code_blocks: false). Stricter than doc.table_lines, which also counts any
+    line that starts with a pipe.
+    """
+    skip = doc.in_fence_lines | doc.html_comment_lines
+    lines = doc.clean_lines
+    found: set[int] = set()
+    i = doc.frontmatter_end
+    while i + 1 < len(lines):
+        if i in skip or (i + 1) in skip:
+            i += 1
+            continue
+        depth, head = _split_blockquote(lines[i])
+        delim_depth, delim = _split_blockquote(lines[i + 1])
+        if (
+            depth != delim_depth
+            or not UNESCAPED_PIPE_RE.search(head)
+            or not _is_gfm_delim_row(delim)
+            or len(_gfm_row_cells(head)) != len(_gfm_row_cells(delim))
+        ):
+            i += 1
+            continue
+        found.update((i, i + 1))
+        j = i + 2
+        while j < len(lines) and j not in skip:
+            row_depth, row = _split_blockquote(lines[j])
+            if (
+                row_depth != depth
+                or row.strip() == ""
+                or ATX_HEADING_RE.match(row)
+                or FENCE_OPEN_RE.match(row)
+            ):
+                break
+            found.add(j)
+            j += 1
+        i = j
+    return found
+
+
 def parse_document(raw_bytes: bytes) -> ParsedDoc:
     """Parse raw UTF-8 bytes of a Markdown file into structural elements."""
     has_bom = raw_bytes.startswith(b"\xef\xbb\xbf")
@@ -583,6 +660,11 @@ def _is_emphasis_only_heading(text: str) -> bool:
     return inner_s[-1] not in ".,;:!?\u3002\uff0c\uff1b\uff1a\uff01\uff1f"
 
 
+def _utf16_len(text: str) -> int:
+    """Return the length of text in UTF-16 code units (JavaScript String.length)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def check_file_encoding_and_eol(rel_path: str, doc: ParsedDoc) -> list[Finding]:
     """Enforce UTF-8 without BOM and LF line endings (not covered by markdownlint MD047)."""
     findings: list[Finding] = []
@@ -651,18 +733,24 @@ def check_core_markdown(rel_path: str, doc: ParsedDoc) -> tuple[list[Finding], s
             blank_run = 0
 
     # MD013: 80-col line length (strict: false, stern: false; skips tables, fences, frontmatter, comments).
+    # Same test as markdownlint v0.42 md013.mjs: the last run of non-whitespace may
+    # cross the limit only when it starts within it, so it is cut to one character
+    # before measuring. Lengths are UTF-16 code units, as JavaScript counts them.
+    # Tables are GFM tables only (_md013_table_lines), not every line with a pipe.
+    md013_tables = _md013_table_lines(doc)
     for i in range(doc.frontmatter_end, len(doc.lines)):
-        if i in doc.in_fence_lines or i in doc.table_lines or i in doc.html_comment_lines:
+        if i in doc.in_fence_lines or i in md013_tables or i in doc.html_comment_lines:
             continue
         line = doc.lines[i]
-        if len(line) > LINE_LENGTH_LIMIT and re.search(r"\s", line[LINE_LENGTH_LIMIT:]):
+        relaxed = MD013_LAST_RUN_RE.sub("#", line, count=1)
+        if _utf16_len(relaxed) > LINE_LENGTH_LIMIT:
             findings.append(
                 Finding(
                     rel_path,
                     i + 1,
                     "ERROR",
                     "MD013",
-                    f"Line length {len(line)} exceeds {LINE_LENGTH_LIMIT} columns",
+                    f"Line length {_utf16_len(line)} exceeds {LINE_LENGTH_LIMIT} columns",
                 )
             )
 
