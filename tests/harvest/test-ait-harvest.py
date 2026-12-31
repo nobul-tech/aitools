@@ -15,6 +15,15 @@ Purpose: Verify the fixes for the gaps in reference/artifact-harvesting.md:
       their own files; a subagent already archived under a legacy positional
       name is not copied again.
   G6  .scratch/.current-session is cleared only when it names the harvested dir.
+  #188 a git add that runs past the deadline (a large backlog, reproduced with
+      real git and a slow clean filter) leaves no .git/index.lock: git is sent
+      SIGTERM on POSIX and left to finish on Windows, never killed; pending
+      archives are added in bounded batches; a spent budget or a timeout is
+      warned with the count still pending; a harvester killed or interrupted
+      mid-add leaves no lock either.
+  #189 one archive per session: a session archived again on a later date
+      reuses its first archive (newest content, one copy); a different
+      session that shares the 8-character id prefix is never overwritten.
 Also: catch-up skips the current session (full or legacy name) and live dirs;
 Grok Build's nested subagent layout (<dir>/subagents/<id>/<id>.jsonl) is
 archived with the parent session, the nested file winning over a flat copy.
@@ -109,6 +118,73 @@ def age_dir(d: Path) -> None:
     """Make a scratch dir and its files look idle (older than the live window)."""
     for p in [d, *d.iterdir()]:
         os.utime(p, (OLD, OLD))
+
+
+def make_dotprofile(name: str) -> Path:
+    """A temp dotprofile repo with one commit."""
+    dot = make_repo(name)
+    write(dot / "README.md", "dotprofile\n")
+    git(dot, "add", "README.md")
+    git(dot, "commit", "-q", "-m", "init")
+    return dot
+
+
+def slow_git_add(dot: Path, seconds: int) -> None:
+    """Make real git slow while it holds .git/index.lock: a clean filter that
+    sleeps runs for every file `git add` stages under sessions/. This stands
+    in for a large backlog (git hashes every file with the lock held). The
+    attributes go in .git/info, so no tracked file changes."""
+    git(dot, "config", "filter.slow.clean", f"sleep {seconds}; cat")
+    write(dot / ".git" / "info" / "attributes", "sessions/** filter=slow\n", mtime=None)
+
+
+def harvest_log() -> str:
+    """The harvester's log in the isolated HOME ("" before the first line)."""
+    p = TMP_HOME / ".aitools" / "logs" / "ait-harvest.log"
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def wait_for_left_git() -> None:
+    """Wait for git processes the harvester left running after a timeout
+    (the Windows path). A no-op on POSIX and on the pre-fix helper."""
+    wait = getattr(ah, "wait_for_abandoned_git", None)
+    if wait is not None:
+        wait(60)
+
+
+def wait_until_gone(p: Path, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if not p.exists():
+            return True
+        time.sleep(0.1)
+    return not p.exists()
+
+
+def wait_until_exists(p: Path, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if p.exists():
+            return True
+        time.sleep(0.05)
+    return p.exists()
+
+
+def git_rc(repo: Path, *args: str) -> int:
+    return subprocess.run(["git", "-C", str(repo), *args],
+                          capture_output=True, text=True).returncode
+
+
+# Runs commit_pending_archives in its own process, so a test can kill or
+# interrupt the harvester while git add is running.
+DRIVER = (
+    "import importlib.util, sys, time\n"
+    "from pathlib import Path\n"
+    "spec = importlib.util.spec_from_file_location('ait_harvest', sys.argv[1])\n"
+    "m = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(m)\n"
+    "m.commit_pending_archives(Path(sys.argv[2]), time.monotonic() + 120)\n"
+)
 
 
 class ScratchNames(unittest.TestCase):
@@ -302,6 +378,227 @@ class Archive(unittest.TestCase):
         self.assertEqual(buf.getvalue(), "")
         self.assertTrue(lock.exists(), "the tool never deletes index.lock")
         lock.unlink()
+
+
+class IndexLockSafety(unittest.TestCase):
+    """#188: catch-up never leaves .git/index.lock behind in the dotprofile."""
+
+    def setUp(self) -> None:
+        self.dot = make_dotprofile("dotprofile-lock")
+        self.lock = self.dot / ".git" / "index.lock"
+        self.sessions = self.dot / "sessions" / "p"
+
+    def pending(self, n: int, text: str = "{}\n") -> list[Path]:
+        return [write(self.sessions / f"2026-10-{10 + i:02d}_{i:08d}.jsonl", text) for i in range(n)]
+
+    def archive_commits(self) -> int:
+        return int(git(self.dot, "rev-list", "--count", "HEAD").strip()) - 1
+
+    def test_timed_out_add_leaves_no_lock_and_repo_usable(self) -> None:
+        self.pending(1)
+        slow_git_add(self.dot, 8)
+        before = len(harvest_log())
+        start = time.monotonic()
+        n = ah.commit_pending_archives(self.dot, time.monotonic() + 4)
+        elapsed = time.monotonic() - start
+        self.assertEqual(n, 0)
+        self.assertLess(elapsed, 12, "the add is stopped near the deadline, not waited out")
+        wait_for_left_git()
+        self.assertFalse(self.lock.exists(), "a timed-out git add must not leave index.lock")
+        self.assertEqual(git_rc(self.dot, "status"), 0)
+        log = harvest_log()[before:]
+        self.assertIn("timed out", log)
+        self.assertIn("1 archived file(s) still uncommitted", log)
+        # The repo is usable: the next run commits the file.
+        git(self.dot, "config", "--unset", "filter.slow.clean")
+        self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 30), 1)
+        self.assertFalse(self.lock.exists())
+
+    def test_timed_out_add_left_running_path(self) -> None:
+        """The Windows path, run on every OS: a timed-out git is left to
+        finish (never killed), so it removes index.lock itself."""
+        if not hasattr(ah, "GIT_SIGTERM_CLEANS_LOCKS"):
+            self.fail("pre-fix helper: a timed-out git is killed (no left-running path)")
+        self.pending(1)
+        slow_git_add(self.dot, 5)
+        saved = ah.GIT_SIGTERM_CLEANS_LOCKS
+        try:
+            ah.GIT_SIGTERM_CLEANS_LOCKS = False
+            start = time.monotonic()
+            self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 3), 0)
+            self.assertLess(time.monotonic() - start, 5, "the harvester does not wait for git")
+            self.assertTrue(self.lock.exists(), "git is still running and holds its lock")
+            self.assertTrue(ah.wait_for_abandoned_git(30))
+        finally:
+            ah.GIT_SIGTERM_CLEANS_LOCKS = saved
+        self.assertFalse(self.lock.exists(), "git removed its own lock when it finished")
+        self.assertEqual(git_rc(self.dot, "status"), 0)
+        self.assertIn("A  sessions/p/", git(self.dot, "status", "--porcelain"))
+        git(self.dot, "config", "--unset", "filter.slow.clean")
+        self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 30), 1)
+
+    def test_spent_budget_starts_no_add_and_warns_pending_count(self) -> None:
+        self.pending(3)
+        before = len(harvest_log())
+        self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 0.5), 0)
+        self.assertIn("3 archived file(s) still uncommitted", harvest_log()[before:])
+        self.assertEqual(self.archive_commits(), 0)
+        self.assertFalse(self.lock.exists())
+
+    def test_backlog_added_in_bounded_batches(self) -> None:
+        saved = (getattr(ah, "ARCHIVE_BATCH_MAX_FILES", None),
+                 getattr(ah, "ARCHIVE_BATCH_MAX_BYTES", None))
+        try:
+            ah.ARCHIVE_BATCH_MAX_FILES = 2
+            ah.ARCHIVE_BATCH_MAX_BYTES = 1024 * 1024
+            self.pending(5)
+            self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 60), 5)
+            self.assertEqual(self.archive_commits(), 3, "5 files, at most 2 per git add")
+            ah.ARCHIVE_BATCH_MAX_FILES = 100
+            ah.ARCHIVE_BATCH_MAX_BYTES = 10
+            self.sessions = self.dot / "sessions" / "q"
+            self.pending(3, '{"x":1}\n')  # 8 bytes each: one file per batch
+            self.assertEqual(ah.commit_pending_archives(self.dot, time.monotonic() + 60), 3)
+            self.assertEqual(self.archive_commits(), 6)
+        finally:
+            for attr, value in zip(("ARCHIVE_BATCH_MAX_FILES", "ARCHIVE_BATCH_MAX_BYTES"), saved):
+                if value is None:
+                    if hasattr(ah, attr):
+                        delattr(ah, attr)
+                else:
+                    setattr(ah, attr, value)
+        self.assertEqual(git(self.dot, "status", "--porcelain", "--", "sessions"), "")
+
+    def _run_driver(self) -> subprocess.Popen[bytes]:
+        kwargs: dict[str, object] = {}
+        if os.name != "nt":
+            kwargs["start_new_session"] = True
+        return subprocess.Popen([sys.executable, "-c", DRIVER, str(AIT_HARVEST_PY), str(self.dot)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
+
+    def test_harvester_killed_mid_add_leaves_no_lock(self) -> None:
+        self.pending(1)
+        slow_git_add(self.dot, 3)
+        proc = self._run_driver()
+        try:
+            self.assertTrue(wait_until_exists(self.lock, 30), "git add never started")
+        finally:
+            proc.kill()
+            proc.wait(30)
+        self.assertTrue(wait_until_gone(self.lock, 30), "index.lock left after the harvester was killed")
+        self.assertEqual(git_rc(self.dot, "status"), 0)
+
+    @unittest.skipIf(os.name == "nt", "POSIX process-group interrupt (Ctrl+C)")
+    def test_interrupt_mid_add_leaves_no_lock(self) -> None:
+        import signal
+        self.pending(1)
+        slow_git_add(self.dot, 3)
+        proc = self._run_driver()
+        try:
+            self.assertTrue(wait_until_exists(self.lock, 30), "git add never started")
+            os.killpg(proc.pid, signal.SIGINT)
+            proc.wait(30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(30)
+        self.assertTrue(wait_until_gone(self.lock, 10), "index.lock left after Ctrl+C")
+        self.assertEqual(git_rc(self.dot, "status"), 0)
+
+
+class OneArchivePerSession(unittest.TestCase):
+    """#189: a session is archived once, under the date of its first archive."""
+
+    SID2 = "5f0c3b1e-7d2a-4c8e-9b6f-0a1b2c3d4e5f"
+    OTHER = "5f0c3b1e-0000-4000-8000-000000000999"  # same 8-character prefix
+
+    def setUp(self) -> None:
+        self.dot = make_dotprofile("dotprofile-dup")
+        self.tdir = TMP_HOME / ".claude" / "projects" / "-tmp-dup"
+        if self.tdir.exists():
+            shutil.rmtree(self.tdir)
+        self.transcript = write(self.tdir / f"{self.SID2}.jsonl",
+                                json.dumps({"cwd": str(TMP / "dup-project"), "sessionId": self.SID2}) + "\n")
+        self.subdir = self.tdir / self.SID2 / "subagents"
+        self.p8 = self.SID2[:8]
+        self.d1 = ah.transcript_date(self.transcript)
+        self.dest = self.dot / "sessions" / "dup-project"
+
+    def committed(self) -> list[str]:
+        return sorted(git(self.dot, "ls-files", "sessions").split())
+
+    def archive(self) -> bool:
+        return ah.archive_claude_session(self.transcript, None, None,
+                                         user_repo=self.dot, deadline=time.monotonic() + 30)
+
+    def next_day(self) -> str:
+        os.utime(self.transcript, (OLD + 86400, OLD + 86400))
+        d2 = ah.transcript_date(self.transcript)
+        self.assertNotEqual(d2, self.d1)
+        return d2
+
+    def test_same_session_two_dates_one_copy_newest_content(self) -> None:
+        self.assertTrue(self.archive())
+        d2 = self.next_day()
+        self.assertFalse(self.archive(), "unchanged session on a later date: nothing to archive")
+        self.assertEqual(self.committed(), [f"sessions/dup-project/{self.d1}_{self.p8}.jsonl"])
+        # The session grows the next day and gains a subagent.
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"resumed": True}) + "\n")
+        os.utime(self.transcript, (OLD + 86400, OLD + 86400))
+        write(self.subdir / "agent-ddd.jsonl", '{"d":1}\n')
+        self.assertTrue(self.archive())
+        self.assertEqual(self.committed(), [
+            f"sessions/dup-project/{self.d1}_{self.p8}.jsonl",
+            f"sessions/dup-project/{self.d1}_{self.p8}_agent-ddd.jsonl",
+        ])
+        self.assertIn('"resumed": true',
+                      (self.dest / f"{self.d1}_{self.p8}.jsonl").read_text(encoding="utf-8"))
+        self.assertFalse(any(p.name.startswith(d2) for p in self.dest.iterdir()))
+
+    def test_other_session_with_same_prefix_never_overwritten(self) -> None:
+        other = write(self.dest / f"{self.d1}_{self.p8}.jsonl",
+                      json.dumps({"sessionId": self.OTHER, "pad": "y" * 8}) + "\n")
+        git(self.dot, "add", "sessions")
+        git(self.dot, "commit", "-q", "-m", "other session")
+        other_text = other.read_text(encoding="utf-8")
+        # Same date: the name is taken by another session; nothing is written.
+        self.assertFalse(self.archive())
+        self.assertEqual(other.read_text(encoding="utf-8"), other_text)
+        # A later date: archived under its own name; the other archive is untouched.
+        d2 = self.next_day()
+        self.assertTrue(self.archive())
+        self.assertEqual(other.read_text(encoding="utf-8"), other_text)
+        self.assertIn(f"sessions/dup-project/{d2}_{self.p8}.jsonl", self.committed())
+
+    def test_existing_duplicates_left_and_newest_copy_updated(self) -> None:
+        older = write(self.dest / f"{self.d1}_{self.p8}.jsonl", self.transcript.read_text(encoding="utf-8"))
+        d2 = self.next_day()
+        newer = write(self.dest / f"{d2}_{self.p8}.jsonl", self.transcript.read_text(encoding="utf-8"))
+        git(self.dot, "add", "sessions")
+        git(self.dot, "commit", "-q", "-m", "two copies from before the fix")
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"more": 1}) + "\n")
+        os.utime(self.transcript, (OLD + 2 * 86400, OLD + 2 * 86400))
+        self.assertTrue(self.archive())
+        self.assertTrue(older.exists(), "existing duplicates are not removed here")
+        self.assertIn('"more": 1', newer.read_text(encoding="utf-8"))
+        self.assertNotIn('"more": 1', older.read_text(encoding="utf-8"))
+        self.assertEqual(len(self.committed()), 2, "no third copy")
+
+    def test_cursor_session_two_dates_one_copy(self) -> None:
+        cid = "c0de1234-5678-4abc-8def-0123456789ab"
+        tx = write(TMP / "cursor-dup" / f"{cid}.jsonl", json.dumps({"role": "user", "text": "hi"}) + "\n")
+        proj = str(TMP / "cursor-dup-proj")
+        d1 = ah.transcript_date(tx)
+        self.assertTrue(ah.archive_cursor_session(tx, proj, cid, user_repo=self.dot,
+                                                  deadline=time.monotonic() + 30))
+        with open(tx, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"role": "assistant", "text": "later"}) + "\n")
+        os.utime(tx, (OLD + 86400, OLD + 86400))
+        self.assertTrue(ah.archive_cursor_session(tx, proj, cid, user_repo=self.dot,
+                                                  deadline=time.monotonic() + 30))
+        self.assertEqual(self.committed(), [f"sessions/cursor-dup-proj/{d1}_{cid[:8]}.jsonl"])
 
 
 class GrokArchive(unittest.TestCase):
