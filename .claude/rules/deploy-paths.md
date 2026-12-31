@@ -226,9 +226,9 @@ keeps the extracted `SKILLS_FANNED_OUT` check so it is a no-op when
 `~/.aitools/skills` exists, and embeds `shared/skills/*/SKILL.md` only for the
 skill-discovery fallback).
 
-`setup-pywinpty.ps1` is **copy + embed**: copied with the library inlined, plus only
-its pin data after the library (`$AitoolsEmbeddedPywinptyPin`); no setup logic is
-duplicated, and a missing or malformed pin fails the build.
+`setup-pywinpty.ps1` is **copy + embed**: copied with the library inlined,
+plus only its pin data after the library (`$AitoolsEmbeddedPywinptyPin`); no
+setup logic is duplicated, and a missing or malformed pin fails the build.
 
 **What IS auto-embedded** (safe — single source of truth):
 

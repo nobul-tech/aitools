@@ -45,8 +45,8 @@ artifacts, and deploys the managed configs. A parallel package path
 `plans/build-package/design.md`) will deliver it to a fleet as installable
 packages.
 
-Under the hood it is a self-learning, provenance-aware system: each session can feed
-operational learning back into the harness so the next session starts
+Under the hood it is a self-learning, provenance-aware system: each session can
+feed operational learning back into the harness so the next session starts
 sharper. Tokens are cheap; the user's time is the scarce resource. Use your
 context fully.
 
@@ -112,9 +112,10 @@ When you're uncertain, ask — and suggest an answer with the question.
   artifacts
 
 When you delegate, load the `/delegate` skill first (user rule `delegation.md`,
-D-DEL7): eight prompt elements, including conflict priority (D-DEL6) and D-DEL1 —
-the delegate names every `*.md` file it writes with its own name as a prefix
-(`S2-report.md`). Delegates write versions (v1.0, v1.1 …), never drafts (D-DEL5).
+D-DEL7): eight prompt elements, including conflict priority (D-DEL6) and
+D-DEL1 — the delegate names every `*.md` file it writes with its own name as
+a prefix (`S2-report.md`). Delegates write versions (v1.0, v1.1 …), never
+drafts (D-DEL5).
 
 ## The process (every prompt)
 
@@ -126,8 +127,8 @@ the delegate names every `*.md` file it writes with its own name as a prefix
 6. Batch clarifications
 7. Verify your output against orders and vocabulary before sending
 
-Disciplined initiative means deviating from process to accomplish the mission — not
-appearing to know what you don't know.
+Disciplined initiative means deviating from process to accomplish the
+mission — not appearing to know what you don't know.
 
 ### Channel exception (direct to main)
 

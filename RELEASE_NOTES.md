@@ -39,6 +39,7 @@ Not tagged. Completes Phase 3-5 adoption of OpenAI Codex CLI (`codex`, Phase 2 a
 | 7 | Authored `reference/tool-ops-codex.md` (RFC-0017 per-surface `cli` vs `desktop` 7-state/7-stage qualification, user-scope fan-out topology, Starlark `.rules` warning, `/hooks` SHA-256 trust requirement, security/platform gotchas, and dual bash/PowerShell verification probes). |
 | 8 | Promoted `codex` to `supported` via `/tool-registry` (keeping `versions.{windows,linux}: null` and `minVersion: "0.39.0"` / `blocked: ["<=0.38.0"]`) and added `codex` metadata (all `governanceModes: "audit"`) via `/tool-ops`. |
 | 9 | Added OpenAI Codex CLI (`codex`) to `shared/claude-shared.md` (Managed CLI Tools table and Harness Adaptation), `shared/skills/tool-ops/SKILL.md`, `reference/README.md`, `reference/aitools.md`, `reference/script-standards-detail.md`, `CLAUDE.md`, and repo governance rules (`.claude/rules/` + mirrored `.cursor/rules/`). |
+| 10 | Regenerated `reference/harness-matrix.md` after merging the matrix generator from `main` (adds the `codex` row, empirical status `D`: verification records exist, live hooks canary pending), and changed `tests/hooks/test-generate-harness-matrix.py` to derive the expected status of every harness without a hand-written expectation (`codex`, `gemini-cli`, and later ones) from `/tool-ops` data instead of a literal letter. |
 
 ### Files created
 

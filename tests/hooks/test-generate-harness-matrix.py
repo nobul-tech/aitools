@@ -45,6 +45,7 @@ PRE_PUSH_SH_PATH = REPO_ROOT / "scripts" / "check-pre-push.sh"
 PRE_PUSH_PS1_PATH = REPO_ROOT / "scripts" / "check-pre-push.ps1"
 CROSS_PLATFORM_RULE_PATH = REPO_ROOT / ".claude" / "rules" / "cross-platform.md"
 MANIFEST_PATH = REPO_ROOT / "shared" / "hooks" / "hooks-manifest.json"
+TOOL_OPS_PATH = REPO_ROOT / "registries" / "tool-ops.json"
 HOOKS_DIR = REPO_ROOT / "shared" / "hooks"
 if str(HOOKS_DIR) not in sys.path:
     sys.path.insert(0, str(HOOKS_DIR))
@@ -179,6 +180,58 @@ def _extract_table_rows(markdown_text: str, heading: str) -> list[list[str]]:
         cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", inner)]
         rows.append(cells)
     return rows
+
+
+def _load_tool_ops_tools() -> dict[str, Any]:
+    """Load the `tools` map of the real /tool-ops registry (read-only test oracle input)."""
+    data = json.loads(TOOL_OPS_PATH.read_text(encoding="utf-8"))
+    tools = data.get("tools")
+    if not isinstance(tools, dict):
+        raise AssertionError("/tool-ops registry has no `tools` object")
+    return tools
+
+
+def _join_tool_ops_entry(tools: dict[str, Any], harness_id: str) -> dict[str, Any] | None:
+    """Join a manifest harness id to a /tool-ops entry by key, formerKeys, or synonyms."""
+    direct = tools.get(harness_id)
+    if isinstance(direct, dict):
+        return direct
+    for key in sorted(tools):
+        entry = tools[key]
+        if isinstance(entry, dict) and harness_id in (entry.get("formerKeys") or []):
+            return entry
+    lowered = harness_id.lower()
+    for key in sorted(tools):
+        entry = tools[key]
+        if not isinstance(entry, dict):
+            continue
+        synonyms = entry.get("synonyms") or []
+        if any(isinstance(s, str) and s.lower() == lowered for s in synonyms):
+            return entry
+    return None
+
+
+def _expected_status_from_tool_ops(entry: dict[str, Any] | None) -> str | None:
+    """Expected Empirical Status for a harness, derived from its /tool-ops data.
+
+    Follows the matrix's Empirical Status Key:
+    - U: no /tool-ops entry joins the harness, so no verification record exists.
+    - D: the entry has verification records but its live real-home hooks
+      canary is still pending (documented and unit-tested, not live-tested).
+    - None: the data claims more than that (a completed live canary, or
+      per-platform results); such a harness needs a hand-written expectation.
+    """
+    if entry is None:
+        return "U"
+    records = [v for v in entry.get("verifications") or [] if isinstance(v, dict)]
+    if not records:
+        return None
+    blob = " ".join(
+        [str(entry.get("hooksStatus") or "")] + [str(v.get("target") or "") for v in records]
+    ).lower()
+    if "pending" in blob:
+        return "D"
+    return None
 
 
 def _extract_table_header(markdown_text: str, heading: str) -> list[str]:
@@ -501,8 +554,22 @@ class TestRealRepoMatrix(unittest.TestCase):
             self.assertIn("T (macOS compat)", rows["grok-tui"][status_idx])
             self.assertIn("D (native)", rows["grok-tui"][status_idx])
             self.assertIn("U (Win, Linux)", rows["grok-tui"][status_idx])
-            self.assertEqual(rows["codex"][status_idx], "U")
-            self.assertEqual(rows["gemini-cli"][status_idx], "U")
+
+            # Every other harness (codex, gemini-cli, and any harness added
+            # later) is checked against its /tool-ops data, not a literal.
+            hand_checked = {"claude-code", "antigravity", "cursor", "grok-tui"}
+            oracle_checked = sorted(set(rows) - hand_checked)
+            self.assertIn("codex", oracle_checked)
+            self.assertIn("gemini-cli", oracle_checked)
+            tools = _load_tool_ops_tools()
+            for hid in oracle_checked:
+                expected = _expected_status_from_tool_ops(_join_tool_ops_entry(tools, hid))
+                self.assertIsNotNone(
+                    expected,
+                    f"{hid}: /tool-ops data claims more than D or U; "
+                    "add a hand-written Empirical Status expectation for it",
+                )
+                self.assertEqual(rows[hid][status_idx], expected, f"{hid} Empirical Status")
 
     def test_zero_governed_json_paths_line_numbers_timestamps_or_host_paths(self) -> None:
         with tempfile.TemporaryDirectory() as td:
