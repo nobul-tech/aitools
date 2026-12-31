@@ -1,5 +1,31 @@
 # Scripts
 
+## Intent
+
+### Purpose
+
+Give a quick index of the scripts in `scripts/` by role (CLI entry points,
+setup, verification, build), state which OS guard each kind carries, and show
+the command that runs each listed user-level setup script on Windows and
+macOS.
+
+### Scope
+
+The CLI entry points, a selection of the setup scripts, the check scripts and
+the build script, with usage examples for five setup scripts. It is not a
+complete inventory of `scripts/`. Per-tool install detail is in the
+`/tool-registry` skill; script conventions are in
+`.claude/rules/script-standards.md`.
+
+### Audience
+
+Maintainers and agents looking for the script that does a job, or for the
+command that runs a setup script on their platform.
+
+v1.1 (2026-12-31, mission `Me238-003-batch-b-docs`): corrects the pre-push
+step count from 10 to 12, adds the Intent block and wraps prose at 80 columns
+(wording unchanged). The earlier text carried no version line.
+
 Setup and utility scripts for configuring AI tooling across machines.
 
 ## CLI Entry Points
@@ -38,8 +64,8 @@ Setup and utility scripts for configuring AI tooling across machines.
 | `check-lib.ps1` | Windows | Shared library (dot-sourced) |
 | `check-pre-commit.sh` | macOS/Linux | 21 pre-commit steps (3 and 10 retired); `--fix` repairs line endings and exec bits, never builds |
 | `check-pre-commit.ps1` | Windows | The same steps except 17-19; `-Fix` repairs line endings and exec bits, never builds |
-| `check-pre-push.sh` | macOS/Linux | 10 pre-push steps, read-only |
-| `check-pre-push.ps1` | Windows | 10 pre-push steps, read-only |
+| `check-pre-push.sh` | macOS/Linux | 12 pre-push steps, read-only |
+| `check-pre-push.ps1` | Windows | 12 pre-push steps, read-only |
 | `check-post-push.sh` | macOS/Linux | Post-push steps 1-32 (2, 7, 15 and 28 always SKIP); never reads the frozen aitools `deploy/` |
 | `check-post-push.ps1` | Windows | The same steps except 17b |
 
@@ -49,15 +75,21 @@ Setup and utility scripts for configuring AI tooling across machines.
 |--------|----------|---------|
 | `build-deploy.sh` | bash (cross-platform*) | Generates `deploy/` from `scripts/` + `shared/` |
 
-\* On Windows, invoke via `bash scripts/build-deploy.sh` (Git Bash) or let `aitools` handle dispatch. Approved single-language exception -- see `.claude/rules/cross-platform.md`.
+\* On Windows, invoke via `bash scripts/build-deploy.sh` (Git Bash) or let
+`aitools` handle dispatch. Approved single-language exception -- see
+`.claude/rules/cross-platform.md`.
 
 ## OS Guards
 
 All scripts include OS guards:
-- **Setup scripts** (`.sh`/`.ps1`): Hard-block the wrong platform with an error and exit
-- **CLI entry points** (`aitools`, `aitools-install.sh`): Detect Windows and forward to the `.ps1` variant via `pwsh -File` instead of hard-blocking
 
-This prevents deploy scripts from accidentally running on the wrong platform, while the CLI entry points provide a seamless cross-platform experience.
+- **Setup scripts** (`.sh`/`.ps1`): Hard-block the wrong platform with an error
+  and exit
+- **CLI entry points** (`aitools`, `aitools-install.sh`): Detect Windows and
+  forward to the `.ps1` variant via `pwsh -File` instead of hard-blocking
+
+This prevents deploy scripts from accidentally running on the wrong platform,
+while the CLI entry points provide a seamless cross-platform experience.
 
 ## Usage
 
@@ -71,7 +103,8 @@ This prevents deploy scripts from accidentally running on the wrong platform, wh
 bash scripts/setup-user-claude.sh
 ```
 
-Safe to re-run — backs up the existing file (up to 20 timestamped copies) then replaces with the latest version.
+Safe to re-run — backs up the existing file (up to 20 timestamped copies) then
+replaces with the latest version.
 
 ### Claude Code MCP Servers
 
@@ -85,7 +118,8 @@ bash scripts/setup-user-mcp.sh
 
 Safe to re-run — removes and re-adds each MCP server to ensure latest config.
 
-After running, start a Claude Code session and run `/mcp` to verify servers and authenticate Vercel + Webflow via OAuth.
+After running, start a Claude Code session and run `/mcp` to verify servers and
+authenticate Vercel + Webflow via OAuth.
 
 ### Cursor CLI + User Config
 
@@ -97,7 +131,10 @@ After running, start a Claude Code session and run `/mcp` to verify servers and 
 bash scripts/setup-user-cursor.sh
 ```
 
-Safe to re-run — checks each step and skips what's already done. Installs ripgrep (required by Cursor CLI) and the CLI itself if missing. Step 6 read-then-merges profile.json grok.config into `~/.grok/config.toml`. It does not write `cli-config.json`.
+Safe to re-run — checks each step and skips what's already done. Installs
+ripgrep (required by Cursor CLI) and the CLI itself if missing. Step 6
+read-then-merges profile.json grok.config into `~/.grok/config.toml`. It does
+not write `cli-config.json`.
 
 ### Cursor MCP Servers
 
@@ -109,9 +146,11 @@ Safe to re-run — checks each step and skips what's already done. Installs ripg
 bash scripts/setup-cursor-ide-mcp.sh
 ```
 
-Safe to re-run — backs up the existing file then replaces with the latest config.
+Safe to re-run — backs up the existing file then replaces with the latest
+config.
 
-After running, restart Cursor and go to **Cursor Settings > Tools & MCP** to verify servers appear and authenticate Vercel + Webflow.
+After running, restart Cursor and go to **Cursor Settings > Tools & MCP** to
+verify servers appear and authenticate Vercel + Webflow.
 
 See `shared/mcp/README.md` for details on each server.
 
@@ -125,4 +164,5 @@ See `shared/mcp/README.md` for details on each server.
 bash scripts/setup-vercelcli.sh
 ```
 
-Safe to re-run — detects existing install and upgrades or migrates as needed. On macOS, uses Homebrew for Claude Code PATH compatibility.
+Safe to re-run — detects existing install and upgrades or migrates as needed.
+On macOS, uses Homebrew for Claude Code PATH compatibility.

@@ -7,7 +7,7 @@
       "scope": "Operational metadata and governance modes only. NOT the ops knowledge itself. NOT install/versions. NOT incidents. NOT the framework definition",
       "audience": "/tool-ops skill, tool_ops_session_audit.py hook (via shared/hooks/dispatch.py), setup scripts"
     },
-    "lastUpdated": "2026-12-30"
+    "lastUpdated": "2026-12-31"
   },
   "tools": {
     "claude-code": {
@@ -600,7 +600,7 @@
         "quickRef": "Antigravity does not auto-load ~/.claude/* or run Claude Code hooks; bootstrap plugin at ~/.gemini/config/plugins/aitools/ (shared/antigravity/) auto-loads into <user_rules> (7/9 verified global paths; inherited by self, research, and run_workflow agents); invoke_subagent (self) verified to depth >= 10 (safety cap); run_workflow agent(self) has 22 tools (+ finish) and can call invoke_subagent/run_workflow (call_tool NameError when undeclared); hooks dispatch via shared/hooks/dispatch.py --harness antigravity registered in ~/.gemini/config/hooks.json (observe mode, Task 14 live canary pending commander run); read skills via read_file (with ByteOffset over 46,080 bytes), hand back via send_message (finish for workflow agents), leave commit attribution off. Full ops reference: reference/tool-ops-antigravity.md"
       },
       "kpis": [
-        { "name": "hookFireRate", "source": "session events.jsonl and ~/.aitools/logs/hook-dispatch.log", "unit": "fires/session" },
+        { "name": "hookFireRate", "source": "~/.aitools/logs/hook-compliance.jsonl (one record per dispatch.py run, harness antigravity) and session events.jsonl", "unit": "fires/session" },
         { "name": "guardWouldBlockCount", "source": "session events.jsonl (hook_warn src sog/gsg/prg) and ~/.aitools/logs/standing-order-guard.log during observe rollout", "unit": "warnings/session" },
         { "name": "delegationDutyScore", "source": "delegation_duty_guard.py events (src ddg, one per invoke_subagent call) in session events.jsonl", "unit": "elements present / 10" },
         { "name": "stopCheckpointRate", "source": "harness_db_sessionend.py Stop (fullyIdle: true) and session_catchup.py SessionStart logs in ~/.aitools/logs/", "unit": "checkpoints/session" }
