@@ -1,12 +1,22 @@
 # Managed File Deployment
 
-**Intent**: **Purpose**: Document the framework for deploying and
-reconciling harness content across machines. **Scope**: What
-configuration management principles we adopted and why. NOT the state
+## Intent
+
+### Purpose
+
+Document the framework for deploying and reconciling harness content across
+machines.
+
+### Scope
+
+What configuration management principles we adopted and why. NOT the state
 machine, menu options, or return value contracts (those are in
 `@reference/managed-file-deployment.md` and
-`@.claude/rules/managed-file-deployment.md`). **Audience**: Agents
-working on deployment scripts, framework adoption work.
+`@.claude/rules/managed-file-deployment.md`).
+
+### Audience
+
+Agents working on deployment scripts, framework adoption work.
 
 ## Source Discipline
 
@@ -20,8 +30,8 @@ options, and track outcomes.
 - **Deployment types** → markdown, JSON config, scripts and hook modules
   (including Python hook packages in `@shared/hooks/ait_hooks/`) — each
   with an appropriate merge strategy across supported harnesses (Claude
-  Code, Cursor / Grok Build, and Antigravity plugin manifests, bootstrap
-  rules, and native hook configs)
+  Code, Cursor / Grok Build, Antigravity native `AGENTS.md`, rules and
+  `skills.json`, and native hook configs)
 - **Interactive review** → diff display for text, field-level review
   for JSON. User sees what changes before it happens.
 - **Adoption flow** → user modifications flow back to source (adopt),
@@ -53,8 +63,11 @@ options, and track outcomes.
 - `@.claude/rules/interactive-menus.md` (menu patterns)
 - `@.claude/rules/config-file-safety.md` (JSON write safety)
 - `scripts/deploy-harness.sh/.ps1` (deployed harness staging to `~/.aitools/`)
-- `scripts/setup-user-antigravity.sh/.ps1` (Antigravity bootstrap plugin deployment to `~/.gemini/config/plugins/aitools/`)
-- `scripts/setup-user-hooks.sh/.ps1` and `scripts/register-hooks.py` (cross-harness native hook registration)
+- `scripts/setup-user-antigravity.sh/.ps1` (Antigravity Option AGY-Direct:
+  `~/.gemini/config/{AGENTS.md,rules/*.md,skills.json}`; removes the retired
+  `~/.gemini/config/plugins/aitools/`)
+- `scripts/setup-user-hooks.sh/.ps1` and `scripts/register-hooks.py`
+  (cross-harness native hook registration)
 - `deploy_managed_file()` / `Deploy-ManagedFile` in aitools-lib
 
 ## Cross-References

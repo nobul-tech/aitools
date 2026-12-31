@@ -27,6 +27,13 @@ script modifications themselves (tracked by the remediation GitHub issue).
 Maintainers, agents adopting or reordering tools in `scripts/`, and the
 commander reviewing installation order decisions.
 
+v1.4 (2026-12-31, mission `Med21-001-refs-order-harvest`): Phase E follows the
+run order of PR #298: `setup-user-opencode` (24.2) and `setup-user-codex`
+(24.3) run before `setup-user-agents` (24.4); the later steps renumber to
+24.11 and Sync #12. Section 2.4 gains the two rows (14 script pairs: 2 Phase
+C and 12 Phase E), the Phase D diagram gains Steps 16b (`setup-codex`) and 16c
+(`setup-opencode`), and section 4.3 lists both scripts.
+
 v1.3 (2026-12-30, Batches 1–3b & Batch 5a): Adopted Option AGY-Direct (RFIs
 `e7bd-14`, `e7bd-15`, `e7bd-28`), retiring `~/.aitools/antigravity/` and
 `~/.gemini/config/plugins/aitools/`, staging `~/.aitools/instructions/USER.md`
@@ -137,7 +144,7 @@ tool runs, not to install it.
 | 13 | **Antigravity CLI** (`antigravity-cli`) | `supported` / `supported` / `supported` | **Hard**: `curl`, `bash` (native `antigravity.google/cli/install.sh`); `~/.local/bin` on `PATH` | **Hard**: `Invoke-RestMethod` + `pwsh` (native `install.ps1`); `%LOCALAPPDATA%\agy\bin` on `PATH` | **Hard**: `curl`, `bash` (native `install.sh`, all Linux envs including `claude-code-web` & `cursor-cloud`) | `setup-user-mcp` (triggers Antigravity MCP reconcile when `agy` on `PATH` or `~/.gemini/config` exists), `setup-user-hooks` | **Phase D, Step 16** sub-step 1 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
 | 14 | **Antigravity (Agents UI)** (`antigravity`) | `supported` / `supported` / `evaluating` | **Preferred**: `brew` cask `antigravity` (skipped if `/Applications/Antigravity.app` already exists) | **Hard**: `winget` (`Google.Antigravity`, user scope) | Local desktop: manual tarball ACTION (`evaluating`); `claude-code-web` / `cursor-cloud` / headless: `n/a` | Creates `~/.gemini/config` on first launch, enabling `setup-user-antigravity`, `setup-user-mcp`, `setup-user-hooks` | **Phase D, Step 16** sub-step 2 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
 | 15 | **Antigravity IDE** (`antigravity-ide`) | `supported` / `supported` / `evaluating` | **Preferred**: `brew` cask `antigravity-ide` (skipped if `/Applications/Antigravity IDE.app` exists); `/usr/libexec/PlistBuddy` for version | **Hard**: `winget` (`Google.AntigravityIDE`, user scope) | Local desktop: manual tarball ACTION (`evaluating`); `claude-code-web` / `cursor-cloud` / headless: `n/a` | Standalone IDE; shares `~/.gemini/config` presence guard | **Phase D, Step 16** sub-step 3 (`setup-antigravity.sh/.ps1`) | **Phase D, Step 16** |
-| 16 | **Grok Build / Cursor CLI** (`grok-build`) | `supported` / `supported` / `supported` | **Hard**: `brew` (for `ripgrep`), `curl`, `bash` *(note: `cursor.com/install` is pending GB-20 re-eval)*; `perl` (`toml_config_merge`) | **Hard**: `winget` (`BurntSushi.ripgrep.MSVC`), PowerShell `irm \| iex` *(pending GB-20)*, `Invoke-TomlConfigMerge` | **Gap**: `ripgrep` step requires `brew` (skips with ACTION on Linux); `curl`, `bash`, `perl` (`toml_config_merge`) | `setup-cursor-ide-mcp` (`agent mcp disable`), `aitools --addmcp` (`agent mcp enable`), `aitools-lib` `invoke_ai` (fallback AI merge backend) | **Phase E, Step 24.3** (embedded in `setup-user-cursor.sh/.ps1`; open H8) | **Phase E, Step 24.3** *(split tool install to Phase D under GB-20)* |
+| 16 | **Grok Build / Cursor CLI** (`grok-build`) | `supported` / `supported` / `supported` | **Hard**: `brew` (for `ripgrep`), `curl`, `bash` *(note: `cursor.com/install` is pending GB-20 re-eval)*; `perl` (`toml_config_merge`) | **Hard**: `winget` (`BurntSushi.ripgrep.MSVC`), PowerShell `irm \| iex` *(pending GB-20)*, `Invoke-TomlConfigMerge` | **Gap**: `ripgrep` step requires `brew` (skips with ACTION on Linux); `curl`, `bash`, `perl` (`toml_config_merge`) | `setup-cursor-ide-mcp` (`agent mcp disable`), `aitools --addmcp` (`agent mcp enable`), `aitools-lib` `invoke_ai` (fallback AI merge backend) | **Phase E, Step 24.5** (embedded in `setup-user-cursor.sh/.ps1`; open H8) | **Phase E, Step 24.5** *(split tool install to Phase D under GB-20)* |
 | 17 | **Vercel CLI** (`vercel-cli`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install vercel-cli`). **Cleanup**: `npm` (`npm uninstall -g vercel` on migration) | **Hard**: `node` / `npm` (`npm install -g vercel`) | **Hard**: `node` / `npm` (`npm install -g vercel`) | None (project CLI; requires manual `vercel login`) | **Phase D, Step 17** (`setup-vercelcli.sh/.ps1`) | **Phase D, Step 17** |
 | 18 | **Pandoc** (`pandoc`) | `supported` / `supported` / `supported` | **Hard**: `brew` (`brew install pandoc`) | **Hard**: `winget` (`JohnMacFarlane.Pandoc`) | **Hard**: `apt-get`, `sudo` (`sudo apt-get install -y pandoc`) | **Runtime companion**: `typst` (used via `pandoc --pdf-engine=typst`) | **Phase D, Step 18** (`setup-pandoc.sh/.ps1`) | **Phase D, Step 18** |
 | 19 | **Typst** (`typst`) | `supported` / `supported` / `supported` *(gap #14)* | **Hard**: `brew` (`brew install typst`). **Cleanup**: `cargo` (`typst-cli`), `npm` (`typst`) | **Hard**: `winget` (`Typst.Typst`). **Cleanup**: `cargo`, `npm` | **Gap**: `setup-typst.sh` is Homebrew-only (`#14`); fails on Linux without `brew` | None (PDF compiler companion to `pandoc`) | **Phase D, Step 19** (`setup-typst.sh/.ps1`) | **Phase D, Step 19** |
@@ -155,9 +162,9 @@ tool runs, not to install it.
 | **Webflow MCP** (`webflow-mcp`) | Remote HTTP | **Config**: `claude` CLI / `node` (JSON merge); **Runtime**: browser OAuth | `setup-user-mcp.sh/.ps1`, `setup-cursor-ide-mcp.sh/.ps1` | Disabled by default in Cursor and Antigravity |
 | **Datadog MCP** (`datadog-mcp`) | Remote HTTP / stdio | Active Datadog account (Preview); not yet registered by `setup-user-mcp` | Registry-only (manual) | Tracked in `/tool-registry` |
 
-### 2.4 Harness Staging & User Configuration Scripts (12 Script Pairs)
+### 2.4 Harness Staging & User Configuration Scripts (14 Script Pairs)
 
-12 script pairs total: 2 Phase C + 10 Phase E.
+14 script pairs total: 2 Phase C + 12 Phase E.
 
 | Script Pair | Dependencies (Tools & Prior Steps) | Outputs / Artifacts Produced | Current Step (`install` / `aitools` sync) | Target Step |
 |---|---|---|---|---|
@@ -165,14 +172,16 @@ tool runs, not to install it.
 | `scripts/setup-user-shell.sh/.ps1` | **POSIX**: `perl`, `bash -n`. **Windows**: `pwsh`. Needs `~/.local/bin` binaries from `aitools` CLI copy | `~/.bash_profile` / `$PROFILE` PATH block + `~/.bashrc`/`~/.zshrc` aliases | **Phase C, Step 14** / not in daily sync | **Phase C, Step 14** |
 | `scripts/deploy-harness.sh/.ps1` | **All**: `git` (`git ls-files`), `node` (JSON `review_json_fields`), `config.json` (Step 12 or self-invoked). **POSIX**: `perl`. **Interactive merge**: `claude` or `agent` | `~/.aitools/{reference,registries,hooks,rules,skills,instructions/USER.md,bin}` + `.aitools-{rules,skills,hooks}-manifest`; backs up & removes retired `~/.aitools/antigravity/` | **Phase E, Step 23** / Sync #1 | **Phase E, Step 23** / Sync #1 |
 | `scripts/setup-user-claude.sh/.ps1` | `deploy-harness` (`~/.aitools/{rules,skills}`), `config.json`, `git`, `perl` (POSIX), `claude`/`agent` (AI merge) | `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `~/.claude/skills/*` | **Phase E, Step 24.1** / Sync #2 | **Phase E, Step 24.1** / Sync #2 |
-| `scripts/setup-user-agents.sh/.ps1` | Presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` (`~/.gemini/config`, `~/.cursor`, `${GROK_HOME:-~/.grok}`, `${CODEX_HOME:-~/.codex}`, `${OPENCODE_CONFIG_DIR:-~/.config/opencode}`, `~/.agents`), `deploy-harness` (`~/.aitools/skills`), `perl` (POSIX) | `~/.agents/skills/*` only (universal skills hub; never creates `~/.agents/rules/` or `~/.agents/AGENTS.md`) | **Phase E, Step 24.2** / Sync #3 | **Phase E, Step 24.2** / Sync #3 |
-| `scripts/setup-user-cursor.sh/.ps1` | `deploy-harness` (`~/.aitools/{instructions/USER.md,rules,skills}`), `config.json`, `brew`/`winget` (`ripgrep`), `curl`/`irm` (`agent`), `perl` (POSIX `toml_config_merge`) / `Invoke-TomlConfigMerge` (Win); presence-guarded on `~/.cursor` (steps 4–5) & `${GROK_HOME:-~/.grok}` (step 6) | `rg`, `agent` symlink, `~/.cursor/rules/{*.mdc,user-preferences.mdc}`, line-anchored zombie `~/.cursor/AGENTS.md` relay-section strip, `~/.cursor/skills/*` (`cursor-cloud` only; local uses `~/.agents/skills/`), `~/.grok/config.toml` (`[compat.cursor] = false` fleet defaults + `profile.json` `grok.config`) | **Phase E, Step 24.3** / Sync #4 *(unified, H5 fixed)* | **Phase E, Step 24.3** / Sync #4 |
-| `scripts/setup-user-antigravity.sh/.ps1` | Presence-guarded on `~/.gemini/config` (never creates it; `config.json` read-only), `deploy-harness` (`~/.aitools/{instructions/USER.md,rules,skills}`), `node` with POSIX `python3` fallback (3-state plugin & `skills.json` guard), `perl` (POSIX) | Legacy `~/.gemini/config/plugins/aitools/` cleanup (backup in `~/.aitools/backups/`), `~/.gemini/config/AGENTS.md` (no YAML frontmatter, `< 24,000 B`), `~/.gemini/config/rules/*.md` (`trigger: always_on`, `< 24,000 B`/file, `60,000 B` advisory budget), `~/.gemini/config/skills.json` `"exclude"` (intersected with non-retired `~/.aitools/skills/`) | **Phase E, Step 24.4** / Sync #5 | **Phase E, Step 24.4** / Sync #5 |
-| `scripts/setup-user-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`), `claude` and/or Antigravity (`~/.gemini/config` or `agy`). **`claude-code-web`**: `google-chrome` + `nss-tools` | `~/.claude.json` MCPs, `~/.gemini/config/mcp_config.json` | **Phase E, Step 24.5** / Sync #6 | **Phase E, Step 24.5** / Sync #6 |
-| `scripts/setup-cursor-ide-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`). **Soft**: `agent` (from `setup-user-cursor` to run `agent mcp disable`). **`claude-code-web`**: `google-chrome` | `~/.cursor/mcp.json` | **Phase E, Step 24.6** / Sync #7 *(unified, H5 fixed)* | **Phase E, Step 24.6** / Sync #7 |
-| `scripts/setup-user-skills.sh/.ps1` | Fallback-only no-op when `~/.aitools/skills` exists from `deploy-harness`; otherwise reads `shared/skills/` only (no dotprofile `claude/skills/` deploy) | Fallback `~/.claude/skills/`, plus `~/.cursor/skills/` strictly in `cursor-cloud` when `~/.cursor` exists; reverse discovery (skips `RETIRED_SKILL_NAMES`) | **Phase E, Step 24.7** / Sync #8 | **Phase E, Step 24.7** / Sync #8 |
-| `scripts/setup-user-settings.sh/.ps1` | **Hard**: `node` (`sync_managed_json`), dotprofile `profile.json` | `~/.claude/settings.json` (all keys except `hooks`) | **Phase E, Step 24.8** / Sync #9 | **Phase E, Step 24.8** / Sync #9 |
-| `scripts/setup-user-hooks.sh/.ps1` | **Hard fail-fast (`Q-HAK-4`)**: `deploy-harness` (`~/.aitools/hooks/`, `hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`). **Hard**: non-shim `python` >= 3.10. **Optional**: `setup-user-settings` first | `~/.claude/settings.json` (`hooks`), `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, `.deployed-harnesses.json` | **Phase E, Step 24.9** / Sync #10 | **Phase E, Step 24.9** / Sync #10 |
+| `scripts/setup-user-opencode.sh/.ps1` | Presence-guarded via `opencode_is_installed` / `Test-OpencodeInstalled` (`${OPENCODE_CONFIG_DIR:-~/.config/opencode}` exists or `opencode` on `PATH`), `deploy-harness` (`~/.aitools/instructions/USER.md`), `node` with POSIX `python3` fallback (`opencode.json` merge). Runs before `setup-user-codex` and `setup-user-agents` | `~/.config/opencode/AGENTS.md` (copy of `USER.md`), `~/.config/opencode/opencode.json` `instructions` (`"~/.aitools/rules/*.md"`) | **Phase E, Step 24.2** / Sync #3 | **Phase E, Step 24.2** / Sync #3 |
+| `scripts/setup-user-codex.sh/.ps1` | Presence-guarded via `codex_is_installed` / `Test-CodexInstalled` (`${CODEX_HOME:-~/.codex}` exists or `codex` installed), `deploy-harness` (`~/.aitools/{instructions/USER.md,rules}`), dotprofile `profile.json` (`codex.config`), `perl` (POSIX `toml_config_merge`) / `Invoke-TomlConfigMerge` (Win). Runs before `setup-user-agents` (PR `#298`) | `~/.codex/AGENTS.md` (`USER.md` + non-retired rules, `<= 65,536 B`), `~/.codex/config.toml` (`[hooks.state]` preserved) | **Phase E, Step 24.3** / Sync #4 | **Phase E, Step 24.3** / Sync #4 |
+| `scripts/setup-user-agents.sh/.ps1` | Presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` (`~/.gemini/config`, `~/.cursor`, `${GROK_HOME:-~/.grok}`, `${CODEX_HOME:-~/.codex}`, `${OPENCODE_CONFIG_DIR:-~/.config/opencode}`, `~/.agents`), `deploy-harness` (`~/.aitools/skills`), `perl` (POSIX) | `~/.agents/skills/*` only (universal skills hub; never creates `~/.agents/rules/` or `~/.agents/AGENTS.md`) | **Phase E, Step 24.4** / Sync #5 | **Phase E, Step 24.4** / Sync #5 |
+| `scripts/setup-user-cursor.sh/.ps1` | `deploy-harness` (`~/.aitools/{instructions/USER.md,rules,skills}`), `config.json`, `brew`/`winget` (`ripgrep`), `curl`/`irm` (`agent`), `perl` (POSIX `toml_config_merge`) / `Invoke-TomlConfigMerge` (Win); presence-guarded on `~/.cursor` (steps 4–5) & `${GROK_HOME:-~/.grok}` (step 6) | `rg`, `agent` symlink, `~/.cursor/rules/{*.mdc,user-preferences.mdc}`, line-anchored zombie `~/.cursor/AGENTS.md` relay-section strip, `~/.cursor/skills/*` (`cursor-cloud` only; local uses `~/.agents/skills/`), `~/.grok/config.toml` (`[compat.cursor] = false` fleet defaults + `profile.json` `grok.config`) | **Phase E, Step 24.5** / Sync #6 *(unified, H5 fixed)* | **Phase E, Step 24.5** / Sync #6 |
+| `scripts/setup-user-antigravity.sh/.ps1` | Presence-guarded on `~/.gemini/config` (never creates it; `config.json` read-only), `deploy-harness` (`~/.aitools/{instructions/USER.md,rules,skills}`), `node` with POSIX `python3` fallback (3-state plugin & `skills.json` guard), `perl` (POSIX) | Legacy `~/.gemini/config/plugins/aitools/` cleanup (backup in `~/.aitools/backups/`), `~/.gemini/config/AGENTS.md` (no YAML frontmatter, `< 24,000 B`), `~/.gemini/config/rules/*.md` (`trigger: always_on`, `< 24,000 B`/file, `60,000 B` advisory budget), `~/.gemini/config/skills.json` `"exclude"` (intersected with non-retired `~/.aitools/skills/`) | **Phase E, Step 24.6** / Sync #7 | **Phase E, Step 24.6** / Sync #7 |
+| `scripts/setup-user-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`), `claude` and/or Antigravity (`~/.gemini/config` or `agy`). **`claude-code-web`**: `google-chrome` + `nss-tools` | `~/.claude.json` MCPs, `~/.gemini/config/mcp_config.json` | **Phase E, Step 24.7** / Sync #8 | **Phase E, Step 24.7** / Sync #8 |
+| `scripts/setup-cursor-ide-mcp.sh/.ps1` | **Hard**: `node` (JSON merge + `npx`). **Soft**: `agent` (from `setup-user-cursor` to run `agent mcp disable`). **`claude-code-web`**: `google-chrome` | `~/.cursor/mcp.json` | **Phase E, Step 24.8** / Sync #9 *(unified, H5 fixed)* | **Phase E, Step 24.8** / Sync #9 |
+| `scripts/setup-user-skills.sh/.ps1` | Fallback-only no-op when `~/.aitools/skills` exists from `deploy-harness`; otherwise reads `shared/skills/` only (no dotprofile `claude/skills/` deploy) | Fallback `~/.claude/skills/`, plus `~/.cursor/skills/` strictly in `cursor-cloud` when `~/.cursor` exists; reverse discovery (skips `RETIRED_SKILL_NAMES`) | **Phase E, Step 24.9** / Sync #10 | **Phase E, Step 24.9** / Sync #10 |
+| `scripts/setup-user-settings.sh/.ps1` | **Hard**: `node` (`sync_managed_json`), dotprofile `profile.json` | `~/.claude/settings.json` (all keys except `hooks`) | **Phase E, Step 24.10** / Sync #11 | **Phase E, Step 24.10** / Sync #11 |
+| `scripts/setup-user-hooks.sh/.ps1` | **Hard fail-fast (`Q-HAK-4`)**: `deploy-harness` (`~/.aitools/hooks/`, `hooks-manifest.json`, `~/.aitools/bin/register-hooks.py`). **Hard**: non-shim `python` >= 3.10. **Optional**: `setup-user-settings` first | `~/.claude/settings.json` (`hooks`), `~/.gemini/config/hooks.json`, `~/.cursor/hooks.json`, `~/.config/opencode/plugins/aitools/` (when `~/.config/opencode` exists), `.deployed-harnesses.json` | **Phase E, Step 24.11** / Sync #12 | **Phase E, Step 24.11** / Sync #12 |
 
 ---
 
@@ -405,6 +414,8 @@ IMPLEMENTED EXECUTION ORDER (macOS/Linux .sh  <==>  Windows 11 .ps1 parity)
   +----------------------------------------------------------------------------------------------+
   | Step 15 | Claude Code   (`claude`)         | POSIX: install.sh | Win: install.ps1            |
   | Step 16 | Antigravity   (`setup-antigravity`) | agy native + UI/IDE (brew cask / winget)     |
+  | Step 16b| Codex CLI     (`setup-codex`)    | install method: /tool-registry (`codex`)        |
+  | Step 16c| OpenCode CLI  (`setup-opencode`) | install method: /tool-registry (`opencode`)     |
   | Step 17 | Vercel CLI    (`setup-vercelcli`)| macOS: brew | Win & Lin: `npm install -g`       |
   | Step 18 | Pandoc        (`setup-pandoc`)   | macOS: brew | Win: winget | Lin: apt-get        |
   | Step 19 | Typst         (`setup-typst`)    | macOS: brew | Win: winget | Lin: native (#14)   |
@@ -425,14 +436,16 @@ IMPLEMENTED EXECUTION ORDER (macOS/Linux .sh  <==>  Windows 11 .ps1 parity)
   +----------------------------------------------------------------------------------------------+
   | Step 24 | User Config Fan-Out & Registration (UNIFIED order across install & daily sync):    |
   |         |   24.1  setup-user-claude        (~/.claude/CLAUDE.md, rules/, skills/)            |
-  |         |   24.2  setup-user-agents        (~/.agents/skills/ universal hub; guarded)        |
-  |         |   24.3  setup-user-cursor        (rg, agent, rules+prefs, cloud skills, toml)      |
-  |         |   24.4  setup-user-antigravity   (AGY-Direct: AGENTS.md, rules/, skills.json)      |
-  |         |   24.5  setup-user-mcp           (Claude Code + Antigravity MCPs; node + chrome)   |
-  |         |   24.6  setup-cursor-ide-mcp     (~/.cursor/mcp.json + `agent mcp disable`)        |
-  |         |   24.7  setup-user-skills        (fallback-only no-op when ~/.aitools/skills ok)   |
-  |         |   24.8  setup-user-settings      (~/.claude/settings.json non-hook keys; node)     |
-  |         |   24.9  setup-user-hooks         (register-hooks.py -> CC/AGY/Cursor; py >= 3.10)  |
+  |         |   24.2  setup-user-opencode      (~/.config/opencode/ AGENTS.md + opencode.json)   |
+  |         |   24.3  setup-user-codex         (~/.codex/ AGENTS.md + config.toml; guarded)      |
+  |         |   24.4  setup-user-agents        (~/.agents/skills/ universal hub; guarded)        |
+  |         |   24.5  setup-user-cursor        (rg, agent, rules+prefs, cloud skills, toml)      |
+  |         |   24.6  setup-user-antigravity   (AGY-Direct: AGENTS.md, rules/, skills.json)      |
+  |         |   24.7  setup-user-mcp           (Claude Code + Antigravity MCPs; node + chrome)   |
+  |         |   24.8  setup-cursor-ide-mcp     (~/.cursor/mcp.json + `agent mcp disable`)        |
+  |         |   24.9  setup-user-skills        (fallback-only no-op when ~/.aitools/skills ok)   |
+  |         |   24.10 setup-user-settings      (~/.claude/settings.json non-hook keys; node)     |
+  |         |   24.11 setup-user-hooks         (register-hooks.py -> CC/AGY/Cursor/OpenCode)     |
   +----------------------------------------------------------------------------------------------+
 ```
 
@@ -446,6 +459,8 @@ order drift where `setup-cursor-ide-mcp` ran before `setup-user-cursor`:
 ```text
   deploy-harness
     --> setup-user-claude
+    --> setup-user-opencode      (~/.config/opencode/; presence-guarded)
+    --> setup-user-codex         (~/.codex/; presence-guarded; before agents, PR #298)
     --> setup-user-agents        (universal ~/.agents/skills/ hub; presence-guarded)
     --> setup-user-cursor        (moved BEFORE setup-cursor-ide-mcp so `agent` exists)
     --> setup-user-antigravity   (Option AGY-Direct: AGENTS.md, rules/, skills.json; guarded)

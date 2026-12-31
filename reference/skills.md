@@ -96,6 +96,18 @@ documents the local prune of old aitools copies in `~/.cursor/skills/` (RFI
 pre-existing `markdownlint-cli2` errors (`MD033` placeholders, one `MD018`
 line start) fixed with code spans and a rewrap, wording unchanged.
 
+v1.9 (2026-12-31, mission `Med21-002-refs-prune-logging`): section 6.3 adds
+"Backup and removal", the step the retired prune, the collision cleanup and
+the local prune share since PR #298 (rotation only after a verified copy, no
+partial copy or empty backup directory after a failed backup, on Windows a
+copy holding a link kept and ReadOnly files no obstacle); sections 5.2 and
+6.3 point to it, and the collision skip-list bullet says no caller passes
+the list and no test covers its cleanup. Section 6.2 names the local prune
+and that step; section 10 says why the prunes cannot see `aitool-ops` and
+`aitool-eval` (PR #291 review A5). The section 6.2 "Agents skills" row
+gives the run order of PR #298 (after `setup-user-opencode` and
+`setup-user-codex`; it said "right after `setup-user-claude`").
+
 Every claim cites its source. "Built" means on `origin/main` (`40777f8`,
 2026-10-29: FO-0..FO-6 merged in plan order as PRs 117, 120, 118, 119, 121,
 124, 123 and 125); section 6.2 names the PR or batch that built each step.
@@ -403,9 +415,13 @@ From cursor.com/docs/skills (read with chrome-devtools, 2026-10-27):
   `Invoke-LocalSkillsPrune`): a directory whose name is a harness or retired
   skill, when every file matches the harness copy or one of its `*.bak.*`
   backups, or the whole directory matches a `<name>.bak.*` backup directory.
-  Backups go beside the root (`~/.cursor/skills.bak.<UTC>/`, newest 5 kept);
-  user skills and symlinks stay, and a changed copy stays with a warning and
-  an ACTION row. Without `~/.aitools/skills` nothing is removed.
+  Backups go beside the root (`~/.cursor/skills.bak.<UTC>/`) through the
+  step section 6.3 "Backup and removal" describes: the newest 5 kept and
+  rotated only after a verified copy, no partial copy or empty backup
+  directory left by a failed backup, and on Windows a copy holding a symlink
+  or junction kept and ReadOnly files no obstacle. User skills and symlinks
+  stay, and a changed copy stays with a warning and an ACTION row. Without
+  `~/.aitools/skills` nothing is removed.
 - **Cloud**: `~/.cursor/skills/` stays local unless "Sync Skills for Cloud
   Agents" is on; `~/.agents/skills/` never syncs. In `cursor-cloud`
   containers, `setup-user-cursor` step 5 (and the `setup-user-skills`
@@ -502,11 +518,11 @@ aitools shared/skills/<name>/ -> deploy-harness -> ~/.aitools/skills/<name>/**
 |------|-------|-------|
 | deploy-harness fills `~/.aitools/skills` | `shared/skills` only (S-7; until 2026-11-06 also `.claude/skills` and the dotprofile `claude/skills`) → `~/.aitools/skills/<name>/**`, git-tracked files only; skill directories named `.*` or `*.bak.*` not deployed; manifest `~/.aitools/skills/.aitools-skills-manifest` (`# aitools skills manifest v1`, `<name><TAB>shared\|retired` written; `aitools` and `dotprofile` read from an older manifest and retired); retired skill directories copied by deploy-harness itself (`cp -R` to `<name>.bak.<UTC>/`, `diff -r -q`, then `rm -rf`; the newest 5 backups kept; an unremovable half copy renamed `<name>.bak.incomplete.<UTC>`; not `backup_dir`) and removed (`@reference/harness.md` "Skills manifest and retired skills") | `shared` and `.claude` sources: #88 (main); the rest: PR 119 (FO-2, main `fac2dbc`) |
 | something runs deploy-harness | Installer Step 23 and first in `deploy_configs` | #106 (main), #236 |
-| lib helpers | `skill_name_kind`, `read_harness_manifest` (rules and skills), `fanout_text_equal`, `fanout_dir_matches`, `backup_dir` result flags (a half-made backup discarded or renamed `<dir>.bak.incomplete.<UTC>`), tracker `removed` and `n/a (nothing to deploy)` when nothing was counted (sh and ps1); `agents_skills_applicable` / `Test-AgentsSkillsApplicable`, `is_cursor_cloud` / `Test-CursorCloud`, `antigravity_enabled_plugin_info` / `Get-AntigravityEnabledPluginInfo` (with POSIX `python3` fallback), and `antigravity_check_plugin_version_lag` / `Test-AntigravityPluginVersionLag` | PR 118 (FO-1), PR #213, PR #222, Batches 1-3b |
+| lib helpers | `skill_name_kind`, `read_harness_manifest` (rules and skills), `fanout_text_equal`, `fanout_dir_matches`, `backup_dir` result flags (a half-made backup discarded or renamed `<dir>.bak.incomplete.<UTC>`), tracker `removed` and `n/a (nothing to deploy)` when nothing was counted (sh and ps1); `agents_skills_applicable` / `Test-AgentsSkillsApplicable`, `is_cursor_cloud` / `Test-CursorCloud`, `antigravity_enabled_plugin_info` / `Get-AntigravityEnabledPluginInfo` (with POSIX `python3` fallback), and `antigravity_check_plugin_version_lag` / `Test-AntigravityPluginVersionLag`; the local prune `fanout_prune_local_skills` / `Invoke-LocalSkillsPrune` (section 5.2) and the backup-and-remove step it shares with the fan-out, `_fanout_backup_remove` / `Invoke-FanoutBackupRemove`, with `Remove-FanoutTree`, `Remove-FanoutOldDestBackups` and `Test-FanoutTreeHasReparse` on the `.ps1` side (section 6.3 "Backup and removal") | PR 118 (FO-1), PR #213, PR #222, Batches 1-3b; local prune: PR #291 (RFI `d8de-3`); shared step: PR #298 |
 | lib fan-out | `fanout_harness_skills TOOL DEST AITOOLS_REPO DOTPROFILE [SKIP_SKILLS]` / `Invoke-HarnessSkillsFanout -ToolName -DestDir -AitoolsRepo -Dotprofile [-SkipSkills]` in `@scripts/aitools-lib.sh` / `@scripts/aitools-lib.ps1` | PR 124 (FO-4, main `ba8ec2c`); `SKIP_SKILLS` collision guard: PR #222 |
 | Claude Code skills | `setup-user-claude` calls `fanout_harness_skills "claude skills" "$CLAUDE_DIR/skills" "$RULES_AITOOLS_REPO" ""` in its `skills fan-out` span (extracted by `build-deploy.sh`): summary tool `claude skills`; adopt target `shared/skills/...` when the file exists and the script runs from a git checkout (dead dotprofile `claude/skills/` branch removed) | PR 124 (FO-4, main `ba8ec2c`), Batch 3b |
-| Agents skills (universal) | `scripts/setup-user-agents.sh/.ps1` (pure-extract in `build-deploy.sh`; orchestrator order right after `setup-user-claude`): presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` (`~/.gemini/config`, `~/.cursor`, `${GROK_HOME:-~/.grok}`, `${CODEX_HOME:-~/.codex}`, `${OPENCODE_CONFIG_DIR:-~/.config/opencode}`, `~/.agents`; emits `n/a (not installed)` when absent); fans non-retired `~/.aitools/skills/*` into `~/.agents/skills/` ONLY (summary tool `agents skills`; never creates `~/.agents/rules/` or `~/.agents/AGENTS.md`) | Batch 1 (`setup-user-agents`) |
-| Cursor skills | `setup-user-cursor` step 5: presence-guarded on `~/.cursor` (`n/a (not installed)` when absent) and gated strictly to `is_cursor_cloud` / `Test-CursorCloud` (`cursor-cloud` on Linux -> `fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""`, no adopt); local macOS/Linux/Windows emit `OK "cursor skills" "n/a (uses ~/.agents/skills)"` | PR 123 (FO-5), RFI `e7bd-17` |
+| Agents skills (universal) | `scripts/setup-user-agents.sh/.ps1` (pure-extract in `build-deploy.sh`; orchestrator order after `setup-user-opencode` and `setup-user-codex`, so a machine with only one of those CLIs has its config directory when this script looks for a consumer): presence-guarded via `agents_skills_applicable` / `Test-AgentsSkillsApplicable` (`~/.gemini/config`, `~/.cursor`, `${GROK_HOME:-~/.grok}`, `${CODEX_HOME:-~/.codex}`, `${OPENCODE_CONFIG_DIR:-~/.config/opencode}`, `~/.agents`; emits `n/a (not installed)` when absent); fans non-retired `~/.aitools/skills/*` into `~/.agents/skills/` ONLY (summary tool `agents skills`; never creates `~/.agents/rules/` or `~/.agents/AGENTS.md`) | Batch 1 (`setup-user-agents`) |
+| Cursor skills | `setup-user-cursor` step 5: presence-guarded on `~/.cursor` (`n/a (not installed)` when absent) and gated strictly to `is_cursor_cloud` / `Test-CursorCloud` (`cursor-cloud` on Linux -> `fanout_harness_skills "cursor skills" "$CURSOR_DIR/skills" "" ""`, no adopt); local macOS/Linux/Windows emit `OK "cursor skills" "n/a (uses ~/.agents/skills)"` after the local prune (`fanout_prune_local_skills` / `Invoke-LocalSkillsPrune`) has backed up and removed the old aitools copies in `~/.cursor/skills/` (section 5.2) | PR 123 (FO-5), RFI `e7bd-17`; local prune: PR #291 (RFI `d8de-3`) |
 | Antigravity skills (`skills.json`) | `setup-user-antigravity` step 5 (presence-guarded on `~/.gemini/config` — `%USERPROFILE%\.gemini\config` `# UNVERIFIED` on Windows; pure-extract in `build-deploy.sh`): inspects enabled non-aitools plugins (`EXCLUDE_PLUGIN=aitools`) via 3-state read-only `config.json.plugins` guard (POSIX `python3` fallback when `node` is absent), intersects with non-retired `~/.aitools/skills/`, and read-then-merges `~/.gemini/config/skills.json` `"exclude"` with anchored `"/.agents/skills/<skill-name>"` entries (omits `"entries"`, preserves user keys & custom excludes; summary tool `antigravity skills`) | Option AGY-Direct (RFIs `e7bd-14`, `e7bd-15`, `e7bd-28`) |
 | Vendored upstream sync | `scripts/sync-vendored-skills.sh` + `scripts/vendored-skills.json` sync pinned `chrome-devtools-mcp` `v1.16.0` (7 MCP skills) verbatim without touching `chrome-devtools-aitools` | PR #213 (`v0.84.0`) |
 | setup-user-skills | when `~/.aitools/skills` exists: `OK skills n/a (fanned out)`, no `claude skills` / `cursor skills` rows; reverse discovery kept, every name in `~/.aitools/skills` or its manifest (and every `*.bak.*` or hidden name) not user-created; otherwise fallback deploys from `shared/skills/` only (dead dotprofile `claude/skills/` deploy branch removed; `~/.cursor/skills/` gated to `cursor-cloud` when `~/.cursor` exists). `RETIRED_SKILL_NAMES` (`aitool-continue`, `aitool-eval`, `aitool-ops`, `tool-adopt`) are never offered for adoption. MDM: `deploy/setup-user-skills.*` carry the check | PR 125 (FO-6), Batch 3b |
@@ -528,14 +544,36 @@ and extended in Batches 1-3b:
   file, not a directory the fan-out owns): `<names>` -- move them aside to
   get the aitools copy"). Every directory in DEST that was not deployed this run
   (third-party skills, `synced`, the firecrawl symlinks) is `preserved`.
-- **Retired skills**: `DEST/<name>` is removed only when
-  `fanout_dir_matches` says every file in it matches
+- **Retired skills**: for a name the skills manifest retires, `DEST/<name>`
+  is removed only when `fanout_dir_matches` says every file in it matches
   `~/.aitools/skills/<name>` or one of its `.bak.*` backups. The copy is
   first backed up to `<DEST>.bak.<UTC>/<name>/` **beside** DEST, not inside
   it (Claude Code and Cursor would load a backup inside DEST as a skill),
-  and the backup is verified; then tracker `removed`. Otherwise it is kept
-  with an ACTION row "`<Tool>` still loads retired skills in `<DEST>`:
-  `<names>` -- delete them unless you wrote them".
+  and the backup is verified; then tracker `removed` ("Backup and removal"
+  below). Otherwise it is kept with a warning and an ACTION row "`<Tool>`
+  still loads retired skills in `<DEST>`: `<names>` -- delete them unless you
+  wrote them".
+- **Backup and removal (PR #298)**: the retired prune, the collision cleanup
+  below and the local prune of section 5.2 share one step,
+  `_fanout_backup_remove` / `Invoke-FanoutBackupRemove`. It makes one
+  `<DEST>.bak.<UTC>/` directory per run, on the first copy, and verifies
+  each copy (`fanout_dir_matches` / `Test-FanoutDirMatches`) before it
+  removes the original. The newest 5 `<DEST>.bak.<UTC>` directories are
+  kept, and older ones are rotated out only after this run's first verified
+  copy. A failed backup is one ERROR row ("Not removed: `<name>` (...)") and
+  leaves no partial copy, nor an empty backup directory while the run holds
+  no verified copy. On Windows a copy that holds a symlink or junction is
+  never removed: `Test-FanoutTreeHasReparse` refuses it before the
+  comparison, whose temporary copy would follow the link, and it is kept
+  with the caller's warning. ReadOnly files are no obstacle there:
+  `Remove-FanoutTree` clears the attribute on the files and directories
+  inside a copy (never through a link) before it deletes the copy, and
+  `Remove-FanoutOldDestBackups` uses it to rotate out an old backup that
+  holds one. The `.sh` needed no change for either: `cp -R` copies a link as
+  a link and `fanout_dir_matches` rejects it, and `rm -rf` removes a
+  read-only file from a writable directory. A read-only subdirectory still
+  blocks `rm -rf`: the backup stays and one ERROR row says the copy may be
+  partly removed.
 - **No manifest**: every skill fanned out, none retired, adopt not offered.
   Bad header: WARN + ACTION "Run aitools to rebuild ~/.aitools/skills and
   its manifest". Unreadable: ERROR `cannot read skills manifest`, fan-out
@@ -558,8 +596,7 @@ and extended in Batches 1-3b:
   out: ... a reserved skills directory name ... -- rename the harness
   skill"); such a directory in DEST is never removed.
 - **OS junk files** (`.DS_Store`, `Thumbs.db`, `desktop.ini`) in a deployed
-  copy do not block the prune of a retired skill. The prune keeps the
-  newest 5 `<DEST>.bak.<UTC>` directories.
+  copy do not block the prune of a retired skill.
 - **Directory backup**: `backup_dir DEST` runs once per non-dry run, but it
   copies nothing for a skills directory (its skip rule: no top-level
   `*.md`); each written file is still backed up by `deploy_managed_file`
@@ -576,8 +613,11 @@ and extended in Batches 1-3b:
 - **Collision skip-list (`SKIP_SKILLS` / `-SkipSkills`, PR #222)**: when a
   caller passes a newline-delimited list of skill names owned by another
   enabled plugin, matching harness skills are not deployed and unmodified
-  prior copies are backed up beside DEST and removed (tracker `removed`),
-  while user-modified copies are preserved. Under Option AGY-Direct (S-10),
+  prior copies are backed up beside DEST and removed (tracker `removed`,
+  through "Backup and removal" above, in the same backup directory as the
+  retired prune of the run), while user-modified copies are kept with a
+  warning. No script passes the list today, and no test covers this
+  cleanup. Under Option AGY-Direct (S-10),
   Antigravity loads universal `~/.agents/skills/` and excludes colliding
   enabled-plugin skills via `~/.gemini/config/skills.json` `"exclude"`
   instead of fanning into a plugin directory.
@@ -759,7 +799,10 @@ Open (`INCIDENT:` markers for the delegating agent; not filed):
   `setup-user-skills` but never listed in a `~/.aitools/skills` manifest,
   so the manifest-based prune never removes them: the fan-out counts them
   as `preserved` and Claude Code and Cursor keep loading them (S3-Merge2
-  reviews of PR 124, NB3, and PR 125, N2). `setup-user-skills` reverse
+  reviews of PR 124, NB3, and PR 125, N2). The local prune of section 5.2
+  does not see them either: it takes a retired name only from a manifest
+  line or a `<name>.bak.*` directory in `~/.aitools/skills`, and a name no
+  manifest ever listed has neither. `setup-user-skills` reverse
   discovery skips `RETIRED_SKILL_NAMES` (`aitool-continue`, `aitool-eval`,
   `aitool-ops`, `tool-adopt`, case-insensitive) in both fallback and fan-out
   modes with the log line "Not offered for adoption: `<name>` (an aitools

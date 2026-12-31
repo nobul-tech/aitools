@@ -22,6 +22,10 @@ steps (`README.md`).
 Anyone new to aitools, every agent that needs the map before the detail, and
 the commander when explaining aitools.
 
+v1.6 (2026-12-31, mission `Med21-001-refs-order-harvest`): the section 1
+fan-out line follows the run order of PR #298
+(`setup-user-{claude,opencode,codex,agents,cursor,antigravity}`), and the
+diagram names the `~/.codex/` and `~/.config/opencode/` targets.
 v1.5 (2026-12-31): adds OpenCode CLI V2 (`scripts/setup-opencode.*`,
 `scripts/setup-user-opencode.*`, `~/.config/opencode/AGENTS.md`,
 `opencode.json` and `plugins/aitools/` beside it, and
@@ -92,7 +96,7 @@ last session learned.
   |   instructions/USER.md   config.json (from profile.json)   logs/        |
   +------------------------------------+------------------------------------+
                                        |
-      fan-out: setup-user-{claude,opencode,agents,cursor,antigravity,codex}
+      fan-out: setup-user-{claude,opencode,codex,agents,cursor,antigravity}
       + setup-user-{mcp,skills,settings,hooks,shell}, setup-cursor-ide-mcp, setup-<tool>
                                        |
      +-------------------+-------------+--------------+-------------------+
@@ -104,6 +108,9 @@ last session learned.
   MCP servers       skills/ (cloud only)       skills.json (guard)   Antigravity (agy,
   (~/.claude.json)  mcp.json  hooks.json       mcp_config.json       Agents UI, IDE)
                                                hooks.json            aliases, PATH
+  + ~/.codex/ (setup-user-codex): AGENTS.md, config.toml, hooks.json (opt-in)
+  + ~/.config/opencode/ (setup-user-opencode): AGENTS.md, opencode.json,
+    plugins/aitools/ (hook package, setup-user-hooks)
      |                   |                            |                   |
      +-------------------+-------------+--------------+-------------------+
                                        v

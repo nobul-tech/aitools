@@ -251,11 +251,11 @@ consuming `CanonicalEvent` and returning `HookVerdict` from
   `file_write`, `file_search`, `subagent`, `workflow`, `mcp`, and `other`.
 - **Key `CanonicalEvent` fields:** `harness`, `event`, `session_id`, `cwd`,
   `transcript_path`, `capability`, `native_tool`, `command`, `file_path`,
-  `file_paths`, `prompt`, `subagent_type`, `workflow_script`, `workflow_script_path`,
-  `session_source`, `invocation_num`, `continuation_active`, `fully_idle`,
-  `tool_use_id`, `tool_error`, `tool_response`, `read_range`,
-  `last_assistant_message`, `stop_reason`, `subagent_context_type`,
-  `compact_trigger`, and `raw`.
+  `file_paths`, `prompt`, `subagent_type`, `workflow_script`,
+  `workflow_script_path`, `session_source`, `invocation_num`,
+  `continuation_active`, `fully_idle`, `tool_use_id`, `tool_error`,
+  `tool_response`, `read_range`, `last_assistant_message`, `stop_reason`,
+  `subagent_context_type`, `compact_trigger`, and `raw`.
 - **Key `HookVerdict` fields:** `hook_id`, `action` (`allow`, `deny`, `ask`,
   `continue`), `mode` (`enforce`, `observe`), `reason`, `context`,
   `updated_input`, `telemetry`, `log_lines`, and `metadata`.

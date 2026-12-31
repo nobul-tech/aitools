@@ -27,6 +27,9 @@ Agents running inside OpenCode V2 across any repository, delegating agents
 writing OpenCode mission briefs and prompts, and maintainers updating OpenCode
 adapters, setup scripts, or 3-OS CI suites.
 
+v1.2 (2026-12-31, mission `Med21-001-refs-order-harvest`): Phase E deploy
+ordering: `setup-user-opencode` runs before `setup-user-codex` and
+`setup-user-agents` (PR `#298` put `setup-user-codex` between them).
 v1.1 (2026-12-30, mission `Mbce3-008-remediate-docs-and-registries` under
 `Me7bd-019-adopt-opencode`): aligns telemetry paths (`hook-compliance.jsonl`),
 RFC-0017 Windows/Linux pending-CI `U` cells, Code Mode `execute`/`workflow`
@@ -163,7 +166,7 @@ OpenCode V2 uses a **client-server architecture** (`D`, empirically audited
 OpenCode V2 user-scope files are managed by `scripts/setup-user-opencode.sh`
 (macOS/Linux) and `scripts/setup-user-opencode.ps1` (Windows, `# UNVERIFIED`
 live), running in Phase E (`aitools-install` Step 24 and `aitools`
-`deploy_configs`) immediately **before** `setup-user-agents`:
+`deploy_configs`) **before** `setup-user-codex` and `setup-user-agents`:
 
 - **Config root and presence guard**: `~/.config/opencode/`
   (`%USERPROFILE%\.config\opencode\` `# UNVERIFIED` on Windows; overrides via
@@ -188,7 +191,8 @@ live), running in Phase E (`aitools-install` Step 24 and `aitools`
   are omitted from managed writes; pre-existing V1 keys trigger a
   non-destructive warning and remain untouched.
 - **Universal skills (`~/.agents/skills/` only) and Phase E ordering**:
-  `setup-user-opencode` runs immediately **before** `setup-user-agents` across
+  `setup-user-opencode` runs **before** `setup-user-codex` and
+  `setup-user-agents` across
   `scripts/aitools`, `scripts/aitools.ps1`, `scripts/aitools-install.sh`, and
   `scripts/aitools-install.ps1` so fresh OpenCode machines create
   `~/.config/opencode/` first and receive `~/.agents/skills/` on the very first

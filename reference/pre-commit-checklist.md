@@ -32,7 +32,7 @@ Before every commit, verify:
 ## 1. Git identity
 
 Confirm local config: `git config user.name` -> Jose, `git config user.email`
--> jose@nobul.tech
+-> `jose@nobul.tech`
 
 ## 2. Script syntax validation
 
@@ -250,6 +250,14 @@ path exists (allow list `scripts/check-path-refs-allow.txt`). FAIL.
 ## 22. Markdown lint
 
 Runs `scripts/check-markdown.py --staged --check-intent` on staged `.md` files
-(pure Python 3.10+ stdlib; zero Node/`npx`/`bunx` dependency). SKIP if no `.md`
-files are staged; WARN if only warnings are reported; FAIL on lint or intent
-errors or if Python is unavailable.
+(Python 3.10+ stdlib; no Node/`npx`/`bunx` dependency). With the default
+`--engine auto`, its `MD` rules run in a global `markdownlint-cli2` when one is
+on `PATH`, else in the Python engine; `markdownlint-cli2` is the stricter of
+the two. SKIP if no `.md` files are staged; WARN if only warnings are
+reported; FAIL on lint or intent errors or if Python is unavailable.
+
+CI runs the same script in the `linux` job on the Markdown files a pull
+request changes (`check-markdown.py --base origin/<base> --check-intent`, the
+default `--engine auto`). No CI job installs `markdownlint-cli2`, so CI runs
+the Python engine; issue #292 tracks running `markdownlint-cli2` in CI. Run
+both engines locally before you push (`--engine python` and `--engine cli2`).

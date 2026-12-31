@@ -27,6 +27,11 @@ Specification for the interactive file deployment system used by setup scripts
 Antigravity MCP), the library's skills fan-out, and the skill and harness
 blocks that `build-deploy.sh` generates).
 
+v1.4 (2026-12-31, mission `Med21-002-refs-prune-logging`): lint fixes, no
+change of meaning: a long status line re-wrapped (PR #295 follow-up);
+terminal lines quoted in code spans lose their leading spaces, which the text
+now states (`MD038`); `Uncommitted change in <repo>` is a code span
+(`MD033`); the pipes in the validation table's regex are escaped (`MD056`).
 v1.3 (2026-12-30, Batches 1-3b): adopts Option AGY-Direct (RFIs `e7bd-14`,
 `e7bd-15`, `e7bd-28`), retiring the former Antigravity bootstrap plugin; adds
 staged `~/.aitools/instructions/USER.md` (`render_user_instructions` /
@@ -219,9 +224,9 @@ offered, and the `+++` header reads `source (embedded)`:
 Only an offered letter counts (any case, surrounding whitespace ignored).
 An empty line (bare Enter), a word such as `skip`, or a letter the menu
 does not offer (`a` or `m` without an adopt target) asks again: the menu
-prints `  please type one of o/a/m/s/x` (the offered letters) and the
-`choice [...]` prompt again, and nothing is applied until an offered letter
-arrives (commander, 2026-11-13: "no default or other characters should
+prints `please type one of o/a/m/s/x` (indented by two spaces; the offered
+letters) and the `choice [...]` prompt again, and nothing is applied until an
+offered letter arrives (commander, 2026-11-13: "no default or other characters should
 re-ask"; until then an unrecognised answer selected `overwrite`). EOF still
 selects `overwrite` (see "Non-Interactive Behavior"). Every answer is logged
 to deploy.log at `detail`. The answer is read with `read_menu_choice` /
@@ -264,8 +269,9 @@ $c = Read-MenuChoice -Valid @(...) -Default <a> -DefaultDesc <d> -Context <c> -P
 - An answer in VALID (lowercased, surrounding whitespace trimmed) is
   returned and logged at `detail`: `menu answer (<CONTEXT>): "<typed>" ->
   <answer>`.
-- Anything else prints `  please type one of <VALID joined by />` and asks
-  again; logged as `... -> not one of <...>, asked again`.
+- Anything else prints `please type one of <VALID joined by />` (indented by
+  two spaces) and asks again; logged as `... -> not one of <...>, asked
+  again`.
 - EOF returns DEFAULT (`read_tty_choice` / `Read-ConsoleChoice` log their
   EOF warning); logged as `menu answer (<CONTEXT>): EOF -> <DEFAULT>`.
   `read_tty_choice` / `Read-ConsoleChoice` return `""` both at EOF and for a
@@ -448,7 +454,7 @@ verified) and deleted it.
     | `unchanged` | file matches HEAD: nothing committed, no push | detail line only |
     | `commit-failed` | commit failed (or the dotprofile is not a git repository) | one warning that says what to do, with ACTION `commit and push <file> in <dotprofile>` (`write_action`) |
     | `push-failed` | committed, not pushed | one warning that says what to do, with ACTION `git pull --rebase, then git push in <dotprofile>` (remote has newer commits) or `run git push in <dotprofile>` (`write_action`) |
-    | `not-dotprofile` | not in the dotprofile, or no dotprofile | detail line; the adopt path then logs "Uncommitted change in <repo>" as before |
+    | `not-dotprofile` | not in the dotprofile, or no dotprofile | detail line; the adopt path then logs `Uncommitted change in <repo>` as before |
 
     Each ACTION record is written once per run (`_aitlib_action_once` /
     `Write-AitLibActionOnce`). A failed commit or push never changes the
@@ -689,7 +695,8 @@ not parse is left unchanged.
 
 - `created`
 - `updated`
-- `verified` (the OK text when the merge status is `unchanged`, including a dry run)
+- `verified` (the OK text when the merge status is `unchanged`, including a
+  dry run)
 - `n/a (not installed)` (when `${GROK_HOME:-~/.grok}` does not exist)
 - `n/a (no grok.config)` (only if defaults and profile both yield no keys)
 - `dry-run: would create`
@@ -1041,21 +1048,22 @@ are pinned, so user git config cannot change the hunks.
   `--- this machine  <LOCAL path>` and `+++ repo          <SOURCE path>`
   (labels padded to equal width). The SOURCE path is the adopt target;
   without one it reads `source (embedded)`.
-- **Legend**: `  red - = only on this machine   green + = only in the repo`
-  above the diff.
+- **Legend**: `red - = only on this machine   green + = only in the repo`
+  (indented by two spaces) above the diff.
 - **Colour**: `-` lines and the `---` header red, `+` lines and the `+++`
   header green, unless `NO_COLOR` is set or `TERM=dumb`
   (`_review_colour` / `Test-ReviewColour`). The diff is only shown on an
   interactive terminal; the deploy log is always plain text.
 - **Truncation**: over 40 diff lines (headers included), the terminal shows
-  the first 30 and `  ... (N more lines -- full diff in deploy log)`. The
+  the first 30 and `... (N more lines -- full diff in deploy log)`. The
   full diff goes to deploy.log at every size, one `[detail] diff <file>:`
   line each.
 - **Failure**: if git cannot produce the diff (exit above 1, not found),
   a warning is logged (`Review diff unavailable for <path>: <reason>`), the
-  terminal shows `  (diff unavailable -- see deploy log)`, and the menu is
+  terminal shows `(diff unavailable -- see deploy log)`, and the menu is
   shown as usual. No line difference from git shows
-  `  (whitespace-only differences)`.
+  `(whitespace-only differences)`. These three terminal lines, like the
+  legend, are indented by two spaces.
 
 PS1 reads git's output as UTF-8 straight from the process stream, never
 through the PowerShell pipeline (see "Encoding (PS1)").
@@ -1097,7 +1105,7 @@ to the adopt target. Merge is adopt.
 
 | # | Check | Rejects when |
 |---|-------|-------------|
-| 1 | Conversational | First line matches `^(I |Here|Sure|Certainly|Let me)` |
+| 1 | Conversational | First line matches `^(I \|Here\|Sure\|Certainly\|Let me)` |
 | 2 | Code fences | Output contains ` ``` ` at start of line |
 | 3 | Refusal | Contains "I don't have permission", "I cannot access", etc. |
 | 4 | Truncation | Output < 50% of shorter input length |
