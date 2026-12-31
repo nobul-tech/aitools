@@ -72,6 +72,11 @@ file gains them, see `.claude/rules/managed-file-deployment.md`,
 v1.6, 2026-12-31 (mission `Me238-002-md013-alias`): section 5 names
 installer Step 12, not Step 5, as the step that runs the config writer, as
 both installers log it.
+v1.7, 2026-12-31 (mission `Med21-001-refs-order-harvest`): section 2 lists
+the run order of PR #298 (`setup-user-codex` right after
+`setup-user-opencode`, before `setup-user-agents`; both lists renumbered);
+section 4.2 adds OpenCode, the fourth Tier-1 harness `register-hooks.py`
+detects (`_TIER1_AUTO_ORDER`), and its `opencode hooks` summary row.
 
 Legend for the diagrams: `ERROR` is one error, recorded with `write_error`
 (WHAT the failed step, REASON why it failed); `WARN` is one warning
@@ -150,33 +155,37 @@ Three kinds of source of truth:
      Step 24  DEPLOY_SCRIPTS (in this order):
               1  setup-user-claude ......... CLAUDE.md + claude rules/skills fan-out
               2  setup-user-opencode ....... ~/.config/opencode/ (not covered in this file)
-              3  setup-user-agents ......... ~/.agents/skills/ fan-out
-              4  setup-user-cursor ......... ~/.grok/config.toml + cursor rules/skills
-              5  setup-user-antigravity .... ~/.gemini/config/skills.json "exclude" guard
+              3  setup-user-codex .......... ~/.codex/ (not covered in this file); runs
+                                             before setup-user-agents
+              4  setup-user-agents ......... ~/.agents/skills/ fan-out
+              5  setup-user-cursor ......... ~/.grok/config.toml + cursor rules/skills
+              6  setup-user-antigravity .... ~/.gemini/config/skills.json "exclude" guard
                                              (+ AGENTS.md and rules/*.md: context files)
-              6  setup-user-codex .......... ~/.codex/ (not covered in this file)
               7  setup-user-mcp ............ ~/.claude.json + ~/.gemini/config/mcp_config.json
               8  setup-cursor-ide-mcp ...... ~/.cursor/mcp.json
               9  setup-user-skills ......... fallback / reverse discovery
               10 setup-user-settings ....... ~/.claude/settings.json (all but "hooks")
               11 setup-user-hooks .......... settings.json, ~/.gemini/config/hooks.json,
-                                             ~/.cursor/hooks.json (via register-hooks.py)
+                                             ~/.cursor/hooks.json, OpenCode plugin
+                                             (via register-hooks.py)
 
   aitools  (daily sync: deploy_configs in scripts/aitools | Deploy-Configs in aitools.ps1)
      1  deploy-harness ..................... calls setup-user-config (config.json) +
                                              stages ~/.aitools/** (MUST run first)
      2  setup-user-claude
      3  setup-user-opencode ................ ~/.config/opencode/ (not covered in this file)
-     4  setup-user-agents .................. ~/.agents/skills/ fan-out
-     5  setup-user-cursor .................. ~/.grok/config.toml + cursor rules/skills
-     6  setup-user-antigravity ............. ~/.gemini/config/skills.json "exclude" guard
-     7  setup-user-codex ................... ~/.codex/ (not covered in this file)
+     4  setup-user-codex ................... ~/.codex/ (not covered in this file); runs
+                                             before setup-user-agents
+     5  setup-user-agents .................. ~/.agents/skills/ fan-out
+     6  setup-user-cursor .................. ~/.grok/config.toml + cursor rules/skills
+     7  setup-user-antigravity ............. ~/.gemini/config/skills.json "exclude" guard
      8  setup-user-mcp ..................... ~/.claude.json + ~/.gemini/config/mcp_config.json
      9  setup-cursor-ide-mcp ............... ~/.cursor/mcp.json
      10 setup-user-skills .................. fallback / reverse discovery
      11 setup-user-settings ................ ~/.claude/settings.json, all but "hooks"
      12 setup-user-hooks ................... ~/.claude/settings.json "hooks",
-                                             ~/.gemini/config/hooks.json, ~/.cursor/hooks.json
+                                             ~/.gemini/config/hooks.json, ~/.cursor/hooks.json,
+                                             OpenCode plugin
 ```
 
 `deploy-harness` MUST run before `setup-user-hooks` (`Q-HAK-4`): if
@@ -288,13 +297,18 @@ zero Node.js dependency) over `~/.aitools/bin/register-hooks.py`.
      3. invoke register-hooks.py --hooks-root ~/.aitools/hooks --python <py>
         --harnesses auto|<csv> --summary-file <tmp> [--dry-run] [--force]
            |
-           +-- auto-detect Tier-1 harnesses (3 adapters in ait_hooks/adapters/):
+           +-- auto-detect Tier-1 harnesses (_TIER1_AUTO_ORDER; 4 of the adapters
+           |   in ait_hooks/adapters/; codex, grok-tui, gemini-cli only when named):
            |     claude-code  -> ~/.claude/settings.json (always)
            |     antigravity  -> ~/.gemini/config/hooks.json (ONLY if ~/.gemini/config
            |                     exists; never creates it; single global target, RFI 1d6c-19)
            |     cursor       -> ~/.cursor/hooks.json (ONLY if ~/.cursor exists)
+           |     opencode     -> ~/.config/opencode/plugins/aitools/{index.ts,package.json}
+           |                     (ONLY if ~/.config/opencode exists; generated plugin-ts
+           |                     package, not a JSON merge; never edits opencode.json;
+           |                     see @reference/deploy-harness-fanout.md section 5)
            |
-           +-- per target: read-then-merge (replaces only aitools-managed entries;
+           +-- per JSON target: read-then-merge (replaces only aitools-managed entries;
            |     preserves user hooks & all non-hook keys) -> equal: "verified"
            |     (no backup, no write); corrupt JSON refused without --force ->
            |     backup (<file>.bak.<UTC>, max 20) -> atomic temp+replace ->
@@ -305,7 +319,8 @@ zero Node.js dependency) over `~/.aitools/bin/register-hooks.py`.
            |
            +-- when claude-code targeted: back up + remove manifest retired[] (5)
                  and migrated_legacy[] (21) files from ~/.claude/hooks/
-     4. emit per-harness summary rows: "claude hooks", "antigravity hooks", "cursor hooks"
+     4. emit per-harness summary rows: "claude hooks", "antigravity hooks", "cursor hooks",
+        "opencode hooks" ("codex hooks" when codex is named)
      5. reverse discovery (non-dry-run, userRepoPath set): unmanaged ~/.claude/hooks/*.sh
         -> interactive [a]dopt to dotprofile / [s]kip (non-interactive skips)
 ```
