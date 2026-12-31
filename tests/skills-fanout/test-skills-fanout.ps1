@@ -856,6 +856,50 @@ try {
     Check "cursor local prune, no harness skills: nothing removed, logged, no WARN" ((Rc) -eq "0" -and (IsDir (PJ (CS) cur)) -and (IsDir (PJ (CS) aitool-continue)) -and (CBakDirs) -eq 0 -and (OutMatch 'old aitools copies in .* cannot be recognised; none removed') -and (NRows WARN "cursor skills") -eq 0 -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)')
     CParity cursor-local-prune-noharness
     if ($canSymlink) { throw "symlink cases are not built on Windows" } else { Skip "cursor local prune, symlinks: kept, never followed (no symlinks on Windows)" }
+
+    # PR #291 review N1: a copy at a retired name holding a directory link (a
+    # junction here: no symlink privilege needed; the .sh uses a symlink) is not
+    # an aitools copy: WARN and ACTION, no ERROR, no backup dir
+    $ckeptOld = 'WARN|cursor skills|Kept old: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+    $seedCursorPruneRetiredLink = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'old|retired'
+        hskill old.bak.2026-12-30T173012Z SKILL.md 'old'; hskill old.bak.2026-12-30T173012Z refs/r.md 'ref'
+        cskill old SKILL.md 'old'
+        WriteText (PJ $script:H elsewhere refs r.md) "ref`n"
+        New-Item -ItemType Junction -Path (PJ $script:H .cursor skills old refs) -Target (PJ $script:H elsewhere refs) | Out-Null
+    }
+    Cursor-Case cursor-local-prune-retired-link $seedCursorPruneRetiredLink
+    Check "cursor local prune, retired copy holding a junction: kept, one WARN, ACTION, no ERROR, no backup dir" ((Rc) -eq "0" -and (Row $ckeptOld) -and (NRows WARN "cursor skills") -eq 1 -and (NRows ERROR "cursor skills") -eq 0 -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them') -and (CBakDirs) -eq 0 -and (HasLine (PJ $script:C $L elsewhere refs r.md) ref))
+    CParity cursor-local-prune-retired-link
+
+    # PR #291 review N4(b): a name retired only in the manifest (no harness dir,
+    # no backup dir; Read-HarnessManifest path): kept with WARN and ACTION
+    $seedCursorPruneManifestOnly = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'gone2|retired'
+        cskill gone2 SKILL.md 'gone2'
+    }
+    Cursor-Case cursor-local-prune-manifest-only $seedCursorPruneManifestOnly
+    Check "cursor local prune, retired only in the manifest: kept, one WARN, ACTION, no backup dir" ((Rc) -eq "0" -and (HasLine (PJ (CS) gone2 SKILL.md) gone2) -and (SummaryHas 'WARN|cursor skills|Kept gone2:') -and (NRows WARN "cursor skills") -eq 1 -and (Row 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: gone2 -- delete them unless you wrote them') -and (CBakDirs) -eq 0)
+    CParity cursor-local-prune-manifest-only
+
+    # PR #291 review N4(a): ~/.cursor/skills itself a link (a junction here):
+    # never followed, nothing pruned, nothing backed up
+    $seedCursorPruneDestLink = {
+        New-Item -ItemType Directory -Path (PJ $script:H .cursor) -Force | Out-Null
+        manifest 'cur|shared'
+        hskill cur SKILL.md 'cur v2'
+        WriteText (PJ $script:H elsewhere-skills cur SKILL.md) "cur v2`n"
+        New-Item -ItemType Junction -Path (PJ $script:H .cursor skills) -Target (PJ $script:H elsewhere-skills) | Out-Null
+    }
+    Cursor-Case cursor-local-prune-dest-link $seedCursorPruneDestLink
+    Check "cursor local prune, ~/.cursor/skills a junction: nothing pruned, logged, no backup dir" ((Rc) -eq "0" -and (HasLine (PJ $script:C $L elsewhere-skills cur SKILL.md) 'cur v2') -and (OutHas 'is a symlink -- never followed; nothing pruned') -and (CBakDirs) -eq 0 -and -not (SummaryHas 'DETAIL|cursor skills|') -and (NonDetail "cursor skills") -ceq 'OK|cursor skills|n/a (uses ~/.agents/skills)')
+    # N3 (a failed backup rotates nothing out) needs a failing copy inside the
+    # child pwsh; the .sh harness injects it with a cp stub. The .ps1 path is
+    # checked by running Invoke-LocalSkillsPrune with a Copy-DirectoryTree that
+    # fails (PR #291 AAR), not here.
+    Skip "cursor local prune, backup fails: no fault injection into the child pwsh (covered by the .sh harness)"
     Skip "cursor-cloud fan-out cases (Linux only; Windows is always local)"
 } catch {
     # An unexpected error is a failed suite, never a silent pass

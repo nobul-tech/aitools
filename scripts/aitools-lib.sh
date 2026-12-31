@@ -4665,8 +4665,10 @@ _fanout_files_match_harness() {
 #     matches a ~/.aitools/skills/<name>.bak.* directory
 #     (_fanout_matches_ignoring_junk).
 # An aitools copy is copied to DEST.bak.<UTC>/<name>/ beside DEST (one
-# directory per run, verified with fanout_dir_matches, newest 5 kept) and
-# removed: a "removed" tracker item (a DETAIL row). A copy with an aitools name
+# directory per run, verified with fanout_dir_matches) and removed: a
+# "removed" tracker item (a DETAIL row). The newest 5 DEST.bak.<UTC>
+# directories are kept, rotated only after this run's first verified copy; a
+# failed backup leaves neither its partial copy nor an empty backup directory. A copy with an aitools name
 # that does not match stays: one write_warn TOOL, and one ACTION row for all of
 # them. A symlink at DEST/<name> or inside a copy is never followed or removed
 # (a copy holding one is not an aitools copy); a directory with any other name
@@ -4762,6 +4764,7 @@ fanout_prune_local_skills() {
 
     deploy_tracker_init
     local _lp_path _lp_why _lp_rc _lp_h _lp_b _lp_kept="" _lp_bak_root="" _lp_ts _lp_n _lp_err
+    local _lp_made _lp_backed=0
     while IFS= read -r _lp_ent; do
         [ -n "$_lp_ent" ] || continue
         # Hidden entries and *.bak.* directories are not skills
@@ -4831,14 +4834,13 @@ fanout_prune_local_skills() {
             done
             if ! _lp_err=$(mkdir -p "$_lp_bak_root" 2>&1); then
                 write_warn "$_lp_tool" "Cannot create the backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-mkdir failed}"
-            else
-                # Keep the newest 5 DEST.bak.<UTC> directories (this one included)
-                _fanout_prune_dest_backups "$_lp_dest" 5
             fi
         fi
         _lp_rc=1
         _lp_err="no backup directory"
+        _lp_made=false
         if [ -d "$_lp_bak_root" ] && [ ! -e "$_lp_bak_root/$_lp_ent" ]; then
+            _lp_made=true
             if _lp_err=$(cp -R "$_lp_path" "$_lp_bak_root/$_lp_ent" 2>&1); then
                 _lp_rc=0
                 _lp_err="the copy differs"
@@ -4848,7 +4850,26 @@ fanout_prune_local_skills() {
         if [ "$_lp_rc" -ne 0 ]; then
             write_error "$_lp_tool" "Not removed: $_lp_ent (old aitools copy)" "backup to $(display_path "$_lp_bak_root") failed: ${_lp_err:-cp failed}"
             deploy_tracker_record "failed" "$_lp_tool" "$_lp_ent"
+            # Leave no partial copy, and no backup directory that holds nothing
+            # (PR #291 review N3); a failure is a detail log line
+            if [ "$_lp_made" = "true" ] && { [ -e "$_lp_bak_root/$_lp_ent" ] || [ -L "$_lp_bak_root/$_lp_ent" ]; }; then
+                _fanout_rm_tmp "$_lp_bak_root/$_lp_ent"
+            fi
+            if [ "$_lp_backed" -eq 0 ] && [ -d "$_lp_bak_root" ]; then
+                if _lp_err=$(rmdir "$_lp_bak_root" 2>&1); then
+                    _lp_bak_root=""
+                else
+                    log_detail "fanout: cannot remove the empty backup directory $(display_path "$_lp_bak_root"): ${_lp_err:-rmdir failed}"
+                fi
+            fi
             continue
+        fi
+        _lp_backed=$((_lp_backed + 1))
+        if [ "$_lp_backed" -eq 1 ]; then
+            # Keep the newest 5 DEST.bak.<UTC> directories (this one included),
+            # rotated only once this run's backup holds a verified copy
+            # (PR #291 review N3)
+            _fanout_prune_dest_backups "$_lp_dest" 5
         fi
         _lp_err=""
         if ! _lp_err=$(rm -rf "$_lp_path" 2>&1) || [ -e "$_lp_path" ] || [ -L "$_lp_path" ]; then

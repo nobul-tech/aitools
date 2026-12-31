@@ -4737,6 +4737,36 @@ function Test-FanoutFilesMatchHarness([string]$Target, [string]$HarnessDir) {
     return 0
 }
 
+# Test-FanoutTreeHasReparse Path: 1 when the directory Path holds a symlink,
+# junction or other reparse point at any depth (never followed), 0 when it
+# holds none, 2 when an entry cannot be listed (one detail log line per
+# reason). Invoke-LocalSkillsPrune runs it before the <name>.bak.* comparison:
+# Test-FanoutDirMatchesIgnoringJunk copies the tree with Copy-DirectoryTree,
+# which follows links, so it would not see one (PR #291 review N1; the .sh's
+# cp -R copies a link as a link and fanout_dir_matches rejects it).
+function Test-FanoutTreeHasReparse([string]$Path) {
+    $reparse = [System.IO.FileAttributes]::ReparsePoint
+    $err = $false
+    $stack = New-Object System.Collections.Generic.Stack[string]
+    $stack.Push($Path)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        try {
+            $entries = @([System.IO.DirectoryInfo]::new($dir).GetFileSystemInfos())
+        } catch {
+            LogDetail "Test-FanoutTreeHasReparse: cannot list ${dir}: $($_.Exception.Message)"
+            $err = $true
+            continue
+        }
+        foreach ($e in $entries) {
+            if ($e.Attributes -band $reparse) { return 1 }
+            if ($e -is [System.IO.DirectoryInfo]) { $stack.Push($e.FullName) }
+        }
+    }
+    if ($err) { return 2 }
+    return 0
+}
+
 # ---------------------------------------------------------------------------
 # Invoke-LocalSkillsPrune -ToolName -DestDir
 # Local prune of old aitools skill copies (RFI d8de-3): on a local machine the
@@ -4751,18 +4781,25 @@ function Test-FanoutFilesMatchHarness([string]$Target, [string]$HarnessDir) {
 #   - every file in it matches (Test-FanoutFilesMatchHarness against
 #     .aitools\skills\<name>: the harness file or one of its *.bak.* backups;
 #     *.bak.* and OS junk files ignored), or the whole directory matches a
-#     .aitools\skills\<name>.bak.* directory (Test-FanoutDirMatchesIgnoringJunk).
+#     .aitools\skills\<name>.bak.* directory (Test-FanoutDirMatchesIgnoringJunk,
+#     only for a copy that holds no reparse point: Test-FanoutTreeHasReparse).
 # An aitools copy is copied to DestDir.bak.<UTC>\<name>\ beside DestDir (one
-# directory per run, verified with Test-FanoutDirMatches, newest 5 kept) and
-# removed: a "removed" tracker item (a DETAIL row). A copy with an aitools name
-# that does not match stays: one Write-AitWarn ToolName, and one ACTION row for
-# all of them. A symlink or other reparse point at DestDir\<name> or inside a
-# copy is never followed or removed (a copy holding one is not an aitools
-# copy); a directory with any other name is the user's (info log); hidden and
-# *.bak.* entries and the names synced and anthropic-skills* are left alone. No
-# .aitools\skills: nothing can be proven, nothing removed (info log). DestDir
-# missing or a reparse point: nothing to do; DestDir itself is never created or
-# removed. $DryRun writes nothing and logs what it would do. Writes no OK row:
+# directory per run, verified with Test-FanoutDirMatches) and removed: a
+# "removed" tracker item (a DETAIL row). The newest 5 DestDir.bak.<UTC>
+# directories are kept, rotated only after this run's first verified copy; a
+# failed backup leaves neither its partial copy nor an empty backup directory.
+# A copy with an aitools name that does not match stays: one Write-AitWarn
+# ToolName, and one ACTION row for all of them. A symlink or other reparse
+# point at DestDir\<name> or inside a copy is never followed or removed (a copy
+# holding one is not an aitools copy); a directory with any other name is the
+# user's (info log); hidden and *.bak.* entries and the names synced and
+# anthropic-skills* are left alone. No .aitools\skills: nothing can be proven,
+# nothing removed (info log). DestDir missing, or itself a symlink or junction
+# (LinkTarget set, as the .sh tests -L): nothing to do. Another kind of reparse
+# point at DestDir (a cloud-file placeholder, for example) is not a redirect
+# and is walked; the checks above still reject any reparse point inside a
+# copy. DestDir itself is never created or removed. $DryRun writes nothing and
+# logs what it would do. Writes no OK row:
 # the caller writes the tool's status. Failures: each one Write-AitError
 # ToolName with its reason and a failed tracker item.
 # Parity: fanout_prune_local_skills in aitools-lib.sh.
@@ -4851,6 +4888,7 @@ function Invoke-LocalSkillsPrune {
     Initialize-DeployTracker
     $kept = New-Object System.Collections.Generic.List[string]
     $bakRoot = ""
+    $backedCount = 0
     foreach ($ent in $dList) {
         # Hidden entries and *.bak.* directories are not skills
         if ((Get-SkillNameKind $ent) -ne "skill") { continue }
@@ -4876,8 +4914,14 @@ function Invoke-LocalSkillsPrune {
             if ($rc -eq 0) { $why = "its files match $h in ~/.aitools/skills or their backups"; break }
             if ($rc -ne 1) { Write-AitWarn $ToolName "Cannot compare $path with $(Join-Path $src $h)" }
         }
-        # Or the whole directory equal to a backup directory of that name
+        # Or the whole directory equal to a backup directory of that name; a
+        # copy holding a link is never an aitools copy (PR #291 review N1)
+        $hasLink = 0
         if (-not $why) {
+            $hasLink = Test-FanoutTreeHasReparse $path
+            if ($hasLink -eq 2) { Write-AitWarn $ToolName "Cannot compare $path with the backups in $src" }
+        }
+        if (-not $why -and $hasLink -eq 0) {
             foreach ($b in $baks) {
                 if (-not $b.StartsWith("$ent.bak.", [StringComparison]::OrdinalIgnoreCase)) { continue }
                 # OS junk files (.DS_Store, Thumbs.db, desktop.ini) in the copy do not count
@@ -4901,20 +4945,18 @@ function Invoke-LocalSkillsPrune {
             $bakRoot = "${DestDir}.bak.${ts}"
             $bn = 0
             while (Test-Path -LiteralPath $bakRoot) { $bn++; $bakRoot = "${DestDir}.bak.${ts}-$bn" }
-            $bakMade = $false
             try {
                 [System.IO.Directory]::CreateDirectory($bakRoot) | Out-Null
-                $bakMade = $true
             } catch {
                 Write-AitWarn $ToolName "Cannot create the backup directory ${bakRoot}: $($_.Exception.Message)"
             }
-            # Keep the newest 5 DestDir.bak.<UTC> directories (this one included)
-            if ($bakMade) { Remove-FanoutOldDestBackups $DestDir 5 }
         }
         $bakDir = Join-Path $bakRoot $ent
         $backed = $false
+        $made = $false
         $bakWhy = "no backup directory"
         if ((Test-Path -LiteralPath $bakRoot -PathType Container) -and -not (Test-Path -LiteralPath $bakDir)) {
+            $made = $true
             try {
                 Copy-DirectoryTree -Source $path -Dest $bakDir
                 $bakWhy = "the copy differs"
@@ -4927,7 +4969,27 @@ function Invoke-LocalSkillsPrune {
         if (-not $backed) {
             Write-AitError $ToolName "Not removed: $ent (old aitools copy)" "backup to $bakRoot failed: $bakWhy"
             Record-DeployOutcome -Outcome "failed" -ToolName $ToolName -ItemName $ent
+            # Leave no partial copy, and no backup directory that holds nothing
+            # (PR #291 review N3); a failure is a detail log line
+            if ($made -and (Test-Path -LiteralPath $bakDir)) {
+                try { [System.IO.Directory]::Delete($bakDir, $true) } catch { LogDetail "fanout: cannot remove the partial backup ${bakDir}: $($_.Exception.Message)" }
+            }
+            if ($backedCount -eq 0 -and (Test-Path -LiteralPath $bakRoot -PathType Container)) {
+                try {
+                    [System.IO.Directory]::Delete($bakRoot, $false)
+                    $bakRoot = ""
+                } catch {
+                    LogDetail "fanout: cannot remove the empty backup directory ${bakRoot}: $($_.Exception.Message)"
+                }
+            }
             continue
+        }
+        $backedCount++
+        if ($backedCount -eq 1) {
+            # Keep the newest 5 DestDir.bak.<UTC> directories (this one included),
+            # rotated only once this run's backup holds a verified copy
+            # (PR #291 review N3)
+            Remove-FanoutOldDestBackups $DestDir 5
         }
         $rmWhy = ""
         try {

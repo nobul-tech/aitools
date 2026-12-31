@@ -753,13 +753,15 @@ printf '#!/usr/bin/env bash\necho "2026.05.21-stub"\n' > "$CSTUB/agent"
 chmod +x "$CSTUB/rg" "$CSTUB/agent"
 
 CURSOR_TEST_ENV=""
+CURSOR_TEST_PATH_PRE=""   # a stub directory put before $CSTUB (fault injection)
 # run_cursor [FLAG]: setup-user-cursor under $C/$L, non-interactive
 run_cursor() {
-    local flag="${1:-}"
+    local flag="${1:-}" p="$CSTUB:$PATH"
+    if [ -n "$CURSOR_TEST_PATH_PRE" ]; then p="$CURSOR_TEST_PATH_PRE:$p"; fi
     if [ -n "$CURSOR_TEST_ENV" ]; then
-        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH" AITOOLS_ENVIRONMENT="$CURSOR_TEST_ENV"
+        run_env "$C/$L" "$C/$L.summary" PATH="$p" AITOOLS_ENVIRONMENT="$CURSOR_TEST_ENV"
     else
-        run_env "$C/$L" "$C/$L.summary" PATH="$CSTUB:$PATH"
+        run_env "$C/$L" "$C/$L.summary" PATH="$p"
     fi
     script_cmd "$A/scripts" setup-user-cursor
     : > "$C/$L.summary"
@@ -896,6 +898,74 @@ check "cursor local prune, symlinks: top-level symlinks kept and never followed"
     "[ \"\$(rc)\" = 0 ] && [ -L '$(CS)/firecrawl' ] && [ -L '$(CS)/lnk' ] && grep -qx fc '$C/$L/.agents/skills/firecrawl/SKILL.md' && grep -qx lnk '$C/$L/.agents/skills/lnk/SKILL.md' && grep -q 'Preserved lnk: a symlink (never followed)' '$C/$L.out'"
 check "cursor local prune, symlinks: a copy holding a symlink kept, one WARN record" \
     "[ -L '$(CS)/cur/a-link.md' ] && grep -qx 'cur v2' '$(CS)/cur/SKILL.md' && grep -qF 'WARN|cursor skills|Kept cur:' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && ! grep -qF 'DETAIL|cursor skills|removed:' '$C/$L.summary'"
+
+# PR #291 review N1: a copy at a retired name (only <name>.bak.* in
+# ~/.aitools/skills) holding a directory symlink (a junction in the .ps1
+# harness) is not an aitools copy: WARN and ACTION, no ERROR, no backup dir.
+# Golden record shared with the .ps1 harness (symlinks are not listed).
+CKEPT_OLD='WARN|cursor skills|Kept old: an aitools skill name, but this directory matches no aitools copy (it may be your own) -- Cursor still loads it beside ~/.agents/skills; delete it if it is an old aitools copy'
+seed_cursor_prune_retired_link() {
+    mkdir -p "$H/.cursor"
+    manifest 'old|retired'
+    hskill old.bak.2026-12-30T173012Z SKILL.md 'old'; hskill old.bak.2026-12-30T173012Z refs/r.md 'ref'
+    cskill old SKILL.md 'old'
+    mkdir -p "$H/elsewhere/refs"; printf 'ref\n' > "$H/elsewhere/refs/r.md"
+    ln -s ../../../elsewhere/refs "$H/.cursor/skills/old/refs"
+}
+cursor_case cursor-local-prune-retired-link seed_cursor_prune_retired_link
+check "cursor local prune, retired copy holding a symlink: kept, one WARN, ACTION, no ERROR, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && grep -qxF '$CKEPT_OLD' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && [ \"\$(nrows ERROR 'cursor skills')\" = 0 ] && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: old -- delete them unless you wrote them' '$C/$L.summary' && [ \"\$(cbakdirs)\" = 0 ] && [ -L '$(CS)/old/refs' ] && grep -qx ref '$C/$L/elsewhere/refs/r.md'"
+cparity cursor-local-prune-retired-link
+
+# PR #291 review N4(b): a name retired only in the manifest (no harness dir, no
+# backup dir): nothing can prove the copy, so it is kept with WARN and ACTION
+seed_cursor_prune_manifest_only() {
+    mkdir -p "$H/.cursor"
+    manifest 'gone2|retired'
+    cskill gone2 SKILL.md 'gone2'
+}
+cursor_case cursor-local-prune-manifest-only seed_cursor_prune_manifest_only
+check "cursor local prune, retired only in the manifest: kept, one WARN, ACTION, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && grep -qx gone2 '$(CS)/gone2/SKILL.md' && grep -qF 'WARN|cursor skills|Kept gone2:' '$C/$L.summary' && [ \"\$(nrows WARN 'cursor skills')\" = 1 ] && grep -qxF 'ACTION||Cursor still loads old skill copies in ~/.cursor/skills beside ~/.agents/skills: gone2 -- delete them unless you wrote them' '$C/$L.summary' && [ \"\$(cbakdirs)\" = 0 ]"
+cparity cursor-local-prune-manifest-only
+
+# PR #291 review N4(a): ~/.cursor/skills itself a symlink: never followed,
+# nothing pruned, nothing backed up
+seed_cursor_prune_dest_link() {
+    mkdir -p "$H/.cursor" "$H/elsewhere-skills/cur"
+    manifest 'cur|shared'
+    hskill cur SKILL.md 'cur v2'
+    printf 'cur v2\n' > "$H/elsewhere-skills/cur/SKILL.md"
+    ln -s ../elsewhere-skills "$H/.cursor/skills"
+}
+cursor_case cursor-local-prune-dest-link seed_cursor_prune_dest_link
+check "cursor local prune, ~/.cursor/skills a symlink: nothing pruned, logged, no backup dir" \
+    "[ \"\$(rc)\" = 0 ] && [ -L '$(CS)' ] && grep -qx 'cur v2' '$C/$L/elsewhere-skills/cur/SKILL.md' && grep -q 'is a symlink -- never followed; nothing pruned' '$C/$L.out' && [ \"\$(cbakdirs)\" = 0 ] && ! grep -qF 'DETAIL|cursor skills|' '$C/$L.summary' && [ \"\$(cnondetail)\" = 'OK|cursor skills|n/a (uses ~/.agents/skills)' ]"
+
+# PR #291 review N3: the backup of a copy fails (a cp stub fails every copy
+# into skills.bak.*): the copy stays, one ERROR, no old backup rotated out and
+# no empty backup dir left
+CBAKFAIL_STUB="$TMP_ROOT/cp-bakfail-stub"
+mkdir -p "$CBAKFAIL_STUB"
+printf '%s\n' '#!/usr/bin/env bash' \
+    'for a in "$@"; do case "$a" in *skills.bak.*) printf "cp: %s: injected failure\n" "$a" >&2; exit 1 ;; esac; done' \
+    'exec /bin/cp "$@"' > "$CBAKFAIL_STUB/cp"
+chmod +x "$CBAKFAIL_STUB/cp"
+seed_cursor_prune_bakfail() {
+    mkdir -p "$H/.cursor"
+    manifest 'cur|shared'
+    hskill cur SKILL.md 'cur v2'
+    cskill cur SKILL.md 'cur v2'
+    local i
+    for i in 1 2 3 4 5; do cskill "../skills.bak.2026-01-0${i}T000000Z/old$i" SKILL.md "old backup $i"; done
+}
+CURSOR_TEST_PATH_PRE="$CBAKFAIL_STUB"
+cursor_case cursor-local-prune-bakfail seed_cursor_prune_bakfail
+CURSOR_TEST_PATH_PRE=""
+check "cursor local prune, backup fails: exit 1, copy kept, one ERROR, a failed DETAIL row" \
+    "[ \"\$(rc)\" = 1 ] && grep -qx 'cur v2' '$(CS)/cur/SKILL.md' && [ \"\$(nrows ERROR 'cursor skills')\" = 1 ] && grep -qF 'ERROR|cursor skills|Not removed: cur (old aitools copy)|' '$C/$L.summary' && grep -qxF 'DETAIL|cursor skills|failed: cur' '$C/$L.summary'"
+check "cursor local prune, backup fails: no old backup rotated out, no new backup dir left" \
+    "[ \"\$(cbakdirs)\" = 5 ] && [ -d '$C/$L/.cursor/skills.bak.2026-01-01T000000Z' ] && [ -z \"\$(ls '$C/$L/.cursor' | grep '^skills\\.bak\\.' | grep -v '^skills\\.bak\\.2026-01-0[1-5]T000000Z\$')\" ] && ! grep -q 'Pruned old backup' '$C/$L.out'"
 
 if [ "$TEST_PLATFORM" = "linux" ]; then
     CURSOR_TEST_ENV="cursor-cloud"
