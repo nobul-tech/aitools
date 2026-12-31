@@ -64,6 +64,13 @@ v2.7 (2026-12-31, mission `Me238-002-md013-alias`): section 3 lists
 `hook-compliance.jsonl`, written by `emit_compliance_log()` in
 `shared/hooks/ait_hooks/runtime.py`, one record per `dispatch.py` run.
 
+v2.8 (2026-12-31, mission `Med21-002-refs-prune-logging`): section 3 names
+the three optional `hook-compliance.jsonl` fields and the Antigravity,
+OpenCode and Codex `hookFireRate` KPIs it feeds (PR #291 review A11 and
+PR #296); section 4 names `emit_compliance_log()` as a user of
+`_rotate_log_file`, and 8.1 lists it among the hook writers (A12); section 1
+re-flows the `AITOOLS_LOG_DIR` paragraph (A13).
+
 > Ratified 2026-06-14 as part of the harvest/archive/logging plan
 > (`plans/harvest-archive-resilience.md` §14). This doc consolidates logging
 > decisions previously scattered across `script-standards.md`,
@@ -96,10 +103,8 @@ so `logs/` joins it naturally.
 writer (bash and PowerShell) and for the Python hook runtime
 (`shared/hooks/ait_hooks/runtime.py`, including `hook-dispatch.log`,
 `<hook-name>.log`, `hook-compliance.jsonl`, and `tool-ops-audit.jsonl`).
-Tests and `check-pre-push` step
-7 set it to a
-temp dir; the package path's macOS postinstall (a stub today) is designed to set
-`/Library/Logs/aitools`
+Tests and `check-pre-push` step 7 set it to a temp dir; the package path's
+macOS postinstall (a stub today) is designed to set `/Library/Logs/aitools`
 (BP-16, `@plans/build-package/design.md`) because it runs as root before any
 user HOME exists.
 
@@ -143,7 +148,7 @@ reading one file:
 | `ait-harvest.log` | `scripts/ait-harvest.py` (deployed to `~/.aitools/bin/ait-harvest.py`, invoked by Python hook modules `session_archive.py`, `session_catchup.py`, `harvest_session.py`) |
 | `hook-dispatch.log` | `shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/` (`runtime.py` `log_hook`, 5 MB × 5 rotation, fail-safe, UTC Z `[YYYY-MM-DDTHH:MM:SSZ] [hook-dispatch] [level] msg`, honors `AITOOLS_LOG_DIR`): unknown-adapter errors, corrupt-stdin warnings, manifest load errors, per-hook fault isolation, telemetry and pending-context write warnings |
 | `tool-ops-audit.jsonl` | `shared/hooks/ait_hooks/hooks/tool_ops_session_audit.py` (replaces the retired legacy bash audit hook, fixing O4 / incident #178): appends one fail-safe UTC Z JSONL record per main-session `session_end` run (`timestamp`, `harness`, `session_id`, `tool_key`, `test_pass`, `test_fail`, `test_skip`, `drift_count`) to `<logs_root>/tool-ops-audit.jsonl` (honors `AITOOLS_LOG_DIR`) |
-| `hook-compliance.jsonl` | `emit_compliance_log()` in `shared/hooks/ait_hooks/runtime.py`, called by `shared/hooks/dispatch.py`: one privacy-stripped JSONL record per `dispatch.py` run (none when the run is skipped as a compat duplicate), with `schemaVersion`, `timestamp`, `harness`, `event`, `nativeEvent`, `hookId`, `decision`, `mode`, `validationOutcome`, `exitCode`, `durationMs` (5 MB × 5 rotation, fail-safe, honors `AITOOLS_LOG_DIR`); the source of the `hookFireRate` KPI in `/tool-ops` |
+| `hook-compliance.jsonl` | `emit_compliance_log()` in `shared/hooks/ait_hooks/runtime.py`, called by `shared/hooks/dispatch.py`: one privacy-stripped JSONL record per `dispatch.py` run (none when the run is skipped as a compat duplicate), with `schemaVersion`, `timestamp`, `harness`, `event`, `nativeEvent`, `hookId`, `decision`, `mode`, `validationOutcome`, `exitCode`, `durationMs`, plus `intendedDecision` (only when it differs from `decision`), `validationSteps` and `error` when set (5 MB × 5 rotation, fail-safe, honors `AITOOLS_LOG_DIR`); with session `events.jsonl`, the source of the Antigravity, OpenCode and (since PR #296) Codex `hookFireRate` KPIs in `/tool-ops` (the Claude Code entry names "hook logs") |
 | `harness-db.log` | `scripts/harness-db.py` (was `deploy.log`) |
 | `checks.log` / `checks.jsonl` | check/audit scripts (via `check-lib`) |
 | `standing-order-guard.log` (and `<hook-name>.log`) | PreToolUse and other Python hooks across harnesses via `ait_hooks/runtime.py` `log_hook` (5 MB × 5 rotation, fail-safe, UTC Z format, honors `AITOOLS_LOG_DIR`) whenever a hook emits `log_lines` — notably observe-mode checks (`@.claude/rules/hook-rollout.md`, per-harness mode maps per `HAK-11`); absent while every check enforces on all active harnesses |
@@ -163,8 +168,8 @@ No rotation existed before. Standard everywhere:
 - **maxBytes = 5 MB**, **backupCount = 5** (`<name>.log` → `<name>.log.1` … `.5`).
 - **Python**: `logging.handlers.RotatingFileHandler` (stdlib, used by
   `ait-harvest.py` and `harness-db.py`) and equivalent 5 MB × 5 size-check
-  rotation (`_rotate_log_file` in `shared/hooks/ait_hooks/runtime.py`
-  `log_hook`).
+  rotation (`_rotate_log_file` in `shared/hooks/ait_hooks/runtime.py`, used
+  by `log_hook` and `emit_compliance_log()`).
 - **bash**: size check in `logging_init` (`stat` size via `uname -s` dispatch →
   `mv` chain). No perl.
 - **PowerShell**: size check in `Initialize-Logging` (`.Length` → `Move-Item` chain).
@@ -305,6 +310,7 @@ These writers keep their own logging until the unified-logging roadmap item
 
 - the hooks (`shared/hooks/dispatch.py` and `shared/hooks/ait_hooks/` via
   `runtime.py` `log_hook` to `hook-dispatch.log` and `<hook-name>.log`,
+  `runtime.py` `emit_compliance_log()` to `hook-compliance.jsonl`,
   `tool_ops_session_audit.py` to `tool-ops-audit.jsonl`, plus session
   `events.jsonl` telemetry);
 - the Python tools (`ait-harvest.py` and `harness-db.py` to their component

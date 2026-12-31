@@ -25,6 +25,14 @@ Agents and scripts that read or write `profile.json` or `config.json`:
 `setup-user-config`, `aitools user init`, `setup-user-*`, the tool exception
 helpers in `aitools-lib`, `build-deploy.sh`, and `ait-harvest.py`.
 
+v1.0: the file as it stood before 2026-12-31, with no version line; its
+history is in git.
+
+v1.1 (2026-12-31, mission `Med21-002-refs-prune-logging`): the installer
+step numbers follow the installers (`reposPath` chosen in Step 11 and written
+in Step 12, was Step 3; `googleDrives` from Step 11b, was Step 4); version
+lines start here.
+
 Private per-user companion repo for session archives and profile data.
 
 ## Location convention (the single definition)
@@ -37,8 +45,9 @@ Private per-user companion repo for session archives and profile data.
 | Linux | `~/repos` | `~/repos/aitools-nobul-jose` |
 | Windows | `%USERPROFILE%\repos` | `%USERPROFILE%\repos\aitools-nobul-jose` |
 
-`reposPath` is the value the installer stored in config.json (Step 3), else
-the default. The convention is implemented once per shell, in the native
+`reposPath` is the value the installer stored in config.json (chosen in
+Step 11 "repos directory", written in Step 12), else the default. The
+convention is implemented once per shell, in the native
 resolver: `scripts/aitools-profile.sh` (macOS/Linux) and
 `scripts/aitools-profile.ps1` (Windows), which implement the same commands,
 options and output (P-Q3; parity tested by `tests/profile/test-profile.sh`).
@@ -409,8 +418,8 @@ hand.
 | Key | Class | Source | Passed by |
 |---|---|---|---|
 | `version` | schema | writer | -- |
-| `reposPath`, `repoPath` | bootstrap pointer | installer Step 3 / script location | `aitools install` |
-| `googleDrives` | detected | installer Step 4 (kept when nothing is detected) | `aitools install` |
+| `reposPath`, `repoPath` | bootstrap pointer | installer Step 11 (repos directory) / script location; written in Step 12 | `aitools install` |
+| `googleDrives` | detected | installer Step 11b (Google Drive detection; kept when nothing is detected) | `aitools install` |
 | `githubUser` | derived | `--github-user`, else `profile.json identity.github`, else the current config.json value | user init / every sync |
 | `userRepoPath` | derived | "Which dotprofile" (not saved when it came from `AITOOLS_USER_REPO_PATH`) | every run |
 | `machineId` | derived | "Which machine profile": the matched key, only for this machine's id-keyed profile; read back only when live id detection fails (step 4). Removed when the derivation yields an alias but no id (a 2.1 alias-keyed profile, or another machine's profile); kept when nothing is derived | every run |
