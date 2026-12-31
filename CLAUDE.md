@@ -116,7 +116,7 @@ When you're uncertain, ask — and suggest an answer with the question.
   artifacts
 
 When you delegate, load the `/delegate` skill first (user rule `delegation.md`,
-D-DEL7): eight prompt elements, including conflict priority (D-DEL6) and
+D-DEL7): ten prompt elements, including conflict priority (D-DEL6) and
 D-DEL1 — the delegate names every `*.md` file it writes with its own name as
 a prefix (`S2-report.md`). Delegates write versions (v1.0, v1.1 …), never
 drafts (D-DEL5).

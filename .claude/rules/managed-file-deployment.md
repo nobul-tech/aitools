@@ -143,9 +143,11 @@ Deployed content originates from two repos:
   `~/.agents/AGENTS.md`; summary tool `"agents skills"`), and
   `setup-user-cursor` (presence-guarded on `~/.cursor`) fans to
   `~/.cursor/skills/` strictly in `is_cursor_cloud` / `Test-CursorCloud`
-  (`RFI e7bd-17`; local machines emit `OK "cursor skills" "n/a (uses
-  ~/.agents/skills)"`). Antigravity reads `~/.agents/skills/` with its
-  `~/.gemini/config/skills.json` `"exclude"` guard; Codex and OpenCode read
+  (`RFI e7bd-17`; elsewhere it emits `OK "cursor skills" "n/a (uses
+  ~/.agents/skills)"` and prunes the old aitools copies there:
+  `@.claude/rules/config-file-safety.md` "Directory deployment"). Antigravity
+  reads `~/.agents/skills/` with its `~/.gemini/config/skills.json`
+  `"exclude"` guard; Codex and OpenCode read
   `~/.agents/skills/` too (`setup-user-codex` never creates `~/.codex/skills/`,
   `setup-user-opencode` never creates `~/.config/opencode/skills/`). A user
   skill or symlink not
@@ -229,9 +231,10 @@ These apply equally regardless of file type:
    under the tool name the caller passed: WHAT the failed step, REASON the
    write, AI merge, adopt filter or validation error), and on
    `skipped` the warning; the run continues with the next file. A fan-out
-   consumer that backs up and deletes its copy of a retired rule or skill
-   records `removed`; an outcome the tracker does not know is logged and
-   counted as `failed`.
+   consumer that backs up and deletes its copy of a retired rule or skill, or
+   an old aitools skill copy (the Cursor prune outside `cursor-cloud`),
+   records `removed` (the outcome `/glossary` also calls `retired`); an
+   outcome the tracker does not know is logged and counted as `failed`.
 
 ### Platform-specific config values
 
