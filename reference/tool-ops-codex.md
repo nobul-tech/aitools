@@ -23,6 +23,10 @@ Agents running in or delegating to OpenAI Codex CLI across macOS, Windows 11,
 and Linux, plus maintainers updating `setup-codex`, `setup-user-codex`,
 `CodexAdapter`, or hook rollout policy.
 
+v1.2 (2026-12-31, mission `Med21-001-refs-order-harvest`): `setup-user-codex`
+is wired after `setup-user-opencode` and before `setup-user-agents` (PR
+`#298`); `scripts/build-deploy.sh` leaves the "wired" list, since it holds no
+run order.
 v1.1 (2026-12-30, mission `Mb5bf-008-remediate-doc-review`): fixes RFC-0017
 `cli (macOS arm64)` stage qualification (`Overall state: implemented`,
 `generation: verified`, live-session stages `implemented`), corrects Windows
@@ -90,11 +94,12 @@ Fast lookup for OpenAI Codex CLI tools mapped through
 
 User-scope Codex configuration is deployed by `scripts/setup-user-codex.sh`
 (macOS/Linux) and `scripts/setup-user-codex.ps1` (Windows 11 `# UNVERIFIED`),
-wired after `setup-user-antigravity` in `scripts/aitools`,
-`scripts/aitools.ps1`, `scripts/aitools-install.sh`,
-`scripts/aitools-install.ps1`, and `scripts/build-deploy.sh` (verified by
-`scripts/check-pre-push.sh` and `scripts/check-pre-push.ps1` Step 7 MDM
-dry-run smoke tests).
+wired after `setup-user-opencode` and before `setup-user-agents` in
+`scripts/aitools`, `scripts/aitools.ps1`, `scripts/aitools-install.sh`, and
+`scripts/aitools-install.ps1` (PR `#298`), so a machine with only the `codex`
+CLI has `~/.codex/` when the skills fan-out looks for a consumer directory.
+`scripts/build-deploy.sh` generates the MDM copy, which
+`scripts/check-pre-push.sh` and `scripts/check-pre-push.ps1` Step 7 dry-run.
 
 - **Presence guard (`codex_is_installed` / `Test-CodexInstalled`)**: Checks
   whether `$CODEX_HOME` (default `~/.codex`, or `%USERPROFILE%\.codex` on

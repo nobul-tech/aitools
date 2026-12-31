@@ -130,10 +130,15 @@ aitools dashboard [--stop|--status|--snapshot|--background]  # Mission control d
 repo's `deploy/` (`aitools-<user>/deploy/`). Copy that directory to the
 endpoint and run `deploy-harness` **first**: it fills `~/.aitools` (`rules`,
 `reference`, `registries`, `hooks`, `skills`, `bin`, `instructions/USER.md`,
-`config.json`). Downstream scripts read from it: `setup-user-claude`,
-`setup-user-agents`, `setup-user-cursor`, and `setup-user-antigravity` fan
+`config.json`). Downstream scripts read from it, in the order below (the
+order of `deploy_scripts` in `scripts/aitools`): `setup-user-claude`,
+`setup-user-opencode`, `setup-user-codex`, `setup-user-agents`,
+`setup-user-cursor`, and `setup-user-antigravity` fan
 `~/.aitools/{rules,skills,instructions/USER.md}` into each installed harness
-(presence-guarded where applicable). Run before it, rules fan-outs report
+(presence-guarded where applicable). `setup-user-opencode` and
+`setup-user-codex` run before `setup-user-agents`, so a machine with only the
+`opencode` or `codex` CLI has its config directory when the skills fan-out
+looks for a consumer. Run before `deploy-harness`, rules fan-outs report
 `n/a (no harness rules)` and deploy no rules, and `setup-user-skills` deploys
 skills as the fallback (with `~/.aitools/skills` present it deploys nothing and
 reports `n/a (fanned out)`).
@@ -143,6 +148,8 @@ macOS/Linux:
 ```bash
 bash deploy/deploy-harness.sh          # ~/.aitools harness files + instructions/USER.md (run first)
 bash deploy/setup-user-claude.sh       # Claude Code CLAUDE.md + rules + skills fan-out
+bash deploy/setup-user-opencode.sh     # OpenCode AGENTS.md + opencode.json instructions (presence-guarded)
+bash deploy/setup-user-codex.sh        # Codex AGENTS.md + config.toml (presence-guarded)
 bash deploy/setup-user-agents.sh       # Universal ~/.agents/skills/ fan-out (presence-guarded)
 bash deploy/setup-user-cursor.sh       # Cursor rules/prefs + skills (cursor-cloud) + Grok config.toml
 bash deploy/setup-user-antigravity.sh  # Antigravity AGENTS.md + rules + skills.json guard (presence-guarded)
@@ -150,8 +157,8 @@ bash deploy/setup-user-mcp.sh          # Claude Code + Antigravity MCP servers
 bash deploy/setup-cursor-ide-mcp.sh    # Cursor MCP servers
 bash deploy/setup-user-skills.sh       # Skills fallback (no ~/.aitools/skills) + reverse discovery
 bash deploy/setup-user-settings.sh     # settings.json <-> profile.json
-bash deploy/setup-user-hooks.sh        # Cross-harness hooks (Claude Code, Antigravity, Cursor)
-bash deploy/setup-<tool>.sh            # one per managed tool (antigravity, gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
+bash deploy/setup-user-hooks.sh        # Cross-harness hooks (Claude Code, Antigravity, Cursor, OpenCode)
+bash deploy/setup-<tool>.sh            # one per managed tool (brew, antigravity, codex, opencode, gh-cli, pandoc, rust, typst, uv, python, go, modal, datadog, perl, bash, google-chrome, vercelcli)
 ```
 
 Windows (PowerShell):
@@ -159,6 +166,8 @@ Windows (PowerShell):
 ```powershell
 .\deploy\deploy-harness.ps1            # ~/.aitools harness files + instructions/USER.md (run first)
 .\deploy\setup-user-claude.ps1         # Claude Code CLAUDE.md + rules + skills fan-out
+.\deploy\setup-user-opencode.ps1       # OpenCode AGENTS.md + opencode.json instructions (presence-guarded)
+.\deploy\setup-user-codex.ps1          # Codex AGENTS.md + config.toml (presence-guarded)
 .\deploy\setup-user-agents.ps1         # Universal ~/.agents/skills/ fan-out (presence-guarded)
 .\deploy\setup-user-cursor.ps1         # Cursor rules/prefs + Grok config.toml (local uses ~/.agents/skills)
 .\deploy\setup-user-antigravity.ps1    # Antigravity AGENTS.md + rules + skills.json guard (presence-guarded)
@@ -166,7 +175,7 @@ Windows (PowerShell):
 .\deploy\setup-cursor-ide-mcp.ps1      # Cursor MCP servers
 .\deploy\setup-user-skills.ps1         # Skills fallback (no ~/.aitools/skills) + reverse discovery
 .\deploy\setup-user-settings.ps1       # settings.json <-> profile.json
-.\deploy\setup-user-hooks.ps1          # Cross-harness hooks (Claude Code, Antigravity, Cursor)
+.\deploy\setup-user-hooks.ps1          # Cross-harness hooks (Claude Code, Antigravity, Cursor, OpenCode)
 .\deploy\setup-<tool>.ps1              # one per managed tool
 ```
 
