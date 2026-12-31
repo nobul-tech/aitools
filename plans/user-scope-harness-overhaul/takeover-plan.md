@@ -22,6 +22,8 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v2.2 (2026-12-31): wave 6 PRs `#299` and `#300` merged; no PR is open;
+the follow-ups left for a wave 7 are listed; RFI d8de-31 added.
 v2.1 (2026-12-31): wave 5 merged (`#294`, `#295`, `#296`, `#297`, `#298`);
 wave 6 missions 016 and 017 launched; RFIs d8de-28 to d8de-30 added.
 v2.0 (2026-12-31): `#289`, `#287` and `#291` merged; the commander's
@@ -71,8 +73,15 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
 - `#295` shrank to one file: 33 of the 34 re-wrapped files fail the
   whole-file lint gate on older findings, so re-wrapping them does not help
   (RFI d8de-28).
-- Wave 6 is running: missions 016 (rules and vocabulary) and 017 (references
-  and the release-notes entry), on Opus 5.5.
+- Wave 6 is merged: `#299` (rules, `CLAUDE.md`, skills and glossary, mission
+  016, merge `de4efdbe`) and `#300` (references and the v0.109.0
+  release-notes entry, mission 017, merge `9e36a722`). No PR is open.
+- 15 PRs merged on 2026-12-30 and 2026-12-31 in this takeover, each at the
+  gate with `main` rechecked after it.
+- Left: missions 018 (dotprofile archives) and 006 (live canaries) wait for
+  the commander's `aitools` run; mission 007 (retire worktrees) waits for
+  the commander's yes; the wave 7 list in section 6 waits on RFIs d8de-28,
+  d8de-30 and d8de-31.
 - Issues `#292` (run `markdownlint-cli2` in CI) and `#293` (hook log appends
   on Windows) are filed.
 - Mission states are in section 6. The commander's phone copy of this plan is
@@ -241,6 +250,39 @@ it passes the gate.
 | `Md8de-006-live-canaries` | Live evidence for Codex, OpenCode and Antigravity | Tool-ops evidence fields | The commander has run `aitools install` |
 | `Md8de-007-retire-worktrees` | Remove the finished worktrees after proof and copy-out | `.scratch/worktrees/` | Everything above merged |
 
+### Wave 7: follow-ups collected from waves 5 and 6 (not launched)
+
+One small code mission and one small docs mission would close these. None
+is urgent.
+
+Code:
+
+- The Markdown lint gate counts only new findings (if RFI d8de-28 is yes).
+- The timing test `test_sanitize_for_log_..._redos_linear` compares growth
+  instead of an absolute 50 ms (RFI d8de-31).
+- `workflow-delegation-guard` checks the model a workflow stage names (if
+  RFI d8de-30 is yes).
+- Small items: `run_dispatch()` in `tests/hooks/hook-test-lib.sh` defaults
+  the Opus variable to empty; the variable compare ignores case; one Cursor
+  test block; the `platforms` guard requires its three keys; the stale
+  header comment of `fanout_harness_skills` in `scripts/aitools-lib.sh`; the
+  prompt-element count in `shared/cursor-rules/user-rules.md` and the hooks
+  library docstring; the OpenCode `skillsDir` text in the tool-ops registry.
+- Close incident `#188` through `/incident` (its fix merged in `#294`);
+  `#189` stays planned until mission 018.
+
+Docs (most need the lint gate decision first, because the files carry older
+findings):
+
+- `.claude/rules/script-standards.md` (54 older findings) and
+  `reference/tool-evaluation-criteria.md` (55): re-wrap, then apply the one
+  correction each is owed.
+- The 33 files whose re-wraps sit in commit `29049d7f`.
+- `reference/script-standards-detail.md` stale tool-name rows;
+  `reference/tool-dependencies-and-order.md` section 2.2 and Step 21b; the
+  `check-markdown.py` row in `.claude/rules/cross-platform.md`; the
+  pre-existing `hook-lifecycle` minors.
+
 Not planned, recorded only: moving detail out of the rule files that are
 over 150 lines (an advisory from the `#284` review). It is a large rewrite
 and waits for the commander's word.
@@ -264,6 +306,10 @@ results do not replace the gate.
 
 Open:
 
+- **RFI d8de-31: fix the flaky timing test in the hook logging suite?** It
+  asserts a 50 ms wall-clock limit and measured 117 ms on a busy Windows
+  runner, which cost `#299` a rerun. Suggest: yes, in the wave 7 code
+  mission.
 - **RFI d8de-28: should the Markdown lint gate fail only on findings that
   are new relative to `main`?** The CI step and pre-commit step 22 lint each
   changed file in full, so a PR that touches a file with older findings
