@@ -22,6 +22,9 @@ own plan.
 Commander Jose; session commander `ee20674a` (sid4 `d8de`, Claude Code); every
 `Md8de` delegate.
 
+v1.6 (2026-12-31): `#284` merged, so all 14 overhaul PRs are on `main`;
+mission 003 done; mission 010 (flaky Windows test, PR `#289`) listed; RFIs
+d8de-18 and d8de-19 added.
 v1.5 (2026-12-31): `#286` merged; mission 002 done; mission 003 launched.
 v1.4 (2026-12-31): `#285` merged; mission 001 done; mission 002 running;
 RFI d8de-17 added.
@@ -41,12 +44,17 @@ directory from v1.22 on; that file keeps the Wave 0-4 mission specifications.
 
 ## 1. Status
 
-- 13 of 14 overhaul PRs are merged on `main`. `#283` merged
-  2026-12-30T22:03Z (`9a1cf7b7`), `#285` 2026-12-31T01:32Z (`37bac436`) and
-  `#286` 2026-12-31T02:47Z (`d17643ca`); the hook suites and the matrix gate
-  pass on `main` after each.
-- `#284` is the last one. `#287` (model-policy RFCs) is open and waits for a
-  merge order.
+- All 14 overhaul PRs are merged on `main`. `#283` merged
+  2026-12-30T22:03Z (`9a1cf7b7`), `#285` 2026-12-31T01:32Z (`37bac436`),
+  `#286` 2026-12-31T02:47Z (`d17643ca`) and `#284` 2026-12-31T05:14Z
+  (`95394094`); the hook suites and the matrix gate pass on `main` after
+  each.
+- Two PRs are open and each waits for a merge order: `#287` (model-policy
+  RFCs, RFI d8de-14) and `#289` (the fix for a flaky Windows test that `#286`
+  brought to `main`, RFI d8de-18).
+- `CI / windows` on `main` fails now and then on
+  `test_live_node_async_round_trip` until `#289` lands; a rerun of the failed
+  job passes.
 - Mission states are in section 6. The commander's phone copy of this plan is
   a Claude Doc, updated at every merge, launch and hand-back.
 
@@ -154,13 +162,14 @@ Missions:
 | --- | --- | --- | --- | --- |
 | `Md8de-001-land-codex-285` | Code, Opus 5.5 | S1 done; RFI d8de-8 closed | `#285` contains `main`, matrix test fixed, 8/8 green incl. macOS, re-reviews `Yes` | Done, verified; `#285` merged at `2644a5fb` (merge `37bac436`) |
 | `Md8de-002-land-opencode-286` | Code, Opus 5.5 | `#285` head pushed | 22 conflicts resolved, both tools tested together, 8/8 green, re-reviews `Yes` | Done, verified; `#286` merged at `90709ccd` (merge `d17643ca`) |
-| `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Running since 2026-12-31T02:55Z on Fable 5.2 |
-| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting |
+| `Md8de-003-land-fanout-ref-284` | Docs, Fable 5.2 | `#286` head pushed | Docs show Codex and OpenCode as shipped, OpenCode doc parity, 8/8 green, doc review `PASS` | Done, verified; `#284` merged at `9ff631e0` (merge `95394094`) |
+| `Md8de-004-overhaul-leftovers` | Code, Opus 5.5 | `#284` merged and 010 handed back (code missions run one at a time) | Cursor skill prune, lint engines agree, small fixes, one PR green and reviewed | Waiting for 010 |
 | `Md8de-005-dotprofile-sync` | Config and docs, Fable 5.2 | Now | Lock gone, tree clean and pushed, old template saved, trimmed template in | Done 2026-12-30T22:55Z, verified, except the archives (RFI d8de-10); resumed after `#286` for the Codex and OpenCode rows |
 | `Md8de-006-live-canaries` | Observation and docs, Fable 5.2 | 003 and 005 done; commander runs the install | Live evidence recorded for Codex, OpenCode, Antigravity | Waiting |
 | `Md8de-007-retire-worktrees` | Git cleanup, Fable 5.2 | All PRs merged | 14 worktrees removed after proof and copy-out | Waiting |
 | `Md8de-008-model-policy-rfcs` | RFC, Fable 5.2 | Now | RFC amendments PR open, green, reviewed: decision, implementation, verification | Done 2026-12-30T23:55Z, verified: PR `#287` at `93928ae8`, 8/8 green, RFC review `PASS`; waits for a merge order (RFI d8de-14) |
-| `Md8de-009-model-policy-enforcement` | Code, Opus 5.5 | 008 and `#284` merged | Pinned agent types deployed and a guard check shipped, as 008 specifies | Waiting |
+| `Md8de-009-model-policy-enforcement` | Code, Opus 5.5 | `#287` merged | Pinned agent types deployed and a guard check shipped, as 008 specifies | Waiting |
+| `Md8de-010-fix-opencode-windows-race` | Code, Opus 5.5 | Now (launched on the session commander's initiative) | Cause shown, 50 local passes, 3 Windows CI passes in a row, PR green and reviewed | Running on Opus 5.5; PR `#289` |
 
 ## 7. Gate for every merge
 
@@ -179,6 +188,13 @@ results do not replace the gate.
 
 ## 8. Open RFIs
 
+- **RFI d8de-18: may the session commander merge `#289` when it passes the
+  gate?** It fixes the flaky Windows test on `main`. TD-4 names `#285`,
+  `#286` and `#284` only. Suggest: yes, same gate.
+- **RFI d8de-19: should `setup-user-codex` run before `setup-user-agents`, as
+  `setup-user-opencode` does?** On a machine with only the `codex` CLI and no
+  `~/.codex`, the skills hub is skipped on the first run and arrives on the
+  second. Suggest: yes, in mission 004 (run order, tests and docs together).
 - **RFI d8de-7: which model for documents that are not RFCs?** TD-1 names code
   and RFCs. Rules, skills, references and plans are neither. Suggest: Fable
   5.2 high, the same as RFCs; that is what the missions use until answered.
@@ -187,8 +203,9 @@ results do not replace the gate.
   alias table the test oracle does not reuse, a display-name mismatch, a
   missing index row); the "planned OpenCode" wording in
   `reference/hook-spec-template.md`; canonical instead of native OpenCode
-  event names in the matrix. Suggest: the matrix items go to mission 004 and
-  the OpenCode doc items to mission 003.
+  event names in the matrix. The OpenCode doc items went to mission 003 and
+  are done. Open: the four matrix items, and eight advisories from the `#284`
+  doc review (listed in its `PASS` comment). Suggest: mission 004 takes both.
 - **RFI d8de-14: merge `#287` (the model-policy RFC amendments)?** It records
   the decision as D-DEL16 and amends RFCs 0004 v3, 0006, 0008 and 0009. It
   also adds an amendment convention to `rfcs/README.md`, reads "a mission that
