@@ -10,7 +10,10 @@ Per-source functions (plan imperative-gliding-newell.md §4):
   - archive_claude_session: copy a CC transcript (and its subagents/*.jsonl)
     to the dotprofile under the flat naming sessions/<project>/<date>_<p8>.jsonl,
     then commit ONLY those paths + push (deadline-guarded). Idempotent: an
-    archive is re-copied only when the transcript grew.
+    archive is re-copied only when the transcript grew. One archive per
+    session (incident #189): a session archived before keeps the name, and so
+    the date, of its existing archive (the newest-dated one when copies from
+    before this fix exist under several dates).
   - harvest_scratch: classify + route + manifest a session's
     .scratch/session-<name>/ dir, name used verbatim (stdlib json; never
     deletes scratch dirs). A per-dir harvest record (.harvested, JSON) makes
@@ -41,6 +44,9 @@ Concurrency (plan §16 + §20.1):
     if the timestamp has not advanced past a threshold AND no .git/index.lock
     exists in the dotprofile. Never blocks -- skips its sweep when contended.
   - Release via try/finally + atexit.
+  - No git is ever killed (incident #188): a git that runs past its budget is
+    sent SIGTERM on POSIX (git removes its own .git/index.lock) and left to
+    finish on Windows. Pending archives are added in bounded batches.
   - Liveness PRIMARY guard = transcript mtime (>= ~30 min) + clean tail; the
     per-repo harness DB is at most a per-repo optimization, never the sole
     signal for the global sweep.
@@ -72,6 +78,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -123,6 +130,32 @@ HARVEST_MARKER = ".harvested"
 # every archive commit, gap G3) and no longer prevents stealing a stale
 # harvest lock. It is never deleted by this tool.
 INDEX_LOCK_STALE_SECONDS = 10 * 60
+
+# Git lock safety (incident #188). A git killed while it holds
+# .git/index.lock cannot remove the lock, and every later git command in that
+# repo then fails until a person deletes it. So a git that runs past its
+# budget is never killed: on POSIX it gets SIGTERM, on which git removes its
+# own lock files and exits, and is given this long to do so; on Windows (no such
+# signal) it is left to finish. This tool never deletes a lock file itself.
+GIT_TERM_GRACE_SECONDS = 5.0
+# True where SIGTERM exists and git cleans up on it (POSIX); False on Windows,
+# where a timed-out git is left to finish. Tests flip it to run that path.
+GIT_SIGTERM_CLEANS_LOCKS = os.name != "nt"
+
+# Pending archives are added and committed in batches of at most this many
+# files and bytes (a single larger file is a batch of its own), so one
+# `git add` never hashes an unbounded backlog under the catch-up deadline.
+# What does not fit is committed by the next session start.
+ARCHIVE_BATCH_MAX_FILES = 100
+ARCHIVE_BATCH_MAX_BYTES = 64 * 1024 * 1024
+
+# No new batch starts with less than this left of the deadline.
+GIT_MIN_BATCH_SECONDS = 2.0
+
+# One archive per session (incident #189): an archive is the same session as
+# a transcript when their first bytes match (a transcript only grows, so an
+# earlier copy is a byte prefix of it). This many bytes are compared.
+SAME_SESSION_PROBE_BYTES = 4096
 
 LOG_MAX_BYTES = 5 * 1024 * 1024  # 5 MB (reference/logging.md)
 LOG_BACKUP_COUNT = 5
@@ -516,22 +549,96 @@ class HarvestLock:
 # Git operations (deadline-guarded, dotprofile-state aware)
 # ---------------------------------------------------------------------------
 
-def _git(repo: Path, args: list[str], remaining: float) -> tuple[int, str, str]:
+# Git processes left running after a timeout (the Windows path of
+# _stop_timed_out_git). Held so the Popen objects stay alive while git runs,
+# and so tests can wait for them (wait_for_abandoned_git).
+_ABANDONED_GIT: list[subprocess.Popen[bytes]] = []
+
+
+def _git_subcommand(args: list[str]) -> str:
+    """The git subcommand in args (skipping global options), for log lines."""
+    return next((a for a in args if not a.startswith("-")), args[0] if args else "?")
+
+
+def _stop_timed_out_git(proc: subprocess.Popen[bytes], sub: str, timeout: float) -> None:
+    """End a git that ran past its budget without leaving .git/index.lock.
+
+    Never kills git (incident #188): a git killed with SIGKILL (what
+    subprocess.run does on a timeout), or with TerminateProcess on Windows,
+    cannot remove its lock files, and every later git command in that repo
+    fails until a person deletes the lock. On POSIX git removes its lock files
+    when it gets SIGTERM, then exits: send SIGTERM and wait for it. On Windows,
+    or if git has not exited after GIT_TERM_GRACE_SECONDS, leave it running;
+    git removes its lock when it finishes. This tool never deletes a lock."""
+    if GIT_SIGTERM_CLEANS_LOCKS:
+        try:
+            proc.terminate()  # SIGTERM: git's signal handler removes its lock files
+        except OSError as e:
+            log_detail(f"git {sub}: SIGTERM failed (process gone?): {e}")
+        try:
+            proc.wait(timeout=GIT_TERM_GRACE_SECONDS)
+            log_warn(f"git {sub} timed out after {timeout:.0f}s; stopped with "
+                     "SIGTERM (git removes its own index.lock)")
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    _ABANDONED_GIT.append(proc)
+    log_warn(f"git {sub} timed out after {timeout:.0f}s; left running (pid "
+             f"{proc.pid}) to finish on its own, so it removes its own index.lock")
+
+
+def _git_left_running() -> bool:
+    """True while a git left running after a timeout has not exited."""
+    return any(proc.poll() is None for proc in _ABANDONED_GIT)
+
+
+def wait_for_abandoned_git(timeout: float) -> bool:
+    """Wait up to `timeout` seconds for every git left running after a
+    timeout. Returns True when all have exited. Used by tests; the harvester
+    itself never waits (the hook must stay fast)."""
+    end = time.monotonic() + timeout
+    for proc in list(_ABANDONED_GIT):
+        try:
+            proc.wait(timeout=max(0.0, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            return False
+        _ABANDONED_GIT.remove(proc)
+    return True
+
+
+def _git(
+    repo: Path, args: list[str], remaining: float, *, strip: bool = True,
+) -> tuple[int, str, str]:
     """Run a git command with a timeout derived from the deadline budget.
-    Returns (returncode, stdout, stderr). returncode 124 == timed out / error."""
+    Returns (returncode, stdout, stderr). returncode 124 == timed out / error.
+
+    Output goes to temp files, not pipes, so a git left running after a
+    timeout can never block on a full pipe while it holds a lock. stdin is
+    the null device: git never reads a hook's stdin. On a timeout git is stopped by
+    _stop_timed_out_git, never killed."""
     timeout = max(1.0, remaining)
+    sub = _git_subcommand(args)
     try:
-        out = subprocess.run(
-            ["git", "-C", str(repo), *args],
-            capture_output=True, text=True, timeout=timeout,
-        )
-        return out.returncode, out.stdout.strip(), out.stderr.strip()
-    except subprocess.TimeoutExpired:
-        log_warn(f"git {args[0]} timed out after {timeout:.0f}s")
-        return 124, "", "timeout"
+        with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+            proc = subprocess.Popen(
+                ["git", "-C", str(repo), *args],
+                stdin=subprocess.DEVNULL, stdout=out_f, stderr=err_f,
+            )
+            try:
+                rc = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _stop_timed_out_git(proc, sub, timeout)
+                return 124, "", "timeout"
+            out_f.seek(0)
+            err_f.seek(0)
+            out = out_f.read().decode("utf-8", errors="replace")
+            err = err_f.read().decode("utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError) as e:
-        log_warn(f"git {args[0]} failed: {e}")
+        log_warn(f"git {sub} failed: {e}")
         return 124, "", str(e)
+    if strip:
+        return rc, out.strip(), err.strip()
+    return rc, out, err
 
 
 def dotprofile_push_blocked_reason(repo: Path, remaining: float) -> Optional[str]:
@@ -581,13 +688,16 @@ def worktree_dirty(repo: Path, remaining: float) -> bool:
 
 def commit_and_push(
     repo: Path, rel_paths: list[str], commit_msg: str, deadline: float,
+    *, push: bool = True,
 ) -> bool:
     """Stage the given paths, commit ONLY those paths (`git commit -- <paths>`,
     so other work staged in the dotprofile is never swept into an archive
-    commit), and push if the dotprofile is clean. Returns True when a commit
-    was made. Best-effort: every failure path logs a specific reason; a commit
-    is kept on push failure (plan §20.2 M6 / pass 4 -- no silent exit). Files
-    left uncommitted are picked up by catchup's commit_pending_archives()."""
+    commit), and push if the dotprofile is clean (unless push is False).
+    Returns True when a commit was made. Best-effort: every failure path logs
+    a specific reason; a commit is kept on push failure (plan §20.2 M6 /
+    pass 4 -- no silent exit). Files left uncommitted are picked up by
+    catchup's commit_pending_archives(). Callers pass a bounded list of
+    files, never a directory (incident #188)."""
     def remaining() -> float:
         return deadline - time.monotonic()
 
@@ -598,10 +708,25 @@ def commit_and_push(
         log_warn(f"deadline exceeded before git add ({label}); left uncommitted")
         return False
 
-    rc, _, err = _git(repo, ["add", "--", *rel_paths], remaining())
-    if rc != 0:
-        log_warn(f"git add failed for {label}, left uncommitted: {err}")
-        return False
+    # A path that no longer exists (a deleted archive, or the source of a
+    # rename) cannot be given to `git add`: git rejects a pathspec that
+    # matches no file, and the whole batch would fail at every run. Its
+    # removal is staged with `git rm --cached` instead; the commit below
+    # still names every path, which matches the deleted one in HEAD.
+    present = [p for p in rel_paths if os.path.lexists(repo / p)]
+    missing = [p for p in rel_paths if not os.path.lexists(repo / p)]
+    if present:
+        rc, _, err = _git(repo, ["add", "--", *present], remaining())
+        if rc != 0:
+            log_warn(f"git add failed for {label}, left uncommitted: {err}")
+            return False
+    if missing:
+        rc, _, err = _git(
+            repo, ["rm", "--cached", "--ignore-unmatch", "-q", "--", *missing],
+            remaining())
+        if rc != 0:
+            log_warn(f"git rm --cached failed for {label}, left uncommitted: {err}")
+            return False
 
     rc, out, err = _git(
         repo, ["commit", "-m", commit_msg, "--", *rel_paths], remaining())
@@ -613,11 +738,25 @@ def commit_and_push(
             log_warn(f"git commit failed for {label}, left uncommitted: {err or out}")
         return False
     log_ok(f"committed {label}")
+    if push:
+        _pull_and_push(repo, label, deadline)
+    return True
 
+
+def _pull_and_push(repo: Path, label: str, deadline: float) -> None:
+    """Push a commit just made, after `pull --rebase` when the worktree is
+    clean. Every failure is logged; the commit is always kept."""
+    def remaining() -> float:
+        return deadline - time.monotonic()
+
+    if _git_left_running():
+        log_warn(f"push skipped, commit kept ({label}): a git left running "
+                 "after a timeout may still hold the index; the next run pushes")
+        return
     reason = dotprofile_push_blocked_reason(repo, remaining())
     if reason is not None:
         log_warn(f"push skipped, commit kept: {reason}")
-        return True
+        return
 
     # The dotprofile is expected to carry uncommitted work-in-progress; a
     # pull --rebase fails deterministically on a dirty tree, so skip it rather
@@ -631,40 +770,113 @@ def commit_and_push(
         rc, _, err = _git(repo, ["pull", "--rebase"], remaining())
         if rc != 0:
             log_warn(f"git pull --rebase failed, push skipped, commit kept: {err}")
-            return True
+            return
 
     rc, _, err = _git(repo, ["push"], remaining())
     if rc != 0:
         log_warn(f"git push failed (offline or remote ahead), commit kept: {err}")
-        return True
+        return
     log_ok(f"pushed {label}")
-    return True
+
+
+def _pending_archive_paths(repo: Path, remaining: float) -> Optional[list[str]]:
+    """Paths under sessions/ that differ from HEAD (untracked, modified or
+    deleted), repo-relative. None when git cannot list them (logged).
+
+    --no-optional-locks: git status never takes .git/index.lock to refresh
+    the index, so this listing can never leave a lock either."""
+    rc, out, err = _git(
+        repo, ["--no-optional-locks", "status", "--porcelain", "-z",
+               "--untracked-files=all", "--", "sessions"],
+        remaining, strip=False)
+    if rc != 0:
+        log_warn(f"cannot list pending archives in dotprofile: {err.strip()}")
+        return None
+    paths: list[str] = []
+    entries = out.split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        paths.append(entry[3:])
+        if entry[0] in "RC" or entry[1] in "RC":
+            # A rename or copy (staged, or in the worktree column after
+            # `git add -N`) is followed by its source path, which is pending
+            # too (its removal is part of the change).
+            if i < len(entries) and entries[i].startswith("sessions/"):
+                paths.append(entries[i])
+            i += 1
+    return paths
+
+
+def _archive_batches(repo: Path, paths: list[str]) -> list[list[str]]:
+    """Split paths into batches of at most ARCHIVE_BATCH_MAX_FILES files and
+    ARCHIVE_BATCH_MAX_BYTES bytes (a single larger file is a batch alone). A
+    deleted path counts 0 bytes."""
+    batches: list[list[str]] = []
+    batch: list[str] = []
+    batch_bytes = 0
+    for rel in paths:
+        try:
+            size = (repo / rel).stat().st_size
+        except OSError:
+            size = 0  # deleted or unreadable: git stages the removal or reports it
+        if batch and (len(batch) >= ARCHIVE_BATCH_MAX_FILES
+                      or batch_bytes + size > ARCHIVE_BATCH_MAX_BYTES):
+            batches.append(batch)
+            batch, batch_bytes = [], 0
+        batch.append(rel)
+        batch_bytes += size
+    if batch:
+        batches.append(batch)
+    return batches
 
 
 def commit_pending_archives(repo: Path, deadline: float) -> int:
     """Commit archive files left uncommitted under sessions/ by an earlier
     failed git step (gap G3: a run that copied a transcript but could not
     commit it saw "already archived" next time and never retried). Commits
-    only sessions/ paths. Returns the number of files committed."""
+    only sessions/ paths. Returns the number of files committed.
+
+    A large backlog is committed in bounded batches, one `git add` + commit
+    each, never with one `git add -- sessions` (incident #188: that add ran
+    past the deadline, was killed and left .git/index.lock). No batch starts
+    with less than GIT_MIN_BATCH_SECONDS left, or while an index.lock exists;
+    what is left is warned with its count and committed by the next session
+    start. Commits are pushed once, after the last batch."""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return 0
-    rc, out, err = _git(
-        repo, ["status", "--porcelain", "--untracked-files=all", "--", "sessions"],
-        remaining)
-    if rc != 0:
-        log_warn(f"cannot list pending archives in dotprofile: {err}")
+    paths = _pending_archive_paths(repo, remaining)
+    if not paths:
         return 0
-    pending = [ln for ln in out.splitlines() if ln.strip()]
-    if not pending:
-        return 0
-    log_info(f"{len(pending)} archived file(s) uncommitted in dotprofile; committing")
-    if commit_and_push(
-        repo, ["sessions"],
-        f"Archive {len(pending)} pending session file(s) (catch-up)", deadline,
-    ):
-        return len(pending)
-    return 0
+    total = len(paths)
+    log_info(f"{total} archived file(s) uncommitted in dotprofile; committing in batches")
+    committed = 0
+    for batch in _archive_batches(repo, paths):
+        left = total - committed
+        if deadline - time.monotonic() < GIT_MIN_BATCH_SECONDS:
+            log_warn(f"catch-up time budget spent: {left} archived file(s) still "
+                     "uncommitted in dotprofile; the next session start continues")
+            break
+        if index_lock_age(repo) is not None:
+            log_warn(f"dotprofile .git/index.lock exists: {left} archived file(s) "
+                     "still uncommitted; the next session start continues")
+            break
+        if not commit_and_push(
+            repo, batch,
+            f"Archive {len(batch)} pending session file(s) (catch-up)",
+            deadline, push=False,
+        ):
+            log_warn(f"{left} archived file(s) still uncommitted in dotprofile "
+                     "after a failed batch; the next session start continues")
+            break
+        committed += len(batch)
+    if committed:
+        _pull_and_push(repo, f"{committed} pending archive file(s)", deadline)
+    return committed
 
 
 def dotprofile_is_ahead(repo: Path, remaining: float) -> bool:
@@ -678,6 +890,106 @@ def dotprofile_is_ahead(repo: Path, remaining: float) -> bool:
         return int(out) > 0
     except ValueError:
         return False
+
+
+# ---------------------------------------------------------------------------
+# One archive per session (incident #189)
+# ---------------------------------------------------------------------------
+
+def _same_session(archive: Path, source: Path) -> Optional[bool]:
+    """Is `archive` a copy of `source` at an earlier (or the same) length?
+
+    A transcript only grows, so an earlier copy of it is a byte prefix of it:
+    compare the first SAME_SESSION_PROBE_BYTES (fewer when either file is
+    shorter). An empty archive holds nothing to protect and counts as this
+    session. None when either file cannot be read (logged)."""
+    try:
+        archive_size = archive.stat().st_size
+        if archive_size == 0:
+            return True
+        n = min(SAME_SESSION_PROBE_BYTES, archive_size, source.stat().st_size)
+        if n <= 0:
+            return False
+        with open(archive, "rb") as a, open(source, "rb") as s:
+            return a.read(n) == s.read(n)
+    except OSError as e:
+        log_warn(f"cannot compare archive {archive.name} with {source.name}: {e}")
+        return None
+
+
+# Archive names per sessions/<project>/ dir, cached for one run and keyed by
+# the dir's mtime (a new file changes it), so the global catch-up sweep does
+# not list a large archive dir once per transcript.
+_ARCHIVE_NAMES: dict[Path, tuple[int, list[str]]] = {}
+
+
+def _archive_names(dest_dir: Path) -> list[str]:
+    """File names in dest_dir (no symlinks), cached while the dir is
+    unchanged. [] when the dir does not exist; logged on other errors."""
+    try:
+        mtime_ns = dest_dir.stat().st_mtime_ns
+    except FileNotFoundError:
+        return []  # first archive in this project
+    except OSError as e:
+        log_warn(f"cannot stat archive dir {dest_dir}: {e}")
+        return []
+    cached = _ARCHIVE_NAMES.get(dest_dir)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+    try:
+        names = [e.name for e in os.scandir(dest_dir) if e.is_file(follow_symlinks=False)]
+    except OSError as e:
+        log_warn(f"cannot list archives in {dest_dir}: {e}")
+        return []
+    _ARCHIVE_NAMES[dest_dir] = (mtime_ns, names)
+    return names
+
+
+def _resolve_archive_dest(
+    dest_dir: Path, date: str, prefix: str, ext: str, source: Path,
+) -> Optional[tuple[Path, str]]:
+    """Choose the one archive file for a session: (path, date in its name),
+    or None when nothing may be written (logged).
+
+    The archive name is <date>_<prefix><ext>, and <date> comes from the
+    transcript's mtime, which moves when a session is resumed on a later day.
+    Naming by that date alone archived a session again under each new date
+    (incident #189). A session is identified by its id prefix (the name) and
+    its first bytes (_same_session), so:
+      1. <date>_<prefix><ext> exists and is this session: use it.
+      2. Else an existing <other date>_<prefix><ext> that is this session:
+         use it and keep its date. When copies from before this fix exist
+         under several dates, the newest-dated one is used.
+      3. Else, when <date>_<prefix><ext> exists, it is another session (two
+         ids that share the prefix) or cannot be read: return None, so
+         nothing is written over it.
+      4. Else a new archive, <date>_<prefix><ext>.
+    Copies made under other dates before this fix are left as they are."""
+    dated_name = f"{date}_{prefix}{ext}"
+    dated = dest_dir / dated_name
+    dated_match: Optional[bool] = None
+    if dated.is_file():
+        dated_match = _same_session(dated, source)
+        if dated_match:
+            return dated, date
+    pattern = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})_{re.escape(prefix)}{re.escape(ext)}")
+    candidates = sorted(
+        (n for n in _archive_names(dest_dir) if n != dated_name and pattern.fullmatch(n)),
+        reverse=True,
+    )
+    for name in candidates:
+        match = pattern.fullmatch(name)
+        if match is not None and _same_session(dest_dir / name, source):
+            log_detail(f"{source.name}: keeping its archive {dest_dir.name}/{name} "
+                       f"(transcript date is now {date})")
+            return dest_dir / name, match.group(1)
+    if dated.is_file():
+        why = "holds another session with the same id prefix" if dated_match is False \
+            else "cannot be read"
+        log_warn(f"archive {dest_dir.name}/{dated_name} {why}; {source.name} not archived")
+        return None
+    _ARCHIVE_NAMES.pop(dest_dir, None)  # a new file follows; list the dir again next time
+    return dated, date
 
 
 # ---------------------------------------------------------------------------
@@ -721,11 +1033,13 @@ def archive_claude_session(
     project = derive_project(transcript, cwd)
     full_id = transcript.stem  # filename without .jsonl == session id
     prefix = full_id[:ARCHIVE_PREFIX_LEN]
-    date = transcript_date(transcript)
-
     dest_dir = user_repo / "sessions" / project
-    dest_name = f"{date}_{prefix}.jsonl"
-    dest_file = dest_dir / dest_name
+    resolved = _resolve_archive_dest(
+        dest_dir, transcript_date(transcript), prefix, ".jsonl", transcript)
+    if resolved is None:
+        return False
+    dest_file, date = resolved
+    dest_name = dest_file.name
 
     # Already archived and not grown since: nothing to do (fast path). A
     # transcript that grew after its first archive (a resumed or continued
@@ -1621,11 +1935,14 @@ def archive_antigravity_sessions(
             project = derive_project(transcript, cwd) if cwd else "antigravity"
             safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", full_id)
             prefix = safe_id[:ARCHIVE_PREFIX_LEN] or "agy"
-            date = transcript_date(transcript)
 
             dest_dir = dotprofile / "sessions" / project
-            dest_name = f"{date}_{prefix}.jsonl"
-            dest_file = dest_dir / dest_name
+            resolved = _resolve_archive_dest(
+                dest_dir, transcript_date(transcript), prefix, ".jsonl", transcript)
+            if resolved is None:
+                continue
+            dest_file, date = resolved
+            dest_name = dest_file.name
 
             try:
                 dest_size = dest_file.stat().st_size if dest_file.exists() else -1
@@ -1716,12 +2033,15 @@ def archive_cursor_session(
     raw_id = (session_id or t_path.stem or "cursor").strip()
     safe_id = re.sub(r"[^A-Za-z0-9._-]", "-", raw_id)
     prefix = safe_id[:ARCHIVE_PREFIX_LEN] or "cursor"
-    date = transcript_date(t_path)
     ext = t_path.suffix.lower() if t_path.suffix else ".jsonl"
 
     dest_dir = user_repo / "sessions" / project
-    dest_name = f"{date}_{prefix}{ext}"
-    dest_file = dest_dir / dest_name
+    resolved = _resolve_archive_dest(
+        dest_dir, transcript_date(t_path), prefix, ext, t_path)
+    if resolved is None:
+        return False
+    dest_file, date = resolved
+    dest_name = dest_file.name
 
     try:
         dest_size = dest_file.stat().st_size if dest_file.exists() else -1
